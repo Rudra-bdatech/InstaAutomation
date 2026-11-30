@@ -1,0 +1,203 @@
+"""CRUD & Publish endpoints for visual automation flows."""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin
+from app.core.database import get_db
+from app.models.flow import Flow, FlowSend, FlowStart
+
+router = APIRouter(prefix="/api/flows", tags=["flows"])
+
+
+class FlowCreate(BaseModel):
+    """Create a new automation flow."""
+
+    name: str
+    trigger_type: str = "comment"
+    keyword: str | None = None
+    media_id: str | None = None
+    public_replies: list[str] = []
+    draft_graph: dict[str, Any] = {}
+
+
+class FlowUpdate(BaseModel):
+    """Update an existing flow draft or metadata."""
+
+    name: str | None = None
+    trigger_type: str | None = None
+    keyword: str | None = None
+    media_id: str | None = None
+    public_replies: list[str] | None = None
+    enabled: bool | None = None
+    draft_graph: dict[str, Any] | None = None
+
+
+@router.get("")
+async def list_flows(
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> list[dict[str, Any]]:
+    """List all automation flows with run and send counts."""
+    flows = list((await db.scalars(select(Flow).order_by(Flow.id.desc()))).all())
+    result: list[dict[str, Any]] = []
+    for f in flows:
+        runs = await db.scalar(
+            select(func.count()).select_from(FlowStart).where(FlowStart.flow_id == f.id)
+        )
+        sends = await db.scalar(
+            select(func.count()).select_from(FlowSend).where(FlowSend.flow_id == f.id)
+        )
+        result.append(
+            {
+                "id": f.id,
+                "name": f.name,
+                "trigger_type": f.trigger_type,
+                "keyword": f.keyword,
+                "media_id": f.media_id,
+                "public_replies": f.public_replies,
+                "enabled": f.enabled,
+                "status": f.status,
+                "runs": runs or 0,
+                "sends": sends or 0,
+                "updated_at": f.updated_at.isoformat(),
+            }
+        )
+    return result
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_flow(
+    body: FlowCreate,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Create a new automation flow with a default Trigger + Message node graph."""
+    default_graph = body.draft_graph or {
+        "nodes": [
+            {
+                "id": "trigger",
+                "type": "trigger",
+                "position": {"x": 100, "y": 150},
+                "data": {"triggerType": body.trigger_type, "keyword": body.keyword or ""},
+            },
+            {
+                "id": "msg-1",
+                "type": "message",
+                "position": {"x": 420, "y": 150},
+                "data": {
+                    "text": "Hey {{first_name}}! Here is the link you requested:",
+                    "buttons": [{"id": "btn-1", "title": "Open Link", "url": "https://example.com"}],
+                },
+            },
+        ],
+        "edges": [
+            {"id": "e-trigger-msg1", "source": "trigger", "sourceHandle": "next", "target": "msg-1"}
+        ],
+    }
+
+    flow = Flow(
+        name=body.name,
+        trigger_type=body.trigger_type,
+        keyword=body.keyword,
+        media_id=body.media_id,
+        public_replies=body.public_replies,
+        status="draft",
+        draft_graph=default_graph,
+        published_graph={},
+    )
+    db.add(flow)
+    await db.commit()
+    await db.refresh(flow)
+    return {"id": flow.id, "name": flow.name, "status": flow.status}
+
+
+@router.get("/{flow_id}")
+async def get_flow(
+    flow_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Return full flow details including visual node graph."""
+    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    if flow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+    return {
+        "id": flow.id,
+        "name": flow.name,
+        "trigger_type": flow.trigger_type,
+        "keyword": flow.keyword,
+        "media_id": flow.media_id,
+        "public_replies": flow.public_replies,
+        "enabled": flow.enabled,
+        "status": flow.status,
+        "draft_graph": flow.draft_graph,
+        "published_graph": flow.published_graph,
+    }
+
+
+@router.patch("/{flow_id}")
+async def update_flow(
+    flow_id: int,
+    body: FlowUpdate,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, str]:
+    """Auto-save draft changes or update trigger settings."""
+    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    if flow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+
+    if body.name is not None:
+        flow.name = body.name
+    if body.trigger_type is not None:
+        flow.trigger_type = body.trigger_type
+    if body.keyword is not None:
+        flow.keyword = body.keyword
+    if body.media_id is not None:
+        flow.media_id = body.media_id or None
+    if body.public_replies is not None:
+        flow.public_replies = body.public_replies
+    if body.enabled is not None:
+        flow.enabled = body.enabled
+    if body.draft_graph is not None:
+        flow.draft_graph = body.draft_graph
+
+    await db.commit()
+    return {"status": "saved"}
+
+
+@router.post("/{flow_id}/publish")
+async def publish_flow(
+    flow_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, str]:
+    """Copy draft_graph into published_graph and activate the flow."""
+    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    if flow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+
+    flow.published_graph = flow.draft_graph
+    flow.status = "published"
+    flow.enabled = True
+    await db.commit()
+    return {"status": "published"}
+
+
+@router.delete("/{flow_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_flow(
+    flow_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> None:
+    """Delete an automation flow."""
+    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    if flow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+    await db.delete(flow)
+    await db.commit()

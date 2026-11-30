@@ -1,0 +1,596 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  addEdge,
+  useNodesState,
+  useEdgesState,
+  type Connection,
+  type Edge,
+  type Node,
+  Handle,
+  Position,
+} from '@xyflow/react';
+import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2 } from 'lucide-react';
+
+interface FlowEditorProps {
+  flowId: number;
+  onBack: () => void;
+}
+
+interface FlowButton {
+  id: string;
+  title: string;
+  url?: string;
+}
+
+interface QuickReply {
+  id: string;
+  title: string;
+}
+
+function TriggerNode({ data }: { data: Record<string, unknown> }) {
+  return (
+    <div className="bg-indigo-950 border-2 border-indigo-500 rounded-xl p-3 min-w-[210px] shadow-lg">
+      <div className="flex items-center gap-2 text-indigo-300 text-xs font-semibold uppercase">
+        <Zap className="w-3.5 h-3.5" /> Trigger
+      </div>
+      <div className="text-sm font-medium text-white mt-1">
+        {String(data.triggerType || 'comment')}
+      </div>
+      {Boolean(data.keyword) && (
+        <div className="mt-1 inline-block bg-indigo-800/70 text-indigo-200 text-xs px-2 py-0.5 rounded">
+          Keyword: {String(data.keyword)}
+        </div>
+      )}
+      <Handle type="source" position={Position.Right} id="next" className="!bg-indigo-400" />
+    </div>
+  );
+}
+
+function MessageNode({ data }: { data: Record<string, unknown> }) {
+  const buttons = (data.buttons as FlowButton[]) || [];
+  const quickReplies = (data.quickReplies as QuickReply[]) || [];
+  return (
+    <div className="bg-slate-900 border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
+      <Handle type="target" position={Position.Left} className="!bg-emerald-400" />
+      <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase">
+        <MessageSquare className="w-3.5 h-3.5" /> Send DM
+      </div>
+      <div className="text-xs text-slate-200 mt-1.5 line-clamp-3">
+        {String(data.text || 'Write your DM message...')}
+      </div>
+      {buttons.length > 0 && (
+        <div className="mt-2 space-y-1">
+          {buttons.map((b, i) => (
+            <div
+              key={i}
+              className="text-center text-xs bg-slate-800 border border-slate-700 text-sky-400 py-1 rounded"
+            >
+              {b.title}
+            </div>
+          ))}
+        </div>
+      )}
+      {quickReplies.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {quickReplies.map((qr, i) => (
+            <span key={i} className="text-[10px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded-full">
+              {qr.title}
+            </span>
+          ))}
+        </div>
+      )}
+      <Handle type="source" position={Position.Right} id="next" className="!bg-emerald-400" />
+    </div>
+  );
+}
+
+function DelayNode({ data }: { data: Record<string, unknown> }) {
+  return (
+    <div className="bg-slate-900 border-2 border-amber-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
+      <Handle type="target" position={Position.Left} className="!bg-amber-400" />
+      <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase">
+        <Clock className="w-3.5 h-3.5" /> Smart Delay
+      </div>
+      <div className="text-sm text-slate-200 mt-1">Wait {Number(data.seconds || 60)}s</div>
+      <Handle type="source" position={Position.Right} id="next" className="!bg-amber-400" />
+    </div>
+  );
+}
+
+function ActionNode({ data }: { data: Record<string, unknown> }) {
+  return (
+    <div className="bg-slate-900 border-2 border-purple-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
+      <Handle type="target" position={Position.Left} className="!bg-purple-400" />
+      <div className="flex items-center gap-2 text-purple-400 text-xs font-semibold uppercase">
+        <Tag className="w-3.5 h-3.5" /> Action
+      </div>
+      <div className="text-xs text-slate-200 mt-1">
+        {String(data.action || 'add_tag')}: {String(data.value || 'vip')}
+      </div>
+      <Handle type="source" position={Position.Right} id="next" className="!bg-purple-400" />
+    </div>
+  );
+}
+
+function ConditionNode({ data }: { data: Record<string, unknown> }) {
+  return (
+    <div className="bg-slate-900 border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] shadow-lg">
+      <Handle type="target" position={Position.Left} className="!bg-cyan-400" />
+      <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold uppercase">
+        <GitBranch className="w-3.5 h-3.5" /> Condition
+      </div>
+      <div className="text-xs text-slate-200 mt-1">Has tag: {String(data.tag || 'vip')}</div>
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="yes"
+        style={{ top: '35%' }}
+        className="!bg-emerald-400"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="no"
+        style={{ top: '70%' }}
+        className="!bg-rose-400"
+      />
+    </div>
+  );
+}
+
+const nodeTypes = {
+  trigger: TriggerNode,
+  message: MessageNode,
+  delay: DelayNode,
+  action: ActionNode,
+  condition: ConditionNode,
+};
+
+export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
+  const [name, setName] = useState('');
+  const [triggerType, setTriggerType] = useState('comment');
+  const [keyword, setKeyword] = useState('');
+  const [mediaId, setMediaId] = useState('');
+  const [publicRepliesText, setPublicRepliesText] = useState('');
+  const [status, setStatus] = useState('draft');
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch(`/api/flows/${flowId}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setName(d.name);
+        setTriggerType(d.trigger_type || 'comment');
+        setKeyword(d.keyword || '');
+        setMediaId(d.media_id || '');
+        setPublicRepliesText(((d.public_replies as string[]) || []).join('\n'));
+        setStatus(d.status);
+        const g = d.draft_graph || {};
+        setNodes(g.nodes || []);
+        setEdges(g.edges || []);
+      });
+  }, [flowId, setNodes, setEdges]);
+
+  const onConnect = useCallback(
+    (params: Connection) => setEdges((eds) => addEdge(params, eds)),
+    [setEdges]
+  );
+
+  const selectedNode = nodes.find((n) => n.id === selectedNodeId);
+
+  const updateSelectedNodeData = (patch: Record<string, unknown>) => {
+    if (!selectedNodeId) return;
+    setNodes((nds) =>
+      nds.map((n) => (n.id === selectedNodeId ? { ...n, data: { ...n.data, ...patch } } : n))
+    );
+  };
+
+  const deleteSelectedNode = () => {
+    if (!selectedNodeId) return;
+    const target = nodes.find((n) => n.id === selectedNodeId);
+    if (!target || target.type === 'trigger') return;
+    setNodes((nds) => nds.filter((n) => n.id !== selectedNodeId));
+    setEdges((eds) =>
+      eds.filter((e) => e.source !== selectedNodeId && e.target !== selectedNodeId)
+    );
+    setSelectedNodeId(null);
+  };
+
+  const addNode = (type: string) => {
+    const id = `${type}-${Date.now()}`;
+    const defaults: Record<string, Record<string, unknown>> = {
+      message: { text: 'New DM message...', buttons: [], quickReplies: [] },
+      delay: { seconds: 60 },
+      action: { action: 'add_tag', value: 'engaged' },
+      condition: { tag: 'vip' },
+    };
+    setNodes((nds) => [
+      ...nds,
+      {
+        id,
+        type,
+        position: { x: 260 + (nds.length % 5) * 55, y: 120 + (nds.length % 4) * 55 },
+        data: defaults[type] || {},
+      },
+    ]);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    const publicReplies = publicRepliesText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await fetch(`/api/flows/${flowId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        trigger_type: triggerType,
+        keyword,
+        media_id: mediaId || null,
+        public_replies: publicReplies,
+        draft_graph: { nodes, edges },
+      }),
+    });
+    setSaving(false);
+  };
+
+  const handlePublish = async () => {
+    await handleSave();
+    await fetch(`/api/flows/${flowId}/publish`, { method: 'POST' });
+    setStatus('published');
+  };
+
+  const handleCloudinaryUpload = async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/media/upload', { method: 'POST', body: formData });
+    if (res.ok) {
+      const data = await res.json();
+      updateSelectedNodeData({ mediaUrl: data.url, mediaType: data.media_type });
+    }
+  };
+
+  const currentButtons = (selectedNode?.data.buttons as FlowButton[]) || [];
+  const currentQuickReplies = (selectedNode?.data.quickReplies as QuickReply[]) || [];
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-4rem)]">
+      <div className="flex items-center justify-between px-4 py-3 bg-slate-900 border-b border-slate-800">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={onBack}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+          >
+            ← Back
+          </button>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="bg-transparent font-semibold text-white border-b border-transparent focus:border-indigo-500 outline-none"
+          />
+          <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 uppercase">
+            {status}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => addNode('message')}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300"
+          >
+            + Message
+          </button>
+          <button
+            onClick={() => addNode('delay')}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300"
+          >
+            + Delay
+          </button>
+          <button
+            onClick={() => addNode('condition')}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300"
+          >
+            + Condition
+          </button>
+          <button
+            onClick={() => addNode('action')}
+            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-purple-300"
+          >
+            + Action
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white"
+          >
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Draft'}
+          </button>
+          <button
+            onClick={handlePublish}
+            className="flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+          >
+            <Rocket className="w-3.5 h-3.5" /> Publish
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-1 overflow-hidden">
+        <div className="flex-1 bg-slate-950">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            nodeTypes={nodeTypes}
+            fitView
+            colorMode="dark"
+          >
+            <Background color="#1e293b" gap={20} />
+            <Controls />
+          </ReactFlow>
+        </div>
+
+        {selectedNode && (
+          <div className="w-80 bg-slate-900 border-l border-slate-800 p-4 overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
+                Edit {selectedNode.type}
+              </h3>
+              {selectedNode.type !== 'trigger' && (
+                <button
+                  onClick={deleteSelectedNode}
+                  className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+              )}
+            </div>
+
+            {selectedNode.type === 'trigger' && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Trigger Type</label>
+                  <select
+                    value={triggerType}
+                    onChange={(e) => {
+                      setTriggerType(e.target.value);
+                      updateSelectedNodeData({ triggerType: e.target.value });
+                    }}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  >
+                    <option value="comment">Post / Reel Comment</option>
+                    <option value="story_reply">Story Reply</option>
+                    <option value="story_mention">Story Mention</option>
+                    <option value="dm_keyword">DM Keyword</option>
+                    <option value="welcome">First Message (Welcome)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Trigger Keyword(s)</label>
+                  <input
+                    value={keyword}
+                    onChange={(e) => {
+                      setKeyword(e.target.value);
+                      updateSelectedNodeData({ keyword: e.target.value });
+                    }}
+                    placeholder="e.g. GUIDE, PDF, *"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                {triggerType === 'comment' && (
+                  <>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Post / Reel Media ID (optional)
+                      </label>
+                      <input
+                        value={mediaId}
+                        onChange={(e) => setMediaId(e.target.value)}
+                        placeholder="Leave blank for all posts"
+                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-slate-400 mb-1">
+                        Public Comment Replies (one per line, randomized)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={publicRepliesText}
+                        onChange={(e) => setPublicRepliesText(e.target.value)}
+                        placeholder={"Check your DMs!\nSent you the link!"}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {selectedNode.type === 'message' && (
+              <>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">DM Text</label>
+                  <textarea
+                    rows={4}
+                    value={String(selectedNode.data.text || '')}
+                    onChange={(e) => updateSelectedNodeData({ text: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Variables: {'{{first_name}}'}, {'{{username}}'}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs text-slate-400">Buttons (max 3)</label>
+                    {currentButtons.length < 3 && (
+                      <button
+                        onClick={() =>
+                          updateSelectedNodeData({
+                            buttons: [
+                              ...currentButtons,
+                              { id: `btn-${Date.now()}`, title: 'Open Link', url: 'https://' },
+                            ],
+                          })
+                        }
+                        className="text-[11px] text-indigo-400 hover:text-indigo-300"
+                      >
+                        + Add Button
+                      </button>
+                    )}
+                  </div>
+                  {currentButtons.map((btn, idx) => (
+                    <div key={btn.id} className="bg-slate-800/70 p-2 rounded-lg space-y-1.5">
+                      <div className="flex gap-1.5">
+                        <input
+                          value={btn.title}
+                          onChange={(e) => {
+                            const next = [...currentButtons];
+                            next[idx] = { ...btn, title: e.target.value };
+                            updateSelectedNodeData({ buttons: next });
+                          }}
+                          placeholder="Button Title"
+                          className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                        />
+                        <button
+                          onClick={() =>
+                            updateSelectedNodeData({
+                              buttons: currentButtons.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="text-rose-400 px-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <input
+                        value={btn.url || ''}
+                        onChange={(e) => {
+                          const next = [...currentButtons];
+                          next[idx] = { ...btn, url: e.target.value || undefined };
+                          updateSelectedNodeData({ buttons: next });
+                        }}
+                        placeholder="URL (leave empty for postback)"
+                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-300"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <label className="text-xs text-slate-400">Quick Replies</label>
+                    <button
+                      onClick={() =>
+                        updateSelectedNodeData({
+                          quickReplies: [
+                            ...currentQuickReplies,
+                            { id: `qr-${Date.now()}`, title: 'Yes!' },
+                          ],
+                        })
+                      }
+                      className="text-[11px] text-emerald-400 hover:text-emerald-300"
+                    >
+                      + Add Pill
+                    </button>
+                  </div>
+                  {currentQuickReplies.map((qr, idx) => (
+                    <div key={qr.id} className="flex gap-1.5">
+                      <input
+                        value={qr.title}
+                        onChange={(e) => {
+                          const next = [...currentQuickReplies];
+                          next[idx] = { ...qr, title: e.target.value };
+                          updateSelectedNodeData({ quickReplies: next });
+                        }}
+                        className="flex-1 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                      />
+                      <button
+                        onClick={() =>
+                          updateSelectedNodeData({
+                            quickReplies: currentQuickReplies.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="text-rose-400 px-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    Media Attachment (Cloudinary)
+                  </label>
+                  <label className="flex items-center justify-center gap-2 border border-dashed border-slate-700 rounded-lg p-3 cursor-pointer hover:border-indigo-500 text-xs text-slate-300">
+                    <Upload className="w-4 h-4" />
+                    Upload Image / Audio
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleCloudinaryUpload(file);
+                      }}
+                    />
+                  </label>
+                  {Boolean(selectedNode.data.mediaUrl) && (
+                    <p className="text-[11px] text-emerald-400 mt-1 truncate">
+                      Attached: {String(selectedNode.data.mediaUrl)}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {selectedNode.type === 'delay' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Delay (seconds)</label>
+                <input
+                  type="number"
+                  value={Number(selectedNode.data.seconds || 60)}
+                  onChange={(e) => updateSelectedNodeData({ seconds: Number(e.target.value) })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                />
+              </div>
+            )}
+
+            {selectedNode.type === 'condition' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Check Tag</label>
+                <input
+                  value={String(selectedNode.data.tag || '')}
+                  onChange={(e) => updateSelectedNodeData({ tag: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                />
+              </div>
+            )}
+
+            {selectedNode.type === 'action' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Tag Value</label>
+                <input
+                  value={String(selectedNode.data.value || '')}
+                  onChange={(e) => updateSelectedNodeData({ value: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

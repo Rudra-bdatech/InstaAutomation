@@ -1,0 +1,56 @@
+"""Core configuration settings."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "InstaFlow"
+    ENV: str = "production"
+    DEBUG: bool = False
+    BASE_URL: str = "http://localhost:8000"
+    PORT: int = 8000
+
+    # Security
+    SESSION_SECRET: str = "dev-insecure-secret-change-in-production"
+    ADMIN_USERNAME: str = "admin"
+    ADMIN_PASSWORD: str = "admin123"
+
+    # PostgreSQL (Async)
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/instaflow"
+
+    # Redis
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # Meta / Instagram Graph API
+    META_APP_ID: str = ""
+    META_APP_SECRET: str = ""
+    META_VERIFY_TOKEN: str = "instaflow-verify-token"
+    META_LOGIN_CONFIG_ID: str = ""
+    META_GRAPH_VERSION: str = "v21.0"
+
+    # Cloudinary
+    CLOUDINARY_CLOUD_NAME: str = ""
+    CLOUDINARY_API_KEY: str = ""
+    CLOUDINARY_API_SECRET: str = ""
+
+    # Optional Gemini Free Tier AI Setter
+    GEMINI_API_KEY: str = ""
+
+    # Meta rate limit protection: max new conversation DMs per hour
+    HOURLY_DM_LIMIT: int = 250
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return cached settings singleton."""
+    return Settings()

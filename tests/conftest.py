@@ -1,0 +1,51 @@
+"""Pytest fixtures using async SQLite in-memory DB and fakeredis."""
+
+from collections.abc import AsyncGenerator
+
+import fakeredis.aioredis
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.core.database import Base, get_db
+from app.core.redis import set_redis_client
+from app.main import create_app
+
+
+@pytest.fixture
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """Create an isolated in-memory async SQLite database per test."""
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
+        yield session
+
+    await engine.dispose()
+
+
+@pytest.fixture
+async def fake_redis() -> AsyncGenerator[fakeredis.aioredis.FakeRedis, None]:
+    """Provide an isolated fakeredis client."""
+    r = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    set_redis_client(r)
+    yield r
+    await r.aclose()
+
+
+@pytest.fixture
+async def api_client(
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> AsyncGenerator[AsyncClient, None]:
+    """FastAPI AsyncClient wired to test DB and fakeredis."""
+    app = create_app()
+
+    async def _override_db() -> AsyncGenerator[AsyncSession, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override_db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client

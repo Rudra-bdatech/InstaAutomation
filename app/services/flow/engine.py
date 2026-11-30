@@ -1,0 +1,330 @@
+"""Visual Node Graph Flow Execution Engine."""
+
+import random
+import secrets
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.redis import publish_inbox_event
+from app.models.flow import Flow, FlowRun, FlowSend, FlowStart
+from app.models.lead import Lead, LeadTag
+from app.models.link import TrackedLink
+from app.models.message import Message
+from app.services.meta.client import MetaButton, MetaQuickReply, send_dm, send_private_reply
+
+WINDOW_24H_MS = 24 * 60 * 60 * 1000
+MAX_HOPS_PER_EXECUTION = 25
+
+ScheduleDelayFn = Callable[[int, int], Awaitable[None]]
+
+
+def render_variables(text: str, lead: Lead) -> str:
+    """Substitute dynamic subscriber variables in message templates."""
+    first_name = lead.first_name or lead.username or "there"
+    username = f"@{lead.username}" if lead.username else first_name
+    return (
+        text.replace("{{first_name}}", first_name)
+        .replace("{{username}}", username)
+        .replace("{{name}}", first_name)
+    )
+
+
+async def get_or_create_tracked_url(
+    db: AsyncSession, subscriber_id: str, target_url: str
+) -> str:
+    """Create or reuse a tracked short link `/l/{code}` for a subscriber and URL."""
+    existing = await db.scalar(
+        select(TrackedLink).where(
+            TrackedLink.subscriber_id == subscriber_id,
+            TrackedLink.target_url == target_url,
+        )
+    )
+    settings = get_settings()
+    base = settings.BASE_URL.rstrip("/")
+    if existing is not None:
+        return f"{base}/l/{existing.code}"
+
+    code = secrets.token_urlsafe(6)
+    db.add(
+        TrackedLink(
+            code=code,
+            subscriber_id=subscriber_id,
+            target_url=target_url,
+            created_at_ms=int(time.time() * 1000),
+        )
+    )
+    await db.flush()
+    return f"{base}/l/{code}"
+
+
+def is_within_24h_window(lead: Lead, now_ms: int | None = None) -> bool:
+    """Check if Meta's 24-hour automation messaging window is currently open."""
+    if not lead.last_inbound_at:
+        return False
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    return (now - lead.last_inbound_at) < WINDOW_24H_MS
+
+
+def _find_next_node_id(
+    edges: list[dict[str, Any]],
+    source_id: str,
+    source_handle: str = "next",
+) -> str | None:
+    """Locate the target node ID connected to a source node's output port."""
+    for edge in edges:
+        if edge.get("source") == source_id:
+            handle = edge.get("sourceHandle") or "next"
+            if handle == source_handle:
+                target = edge.get("target")
+                return str(target) if target else None
+    return None
+
+
+async def start_flow_for_lead(
+    db: AsyncSession,
+    flow: Flow,
+    lead: Lead,
+    token: str,
+    ig_user_id: str,
+    *,
+    comment_id: str | None = None,
+    schedule_delay: ScheduleDelayFn | None = None,
+) -> bool:
+    """Enter a lead into a flow (enforcing one-run-per-person) and execute from trigger."""
+    existing = await db.scalar(
+        select(FlowStart).where(
+            FlowStart.flow_id == flow.id,
+            FlowStart.subscriber_id == lead.subscriber_id,
+        )
+    )
+    if existing is not None:
+        return False
+
+    now_ms = int(time.time() * 1000)
+    db.add(
+        FlowStart(
+            flow_id=flow.id,
+            subscriber_id=lead.subscriber_id,
+            status="sending",
+            created_at_ms=now_ms,
+        )
+    )
+    await db.flush()
+
+    graph = flow.published_graph or flow.draft_graph or {}
+    nodes: list[dict[str, Any]] = graph.get("nodes", [])
+    edges: list[dict[str, Any]] = graph.get("edges", [])
+
+    trigger_node = next((n for n in nodes if n.get("type") == "trigger"), None)
+    if not trigger_node:
+        return False
+
+    first_node_id = _find_next_node_id(edges, str(trigger_node["id"]), "next")
+    if not first_node_id:
+        return False
+
+    await execute_from_node(
+        db=db,
+        flow=flow,
+        lead=lead,
+        start_node_id=first_node_id,
+        token=token,
+        ig_user_id=ig_user_id,
+        comment_id=comment_id,
+        schedule_delay=schedule_delay,
+    )
+    return True
+
+
+async def execute_from_node(
+    db: AsyncSession,
+    flow: Flow,
+    lead: Lead,
+    start_node_id: str,
+    token: str,
+    ig_user_id: str,
+    *,
+    comment_id: str | None = None,
+    schedule_delay: ScheduleDelayFn | None = None,
+) -> None:
+    """Traverse and execute nodes sequentially until a delay, terminal node, or button wait."""
+    graph = flow.published_graph or flow.draft_graph or {}
+    nodes_map: dict[str, dict[str, Any]] = {str(n["id"]): n for n in graph.get("nodes", [])}
+    edges: list[dict[str, Any]] = graph.get("edges", [])
+
+    current_id: str | None = start_node_id
+    hops = 0
+    used_comment_id = comment_id
+
+    while current_id and hops < MAX_HOPS_PER_EXECUTION:
+        hops += 1
+        node = nodes_map.get(current_id)
+        if not node:
+            break
+
+        node_type = node.get("type", "")
+        data: dict[str, Any] = node.get("data") or {}
+        now_ms = int(time.time() * 1000)
+
+        if node_type == "message":
+            # Enforce 24h window unless replying to a comment (7-day comment private reply rule)
+            if used_comment_id is None and not is_within_24h_window(lead, now_ms):
+                break
+
+            raw_text = str(data.get("text") or "")
+            text = render_variables(raw_text, lead)
+
+            raw_buttons: list[dict[str, Any]] = data.get("buttons") or []
+            meta_buttons: list[MetaButton] = []
+            for b in raw_buttons[:3]:
+                title = str(b.get("title") or "Open")
+                if b.get("url"):
+                    tracked = await get_or_create_tracked_url(
+                        db, lead.subscriber_id, str(b["url"])
+                    )
+                    meta_buttons.append(MetaButton(title=title, url=tracked))
+                elif b.get("id"):
+                    meta_buttons.append(
+                        MetaButton(
+                            title=title,
+                            payload=f"FLOW:{flow.id}:{current_id}:{b['id']}",
+                        )
+                    )
+
+            raw_qrs: list[dict[str, Any]] = data.get("quickReplies") or []
+            meta_qrs = [
+                MetaQuickReply(
+                    title=str(qr.get("title") or "Next"),
+                    payload=f"FLOW:{flow.id}:{current_id}:{qr.get('id', 'qr')}",
+                )
+                for qr in raw_qrs[:13]
+            ]
+
+            attachment_url = str(data["mediaUrl"]) if data.get("mediaUrl") else None
+            attachment_type = str(data.get("mediaType") or "image")
+
+            mid: str | None = None
+            if used_comment_id is not None:
+                mid = await send_private_reply(
+                    token,
+                    ig_user_id,
+                    used_comment_id,
+                    text,
+                    buttons=meta_buttons or None,
+                )
+                used_comment_id = None  # Private reply can only be used once per comment
+            else:
+                mid = await send_dm(
+                    token,
+                    ig_user_id,
+                    lead.subscriber_id,
+                    text,
+                    buttons=meta_buttons or None,
+                    quick_replies=meta_qrs or None,
+                    attachment_url=attachment_url,
+                    attachment_type=attachment_type,
+                )
+
+            db.add(
+                FlowSend(
+                    flow_id=flow.id,
+                    node_id=current_id,
+                    subscriber_id=lead.subscriber_id,
+                    status="sent",
+                    mid=mid,
+                    created_at_ms=now_ms,
+                )
+            )
+            db.add(
+                Message(
+                    subscriber_id=lead.subscriber_id,
+                    role="bot",
+                    text=text,
+                    mid=mid,
+                    attachments=(
+                        [{"type": attachment_type, "url": attachment_url}]
+                        if attachment_url
+                        else []
+                    ),
+                    created_at_ms=now_ms,
+                )
+            )
+            await db.commit()
+            await publish_inbox_event(
+                lead.subscriber_id,
+                "message.created",
+                {"role": "bot", "text": text, "mid": mid, "created_at_ms": now_ms},
+            )
+
+            # If message has interactive postback buttons or quick replies, wait for tap
+            if meta_qrs or any(b.payload for b in meta_buttons):
+                break
+
+            current_id = _find_next_node_id(edges, current_id, "next")
+
+        elif node_type == "delay":
+            delay_seconds = max(1, int(data.get("seconds") or 60))
+            next_id = _find_next_node_id(edges, current_id, "next")
+            if next_id:
+                run = FlowRun(
+                    flow_id=flow.id,
+                    subscriber_id=lead.subscriber_id,
+                    next_node_id=next_id,
+                    after_msg_id=0,
+                    run_at_ms=now_ms + (delay_seconds * 1000),
+                    status="scheduled",
+                    created_at_ms=now_ms,
+                )
+                db.add(run)
+                await db.commit()
+                if schedule_delay is not None:
+                    await schedule_delay(run.id, delay_seconds)
+            break
+
+        elif node_type == "action":
+            action_kind = data.get("action")
+            value = str(data.get("value") or "").strip()
+            if action_kind == "add_tag" and value:
+                existing_tag = await db.scalar(
+                    select(LeadTag).where(
+                        LeadTag.subscriber_id == lead.subscriber_id,
+                        LeadTag.tag == value,
+                    )
+                )
+                if existing_tag is None:
+                    db.add(LeadTag(subscriber_id=lead.subscriber_id, tag=value))
+            elif action_kind == "set_stage" and value:
+                lead.stage = value
+            await db.commit()
+            current_id = _find_next_node_id(edges, current_id, "next")
+
+        elif node_type == "condition":
+            tag_check = str(data.get("tag") or "").strip()
+            has_tag = False
+            if tag_check:
+                found = await db.scalar(
+                    select(LeadTag).where(
+                        LeadTag.subscriber_id == lead.subscriber_id,
+                        LeadTag.tag == tag_check,
+                    )
+                )
+                has_tag = found is not None
+            port = "yes" if has_tag else "no"
+            current_id = _find_next_node_id(edges, current_id, port)
+
+        elif node_type == "randomizer":
+            variants: list[dict[str, Any]] = data.get("variants") or [
+                {"id": "a", "weight": 50},
+                {"id": "b", "weight": 50},
+            ]
+            weights = [max(1, int(v.get("weight", 50))) for v in variants]
+            chosen = random.choices(variants, weights=weights, k=1)[0]
+            current_id = _find_next_node_id(edges, current_id, str(chosen["id"]))
+
+        else:
+            break
