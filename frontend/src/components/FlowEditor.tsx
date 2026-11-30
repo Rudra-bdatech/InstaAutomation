@@ -32,19 +32,19 @@ interface QuickReply {
 
 function TriggerNode({ data }: { data: Record<string, unknown> }) {
   return (
-    <div className="bg-indigo-950 border-2 border-indigo-500 rounded-xl p-3 min-w-[210px] shadow-lg">
-      <div className="flex items-center gap-2 text-indigo-300 text-xs font-semibold uppercase">
+    <div className="bg-[#141416] border-2 border-zinc-500 rounded-xl p-3 min-w-[210px] shadow-lg">
+      <div className="flex items-center gap-2 text-zinc-300 text-xs font-semibold uppercase">
         <Zap className="w-3.5 h-3.5" /> Trigger
       </div>
       <div className="text-sm font-medium text-white mt-1">
         {String(data.triggerType || 'comment')}
       </div>
       {Boolean(data.keyword) && (
-        <div className="mt-1 inline-block bg-indigo-800/70 text-indigo-200 text-xs px-2 py-0.5 rounded">
+        <div className="mt-1 inline-block bg-[#262629] text-zinc-200 text-xs px-2 py-0.5 rounded">
           Keyword: {String(data.keyword)}
         </div>
       )}
-      <Handle type="source" position={Position.Right} id="next" className="!bg-indigo-400" />
+      <Handle type="source" position={Position.Right} id="next" className="!bg-white" />
     </div>
   );
 }
@@ -53,12 +53,12 @@ function MessageNode({ data }: { data: Record<string, unknown> }) {
   const buttons = (data.buttons as FlowButton[]) || [];
   const quickReplies = (data.quickReplies as QuickReply[]) || [];
   return (
-    <div className="bg-slate-900 border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
+    <div className="bg-[#141416] border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-emerald-400" />
       <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase">
         <MessageSquare className="w-3.5 h-3.5" /> Send DM
       </div>
-      <div className="text-xs text-slate-200 mt-1.5 line-clamp-3">
+      <div className="text-xs text-zinc-200 mt-1.5 line-clamp-3">
         {String(data.text || 'Write your DM message...')}
       </div>
       {buttons.length > 0 && (
@@ -66,7 +66,7 @@ function MessageNode({ data }: { data: Record<string, unknown> }) {
           {buttons.map((b, i) => (
             <div
               key={i}
-              className="text-center text-xs bg-slate-800 border border-slate-700 text-sky-400 py-1 rounded"
+              className="text-center text-xs bg-[#1c1c1f] border border-[#262629] text-zinc-200 py-1 rounded"
             >
               {b.title}
             </div>
@@ -76,7 +76,7 @@ function MessageNode({ data }: { data: Record<string, unknown> }) {
       {quickReplies.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {quickReplies.map((qr, i) => (
-            <span key={i} className="text-[10px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded-full">
+            <span key={i} className="text-[10px] bg-[#262629] text-emerald-300 px-2 py-0.5 rounded-full">
               {qr.title}
             </span>
           ))}
@@ -89,12 +89,12 @@ function MessageNode({ data }: { data: Record<string, unknown> }) {
 
 function DelayNode({ data }: { data: Record<string, unknown> }) {
   return (
-    <div className="bg-slate-900 border-2 border-amber-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
+    <div className="bg-[#141416] border-2 border-amber-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-amber-400" />
       <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase">
         <Clock className="w-3.5 h-3.5" /> Smart Delay
       </div>
-      <div className="text-sm text-slate-200 mt-1">Wait {Number(data.seconds || 60)}s</div>
+      <div className="text-sm text-zinc-200 mt-1">Wait {Number(data.seconds || 60)}s</div>
       <Handle type="source" position={Position.Right} id="next" className="!bg-amber-400" />
     </div>
   );
@@ -102,12 +102,12 @@ function DelayNode({ data }: { data: Record<string, unknown> }) {
 
 function ActionNode({ data }: { data: Record<string, unknown> }) {
   return (
-    <div className="bg-slate-900 border-2 border-purple-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
+    <div className="bg-[#141416] border-2 border-purple-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-purple-400" />
       <div className="flex items-center gap-2 text-purple-400 text-xs font-semibold uppercase">
         <Tag className="w-3.5 h-3.5" /> Action
       </div>
-      <div className="text-xs text-slate-200 mt-1">
+      <div className="text-xs text-zinc-200 mt-1">
         {String(data.action || 'add_tag')}: {String(data.value || 'vip')}
       </div>
       <Handle type="source" position={Position.Right} id="next" className="!bg-purple-400" />
@@ -117,12 +117,12 @@ function ActionNode({ data }: { data: Record<string, unknown> }) {
 
 function ConditionNode({ data }: { data: Record<string, unknown> }) {
   return (
-    <div className="bg-slate-900 border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] shadow-lg">
+    <div className="bg-[#141416] border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-cyan-400" />
       <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold uppercase">
         <GitBranch className="w-3.5 h-3.5" /> Condition
       </div>
-      <div className="text-xs text-slate-200 mt-1">Has tag: {String(data.tag || 'vip')}</div>
+      <div className="text-xs text-zinc-200 mt-1">Has tag: {String(data.tag || 'vip')}</div>
       <Handle
         type="source"
         position={Position.Right}
@@ -262,59 +262,59 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const currentQuickReplies = (selectedNode?.data.quickReplies as QuickReply[]) || [];
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)]">
-      <div className="flex items-center justify-between px-4 py-3 bg-slate-900 border-b border-slate-800">
+    <div className="flex flex-col h-screen bg-[#0a0a0a]">
+      <div className="flex items-center justify-between px-4 py-3 bg-[#141416] border-b border-[#262629]">
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300"
           >
             ← Back
           </button>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="bg-transparent font-semibold text-white border-b border-transparent focus:border-indigo-500 outline-none"
+            className="bg-transparent font-semibold text-white border-b border-transparent focus:border-zinc-500 outline-none"
           />
-          <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 uppercase">
+          <span className="text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
             {status}
           </span>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => addNode('message')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400"
           >
             + Message
           </button>
           <button
             onClick={() => addNode('delay')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400"
           >
             + Delay
           </button>
           <button
             onClick={() => addNode('condition')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400"
           >
             + Condition
           </button>
           <button
             onClick={() => addNode('action')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-purple-300"
+            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400"
           >
             + Action
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white"
+            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white"
           >
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Draft'}
           </button>
           <button
             onClick={handlePublish}
-            className="flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+            className="flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold"
           >
             <Rocket className="w-3.5 h-3.5" /> Publish
           </button>
@@ -322,7 +322,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        <div className="flex-1 bg-slate-950">
+        <div className="flex-1 bg-[#0a0a0a]">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -334,13 +334,13 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             fitView
             colorMode="dark"
           >
-            <Background color="#1e293b" gap={20} />
+            <Background color="#262629" gap={20} />
             <Controls />
           </ReactFlow>
         </div>
 
         {selectedNode && (
-          <div className="w-80 bg-slate-900 border-l border-slate-800 p-4 overflow-y-auto space-y-4">
+          <div className="w-80 bg-[#141416] border-l border-[#262629] p-4 overflow-y-auto space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
                 Edit {selectedNode.type}
@@ -358,14 +358,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             {selectedNode.type === 'trigger' && (
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Trigger Type</label>
+                  <label className="block text-xs text-zinc-400 mb-1">Trigger Type</label>
                   <select
                     value={triggerType}
                     onChange={(e) => {
                       setTriggerType(e.target.value);
                       updateSelectedNodeData({ triggerType: e.target.value });
                     }}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                   >
                     <option value="comment">Post / Reel Comment</option>
                     <option value="story_reply">Story Reply</option>
@@ -375,7 +375,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Trigger Keyword(s)</label>
+                  <label className="block text-xs text-zinc-400 mb-1">Trigger Keyword(s)</label>
                   <input
                     value={keyword}
                     onChange={(e) => {
@@ -383,24 +383,24 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                       updateSelectedNodeData({ keyword: e.target.value });
                     }}
                     placeholder="e.g. GUIDE, PDF, *"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                   />
                 </div>
                 {triggerType === 'comment' && (
                   <>
                     <div>
-                      <label className="block text-xs text-slate-400 mb-1">
+                      <label className="block text-xs text-zinc-400 mb-1">
                         Post / Reel Media ID (optional)
                       </label>
                       <input
                         value={mediaId}
                         onChange={(e) => setMediaId(e.target.value)}
                         placeholder="Leave blank for all posts"
-                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs text-slate-400 mb-1">
+                      <label className="block text-xs text-zinc-400 mb-1">
                         Public Comment Replies (one per line, randomized)
                       </label>
                       <textarea
@@ -408,7 +408,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                         value={publicRepliesText}
                         onChange={(e) => setPublicRepliesText(e.target.value)}
                         placeholder={"Check your DMs!\nSent you the link!"}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                       />
                     </div>
                   </>
@@ -419,21 +419,21 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             {selectedNode.type === 'message' && (
               <>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">DM Text</label>
+                  <label className="block text-xs text-zinc-400 mb-1">DM Text</label>
                   <textarea
                     rows={4}
                     value={String(selectedNode.data.text || '')}
                     onChange={(e) => updateSelectedNodeData({ text: e.target.value })}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
+                  <p className="text-[11px] text-zinc-500 mt-1">
                     Variables: {'{{first_name}}'}, {'{{username}}'}
                   </p>
                 </div>
 
                 <div className="space-y-2">
                   <div className="flex justify-between items-center">
-                    <label className="text-xs text-slate-400">Buttons (max 3)</label>
+                    <label className="text-xs text-zinc-400">Buttons (max 3)</label>
                     {currentButtons.length < 3 && (
                       <button
                         onClick={() =>
@@ -444,14 +444,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                             ],
                           })
                         }
-                        className="text-[11px] text-indigo-400 hover:text-indigo-300"
+                        className="text-[11px] text-zinc-200 hover:text-white"
                       >
                         + Add Button
                       </button>
                     )}
                   </div>
                   {currentButtons.map((btn, idx) => (
-                    <div key={btn.id} className="bg-slate-800/70 p-2 rounded-lg space-y-1.5">
+                    <div key={btn.id} className="bg-[#1c1c1f] border border-[#262629] p-2 rounded-lg space-y-1.5">
                       <div className="flex gap-1.5">
                         <input
                           value={btn.title}
@@ -461,7 +461,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                             updateSelectedNodeData({ buttons: next });
                           }}
                           placeholder="Button Title"
-                          className="flex-1 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                          className="flex-1 bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-xs text-white"
                         />
                         <button
                           onClick={() =>
@@ -482,7 +482,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           updateSelectedNodeData({ buttons: next });
                         }}
                         placeholder="URL (leave empty for postback)"
-                        className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-300"
+                        className="w-full bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-xs text-zinc-300"
                       />
                     </div>
                   ))}
@@ -490,7 +490,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
                 <div className="space-y-2">
                   <div className="flex justify-between items-center">
-                    <label className="text-xs text-slate-400">Quick Replies</label>
+                    <label className="text-xs text-zinc-400">Quick Replies</label>
                     <button
                       onClick={() =>
                         updateSelectedNodeData({
@@ -514,7 +514,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           next[idx] = { ...qr, title: e.target.value };
                           updateSelectedNodeData({ quickReplies: next });
                         }}
-                        className="flex-1 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                        className="flex-1 bg-[#1c1c1f] border border-[#262629] rounded px-2 py-1 text-xs text-white"
                       />
                       <button
                         onClick={() =>
@@ -531,10 +531,10 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">
+                  <label className="block text-xs text-zinc-400 mb-1">
                     Media Attachment (Cloudinary)
                   </label>
-                  <label className="flex items-center justify-center gap-2 border border-dashed border-slate-700 rounded-lg p-3 cursor-pointer hover:border-indigo-500 text-xs text-slate-300">
+                  <label className="flex items-center justify-center gap-2 border border-dashed border-[#262629] rounded-lg p-3 cursor-pointer hover:border-zinc-500 text-xs text-zinc-300">
                     <Upload className="w-4 h-4" />
                     Upload Image / Audio
                     <input
@@ -557,34 +557,34 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
             {selectedNode.type === 'delay' && (
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Delay (seconds)</label>
+                <label className="block text-xs text-zinc-400 mb-1">Delay (seconds)</label>
                 <input
                   type="number"
                   value={Number(selectedNode.data.seconds || 60)}
                   onChange={(e) => updateSelectedNodeData({ seconds: Number(e.target.value) })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
             )}
 
             {selectedNode.type === 'condition' && (
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Check Tag</label>
+                <label className="block text-xs text-zinc-400 mb-1">Check Tag</label>
                 <input
                   value={String(selectedNode.data.tag || '')}
                   onChange={(e) => updateSelectedNodeData({ tag: e.target.value })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
             )}
 
             {selectedNode.type === 'action' && (
               <div>
-                <label className="block text-xs text-slate-400 mb-1">Tag Value</label>
+                <label className="block text-xs text-zinc-400 mb-1">Tag Value</label>
                 <input
                   value={String(selectedNode.data.value || '')}
                   onChange={(e) => updateSelectedNodeData({ value: e.target.value })}
-                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
                 />
               </div>
             )}

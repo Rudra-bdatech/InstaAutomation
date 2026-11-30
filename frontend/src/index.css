@@ -4,3 +4,13 @@
 .react-flow__node {
   border-radius: 12px;
 }
+
+.react-flow__controls button {
+  background-color: #141416;
+  border-color: #262629;
+  color: #e4e4e7;
+}
+
+.react-flow__controls button:hover {
+  background-color: #1c1c1f;
+}

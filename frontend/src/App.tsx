@@ -179,35 +179,43 @@ export default function App() {
   };
 
   if (authed === null) {
-    return <div className="min-h-screen flex items-center justify-center text-slate-400">Loading...</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
+        Loading...
+      </div>
+    );
   }
 
   if (!authed) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 p-4">
+      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] p-4">
         <form
           onSubmit={handleLogin}
-          className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-2xl"
+          className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-6 space-y-4 shadow-2xl"
         >
           <div>
             <h1 className="text-xl font-bold text-white">InstaFlow Console</h1>
-            <p className="text-xs text-slate-400 mt-1">Self-Hosted Instagram Automation (₹0/mo)</p>
+            <p className="text-xs text-zinc-400 mt-1">Self-Hosted Instagram Automation (₹0/mo)</p>
           </div>
-          {loginError && <div className="text-xs text-rose-400 bg-rose-950/50 p-2 rounded">{loginError}</div>}
+          {loginError && (
+            <div className="text-xs text-rose-400 bg-rose-950/40 border border-rose-900/50 p-2 rounded">
+              {loginError}
+            </div>
+          )}
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Username"
-            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
           />
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
-            className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
           />
-          <button className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2 rounded-lg text-sm">
+          <button className="w-full bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold py-2 rounded-lg text-sm transition-colors">
             Sign In
           </button>
         </form>
@@ -217,7 +225,7 @@ export default function App() {
 
   if (editingFlowId !== null) {
     return (
-      <div className="min-h-screen bg-slate-950">
+      <div className="min-h-screen bg-[#0a0a0a]">
         <FlowEditor
           flowId={editingFlowId}
           onBack={() => {
@@ -230,8 +238,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
-      <aside className="w-60 bg-slate-900 border-r border-slate-800 flex flex-col p-4">
+    <div className="min-h-screen flex bg-[#0a0a0a] text-[#f5f5f5]">
+      <aside className="w-60 bg-[#141416] border-r border-[#262629] flex flex-col p-4">
         <div className="text-lg font-bold text-white px-2 mb-6 flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> InstaFlow
         </div>
@@ -248,10 +256,10 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id as Tab)}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm ${
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${
                   tab === item.id
-                    ? 'bg-indigo-600 text-white font-medium'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-[#262629] text-white font-medium'
+                    : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -265,16 +273,16 @@ export default function App() {
             await fetch('/api/auth/logout', { method: 'POST' });
             setAuthed(false);
           }}
-          className="flex items-center gap-2 text-xs text-slate-400 hover:text-white px-3 py-2"
+          className="flex items-center gap-2 text-xs text-zinc-400 hover:text-white px-3 py-2"
         >
           <LogOut className="w-4 h-4" /> Sign Out
         </button>
       </aside>
 
-      <main className="flex-1 p-6 overflow-y-auto">
+      <main className="flex-1 p-6 overflow-y-auto bg-[#0a0a0a]">
         {tab === 'dashboard' && summary && (
           <div className="space-y-6">
-            <h2 className="text-2xl font-bold">Overview</h2>
+            <h2 className="text-2xl font-bold text-white">Overview</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               {[
                 { label: 'Total Contacts', value: summary.leads },
@@ -282,8 +290,8 @@ export default function App() {
                 { label: 'Flow Sends', value: summary.flow_sends },
                 { label: 'Link CTR', value: `${summary.ctr_percent}%` },
               ].map((stat) => (
-                <div key={stat.label} className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-                  <div className="text-xs text-slate-400">{stat.label}</div>
+                <div key={stat.label} className="bg-[#141416] border border-[#262629] rounded-xl p-4">
+                  <div className="text-xs text-zinc-400">{stat.label}</div>
                   <div className="text-2xl font-bold text-white mt-1">{stat.value}</div>
                 </div>
               ))}
@@ -294,10 +302,10 @@ export default function App() {
         {tab === 'flows' && (
           <div className="space-y-4">
             <div className="flex justify-between items-center">
-              <h2 className="text-2xl font-bold">Automations</h2>
+              <h2 className="text-2xl font-bold text-white">Automations</h2>
               <button
                 onClick={handleCreateFlow}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm px-4 py-2 rounded-lg"
+                className="flex items-center gap-2 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg transition-colors"
               >
                 <Plus className="w-4 h-4" /> New Automation
               </button>
@@ -307,17 +315,17 @@ export default function App() {
                 <div
                   key={f.id}
                   onClick={() => setEditingFlowId(f.id)}
-                  className="bg-slate-900 border border-slate-800 hover:border-indigo-500/60 rounded-xl p-4 flex justify-between items-center cursor-pointer"
+                  className="bg-[#141416] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex justify-between items-center cursor-pointer transition-colors"
                 >
                   <div>
                     <div className="font-semibold text-white">{f.name}</div>
-                    <div className="text-xs text-slate-400 mt-0.5">
+                    <div className="text-xs text-zinc-400 mt-0.5">
                       Trigger: {f.trigger_type} {f.keyword ? `• Keyword: ${f.keyword}` : ''}
                     </div>
                   </div>
                   <div className="flex items-center gap-4 text-xs">
-                    <span className="text-slate-400">{f.runs} runs</span>
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 uppercase">
+                    <span className="text-zinc-400">{f.runs} runs</span>
+                    <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase">
                       {f.status}
                     </span>
                     <button
@@ -327,7 +335,7 @@ export default function App() {
                         setFlows((prev) => prev.filter((item) => item.id !== f.id));
                       }}
                       title="Delete automation"
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/50"
+                      className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -339,28 +347,28 @@ export default function App() {
         )}
 
         {tab === 'inbox' && (
-          <div className="flex h-[calc(100vh-3rem)] bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-            <div className="w-72 border-r border-slate-800 overflow-y-auto">
+          <div className="flex h-[calc(100vh-3rem)] bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
+            <div className="w-72 border-r border-[#262629] overflow-y-auto">
               {threads.map((t) => (
                 <div
                   key={t.subscriber_id}
                   onClick={() => openThread(t.subscriber_id)}
-                  className={`p-3 border-b border-slate-800 cursor-pointer ${
-                    activeSubId === t.subscriber_id ? 'bg-slate-800' : 'hover:bg-slate-800/50'
+                  className={`p-3 border-b border-[#262629] cursor-pointer ${
+                    activeSubId === t.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/60'
                   }`}
                 >
                   <div className="font-medium text-sm text-white">
                     {t.username ? `@${t.username}` : t.first_name || t.subscriber_id}
                   </div>
-                  <div className="text-xs text-slate-400 truncate mt-0.5">{t.last_message}</div>
+                  <div className="text-xs text-zinc-400 truncate mt-0.5">{t.last_message}</div>
                 </div>
               ))}
             </div>
-            <div className="flex-1 flex flex-col">
+            <div className="flex-1 flex flex-col bg-[#0a0a0a]">
               {activeSubId ? (
                 <>
-                  <div className="p-3 border-b border-slate-800 flex justify-between items-center">
-                    <span className="text-sm font-semibold">{activeSubId}</span>
+                  <div className="p-3 bg-[#141416] border-b border-[#262629] flex justify-between items-center">
+                    <span className="text-sm font-semibold text-white">{activeSubId}</span>
                     <button
                       onClick={async () => {
                         const res = await fetch(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
@@ -371,7 +379,7 @@ export default function App() {
                           setActiveLeadStatus(d.status);
                         }
                       }}
-                      className="flex items-center gap-1.5 text-xs px-3 py-1 rounded bg-slate-800 text-slate-300"
+                      className="flex items-center gap-1.5 text-xs px-3 py-1 rounded bg-[#1c1c1f] border border-[#262629] text-zinc-300"
                     >
                       {activeLeadStatus === 'paused' ? (
                         <>
@@ -390,28 +398,28 @@ export default function App() {
                         key={m.id}
                         className={`max-w-md px-3 py-2 rounded-xl text-sm ${
                           m.role === 'lead'
-                            ? 'bg-slate-800 text-slate-100 mr-auto'
-                            : 'bg-indigo-600 text-white ml-auto'
+                            ? 'bg-[#141416] border border-[#262629] text-zinc-100 mr-auto'
+                            : 'bg-white text-[#0a0a0a] font-medium ml-auto'
                         }`}
                       >
                         {m.text}
                       </div>
                     ))}
                   </div>
-                  <form onSubmit={sendReply} className="p-3 border-t border-slate-800 flex gap-2">
+                  <form onSubmit={sendReply} className="p-3 bg-[#141416] border-t border-[#262629] flex gap-2">
                     <input
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="Reply within 24h Meta window..."
-                      className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+                      className="flex-1 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
                     />
-                    <button className="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded-lg text-white">
+                    <button className="bg-white hover:bg-zinc-200 px-4 py-2 rounded-lg text-[#0a0a0a]">
                       <Send className="w-4 h-4" />
                     </button>
                   </form>
                 </>
               ) : (
-                <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">
+                <div className="flex-1 flex items-center justify-center text-zinc-500 text-sm">
                   Select a conversation
                 </div>
               )}
@@ -422,17 +430,17 @@ export default function App() {
         {tab === 'contacts' && (
           <div className="space-y-4">
             <div className="flex justify-between items-center">
-              <h2 className="text-2xl font-bold">Contacts CRM</h2>
+              <h2 className="text-2xl font-bold text-white">Contacts CRM</h2>
               <input
                 value={contactSearch}
                 onChange={(e) => setContactSearch(e.target.value)}
                 placeholder="Search @username or name..."
-                className="w-64 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white"
+                className="w-64 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
               />
             </div>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+            <div className="bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-800/60 text-xs uppercase text-slate-400">
+                <thead className="bg-[#1c1c1f] text-xs uppercase text-zinc-400 border-b border-[#262629]">
                   <tr>
                     <th className="px-4 py-3">User</th>
                     <th className="px-4 py-3">Subscriber ID</th>
@@ -440,7 +448,7 @@ export default function App() {
                     <th className="px-4 py-3">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800">
+                <tbody className="divide-y divide-[#262629]">
                   {contacts.map((c) => (
                     <tr
                       key={c.subscriber_id}
@@ -448,25 +456,25 @@ export default function App() {
                         setTab('inbox');
                         void openThread(c.subscriber_id);
                       }}
-                      className="hover:bg-slate-800/40 cursor-pointer"
+                      className="hover:bg-[#1c1c1f] cursor-pointer"
                     >
                       <td className="px-4 py-3 font-medium text-white">
                         {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
                       </td>
-                      <td className="px-4 py-3 text-slate-400 font-mono text-xs">
+                      <td className="px-4 py-3 text-zinc-400 font-mono text-xs">
                         {c.subscriber_id}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-xs">
+                        <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-xs">
                           {c.stage}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-300">{c.status}</td>
+                      <td className="px-4 py-3 text-xs text-zinc-300">{c.status}</td>
                     </tr>
                   ))}
                   {contacts.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={4} className="px-4 py-8 text-center text-zinc-500">
                         No contacts yet. Once someone comments or DMs, they appear here.
                       </td>
                     </tr>
@@ -479,10 +487,10 @@ export default function App() {
 
         {tab === 'settings' && (
           <div className="max-w-lg space-y-4">
-            <h2 className="text-2xl font-bold">Instagram Connection</h2>
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h2 className="text-2xl font-bold text-white">Instagram Connection</h2>
+            <div className="bg-[#141416] border border-[#262629] rounded-xl p-4 space-y-3">
               <div className="flex justify-between items-center">
-                <span className="text-xs">
+                <span className="text-xs text-zinc-400">
                   Status:{' '}
                   <span className={igConnected ? 'text-emerald-400' : 'text-amber-400'}>
                     {igConnected ? 'Connected' : 'Not Connected'}
@@ -490,7 +498,7 @@ export default function App() {
                 </span>
                 <a
                   href="/auth/meta/start"
-                  className="text-xs px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium"
+                  className="text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white font-medium border border-zinc-700"
                 >
                   Log in with Meta
                 </a>
@@ -499,20 +507,20 @@ export default function App() {
                 value={igHandle}
                 onChange={(e) => setIgHandle(e.target.value)}
                 placeholder="Instagram @username"
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
               />
               <input
                 value={igUserId}
                 onChange={(e) => setIgUserId(e.target.value)}
                 placeholder="Instagram Business Account ID"
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
               />
               <input
                 type="password"
                 value={igToken}
                 onChange={(e) => setIgToken(e.target.value)}
                 placeholder="Long-Lived Access Token"
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"
+                className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
               />
               <button
                 onClick={async () => {
@@ -527,7 +535,7 @@ export default function App() {
                   });
                   setIgConnected(true);
                 }}
-                className="bg-indigo-600 hover:bg-indigo-500 text-white text-sm px-4 py-2 rounded-lg"
+                className="bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
               >
                 Save Credentials
               </button>
