@@ -160,22 +160,91 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [publishedSnapshot, setPublishedSnapshot] = useState<string | null>(null);
+
+  const buildSnapshot = useCallback(
+    (
+      snapName: string,
+      snapTrigger: string,
+      snapKw: string,
+      snapMedia: string,
+      snapReplies: string,
+      snapNodes: Node[],
+      snapEdges: Edge[]
+    ) =>
+      JSON.stringify({
+        name: snapName,
+        triggerType: snapTrigger,
+        keyword: snapKw,
+        mediaId: snapMedia,
+        publicRepliesText: snapReplies,
+        nodes: snapNodes.map((n) => ({
+          id: n.id,
+          type: n.type,
+          position: n.position,
+          data: n.data,
+        })),
+        edges: snapEdges.map((e) => ({
+          id: e.id,
+          source: e.source,
+          sourceHandle: e.sourceHandle ?? null,
+          target: e.target,
+        })),
+      }),
+    []
+  );
 
   useEffect(() => {
     fetch(`/api/flows/${flowId}`)
       .then((r) => r.json())
       .then((d) => {
-        setName(d.name);
-        setTriggerType(d.trigger_type || 'comment');
-        setKeyword(d.keyword || '');
-        setMediaId(d.media_id || '');
-        setPublicRepliesText(((d.public_replies as string[]) || []).join('\n'));
-        setStatus(d.status);
+        const loadedName = d.name || '';
+        const loadedTrigger = d.trigger_type || 'comment';
+        const loadedKw = d.keyword || '';
+        const loadedMedia = d.media_id || '';
+        const loadedReplies = ((d.public_replies as string[]) || []).join('\n');
         const g = d.draft_graph || {};
-        setNodes(g.nodes || []);
-        setEdges(g.edges || []);
+        const loadedNodes: Node[] = g.nodes || [];
+        const loadedEdges: Edge[] = g.edges || [];
+
+        setName(loadedName);
+        setTriggerType(loadedTrigger);
+        setKeyword(loadedKw);
+        setMediaId(loadedMedia);
+        setPublicRepliesText(loadedReplies);
+        setStatus(d.status);
+        setNodes(loadedNodes);
+        setEdges(loadedEdges);
+
+        if (d.status === 'published') {
+          const pg = d.published_graph || {};
+          setPublishedSnapshot(
+            buildSnapshot(
+              loadedName,
+              loadedTrigger,
+              loadedKw,
+              loadedMedia,
+              loadedReplies,
+              pg.nodes || [],
+              pg.edges || []
+            )
+          );
+        } else {
+          setPublishedSnapshot(null);
+        }
       });
-  }, [flowId, setNodes, setEdges]);
+  }, [flowId, setNodes, setEdges, buildSnapshot]);
+
+  const currentSnapshot = buildSnapshot(
+    name,
+    triggerType,
+    keyword,
+    mediaId,
+    publicRepliesText,
+    nodes,
+    edges
+  );
+  const hasUnpublishedChanges = status !== 'published' || currentSnapshot !== publishedSnapshot;
 
   const onConnect = useCallback(
     (params: Connection) => setEdges((eds) => addEdge(params, eds)),
@@ -243,9 +312,11 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   };
 
   const handlePublish = async () => {
+    if (!hasUnpublishedChanges) return;
     await handleSave();
     await fetch(`/api/flows/${flowId}/publish`, { method: 'POST' });
     setStatus('published');
+    setPublishedSnapshot(currentSnapshot);
   };
 
   const handleCloudinaryUpload = async (file: File) => {
@@ -314,9 +385,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           </button>
           <button
             onClick={handlePublish}
-            className="flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold"
+            disabled={!hasUnpublishedChanges}
+            className={`flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg transition-colors ${
+              hasUnpublishedChanges
+                ? 'bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold cursor-pointer'
+                : 'bg-[#1c1c1f] text-zinc-500 border border-[#262629] cursor-not-allowed'
+            }`}
           >
-            <Rocket className="w-3.5 h-3.5" /> Publish
+            <Rocket className="w-3.5 h-3.5" /> {hasUnpublishedChanges ? 'Publish' : 'Published'}
           </button>
         </div>
       </div>
