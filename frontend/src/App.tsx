@@ -7,19 +7,14 @@ import {
   Settings as SettingsIcon,
   LogOut,
   Plus,
-  Send,
-  PauseCircle,
-  PlayCircle,
   Trash2,
-  Inbox,
-  Search,
   PanelLeftOpen,
   PanelLeftClose,
 } from 'lucide-react';
 import { FlowEditor } from './components/FlowEditor';
+import { LiveInbox } from './components/LiveInbox';
 
 type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'settings';
-type InboxFilter = 'all' | 'active' | 'paused';
 
 interface Summary {
   leads: number;
@@ -77,14 +72,7 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(null);
-
-  const [threads, setThreads] = useState<ThreadItem[]>([]);
-  const [inboxFilter, setInboxFilter] = useState<InboxFilter>('all');
-  const [inboxSearch, setInboxSearch] = useState('');
-  const [activeSubId, setActiveSubId] = useState<string | null>(null);
-  const [threadMessages, setThreadMessages] = useState<MessageItem[]>([]);
-  const [activeLeadStatus, setActiveLeadStatus] = useState('active');
-  const [replyText, setReplyText] = useState('');
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
 
   const [igToken, setIgToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
@@ -109,8 +97,6 @@ export default function App() {
       fetch('/api/analytics/summary').then((r) => r.json()).then(setSummary);
     } else if (tab === 'flows') {
       fetch('/api/flows').then((r) => r.json()).then(setFlows);
-    } else if (tab === 'inbox') {
-      fetch('/api/inbox/threads').then((r) => r.json()).then(setThreads);
     } else if (tab === 'contacts') {
       fetch(`/api/contacts?q=${encodeURIComponent(contactSearch)}`)
         .then((r) => r.json())
@@ -127,21 +113,6 @@ export default function App() {
         });
     }
   }, [authed, tab, contactSearch]);
-
-  useEffect(() => {
-    if (!authed || tab !== 'inbox') return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox`);
-    ws.onmessage = () => {
-      fetch('/api/inbox/threads').then((r) => r.json()).then(setThreads);
-      if (activeSubId) {
-        fetch(`/api/inbox/threads/${activeSubId}`)
-          .then((r) => r.json())
-          .then((d) => setThreadMessages(d.messages || []));
-      }
-    };
-    return () => ws.close();
-  }, [authed, tab, activeSubId]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,30 +139,6 @@ export default function App() {
     if (res.ok) {
       const created = await res.json();
       setEditingFlowId(created.id);
-    }
-  };
-
-  const openThread = async (subId: string) => {
-    setActiveSubId(subId);
-    const res = await fetch(`/api/inbox/threads/${subId}`);
-    if (res.ok) {
-      const d = await res.json();
-      setThreadMessages(d.messages || []);
-      setActiveLeadStatus(d.lead.status);
-    }
-  };
-
-  const sendReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeSubId || !replyText.trim()) return;
-    const res = await fetch(`/api/inbox/threads/${activeSubId}/reply`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: replyText }),
-    });
-    if (res.ok) {
-      setReplyText('');
-      await openThread(activeSubId);
     }
   };
 
@@ -261,19 +208,6 @@ export default function App() {
     { id: 'contacts', label: 'Contacts', icon: Users },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
-
-  const filteredThreads = threads.filter((t) => {
-    if (inboxFilter !== 'all' && t.status !== inboxFilter) return false;
-    if (!inboxSearch.trim()) return true;
-    const q = inboxSearch.toLowerCase();
-    return (
-      (t.username || '').toLowerCase().includes(q) ||
-      (t.first_name || '').toLowerCase().includes(q) ||
-      t.subscriber_id.toLowerCase().includes(q)
-    );
-  });
-
-  const activeThread = threads.find((t) => t.subscriber_id === activeSubId);
 
   return (
     <div className="h-screen w-screen flex bg-[#0a0a0a] text-[#f5f5f5] p-2 gap-2 overflow-hidden">
@@ -371,165 +305,7 @@ export default function App() {
 
       {/* Main Content Area */}
       {tab === 'inbox' ? (
-        <div className="flex-1 flex gap-2 min-w-0">
-          {/* Inbox Filter Sub-Sidebar */}
-          <div className="w-56 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col p-3">
-            <div className="flex items-center justify-between px-1 mb-3">
-              <span className="text-sm font-semibold text-white">Inbox</span>
-            </div>
-            <div className="space-y-1 text-xs">
-              {[
-                { id: 'all', label: 'All Conversations', count: threads.length },
-                {
-                  id: 'active',
-                  label: 'Active',
-                  count: threads.filter((t) => t.status === 'active').length,
-                },
-                {
-                  id: 'paused',
-                  label: 'Paused',
-                  count: threads.filter((t) => t.status === 'paused').length,
-                },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setInboxFilter(f.id as InboxFilter)}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors ${
-                    inboxFilter === f.id
-                      ? 'bg-[#262629] text-white font-medium'
-                      : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
-                  }`}
-                >
-                  <span>{f.label}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
-                    {f.count}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Thread List Pane */}
-          <div className="w-72 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
-            <div className="p-3 border-b border-[#262629] space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-200">
-                  {filteredThreads.length} Open
-                </span>
-                <span className="text-[11px] text-zinc-500">Newest activity</span>
-              </div>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2.5" />
-                <input
-                  value={inboxSearch}
-                  onChange={(e) => setInboxSearch(e.target.value)}
-                  placeholder="Search threads..."
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
-                />
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto divide-y divide-[#262629]">
-              {filteredThreads.map((t) => (
-                <div
-                  key={t.subscriber_id}
-                  onClick={() => openThread(t.subscriber_id)}
-                  className={`p-3 cursor-pointer transition-colors ${
-                    activeSubId === t.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-xs text-white truncate">
-                      {t.username ? `@${t.username}` : t.first_name || t.subscriber_id}
-                    </span>
-                    {t.status === 'paused' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300">
-                        Paused
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-zinc-400 truncate mt-1">{t.last_message}</div>
-                </div>
-              ))}
-              {filteredThreads.length === 0 && (
-                <div className="h-full flex flex-col items-center justify-center p-6 text-center text-zinc-500">
-                  <Inbox className="w-7 h-7 mb-2 text-zinc-600" />
-                  <div className="text-xs font-medium text-zinc-400">No conversations found</div>
-                  <div className="text-[11px] text-zinc-600 mt-0.5">Try adjusting filters</div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Active Chat Pane */}
-          <div className="flex-1 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden min-w-0">
-            {activeSubId ? (
-              <>
-                <div className="px-4 py-3 border-b border-[#262629] flex justify-between items-center">
-                  <div>
-                    <div className="text-sm font-semibold text-white">
-                      {activeThread?.username ? `@${activeThread.username}` : activeSubId}
-                    </div>
-                    <div className="text-[11px] text-zinc-500 font-mono">{activeSubId}</div>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      const res = await fetch(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
-                        method: 'POST',
-                      });
-                      if (res.ok) {
-                        const d = await res.json();
-                        setActiveLeadStatus(d.status);
-                      }
-                    }}
-                    className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
-                  >
-                    {activeLeadStatus === 'paused' ? (
-                      <>
-                        <PlayCircle className="w-3.5 h-3.5 text-emerald-400" /> Resume Automation
-                      </>
-                    ) : (
-                      <>
-                        <PauseCircle className="w-3.5 h-3.5 text-amber-400" /> Pause Automation
-                      </>
-                    )}
-                  </button>
-                </div>
-                <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-[#0a0a0a]/40">
-                  {threadMessages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`max-w-md px-3.5 py-2.5 rounded-xl text-sm ${
-                        m.role === 'lead'
-                          ? 'bg-[#1c1c1f] border border-[#262629] text-zinc-100 mr-auto'
-                          : 'bg-white text-[#0a0a0a] font-medium ml-auto'
-                      }`}
-                    >
-                      {m.text}
-                    </div>
-                  ))}
-                </div>
-                <form
-                  onSubmit={sendReply}
-                  className="p-3 border-t border-[#262629] flex gap-2 bg-[#141416]"
-                >
-                  <input
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Reply within 24h Meta window..."
-                    className="flex-1 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
-                  />
-                  <button className="bg-white hover:bg-zinc-200 px-4 py-2 rounded-lg text-[#0a0a0a]">
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              </>
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-zinc-500 text-xs">
-                Select a conversation from the left panel.
-              </div>
-            )}
-          </div>
-        </div>
+        <LiveInbox initialSubscriberId={selectedContactId} />
       ) : (
         <main className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-xl p-6 overflow-y-auto">
           {tab === 'dashboard' && summary && (
@@ -627,8 +403,8 @@ export default function App() {
                       <tr
                         key={c.subscriber_id}
                         onClick={() => {
+                          setSelectedContactId(c.subscriber_id);
                           setTab('inbox');
-                          void openThread(c.subscriber_id);
                         }}
                         className="hover:bg-[#262629]/50 cursor-pointer"
                       >
