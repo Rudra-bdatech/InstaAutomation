@@ -180,9 +180,9 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
     : leadDetails?.first_name || activeSubId || 'Conversation';
 
   return (
-    <div className="flex-1 flex gap-2 min-w-0 h-full overflow-hidden select-none">
+    <div className="flex-1 flex min-w-0 h-full overflow-hidden select-none">
       {/* Pane 1: Inbox Filter Sub-Sidebar */}
-      <div className="w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col p-3">
+      <div className="w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col p-3 mr-1.5">
         <div className="flex items-center justify-between px-1 mb-3">
           <span className="text-sm font-semibold text-white">Inbox</span>
         </div>
@@ -277,15 +277,19 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
         </div>
       </div>
 
-      {/* Drag Resizer: Thread List <-> Chat */}
+      {/* VS Code-style 3-dot Drag Resizer: Thread List <-> Chat */}
       <div
         onMouseDown={() => {
           draggingRef.current = 'list';
           document.body.style.cursor = 'col-resize';
         }}
         title="Drag to resize"
-        className="w-1 shrink-0 cursor-col-resize rounded-full hover:bg-zinc-600/60 transition-colors"
-      />
+        className="w-1.5 shrink-0 cursor-col-resize flex flex-col items-center justify-center gap-0.5 group"
+      >
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+        <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+      </div>
 
       {/* Pane 3: Main Chat Window */}
       <div className="flex-1 min-w-[280px] bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden select-text">
@@ -417,8 +421,12 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
               document.body.style.cursor = 'col-resize';
             }}
             title="Drag to resize"
-            className="w-1 shrink-0 cursor-col-resize rounded-full hover:bg-zinc-600/60 transition-colors"
-          />
+            className="w-1.5 shrink-0 cursor-col-resize flex flex-col items-center justify-center gap-0.5 group"
+          >
+            <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+            <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+            <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
+          </div>
           <div
             style={{ width: detailsWidth }}
             className="shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-y-auto select-text"

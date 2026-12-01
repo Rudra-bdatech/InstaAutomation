@@ -210,7 +210,7 @@ export default function App() {
   ];
 
   return (
-    <div className="h-screen w-screen flex bg-[#0a0a0a] text-[#f5f5f5] p-2 gap-2 overflow-hidden">
+    <div className="h-screen w-screen flex bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
       {/* Apple-style Smooth Expand/Collapse Sidebar */}
       <aside
         style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
