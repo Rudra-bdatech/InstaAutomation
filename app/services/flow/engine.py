@@ -10,15 +10,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.redis import publish_inbox_event
+from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart
 from app.models.lead import Lead, LeadTag
 from app.models.link import TrackedLink
 from app.models.message import Message
-from app.services.meta.client import MetaButton, MetaQuickReply, send_dm, send_private_reply
+from app.models.setting import ErrorLog
+from app.services.alerts import record_send_failure
+from app.services.meta.client import (
+    MetaAPIError,
+    MetaButton,
+    MetaQuickReply,
+    send_dm,
+    send_private_reply,
+)
 
 WINDOW_24H_MS = 24 * 60 * 60 * 1000
 MAX_HOPS_PER_EXECUTION = 25
+RATE_LIMIT_RETRY_SECONDS = 60
 
 ScheduleDelayFn = Callable[[int, int], Awaitable[None]]
 
@@ -176,6 +185,27 @@ async def execute_from_node(
             if used_comment_id is None and not is_within_24h_window(lead, now_ms):
                 break
 
+            # Hourly cap on automated sends. A comment's private reply already took its slot
+            # in handle_comment; every other message (DM, story, welcome, follow-ups) takes one
+            # here. When the hour is full, retry this same node shortly instead of dropping it.
+            if used_comment_id is None and not await acquire_dm_rate_slot(
+                get_settings().HOURLY_DM_LIMIT
+            ):
+                if schedule_delay is not None:
+                    run = FlowRun(
+                        flow_id=flow.id,
+                        subscriber_id=lead.subscriber_id,
+                        next_node_id=current_id,
+                        after_msg_id=0,
+                        run_at_ms=now_ms + RATE_LIMIT_RETRY_SECONDS * 1000,
+                        status="scheduled",
+                        created_at_ms=now_ms,
+                    )
+                    db.add(run)
+                    await db.commit()
+                    await schedule_delay(run.id, RATE_LIMIT_RETRY_SECONDS)
+                break
+
             raw_text = str(data.get("text") or "")
             text = render_variables(raw_text, lead)
 
@@ -219,16 +249,39 @@ async def execute_from_node(
                 )
                 used_comment_id = None  # Private reply can only be used once per comment
             else:
-                mid = await send_dm(
-                    token,
-                    ig_user_id,
-                    lead.subscriber_id,
-                    text,
-                    buttons=meta_buttons or None,
-                    quick_replies=meta_qrs or None,
-                    attachment_url=attachment_url,
-                    attachment_type=attachment_type,
-                )
+                try:
+                    mid = await send_dm(
+                        token,
+                        ig_user_id,
+                        lead.subscriber_id,
+                        text,
+                        buttons=meta_buttons or None,
+                        quick_replies=meta_qrs or None,
+                        attachment_url=attachment_url,
+                        attachment_type=attachment_type,
+                    )
+                except MetaAPIError as exc:
+                    db.add(
+                        FlowSend(
+                            flow_id=flow.id,
+                            node_id=current_id,
+                            subscriber_id=lead.subscriber_id,
+                            status="failed",
+                            error=str(exc),
+                            created_at_ms=now_ms,
+                        )
+                    )
+                    db.add(
+                        ErrorLog(
+                            kind="flow_dm",
+                            ref=f"{flow.id}:{current_id}",
+                            detail=str(exc),
+                            created_at_ms=now_ms,
+                        )
+                    )
+                    await db.commit()
+                    await record_send_failure(str(exc))
+                    break
 
             db.add(
                 FlowSend(

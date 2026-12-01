@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.flow import Flow
 from app.models.setting import AppSetting, ErrorLog
+from app.services.alerts import send_alert
 from app.services.comments import handle_comment
 from app.services.flow.engine import ScheduleDelayFn
 from app.services.meta.client import MetaAPIError, list_media_comments, list_recent_media_ids
@@ -137,6 +138,12 @@ async def sync_missed_comments(
         logger.warning("comment backfill stopped: %s", exc)
         db.add(ErrorLog(kind="comment_sync", ref=None, detail=str(exc), created_at_ms=now_ms))
         await db.commit()
+        if exc.status_code != 429:  # rate limits clear by themselves; anything else needs a look
+            await send_alert(
+                "comment_sync_error",
+                "Comment backfill failing",
+                f"Couldn't read comments from Instagram: {str(exc)[:300]}",
+            )
         return handled
 
     await _set_setting(db, WATERMARK_KEY, str(newest))
@@ -156,4 +163,10 @@ async def sync_missed_comments(
             )
         )
         await db.commit()
+        await send_alert(
+            "missed_comments",
+            "Webhook is dropping comments",
+            f"The backfill caught and answered {handled} comments Instagram's webhook missed. "
+            "Check the comments subscription in your Meta app's webhook settings.",
+        )
     return handled

@@ -14,6 +14,7 @@ from app.models.flow import Flow, FlowRun
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.setting import AppSetting
+from app.services.alerts import send_alert
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
 from app.services.flow.engine import execute_from_node, start_flow_for_lead
@@ -246,6 +247,13 @@ async def refresh_meta_tokens(ctx: dict[str, Any]) -> None:
             if new_token:
                 token_row.value = new_token
                 await db.commit()
+            else:
+                await send_alert(
+                    "token_refresh",
+                    "Instagram token refresh failed",
+                    "InstaFlow couldn't renew its Instagram access token. If this keeps "
+                    "happening, log in with Instagram again from Settings before it expires.",
+                )
 
 
 async def drain_queued_comments(ctx: dict[str, Any]) -> None:

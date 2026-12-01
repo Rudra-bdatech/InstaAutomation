@@ -10,6 +10,7 @@ from app.models.comment import CommentEvent
 from app.models.flow import Flow
 from app.models.lead import Lead
 from app.models.setting import ErrorLog
+from app.services.alerts import record_send_failure
 from app.services.flow.engine import ScheduleDelayFn, start_flow_for_lead
 from app.services.flow.matcher import match_comment_flow
 from app.services.meta.client import MetaAPIError, send_public_reply
@@ -101,4 +102,6 @@ async def handle_comment(
         status = "queued" if exc.status_code == 429 else "failed"
         _record(status, matched.id, str(exc))
         await db.commit()
+        if status == "failed":
+            await record_send_failure(str(exc))
         return status

@@ -46,8 +46,15 @@ class Settings(BaseSettings):
     # Optional Gemini Free Tier AI Setter
     GEMINI_API_KEY: str = ""
 
-    # Meta rate limit protection: max new conversation DMs per hour
+    # Meta rate limit protection: max automated DMs per hour (all flows)
     HOURLY_DM_LIMIT: int = 250
+
+    # Free phone alerts via ntfy.sh: install the ntfy app and subscribe to this topic.
+    # Anyone who knows the topic name can read it, so use a long random one. Empty = off.
+    NTFY_TOPIC: str = ""
+    NTFY_SERVER: str = "https://ntfy.sh"
+    ALERT_COOLDOWN_SECONDS: int = 3600
+    SEND_FAILURE_ALERT_THRESHOLD: int = 5
 
 
 @lru_cache
