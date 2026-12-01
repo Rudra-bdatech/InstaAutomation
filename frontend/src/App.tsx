@@ -13,6 +13,8 @@ import {
   Trash2,
   Inbox,
   Search,
+  PanelLeftOpen,
+  PanelLeftClose,
 } from 'lucide-react';
 import { FlowEditor } from './components/FlowEditor';
 
@@ -71,6 +73,7 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
 
   const [tab, setTab] = useState<Tab>('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(null);
@@ -274,52 +277,94 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex bg-[#0a0a0a] text-[#f5f5f5] p-2 gap-2 overflow-hidden">
-      {/* Slim Far-Left Icon Rail */}
-      <aside className="w-14 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col items-center py-3 justify-between">
-        <div className="flex flex-col items-center gap-2 w-full px-2">
-          <div
-            title="InstaFlow"
-            className="w-9 h-9 rounded-lg bg-[#1c1c1f] border border-[#262629] flex items-center justify-center mb-2"
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+      {/* Apple-style Smooth Expand/Collapse Sidebar */}
+      <aside
+        style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
+        className={`shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col py-3 justify-between transition-[width] duration-300 overflow-hidden ${
+          sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
+        }`}
+      >
+        <div className="flex flex-col gap-1.5 w-full">
+          <div className="flex items-center justify-between mb-2 h-9">
+            <div
+              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-300 ${
+                sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
+              }`}
+            >
+              <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
+              <span className="font-bold text-sm text-white whitespace-nowrap">InstaFlow</span>
+            </div>
+            <button
+              title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
           </div>
+
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
               <button
                 key={item.id}
-                title={item.label}
+                title={sidebarOpen ? undefined : item.label}
                 onClick={() => setTab(item.id as Tab)}
-                className={`w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
+                className={`h-10 rounded-lg flex items-center transition-all duration-200 overflow-hidden ${
+                  sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
+                } ${
                   active
-                    ? 'bg-[#262629] text-white'
+                    ? 'bg-[#262629] text-white font-medium'
                     : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-white'
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-4 h-4 shrink-0" />
+                <span
+                  className={`text-xs whitespace-nowrap transition-opacity duration-200 ${
+                    sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
+                  }`}
+                >
+                  {item.label}
+                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex flex-col items-center gap-2">
+        <div className="flex flex-col gap-2 w-full">
           <button
-            title="Sign Out"
+            title={sidebarOpen ? undefined : 'Sign Out'}
             onClick={async () => {
               await fetch('/api/auth/logout', { method: 'POST' });
               setAuthed(false);
             }}
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-zinc-400 hover:bg-[#1c1c1f] hover:text-white transition-colors"
+            className={`h-10 rounded-lg flex items-center text-zinc-400 hover:bg-[#1c1c1f] hover:text-white transition-all duration-200 overflow-hidden ${
+              sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
+            }`}
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4 shrink-0" />
+            {sidebarOpen && <span className="text-xs whitespace-nowrap">Sign Out</span>}
           </button>
           <div
-            title={username}
-            className="relative w-8 h-8 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase"
+            className={`flex items-center gap-2.5 h-9 overflow-hidden ${
+              sidebarOpen ? 'px-2 justify-start' : 'justify-center'
+            }`}
           >
-            {username.charAt(0)}
-            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
+            <div
+              title={username}
+              className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase"
+            >
+              {username.charAt(0)}
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
+            </div>
+            {sidebarOpen && (
+              <span className="text-xs font-medium text-zinc-300 truncate">{username}</span>
+            )}
           </div>
         </div>
       </aside>
@@ -486,7 +531,7 @@ export default function App() {
           </div>
         </div>
       ) : (
-        <main className="flex-1 bg-[#141416] border border-[#262629] rounded-xl p-6 overflow-y-auto">
+        <main className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-xl p-6 overflow-y-auto">
           {tab === 'dashboard' && summary && (
             <div className="space-y-6">
               <h2 className="text-xl font-bold text-white">Overview</h2>
