@@ -14,3 +14,19 @@
 .react-flow__controls button:hover {
   background-color: #1c1c1f;
 }
+
+@media (pointer: coarse) {
+  .react-flow__controls button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+
+/* Hide scrollbars on horizontal pill/toolbar strips while keeping scrollability */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

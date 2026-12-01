@@ -12,7 +12,7 @@ import {
   Handle,
   Position,
 } from '@xyflow/react';
-import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2 } from 'lucide-react';
+import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
 
 interface FlowEditorProps {
   flowId: number;
@@ -333,60 +333,60 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const currentQuickReplies = (selectedNode?.data.quickReplies as QuickReply[]) || [];
 
   return (
-    <div className="flex flex-col h-screen bg-[#0a0a0a]">
-      <div className="flex items-center justify-between px-4 py-3 bg-[#141416] border-b border-[#262629]">
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col h-dvh bg-[#0a0a0a]">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 px-3 py-2.5 md:px-4 md:py-3 bg-[#141416] border-b border-[#262629]">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300"
           >
             ← Back
           </button>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="bg-transparent font-semibold text-white border-b border-transparent focus:border-zinc-500 outline-none"
+            className="min-w-0 flex-1 md:flex-initial bg-transparent font-semibold text-base md:text-sm text-white border-b border-transparent focus:border-zinc-500 outline-none"
           />
-          <span className="text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
+          <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
             {status}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 md:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
           <button
             onClick={() => addNode('message')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400"
           >
             + Message
           </button>
           <button
             onClick={() => addNode('delay')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400"
           >
             + Delay
           </button>
           <button
             onClick={() => addNode('condition')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400"
           >
             + Condition
           </button>
           <button
             onClick={() => addNode('action')}
-            className="text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400"
           >
             + Action
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white"
+            className="shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white"
           >
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Draft'}
           </button>
           <button
             onClick={handlePublish}
             disabled={!hasUnpublishedChanges}
-            className={`flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg transition-colors ${
+            className={`shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg transition-colors ${
               hasUnpublishedChanges
                 ? 'bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold cursor-pointer'
                 : 'bg-[#1c1c1f] text-zinc-500 border border-[#262629] cursor-not-allowed'
@@ -397,7 +397,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         </div>
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="relative flex flex-1 overflow-hidden">
         <div className="flex-1 bg-[#0a0a0a]">
           <ReactFlow
             nodes={nodes}
@@ -406,6 +406,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onPaneClick={() => setSelectedNodeId(null)}
             nodeTypes={nodeTypes}
             fitView
             colorMode="dark"
@@ -416,19 +417,32 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         </div>
 
         {selectedNode && (
-          <div className="w-80 bg-[#141416] border-l border-[#262629] p-4 overflow-y-auto space-y-4">
-            <div className="flex items-center justify-between">
+          <div
+            style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+            className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] rounded-t-2xl border-t shadow-2xl md:static md:inset-auto md:z-auto md:max-h-none md:rounded-none md:border-t-0 md:shadow-none md:w-80 md:border-l bg-[#141416] border-[#262629] p-4 overflow-y-auto space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
                 Edit {selectedNode.type}
               </h3>
-              {selectedNode.type !== 'trigger' && (
+              <div className="flex items-center gap-1.5">
+                {selectedNode.type !== 'trigger' && (
+                  <button
+                    onClick={deleteSelectedNode}
+                    className="flex items-center gap-1 min-h-[32px] text-xs px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                )}
                 <button
-                  onClick={deleteSelectedNode}
-                  className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60"
+                  type="button"
+                  aria-label="Close inspector"
+                  onClick={() => setSelectedNodeId(null)}
+                  className="md:hidden min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg bg-[#1c1c1f] text-zinc-400 hover:text-white border border-[#262629]"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                  <X className="w-4 h-4" />
                 </button>
-              )}
+              </div>
             </div>
 
             {selectedNode.type === 'trigger' && (

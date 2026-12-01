@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   Inbox,
   Search,
@@ -11,6 +11,8 @@ import {
   Clock,
   Tag,
   ChevronDown,
+  ArrowLeft,
+  X,
 } from 'lucide-react';
 
 interface ThreadItem {
@@ -66,7 +68,9 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const [replyText, setReplyText] = useState('');
   const [newTag, setNewTag] = useState('');
-  const [showDetails, setShowDetails] = useState(true);
+  const [showDetails, setShowDetails] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
 
   // Resizable panel widths
   const [listWidth, setListWidth] = useState(280);
@@ -179,30 +183,34 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
     ? `@${leadDetails.username}`
     : leadDetails?.first_name || activeSubId || 'Conversation';
 
+  const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
+    { id: 'all', label: 'All Conversations', shortLabel: 'All', count: threads.length },
+    {
+      id: 'active',
+      label: 'Active',
+      shortLabel: 'Active',
+      count: threads.filter((t) => t.status === 'active').length,
+    },
+    {
+      id: 'paused',
+      label: 'Paused',
+      shortLabel: 'Paused',
+      count: threads.filter((t) => t.status === 'paused').length,
+    },
+  ];
+
   return (
-    <div className="flex-1 flex min-w-0 h-full overflow-hidden select-none">
-      {/* Pane 1: Inbox Filter Sub-Sidebar */}
-      <div className="w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col p-3 mr-1.5">
+    <div className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden select-none">
+      {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
+      <div className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5">
         <div className="flex items-center justify-between px-1 mb-3">
           <span className="text-sm font-semibold text-white">Inbox</span>
         </div>
         <div className="space-y-1 text-xs">
-          {[
-            { id: 'all', label: 'All Conversations', count: threads.length },
-            {
-              id: 'active',
-              label: 'Active',
-              count: threads.filter((t) => t.status === 'active').length,
-            },
-            {
-              id: 'paused',
-              label: 'Paused',
-              count: threads.filter((t) => t.status === 'paused').length,
-            },
-          ].map((f) => (
+          {filterOptions.map((f) => (
             <button
               key={f.id}
-              onClick={() => setFilter(f.id as InboxFilter)}
+              onClick={() => setFilter(f.id)}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors ${
                 filter === f.id
                   ? 'bg-[#262629] text-white font-medium'
@@ -220,8 +228,10 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
 
       {/* Pane 2: Resizable Thread List */}
       <div
-        style={{ width: listWidth }}
-        className="shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden"
+        style={{ '--list-w': `${listWidth}px` } as CSSProperties}
+        className={`${
+          activeSubId ? 'hidden md:flex' : 'flex'
+        } w-full md:w-[var(--list-w)] shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden`}
       >
         <div className="p-3 border-b border-[#262629] space-y-2">
           <div className="flex items-center justify-between">
@@ -230,13 +240,30 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
             </span>
             <span className="text-[11px] text-zinc-500">Newest activity</span>
           </div>
+          {/* Compact Filter Pills (Mobile & Tablet < lg) */}
+          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {filterOptions.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setFilter(f.id)}
+                className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 transition-colors ${
+                  filter === f.id
+                    ? 'bg-[#262629] text-white font-medium'
+                    : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <span>{f.shortLabel}</span>
+                <span className="text-[10px] text-zinc-400">{f.count}</span>
+              </button>
+            ))}
+          </div>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2" />
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-3 md:top-2" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search..."
-              className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+              className="w-full min-h-[40px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg pl-8 pr-2.5 py-1.5 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
             />
           </div>
         </div>
@@ -284,7 +311,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
           document.body.style.cursor = 'col-resize';
         }}
         title="Drag to resize"
-        className="w-1.5 shrink-0 cursor-col-resize flex flex-col items-center justify-center gap-0.5 group"
+        className="hidden md:flex w-1.5 shrink-0 cursor-col-resize flex-col items-center justify-center gap-0.5 group"
       >
         <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
         <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
@@ -292,14 +319,29 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
       </div>
 
       {/* Pane 3: Main Chat Window */}
-      <div className="flex-1 min-w-[280px] bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden select-text">
+      <div
+        className={`${
+          activeSubId ? 'flex' : 'hidden md:flex'
+        } flex-1 min-w-0 md:min-w-[280px] bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden select-text`}
+      >
         {activeSubId ? (
           <>
-            <div className="px-4 py-3 border-b border-[#262629] flex justify-between items-center">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="px-3 md:px-4 py-2.5 md:py-3 border-b border-[#262629] flex justify-between items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  aria-label="Back to conversations"
+                  onClick={() => {
+                    setActiveSubId(null);
+                    setShowDetails(false);
+                  }}
+                  className="md:hidden min-w-[36px] min-h-[36px] shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-300"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
                 <span className="text-sm font-semibold text-white truncate">{displayName}</span>
                 <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
+                  className={`shrink-0 text-[10px] px-2 py-0.5 rounded-full font-medium ${
                     leadDetails?.status === 'paused'
                       ? 'bg-amber-950/70 text-amber-300 border border-amber-800/50'
                       : 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/50'
@@ -308,7 +350,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
                   {leadDetails?.status === 'paused' ? 'Paused' : 'Open'}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                 <button
                   onClick={async () => {
                     const res = await fetch(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
@@ -316,22 +358,25 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
                     });
                     if (res.ok) await openThread(activeSubId);
                   }}
-                  className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
+                  className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
                 >
                   {leadDetails?.status === 'paused' ? (
                     <>
-                      <PlayCircle className="w-3.5 h-3.5 text-emerald-400" /> Resume
+                      <PlayCircle className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="hidden sm:inline">Resume</span>
                     </>
                   ) : (
                     <>
-                      <PauseCircle className="w-3.5 h-3.5 text-amber-400" /> Pause
+                      <PauseCircle className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">Pause</span>
                     </>
                   )}
                 </button>
                 <button
+                  aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
                   onClick={() => setShowDetails((v) => !v)}
-                  className="p-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300"
+                  className="min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300 flex items-center justify-center"
                 >
                   {showDetails ? (
                     <PanelRightClose className="w-4 h-4" />
@@ -342,14 +387,14 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
               </div>
             </div>
 
-            <div className="flex-1 p-4 overflow-y-auto space-y-4 bg-[#0a0a0a]/40">
+            <div className="flex-1 p-3 md:p-4 overflow-y-auto space-y-4 bg-[#0a0a0a]/40">
               {messages.map((m) => (
                 <div
                   key={m.id}
                   className={`flex flex-col ${m.role === 'lead' ? 'items-start' : 'items-end'}`}
                 >
                   <div
-                    className={`max-w-md px-3.5 py-2.5 rounded-xl text-sm ${
+                    className={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 rounded-xl text-sm break-words ${
                       m.role === 'lead'
                         ? 'bg-[#1c1c1f] border border-[#262629] text-zinc-100'
                         : 'bg-white text-[#0a0a0a] font-medium'
@@ -365,7 +410,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
             </div>
 
             {/* Composer Card */}
-            <div className="p-3 border-t border-[#262629] bg-[#141416]">
+            <div className="p-2.5 md:p-3 border-t border-[#262629] bg-[#141416]">
               <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-2.5 space-y-2">
                 <textarea
                   rows={2}
@@ -378,12 +423,12 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
                     }
                   }}
                   placeholder="Shift + Enter for new line. Enter to send..."
-                  className="w-full bg-transparent text-sm text-white placeholder-zinc-500 resize-none focus:outline-none"
+                  className="w-full bg-transparent text-base md:text-sm text-white placeholder-zinc-500 resize-none focus:outline-none"
                 />
                 <div className="flex items-center justify-between pt-1 border-t border-[#262629]">
                   <label
                     title="Attach image via Cloudinary"
-                    className="p-1.5 rounded-lg hover:bg-[#262629] text-zinc-400 hover:text-white cursor-pointer"
+                    className="min-w-[36px] min-h-[36px] md:min-w-0 md:min-h-0 p-1.5 rounded-lg hover:bg-[#262629] text-zinc-400 hover:text-white cursor-pointer flex items-center justify-center"
                   >
                     <Paperclip className="w-4 h-4" />
                     <input
@@ -397,7 +442,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
                   </label>
                   <button
                     onClick={() => void sendReply()}
-                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors"
+                    className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition-colors"
                   >
                     Send <Send className="w-3.5 h-3.5" />
                   </button>
@@ -412,7 +457,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
         )}
       </div>
 
-      {/* Pane 4: Resizable Right-Side Contact Details Card */}
+      {/* Pane 4: Resizable Right-Side Contact Details Card (inline on lg+, drawer on < lg) */}
       {activeSubId && showDetails && leadDetails && (
         <>
           <div
@@ -421,77 +466,100 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
               document.body.style.cursor = 'col-resize';
             }}
             title="Drag to resize"
-            className="w-1.5 shrink-0 cursor-col-resize flex flex-col items-center justify-center gap-0.5 group"
+            className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize flex-col items-center justify-center gap-0.5 group"
           >
             <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
             <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
             <span className="w-0.5 h-0.5 rounded-full bg-zinc-600 group-hover:bg-zinc-300 transition-colors" />
           </div>
           <div
-            style={{ width: detailsWidth }}
-            className="shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-y-auto select-text"
+            onClick={() => setShowDetails(false)}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] p-1.5 sm:p-3 flex justify-end lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0"
           >
-            <div className="px-4 py-3 border-b border-[#262629] text-xs font-semibold text-white">
-              Details
-            </div>
-            <div className="p-4 border-b border-[#262629] space-y-3">
-              <div className="w-12 h-12 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-base font-bold text-emerald-300">
-                {(leadDetails.username || leadDetails.first_name || 'IG')
-                  .slice(0, 2)
-                  .toUpperCase()}
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-white">{displayName}</div>
-                <div className="text-[11px] text-zinc-500 font-mono mt-0.5">
-                  {leadDetails.subscriber_id}
-                </div>
-              </div>
-              <div className="space-y-1.5 text-xs text-zinc-400 pt-1">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>24h Window: {formatWindow(leadDetails.window_remaining_ms)}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-zinc-500">Stage:</span>
-                  <span className="px-2 py-0.5 rounded bg-[#1c1c1f] border border-[#262629] text-zinc-200">
-                    {leadDetails.stage}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Tags Section */}
-            <div className="p-4 border-b border-[#262629] space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-zinc-200">
-                <span className="flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-zinc-400" /> Tags
-                </span>
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {leadDetails.tags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="text-[11px] px-2 py-0.5 rounded-full bg-[#1c1c1f] border border-[#262629] text-zinc-200"
-                  >
-                    {tag}
-                  </span>
-                ))}
-                {leadDetails.tags.length === 0 && (
-                  <span className="text-[11px] text-zinc-500">No tags yet</span>
-                )}
-              </div>
-              <form onSubmit={handleAddTag} className="flex gap-1.5 pt-1">
-                <input
-                  value={newTag}
-                  onChange={(e) => setNewTag(e.target.value)}
-                  placeholder="Add tag..."
-                  className="flex-1 bg-[#1c1c1f] border border-[#262629] rounded-lg px-2.5 py-1 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
-                />
-                <button className="px-2.5 py-1 rounded-lg bg-[#262629] hover:bg-zinc-700 text-xs text-white">
-                  Add
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ '--details-w': `${detailsWidth}px` } as CSSProperties}
+              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#141416] border border-[#262629] rounded-xl shadow-2xl lg:shadow-none flex flex-col overflow-y-auto select-text"
+            >
+              <div className="px-4 py-3 border-b border-[#262629] text-xs font-semibold text-white flex items-center justify-between shrink-0">
+                <span>Details</span>
+                <button
+                  type="button"
+                  aria-label="Close details"
+                  onClick={() => setShowDetails(false)}
+                  className="lg:hidden min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg bg-[#1c1c1f] border border-[#262629] text-zinc-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
                 </button>
-              </form>
+              </div>
+              <div className="p-3 space-y-3">
+                <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-3.5 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 shrink-0 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-sm font-bold text-emerald-300">
+                      {(leadDetails.username || leadDetails.first_name || 'IG')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white truncate">{displayName}</div>
+                      <div className="text-[11px] text-zinc-500 font-mono mt-0.5 break-all">
+                        {leadDetails.subscriber_id}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-2 text-xs text-zinc-400 pt-2 border-t border-[#262629]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-zinc-400">
+                        <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                        24h Window
+                      </span>
+                      <span className="text-zinc-200 font-medium">
+                        {formatWindow(leadDetails.window_remaining_ms)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Stage</span>
+                      <span className="px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200">
+                        {leadDetails.stage}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tags Section */}
+                <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-zinc-200">
+                    <span className="flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-zinc-400" /> Tags
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {leadDetails.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-[#141416] border border-[#262629] text-zinc-200"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                    {leadDetails.tags.length === 0 && (
+                      <span className="text-[11px] text-zinc-500">No tags yet</span>
+                    )}
+                  </div>
+                  <form onSubmit={handleAddTag} className="flex gap-1.5 pt-1">
+                    <input
+                      value={newTag}
+                      onChange={(e) => setNewTag(e.target.value)}
+                      placeholder="Add tag..."
+                      className="flex-1 min-w-0 min-h-[36px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-2.5 py-1 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+                    />
+                    <button className="px-3 py-1 min-h-[36px] md:min-h-0 rounded-lg bg-[#262629] hover:bg-zinc-700 text-xs text-white shrink-0">
+                      Add
+                    </button>
+                  </form>
+                </div>
+              </div>
             </div>
           </div>
         </>

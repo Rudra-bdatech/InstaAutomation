@@ -175,7 +175,7 @@ export default function App() {
 
   if (authed === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
+      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
         Loading...
       </div>
     );
@@ -183,7 +183,7 @@ export default function App() {
 
   if (!authed) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] p-4">
+      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] p-4">
         <form
           onSubmit={handleLogin}
           className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-6 space-y-4 shadow-2xl"
@@ -201,16 +201,16 @@ export default function App() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Username"
-            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
           />
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
-            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
           />
-          <button className="w-full bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold py-2 rounded-lg text-sm transition-colors">
+          <button className="w-full min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold py-2 rounded-lg text-sm transition-colors">
             Sign In
           </button>
         </form>
@@ -220,7 +220,7 @@ export default function App() {
 
   if (editingFlowId !== null) {
     return (
-      <div className="min-h-screen bg-[#0a0a0a]">
+      <div className="min-h-dvh bg-[#0a0a0a]">
         <FlowEditor
           flowId={editingFlowId}
           onBack={() => {
@@ -240,12 +240,49 @@ export default function App() {
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
 
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setAuthed(false);
+  };
+
   return (
-    <div className="h-screen w-screen flex bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
-      {/* Apple-style Smooth Expand/Collapse Sidebar */}
+    <div className="h-dvh w-full flex flex-col md:flex-row bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
+      {/* Mobile Top Header */}
+      <header
+        style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}
+        className="flex md:hidden items-center justify-between px-3 py-2 bg-[#141416] border border-[#262629] rounded-xl shrink-0"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
+          <span className="font-bold text-sm text-white whitespace-nowrap">InstaFlow</span>
+          <span className="text-zinc-600">/</span>
+          <span className="text-xs font-medium text-zinc-300 truncate">
+            {navItems.find((n) => n.id === tab)?.label}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <div
+            title={username}
+            className="relative w-7 h-7 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300 uppercase"
+          >
+            {username.charAt(0)}
+            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#141416]" />
+          </div>
+          <button
+            aria-label="Sign Out"
+            title="Sign Out"
+            onClick={handleLogout}
+            className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Apple-style Smooth Expand/Collapse Sidebar (Desktop) */}
       <aside
         style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
-        className={`shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col py-3 justify-between transition-[width] duration-300 overflow-hidden ${
+        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-300 overflow-hidden ${
           sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
         }`}
       >
@@ -304,10 +341,7 @@ export default function App() {
         <div className="flex flex-col gap-2 w-full">
           <button
             title={sidebarOpen ? undefined : 'Sign Out'}
-            onClick={async () => {
-              await fetch('/api/auth/logout', { method: 'POST' });
-              setAuthed(false);
-            }}
+            onClick={handleLogout}
             className={`h-10 rounded-lg flex items-center text-zinc-400 hover:bg-[#1c1c1f] hover:text-white transition-all duration-200 overflow-hidden ${
               sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
             }`}
@@ -338,11 +372,11 @@ export default function App() {
       {tab === 'inbox' ? (
         <LiveInbox initialSubscriberId={selectedContactId} />
       ) : (
-        <main className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-xl p-6 overflow-y-auto">
+        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
           {tab === 'dashboard' && summary && (
-            <div className="space-y-6">
-              <h2 className="text-xl font-bold text-white">Overview</h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="space-y-4 md:space-y-6">
+              <h2 className="text-lg md:text-xl font-bold text-white">Overview</h2>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
                 {[
                   { label: 'Total Contacts', value: summary.leads },
                   { label: 'Messages', value: summary.messages },
@@ -351,10 +385,10 @@ export default function App() {
                 ].map((stat) => (
                   <div
                     key={stat.label}
-                    className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-4"
+                    className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-3.5 md:p-4"
                   >
                     <div className="text-xs text-zinc-400">{stat.label}</div>
-                    <div className="text-2xl font-bold text-white mt-1">{stat.value}</div>
+                    <div className="text-xl md:text-2xl font-bold text-white mt-1">{stat.value}</div>
                   </div>
                 ))}
               </div>
@@ -363,11 +397,11 @@ export default function App() {
 
           {tab === 'flows' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="text-xl font-bold text-white">Automations</h2>
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <h2 className="text-lg md:text-xl font-bold text-white">Automations</h2>
                 <button
                   onClick={handleCreateFlow}
-                  className="flex items-center gap-2 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors"
+                  className="flex items-center gap-2 min-h-[40px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors"
                 >
                   <Plus className="w-4 h-4" /> New Automation
                 </button>
@@ -377,27 +411,30 @@ export default function App() {
                   <div
                     key={f.id}
                     onClick={() => setEditingFlowId(f.id)}
-                    className="bg-[#1c1c1f] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex justify-between items-center cursor-pointer transition-colors"
+                    className="bg-[#1c1c1f] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer transition-colors"
                   >
-                    <div>
-                      <div className="font-semibold text-sm text-white">{f.name}</div>
-                      <div className="text-xs text-zinc-400 mt-0.5">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-white truncate">{f.name}</div>
+                      <div className="text-xs text-zinc-400 mt-0.5 break-words">
                         Trigger: {f.trigger_type} {f.keyword ? `• Keyword: ${f.keyword}` : ''}
                       </div>
                     </div>
-                    <div className="flex items-center gap-4 text-xs">
-                      <span className="text-zinc-400">{f.runs} runs</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase text-[11px]">
-                        {f.status}
-                      </span>
+                    <div className="flex items-center justify-between sm:justify-end gap-3 md:gap-4 text-xs shrink-0">
+                      <div className="flex items-center gap-3">
+                        <span className="text-zinc-400">{f.runs} runs</span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase text-[11px]">
+                          {f.status}
+                        </span>
+                      </div>
                       <button
                         onClick={async (e) => {
                           e.stopPropagation();
                           await fetch(`/api/flows/${f.id}`, { method: 'DELETE' });
                           setFlows((prev) => prev.filter((item) => item.id !== f.id));
                         }}
+                        aria-label="Delete automation"
                         title="Delete automation"
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
+                        className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -410,67 +447,108 @@ export default function App() {
 
           {tab === 'contacts' && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="text-xl font-bold text-white">Contacts CRM</h2>
+              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+                <h2 className="text-lg md:text-xl font-bold text-white">Contacts CRM</h2>
                 <input
                   value={contactSearch}
                   onChange={(e) => setContactSearch(e.target.value)}
                   placeholder="Search @username or name..."
-                  className="w-64 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
+                  className="w-full sm:w-64 min-h-[44px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
                 />
               </div>
               <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl overflow-hidden">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-[#141416] text-xs uppercase text-zinc-400 border-b border-[#262629]">
-                    <tr>
-                      <th className="px-4 py-3">User</th>
-                      <th className="px-4 py-3">Subscriber ID</th>
-                      <th className="px-4 py-3">Stage</th>
-                      <th className="px-4 py-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#262629]">
-                    {contacts.map((c) => (
-                      <tr
-                        key={c.subscriber_id}
-                        onClick={() => {
-                          setSelectedContactId(c.subscriber_id);
-                          setTab('inbox');
-                        }}
-                        className="hover:bg-[#262629]/50 cursor-pointer"
-                      >
-                        <td className="px-4 py-3 font-medium text-white">
-                          {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
-                        </td>
-                        <td className="px-4 py-3 text-zinc-400 font-mono text-xs">
-                          {c.subscriber_id}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-xs">
-                            {c.stage}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-zinc-300">{c.status}</td>
-                      </tr>
-                    ))}
-                    {contacts.length === 0 && (
+                {/* Desktop Table */}
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Contacts"
+                  className="hidden md:block overflow-x-auto"
+                >
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-[#141416] text-xs uppercase text-zinc-400 border-b border-[#262629]">
                       <tr>
-                        <td colSpan={4} className="px-4 py-8 text-center text-zinc-500">
-                          No contacts yet. Once someone comments or DMs, they appear here.
-                        </td>
+                        <th className="px-4 py-3">User</th>
+                        <th className="px-4 py-3">Subscriber ID</th>
+                        <th className="px-4 py-3">Stage</th>
+                        <th className="px-4 py-3">Status</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-[#262629]">
+                      {contacts.map((c) => (
+                        <tr
+                          key={c.subscriber_id}
+                          onClick={() => {
+                            setSelectedContactId(c.subscriber_id);
+                            setTab('inbox');
+                          }}
+                          className="hover:bg-[#262629]/50 cursor-pointer"
+                        >
+                          <td className="px-4 py-3 font-medium text-white">
+                            {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
+                          </td>
+                          <td className="px-4 py-3 text-zinc-400 font-mono text-xs">
+                            {c.subscriber_id}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-xs">
+                              {c.stage}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-zinc-300">{c.status}</td>
+                        </tr>
+                      ))}
+                      {contacts.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-8 text-center text-zinc-500">
+                            No contacts yet. Once someone comments or DMs, they appear here.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Stacked Card List */}
+                <div className="md:hidden divide-y divide-[#262629]">
+                  {contacts.map((c) => (
+                    <button
+                      type="button"
+                      key={c.subscriber_id}
+                      onClick={() => {
+                        setSelectedContactId(c.subscriber_id);
+                        setTab('inbox');
+                      }}
+                      className="w-full text-left p-3.5 hover:bg-[#262629]/50 active:bg-[#262629] transition-colors space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-sm text-white truncate">
+                          {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-[11px] shrink-0">
+                          {c.stage}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-zinc-400 font-mono truncate">{c.subscriber_id}</span>
+                        <span className="text-zinc-300 shrink-0">{c.status}</span>
+                      </div>
+                    </button>
+                  ))}
+                  {contacts.length === 0 && (
+                    <div className="px-4 py-8 text-center text-xs text-zinc-500">
+                      No contacts yet. Once someone comments or DMs, they appear here.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
 
           {tab === 'settings' && (
             <div className="max-w-lg space-y-4">
-              <h2 className="text-xl font-bold text-white">Instagram Connection</h2>
+              <h2 className="text-lg md:text-xl font-bold text-white">Instagram Connection</h2>
               <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="text-xs text-zinc-400">
                     Status:{' '}
                     <span className={igConnected ? 'text-emerald-400' : 'text-amber-400'}>
@@ -479,7 +557,7 @@ export default function App() {
                   </span>
                   <a
                     href="/auth/meta/start"
-                    className="text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white font-medium border border-zinc-700"
+                    className="inline-flex items-center min-h-[36px] text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white font-medium border border-zinc-700"
                   >
                     Log in with Meta
                   </a>
@@ -488,20 +566,20 @@ export default function App() {
                   value={igHandle}
                   onChange={(e) => setIgHandle(e.target.value)}
                   placeholder="Instagram @username"
-                  className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
+                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
                 />
                 <input
                   value={igUserId}
                   onChange={(e) => setIgUserId(e.target.value)}
                   placeholder="Instagram Business Account ID"
-                  className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
+                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
                 />
                 <input
                   type="password"
                   value={igToken}
                   onChange={(e) => setIgToken(e.target.value)}
                   placeholder="Long-Lived Access Token"
-                  className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
+                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
                 />
                 <button
                   onClick={async () => {
@@ -516,16 +594,16 @@ export default function App() {
                     });
                     setIgConnected(true);
                   }}
-                  className="bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
+                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
                 >
                   Save Credentials
                 </button>
               </div>
 
-              <h2 className="text-xl font-bold text-white pt-4">AI Replies (Gemini Free Tier)</h2>
+              <h2 className="text-lg md:text-xl font-bold text-white pt-4">AI Replies (Gemini Free Tier)</h2>
               <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3">
-                <label className="flex items-center justify-between cursor-pointer">
-                  <div>
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="min-w-0">
                     <div className="text-sm font-medium text-white">Enable AI Setter</div>
                     <div className="text-xs text-zinc-400">
                       Answers DMs only when no keyword flow matches (pauses 24h on manual reply).
@@ -535,7 +613,7 @@ export default function App() {
                     type="checkbox"
                     checked={aiEnabled}
                     onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="w-4 h-4 accent-white"
+                    className="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-white"
                   />
                 </label>
                 <div>
@@ -547,10 +625,10 @@ export default function App() {
                     value={aiSystemPrompt}
                     onChange={(e) => setAiSystemPrompt(e.target.value)}
                     placeholder="You answer questions about our brand. Be warm, helpful, and brief."
-                    className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
+                    className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
                   />
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <button
                     onClick={async () => {
                       await fetch('/api/settings', {
@@ -564,7 +642,7 @@ export default function App() {
                       setSettingsSaved(true);
                       setTimeout(() => setSettingsSaved(false), 2000);
                     }}
-                    className="bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
+                    className="w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
                   >
                     Save AI Settings
                   </button>
@@ -575,6 +653,31 @@ export default function App() {
           )}
         </main>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Primary"
+        style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
+        className="flex md:hidden items-center justify-around bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1 pt-1 gap-0.5"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setTab(item.id as Tab)}
+              aria-current={active ? 'page' : undefined}
+              className={`flex-1 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
