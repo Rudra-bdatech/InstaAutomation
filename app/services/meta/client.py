@@ -200,6 +200,56 @@ async def send_dm(
     return str(data["message_id"]) if data.get("message_id") else None
 
 
+@dataclass(frozen=True)
+class MetaComment:
+    """A comment as returned by the Graph API comments edge (used by the backfill)."""
+
+    comment_id: str
+    text: str
+    timestamp: str | None
+    from_id: str | None
+    from_username: str | None
+
+
+async def list_recent_media_ids(token: str, limit: int = 10) -> list[str]:
+    """Return the IDs of the account's newest posts and reels, newest first."""
+    data = await _request("GET", "me/media", token, params={"fields": "id", "limit": str(limit)})
+    return [str(m["id"]) for m in data.get("data", []) if m.get("id")]
+
+
+async def list_media_comments(
+    token: str,
+    media_id: str,
+    *,
+    limit: int = 50,
+    after: str | None = None,
+) -> tuple[list[MetaComment], str | None]:
+    """Return one page of a post's comments (newest first) and the cursor for the next page."""
+    params = {"fields": "id,text,timestamp,from", "limit": str(limit)}
+    if after:
+        params["after"] = after
+    data = await _request("GET", f"{media_id}/comments", token, params=params)
+
+    comments: list[MetaComment] = []
+    for raw in data.get("data", []):
+        if not raw.get("id"):
+            continue
+        from_obj = raw.get("from") or {}
+        comments.append(
+            MetaComment(
+                comment_id=str(raw["id"]),
+                text=str(raw.get("text") or "").strip(),
+                timestamp=str(raw["timestamp"]) if raw.get("timestamp") else None,
+                from_id=str(from_obj["id"]) if from_obj.get("id") else None,
+                from_username=str(from_obj["username"]) if from_obj.get("username") else None,
+            )
+        )
+
+    paging = data.get("paging") or {}
+    next_cursor = (paging.get("cursors") or {}).get("after") if paging.get("next") else None
+    return comments, str(next_cursor) if next_cursor else None
+
+
 async def fetch_profile(token: str, user_id: str) -> MetaProfile:
     """Fetch Instagram user profile (username, name, profile_pic)."""
     try:

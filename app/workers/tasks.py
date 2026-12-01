@@ -1,6 +1,6 @@
 """Background async tasks executed by the ARQ Redis worker."""
 
-import random
+import time
 from typing import Any
 
 from arq import ArqRedis
@@ -13,14 +13,15 @@ from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun
 from app.models.lead import Lead
 from app.models.message import Message
-from app.models.setting import AppSetting, ErrorLog
+from app.models.setting import AppSetting
+from app.services.comment_sync import sync_missed_comments
+from app.services.comments import handle_comment
 from app.services.flow.engine import execute_from_node, start_flow_for_lead
-from app.services.flow.matcher import match_comment_flow, match_dm_flow
+from app.services.flow.matcher import match_dm_flow
 from app.services.meta.client import (
     MetaAPIError,
     fetch_profile,
     refresh_long_lived_token,
-    send_public_reply,
 )
 from app.services.meta.parser import (
     parse_comments,
@@ -57,124 +58,16 @@ async def process_webhook_payload(
 
         # 1. Process Comments
         for c in parse_comments(payload, now_ms):
-            existing_comment = await db.scalar(
-                select(CommentEvent).where(CommentEvent.comment_id == c.comment_id)
+            await handle_comment(
+                db,
+                c,
+                flows=flows,
+                token=token,
+                ig_user_id=ig_user_id,
+                hourly_dm_limit=settings.HOURLY_DM_LIMIT,
+                now_ms=now_ms,
+                schedule_delay=_schedule_delay,
             )
-            if existing_comment is not None:
-                continue
-
-            matched = match_comment_flow(flows, c.text, c.media_id)
-            if matched is None:
-                db.add(
-                    CommentEvent(
-                        comment_id=c.comment_id,
-                        subscriber_id=c.subscriber_id,
-                        username=c.username,
-                        media_id=c.media_id,
-                        text=c.text,
-                        status="ignored",
-                        created_at_ms=c.created_at_ms,
-                    )
-                )
-                await db.commit()
-                continue
-
-            lead = await db.scalar(select(Lead).where(Lead.subscriber_id == c.subscriber_id))
-            if lead is None:
-                lead = Lead(
-                    subscriber_id=c.subscriber_id,
-                    username=c.username,
-                    status="active",
-                    stage="opener",
-                    last_inbound_at=c.created_at_ms,
-                )
-                db.add(lead)
-                await db.flush()
-
-            if not token or not ig_user_id:
-                db.add(
-                    CommentEvent(
-                        comment_id=c.comment_id,
-                        subscriber_id=c.subscriber_id,
-                        username=c.username,
-                        media_id=c.media_id,
-                        text=c.text,
-                        flow_id=matched.id,
-                        status="failed",
-                        error="Missing Instagram access token",
-                        created_at_ms=c.created_at_ms,
-                    )
-                )
-                await db.commit()
-                continue
-
-            # Rate limit check (viral spike protection)
-            if not await acquire_dm_rate_slot(settings.HOURLY_DM_LIMIT):
-                db.add(
-                    CommentEvent(
-                        comment_id=c.comment_id,
-                        subscriber_id=c.subscriber_id,
-                        username=c.username,
-                        media_id=c.media_id,
-                        text=c.text,
-                        flow_id=matched.id,
-                        status="queued",
-                        created_at_ms=c.created_at_ms,
-                    )
-                )
-                await db.commit()
-                continue
-
-            try:
-                started = await start_flow_for_lead(
-                    db=db,
-                    flow=matched,
-                    lead=lead,
-                    token=token,
-                    ig_user_id=ig_user_id,
-                    comment_id=c.comment_id,
-                    schedule_delay=_schedule_delay,
-                )
-                if started and matched.public_replies:
-                    reply_text = random.choice(matched.public_replies)
-                    await send_public_reply(token, c.comment_id, reply_text)
-
-                db.add(
-                    CommentEvent(
-                        comment_id=c.comment_id,
-                        subscriber_id=c.subscriber_id,
-                        username=c.username,
-                        media_id=c.media_id,
-                        text=c.text,
-                        flow_id=matched.id,
-                        status="sent" if started else "repeat",
-                        created_at_ms=c.created_at_ms,
-                    )
-                )
-                await db.commit()
-            except MetaAPIError as exc:
-                db.add(
-                    ErrorLog(
-                        kind="comment_dm",
-                        ref=c.comment_id,
-                        detail=str(exc),
-                        created_at_ms=now_ms,
-                    )
-                )
-                db.add(
-                    CommentEvent(
-                        comment_id=c.comment_id,
-                        subscriber_id=c.subscriber_id,
-                        username=c.username,
-                        media_id=c.media_id,
-                        text=c.text,
-                        flow_id=matched.id,
-                        status="queued" if exc.status_code == 429 else "failed",
-                        error=str(exc),
-                        created_at_ms=c.created_at_ms,
-                    )
-                )
-                await db.commit()
 
         # 2. Process Direct Messages / Story Replies / Echoes
         for ev in parse_messages(payload, now_ms):
@@ -406,3 +299,15 @@ async def drain_queued_comments(ctx: dict[str, Any]) -> None:
                 if exc.status_code != 429:
                     item.status = "failed"
         await db.commit()
+
+
+async def backfill_missed_comments(ctx: dict[str, Any]) -> None:
+    """Cron job: answer keyword comments Instagram's webhook failed to deliver."""
+    arq_pool: ArqRedis | None = ctx.get("redis")
+
+    async def _schedule_delay(run_id: int, delay_seconds: int) -> None:
+        if arq_pool is not None:
+            await arq_pool.enqueue_job("run_delayed_flow", run_id, _defer_by=delay_seconds)
+
+    async with AsyncSessionLocal() as db:
+        await sync_missed_comments(db, int(time.time() * 1000), _schedule_delay)
