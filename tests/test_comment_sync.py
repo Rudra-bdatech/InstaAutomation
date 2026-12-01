@@ -78,7 +78,7 @@ def fake_graph(
     pages: dict[str, list[list[MetaComment]]],
     recent: list[str] | None = None,
 ) -> None:
-    async def fake_recent(token: str, limit: int = 10) -> list[str]:
+    async def fake_recent(token: str, ig_user_id: str, limit: int = 10) -> list[str]:
         return recent or []
 
     async def fake_comments(
@@ -194,7 +194,7 @@ async def test_meta_error_keeps_watermark(
     since = NOW_MS - 60_000
     await seed(db_session, watermark=since)
 
-    async def failing_recent(token: str, limit: int = 10) -> list[str]:
+    async def failing_recent(token: str, ig_user_id: str, limit: int = 10) -> list[str]:
         raise MetaAPIError(429, "rate limited", code=4)
 
     monkeypatch.setattr(comment_sync, "list_recent_media_ids", failing_recent)

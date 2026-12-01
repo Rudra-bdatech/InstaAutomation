@@ -1,0 +1,183 @@
+"""Tests for connecting Instagram via Meta login and routing Graph API calls by token type."""
+
+from typing import Any
+
+import httpx
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.setting import AppSetting, ErrorLog
+from app.services.meta import client as meta_client
+
+_RealAsyncClient = httpx.AsyncClient
+
+
+def _fake_meta(responses: dict[str, Any], calls: list[httpx.Request]) -> type:
+    """httpx.AsyncClient stand-in answering Meta URLs from `responses` (keyed by path)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        body = responses.get(request.url.path)
+        if callable(body):
+            return body(request)
+        return httpx.Response(200, json=body if body is not None else {})
+
+    class FakeClient(_RealAsyncClient):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(transport=httpx.MockTransport(handler))
+
+    return FakeClient
+
+
+async def _login(api_client: AsyncClient) -> None:
+    s = get_settings()
+    resp = await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    assert resp.status_code == 200
+
+
+async def _settings(db: AsyncSession) -> dict[str, str]:
+    return {r.key: r.value for r in await db.scalars(select(AppSetting))}
+
+
+async def test_facebook_login_saves_page_token_and_subscribes(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = get_settings().META_GRAPH_VERSION
+    monkeypatch.setattr(get_settings(), "META_APP_ID", "app1")
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
+    calls: list[httpx.Request] = []
+
+    def token(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("grant_type") == "fb_exchange_token":
+            return httpx.Response(200, json={"access_token": "EAAlong"})
+        return httpx.Response(200, json={"access_token": "EAAshort"})
+
+    responses = {
+        f"/{v}/oauth/access_token": token,
+        f"/{v}/me/accounts": {
+            "data": [
+                {"id": "p0", "name": "No IG", "access_token": "EAApage0"},
+                {
+                    "id": "p1",
+                    "name": "BDA",
+                    "access_token": "EAApage1",
+                    "instagram_business_account": {"id": "17841", "username": "bda"},
+                },
+            ]
+        },
+        f"/{v}/p1/subscribed_apps": {"success": True},
+    }
+    await _login(api_client)
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, calls))
+
+    resp = await api_client.get("/auth/meta/callback?code=abc")
+
+    assert resp.status_code == 302
+    assert await _settings(db_session) == {
+        "ig_token": "EAApage1",
+        "ig_user_id": "17841",
+        "ig_handle": "bda",
+    }
+    sub = next(c for c in calls if c.url.path.endswith("/subscribed_apps"))
+    assert sub.url.params["access_token"] == "EAApage1"
+    assert "messages" in sub.url.params["subscribed_fields"]
+    accounts = next(c for c in calls if c.url.path.endswith("/me/accounts"))
+    assert accounts.url.params["access_token"] == "EAAlong"
+
+
+async def test_facebook_login_without_instagram_page_is_rejected(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = get_settings().META_GRAPH_VERSION
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
+    responses = {
+        f"/{v}/oauth/access_token": {"access_token": "EAAuser"},
+        f"/{v}/me/accounts": {"data": [{"id": "p0", "access_token": "EAApage0"}]},
+    }
+    await _login(api_client)
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
+
+    resp = await api_client.get("/auth/meta/callback?code=abc")
+
+    assert resp.status_code == 400
+    assert "Instagram" in resp.json()["detail"]
+    assert await _settings(db_session) == {}
+
+
+async def test_facebook_login_logs_failed_page_subscription(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = get_settings().META_GRAPH_VERSION
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
+    responses = {
+        f"/{v}/oauth/access_token": {"access_token": "EAAuser"},
+        f"/{v}/me/accounts": {
+            "data": [
+                {
+                    "id": "p1",
+                    "access_token": "EAApage1",
+                    "instagram_business_account": {"id": "17841"},
+                }
+            ]
+        },
+        f"/{v}/p1/subscribed_apps": lambda r: httpx.Response(403, json={"error": "nope"}),
+    }
+    await _login(api_client)
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
+
+    resp = await api_client.get("/auth/meta/callback?code=abc")
+
+    assert resp.status_code == 302
+    assert (await _settings(db_session))["ig_user_id"] == "17841"
+    assert [e.kind for e in await db_session.scalars(select(ErrorLog))] == ["meta_subscribe"]
+
+
+async def test_instagram_login_exchanges_for_long_lived_token(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = get_settings().META_GRAPH_VERSION
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "")
+    responses = {
+        "/oauth/access_token": {"access_token": "IGshort"},
+        "/access_token": {"access_token": "IGlong"},
+        f"/{v}/me": {"user_id": "999", "username": "brand"},
+    }
+    await _login(api_client)
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
+
+    resp = await api_client.get("/auth/meta/callback?code=abc")
+
+    assert resp.status_code == 302
+    assert await _settings(db_session) == {
+        "ig_token": "IGlong",
+        "ig_user_id": "999",
+        "ig_handle": "brand",
+    }
+
+
+@pytest.mark.parametrize(
+    ("token", "host", "path"),
+    [
+        ("IGabc", "graph.instagram.com", "/17841/messages"),
+        ("EAAabc", "graph.facebook.com", "/me/messages"),
+    ],
+)
+async def test_send_dm_uses_server_matching_token(
+    fake_redis: Any, monkeypatch: pytest.MonkeyPatch, token: str, host: str, path: str
+) -> None:
+    calls: list[httpx.Request] = []
+    responses = {f"/{get_settings().META_GRAPH_VERSION}{path}": {"message_id": "m1"}}
+    monkeypatch.setattr(meta_client.httpx, "AsyncClient", _fake_meta(responses, calls))
+
+    assert await meta_client.send_dm(token, "17841", "user1", "hi") == "m1"
+    assert calls[0].url.host == host
+    assert calls[0].url.path.endswith(path)
+
+
+async def test_page_token_refresh_is_a_no_op() -> None:
+    assert await meta_client.refresh_long_lived_token("EAApage") == "EAApage"

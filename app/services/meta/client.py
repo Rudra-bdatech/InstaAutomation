@@ -46,10 +46,24 @@ class MetaProfile:
     profile_pic: str | None
 
 
-def _base_url(use_instagram_graph: bool = True) -> str:
+def _is_instagram_login_token(token: str) -> bool:
+    # Instagram Login tokens start with "IG"; Facebook Page tokens (Unified Login) with "EAA".
+    return token.startswith("IG")
+
+
+def _base_url(token: str) -> str:
     version = get_settings().META_GRAPH_VERSION
-    host = "https://graph.instagram.com" if use_instagram_graph else "https://graph.facebook.com"
+    host = (
+        "https://graph.instagram.com"
+        if _is_instagram_login_token(token)
+        else "https://graph.facebook.com"
+    )
     return f"{host}/{version}"
+
+
+def _messages_path(token: str, ig_user_id: str) -> str:
+    # With a Page token the Send API lives on the Page ("me"), not the Instagram account.
+    return f"{ig_user_id}/messages" if _is_instagram_login_token(token) else "me/messages"
 
 
 async def _request(
@@ -59,13 +73,12 @@ async def _request(
     *,
     json_body: dict[str, Any] | None = None,
     params: dict[str, str] | None = None,
-    use_instagram_graph: bool = True,
 ) -> dict[str, Any]:
     """Execute an authenticated Meta Graph API request with rate-limit detection."""
     if await is_meta_held():
         raise MetaAPIError(429, "Meta API temporarily held due to previous rate limit", code=613)
 
-    url = f"{_base_url(use_instagram_graph)}/{path.lstrip('/')}"
+    url = f"{_base_url(token)}/{path.lstrip('/')}"
     query = dict(params or {})
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -105,7 +118,7 @@ async def send_private_reply(
         "recipient": {"comment_id": comment_id},
         "message": message_obj,
     }
-    data = await _request("POST", f"{ig_user_id}/messages", token, json_body=payload)
+    data = await _request("POST", _messages_path(token, ig_user_id), token, json_body=payload)
     return str(data["message_id"]) if data.get("message_id") else None
 
 
@@ -174,7 +187,9 @@ async def send_dm(
                 }
             },
         }
-        res = await _request("POST", f"{ig_user_id}/messages", token, json_body=media_payload)
+        res = await _request(
+            "POST", _messages_path(token, ig_user_id), token, json_body=media_payload
+        )
         if not text and not buttons:
             return str(res["message_id"]) if res.get("message_id") else None
 
@@ -196,7 +211,7 @@ async def send_dm(
         "recipient": {"id": recipient_id},
         "message": message_obj,
     }
-    data = await _request("POST", f"{ig_user_id}/messages", token, json_body=payload)
+    data = await _request("POST", _messages_path(token, ig_user_id), token, json_body=payload)
     return str(data["message_id"]) if data.get("message_id") else None
 
 
@@ -211,9 +226,11 @@ class MetaComment:
     from_username: str | None
 
 
-async def list_recent_media_ids(token: str, limit: int = 10) -> list[str]:
+async def list_recent_media_ids(token: str, ig_user_id: str, limit: int = 10) -> list[str]:
     """Return the IDs of the account's newest posts and reels, newest first."""
-    data = await _request("GET", "me/media", token, params={"fields": "id", "limit": str(limit)})
+    data = await _request(
+        "GET", f"{ig_user_id}/media", token, params={"fields": "id", "limit": str(limit)}
+    )
     return [str(m["id"]) for m in data.get("data", []) if m.get("id")]
 
 
@@ -270,6 +287,8 @@ async def fetch_profile(token: str, user_id: str) -> MetaProfile:
 
 async def refresh_long_lived_token(token: str) -> str | None:
     """Refresh an Instagram long-lived access token (valid for 60 days)."""
+    if not _is_instagram_login_token(token):
+        return token  # Page tokens from a long-lived user token never expire.
     try:
         data = await _request(
             "GET",

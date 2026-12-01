@@ -90,7 +90,7 @@ async def sync_missed_comments(
     try:
         media_ids = list(dict.fromkeys(f.media_id for f in comment_flows if f.media_id))
         if any(f.media_id is None for f in comment_flows):
-            for media_id in await list_recent_media_ids(token, RECENT_POSTS):
+            for media_id in await list_recent_media_ids(token, ig_user_id, RECENT_POSTS):
                 if media_id not in media_ids:
                     media_ids.append(media_id)
 
