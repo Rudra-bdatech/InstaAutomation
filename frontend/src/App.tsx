@@ -16,6 +16,20 @@ import { LiveInbox } from './components/LiveInbox';
 
 type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'settings';
 
+const VALID_TABS: readonly Tab[] = ['dashboard', 'flows', 'inbox', 'contacts', 'settings'];
+
+function parsePath(): { tab: Tab; flowId: number | null } {
+  const raw = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const [segment, idStr] = raw.split('/');
+  if (segment === 'flows' && idStr && /^\d+$/.test(idStr)) {
+    return { tab: 'flows', flowId: Number(idStr) };
+  }
+  const tab = (VALID_TABS as readonly string[]).includes(segment)
+    ? (segment as Tab)
+    : 'dashboard';
+  return { tab, flowId: null };
+}
+
 interface Summary {
   leads: number;
   messages: number;
@@ -67,11 +81,11 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  const [tab, setTab] = useState<Tab>('dashboard');
+  const [tab, setTab] = useState<Tab>(() => parsePath().tab);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
-  const [editingFlowId, setEditingFlowId] = useState<number | null>(null);
+  const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
 
   const [igToken, setIgToken] = useState('');
@@ -84,6 +98,23 @@ export default function App() {
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useState('');
+
+  useEffect(() => {
+    const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+  }, [tab, editingFlowId]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const parsed = parsePath();
+      setTab(parsed.tab);
+      setEditingFlowId(parsed.flowId);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     fetch('/api/auth/me')
