@@ -9,6 +9,7 @@ import {
   type Connection,
   type Edge,
   type Node,
+  type ReactFlowInstance,
   Handle,
   Position,
 } from '@xyflow/react';
@@ -161,6 +162,8 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [publishedSnapshot, setPublishedSnapshot] = useState<string | null>(null);
+  const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
+  const [graphLoaded, setGraphLoaded] = useState(false);
 
   const buildSnapshot = useCallback(
     (
@@ -215,6 +218,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         setStatus(d.status);
         setNodes(loadedNodes);
         setEdges(loadedEdges);
+        setGraphLoaded(true);
 
         if (d.status === 'published') {
           const pg = d.published_graph || {};
@@ -234,6 +238,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         }
       });
   }, [flowId, setNodes, setEdges, buildSnapshot]);
+
+  useEffect(() => {
+    if (!rfInstance || !graphLoaded) return;
+    const raf = requestAnimationFrame(() => {
+      void rfInstance.fitView({ padding: 0.2, duration: 200 });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [rfInstance, graphLoaded]);
 
   const currentSnapshot = buildSnapshot(
     name,
@@ -351,28 +363,28 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             {status}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 md:gap-2 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
+        <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
           <button
             onClick={() => addNode('message')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
           >
             + Message
           </button>
           <button
             onClick={() => addNode('delay')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
           >
             + Delay
           </button>
           <button
             onClick={() => addNode('condition')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
           >
             + Condition
           </button>
           <button
             onClick={() => addNode('action')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
+            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
           >
             + Action
           </button>
@@ -402,6 +414,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           <ReactFlow
             nodes={nodes}
             edges={edges}
+            onInit={setRfInstance}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -409,6 +422,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             onPaneClick={() => setSelectedNodeId(null)}
             nodeTypes={nodeTypes}
             fitView
+            fitViewOptions={{ padding: 0.2 }}
+            minZoom={0.2}
+            maxZoom={2}
             colorMode="dark"
           >
             <Background color="#262629" gap={20} />

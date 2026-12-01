@@ -20,6 +20,10 @@
     min-width: 36px;
     min-height: 36px;
   }
+  .react-flow__handle {
+    width: 12px;
+    height: 12px;
+  }
 }
 
 /* Hide scrollbars on horizontal pill/toolbar strips while keeping scrollability */
