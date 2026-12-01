@@ -25,6 +25,8 @@ class SettingsUpdate(BaseModel):
     ig_token: str | None = None
     ig_user_id: str | None = None
     ig_handle: str | None = None
+    ai_enabled: bool | None = None
+    ai_system_prompt: str | None = None
 
 
 @router.get("/analytics/summary")
@@ -103,6 +105,8 @@ async def get_app_settings(
         "ig_connected": bool(kv.get("ig_token") and kv.get("ig_user_id")),
         "ig_user_id": kv.get("ig_user_id", ""),
         "ig_handle": kv.get("ig_handle", ""),
+        "ai_enabled": kv.get("ai_enabled", "false") == "true",
+        "ai_system_prompt": kv.get("ai_system_prompt", ""),
     }
 
 
@@ -113,11 +117,14 @@ async def save_app_settings(
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> dict[str, str]:
     """Update Instagram token, user ID, or handle."""
-    updates = {
+    updates: dict[str, str | None] = {
         "ig_token": body.ig_token,
         "ig_user_id": body.ig_user_id,
         "ig_handle": body.ig_handle,
+        "ai_system_prompt": body.ai_system_prompt,
     }
+    if body.ai_enabled is not None:
+        updates["ai_enabled"] = "true" if body.ai_enabled else "false"
     for k, v in updates.items():
         if v is not None:
             existing = await db.scalar(select(AppSetting).where(AppSetting.key == k))

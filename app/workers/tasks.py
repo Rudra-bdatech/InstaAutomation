@@ -13,16 +13,20 @@ from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun
 from app.models.lead import Lead
 from app.models.message import Message
-from app.models.setting import AppSetting
-from app.services.alerts import send_alert
+from app.models.setting import AppSetting, ErrorLog
+from app.services.ai.setter import generate_ai_reply
+from app.services.alerts import record_send_failure, send_alert
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
-from app.services.flow.engine import execute_from_node, start_flow_for_lead
+from app.services.flow.engine import execute_from_node, is_within_24h_window, start_flow_for_lead
 from app.services.flow.matcher import match_dm_flow
 from app.services.meta.client import (
     MetaAPIError,
     fetch_profile,
     refresh_long_lived_token,
+)
+from app.services.meta.client import (
+    send_dm as _send_dm,
 )
 from app.services.meta.parser import (
     parse_comments,
@@ -37,6 +41,112 @@ async def _get_ig_credentials(db: Any) -> tuple[str | None, str | None]:
     return (
         token_row.value if token_row else None,
         user_row.value if user_row else None,
+    )
+
+
+async def _maybe_ai_reply(
+    db: Any,
+    lead: Lead,
+    inbound_text: str,
+    now_ms: int,
+    token: str,
+    ig_user_id: str,
+) -> None:
+    """Generate and send an AI reply when the AI setter is enabled.
+
+    Skips if: AI is off, Gemini key missing, 24h window closed, or lead is paused.
+    Records the reply as a bot Message so it appears in the inbox.
+    """
+    settings = get_settings()
+
+    # Quick guard: no Gemini key means nothing to call.
+    if not settings.GEMINI_API_KEY:
+        return
+
+    # Check the AI toggle in AppSetting (off by default).
+    ai_row = await db.scalar(select(AppSetting).where(AppSetting.key == "ai_enabled"))
+    if not ai_row or ai_row.value != "true":
+        return
+
+    # 24h window must be open.
+    if not is_within_24h_window(lead, now_ms):
+        return
+
+    # If you replied manually within the last 24h, stay quiet so you can handle it.
+    ai_paused_row = await db.scalar(select(AppSetting).where(
+        AppSetting.key == f"ai_paused:{lead.subscriber_id}"
+    ))
+    if ai_paused_row:
+        paused_at = int(ai_paused_row.value)
+        if (now_ms - paused_at) < 24 * 60 * 60 * 1000:
+            return
+        # 24h elapsed — resume AI and clean up the key.
+        await db.delete(ai_paused_row)
+        await db.commit()
+
+    # Load conversation history (last 10 messages).
+    recent = list(
+        (
+            await db.scalars(
+                select(Message)
+                .where(Message.subscriber_id == lead.subscriber_id)
+                .order_by(Message.created_at_ms.desc())
+                .limit(10)
+            )
+        ).all()
+    )
+    history = [{"role": m.role, "text": m.text or ""} for m in reversed(recent)]
+
+    system_prompt_row = await db.scalar(
+        select(AppSetting).where(AppSetting.key == "ai_system_prompt")
+    )
+    system_prompt = (system_prompt_row.value if system_prompt_row else None) or (
+        "You are a helpful, friendly assistant answering Instagram DMs on behalf of this account. "
+        "Be concise (under 200 words), warm, and on-brand. "
+        "If you don't know the answer, say so and suggest they reply for more help."
+    )
+
+    reply = await generate_ai_reply(
+        system_prompt=system_prompt,
+        conversation_history=history,
+    )
+    if not reply:
+        return
+
+    # Rate-limit check — AI replies count toward the hourly cap.
+    if not await acquire_dm_rate_slot(settings.HOURLY_DM_LIMIT):
+        return  # Drop quietly; this is best-effort.
+
+    try:
+        mid = await _send_dm(token, ig_user_id, lead.subscriber_id, reply)
+    except MetaAPIError as exc:
+        await record_send_failure(str(exc))
+        db.add(
+            ErrorLog(
+                kind="ai_dm",
+                ref=lead.subscriber_id,
+                detail=str(exc),
+                created_at_ms=now_ms,
+            )
+        )
+        await db.commit()
+        return
+
+    db.add(
+        Message(
+            subscriber_id=lead.subscriber_id,
+            role="bot",
+            text=reply,
+            mid=mid,
+            attachments=[],
+            created_at_ms=now_ms,
+        )
+    )
+    await db.commit()
+    await publish_inbox_event(
+        lead.subscriber_id,
+        "message.created",
+        {"role": "bot", "text": reply, "mid": mid, "created_at_ms": now_ms},
     )
 
 
@@ -169,6 +279,9 @@ async def process_webhook_payload(
                         ig_user_id=ig_user_id,
                         schedule_delay=_schedule_delay,
                     )
+                else:
+                    # No keyword flow matched — try the AI setter (if enabled).
+                    await _maybe_ai_reply(db, lead, ev.text, now_ms, token, ig_user_id)
 
         # 3. Process Button Postbacks
         for pb in parse_postbacks(payload, now_ms):

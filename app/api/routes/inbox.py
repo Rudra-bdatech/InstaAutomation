@@ -180,6 +180,13 @@ async def send_manual_reply(
         created_at_ms=now_ms,
     )
     db.add(msg)
+    # Pause AI replies for 24h so manual conversations stay uninterrupted.
+    pause_key = f"ai_paused:{subscriber_id}"
+    pause_row = await db.scalar(select(AppSetting).where(AppSetting.key == pause_key))
+    if pause_row:
+        pause_row.value = str(now_ms)
+    else:
+        db.add(AppSetting(key=pause_key, value=str(now_ms)))
     await db.commit()
 
     await publish_inbox_event(
