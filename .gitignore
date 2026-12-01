@@ -21,3 +21,4 @@ app/static/
 reference_fewchat/
 *.db
 *.sqlite
+docker-compose.override.yml
