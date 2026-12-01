@@ -282,14 +282,14 @@ export default function App() {
       {/* Apple-style Smooth Expand/Collapse Sidebar (Desktop) */}
       <aside
         style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
-        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-300 overflow-hidden ${
+        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-hidden ${
           sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
         }`}
       >
         <div className="flex flex-col gap-1.5 w-full">
           <div className="flex items-center justify-between mb-2 h-9">
             <div
-              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-300 ${
+              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${
                 sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
               }`}
             >
@@ -299,7 +299,7 @@ export default function App() {
             <button
               title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
               onClick={() => setSidebarOpen((v) => !v)}
-              className="w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
+              className="w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white apple-press"
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -317,7 +317,7 @@ export default function App() {
                 key={item.id}
                 title={sidebarOpen ? undefined : item.label}
                 onClick={() => setTab(item.id as Tab)}
-                className={`h-10 rounded-lg flex items-center transition-all duration-200 overflow-hidden ${
+                className={`h-10 rounded-lg flex items-center apple-press overflow-hidden ${
                   sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
                 } ${
                   active
@@ -327,7 +327,7 @@ export default function App() {
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span
-                  className={`text-xs whitespace-nowrap transition-opacity duration-200 ${
+                  className={`text-xs whitespace-nowrap transition-opacity duration-150 ${
                     sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
                   }`}
                 >
@@ -373,6 +373,7 @@ export default function App() {
         <LiveInbox initialSubscriberId={selectedContactId} />
       ) : (
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
+          <div key={tab} className="apple-enter">
           {tab === 'dashboard' && summary && (
             <div className="space-y-4 md:space-y-6">
               <h2 className="text-lg md:text-xl font-bold text-white">Overview</h2>
@@ -651,6 +652,7 @@ export default function App() {
               </div>
             </div>
           )}
+          </div>
         </main>
       )}
 
@@ -668,7 +670,7 @@ export default function App() {
               key={item.id}
               onClick={() => setTab(item.id as Tab)}
               aria-current={active ? 'page' : undefined}
-              className={`flex-1 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`flex-1 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${
                 active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >

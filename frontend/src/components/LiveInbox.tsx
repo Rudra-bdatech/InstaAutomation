@@ -320,8 +320,9 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
 
       {/* Pane 3: Main Chat Window */}
       <div
+        key={activeSubId ?? 'empty'}
         className={`${
-          activeSubId ? 'flex' : 'hidden md:flex'
+          activeSubId ? 'flex apple-enter' : 'hidden md:flex'
         } flex-1 min-w-0 md:min-w-[280px] bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden select-text`}
       >
         {activeSubId ? (
@@ -474,12 +475,12 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
           </div>
           <div
             onClick={() => setShowDetails(false)}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] p-1.5 sm:p-3 flex justify-end lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0"
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] p-1.5 sm:p-3 flex justify-end apple-backdrop lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0"
           >
             <div
               onClick={(e) => e.stopPropagation()}
               style={{ '--details-w': `${detailsWidth}px` } as CSSProperties}
-              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#141416] border border-[#262629] rounded-xl shadow-2xl lg:shadow-none flex flex-col overflow-y-auto select-text"
+              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#141416] border border-[#262629] rounded-xl shadow-2xl lg:shadow-none flex flex-col overflow-y-auto select-text apple-drawer-right"
             >
               <div className="px-4 py-3 border-b border-[#262629] text-xs font-semibold text-white flex items-center justify-between shrink-0">
                 <span>Details</span>

@@ -418,8 +418,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
         {selectedNode && (
           <div
+            key={selectedNode.id}
             style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-            className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] rounded-t-2xl border-t shadow-2xl md:static md:inset-auto md:z-auto md:max-h-none md:rounded-none md:border-t-0 md:shadow-none md:w-80 md:border-l bg-[#141416] border-[#262629] p-4 overflow-y-auto space-y-4"
+            className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] rounded-t-2xl border-t shadow-2xl apple-sheet-up md:static md:inset-auto md:z-auto md:max-h-none md:rounded-none md:border-t-0 md:shadow-none md:w-80 md:border-l bg-[#141416] border-[#262629] p-4 overflow-y-auto space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white uppercase tracking-wider">

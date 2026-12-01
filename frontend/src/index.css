@@ -30,3 +30,94 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+:root {
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.apple-press {
+  transition:
+    transform 120ms var(--ease-apple),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.apple-press:active {
+  transform: scale(0.97);
+}
+
+.apple-enter {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 180ms var(--ease-apple),
+    translate 180ms var(--ease-apple);
+}
+
+@starting-style {
+  .apple-enter {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.apple-backdrop {
+  opacity: 1;
+  transition: opacity 160ms ease-out;
+}
+
+@starting-style {
+  .apple-backdrop {
+    opacity: 0;
+  }
+}
+
+.apple-drawer-right {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 200ms var(--ease-apple),
+    translate 200ms var(--ease-apple);
+}
+
+@starting-style {
+  .apple-drawer-right {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+.apple-sheet-up {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 200ms var(--ease-apple),
+    translate 200ms var(--ease-apple);
+}
+
+@starting-style {
+  .apple-sheet-up {
+    opacity: 0;
+    translate: 0 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-press:active {
+    transform: none;
+  }
+  .apple-enter,
+  .apple-drawer-right,
+  .apple-sheet-up {
+    translate: none;
+    transition: opacity 100ms ease-out;
+  }
+  @starting-style {
+    .apple-enter,
+    .apple-drawer-right,
+    .apple-sheet-up {
+      translate: none;
+    }
+  }
+}
