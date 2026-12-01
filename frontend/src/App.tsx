@@ -82,6 +82,9 @@ export default function App() {
   const [igUserId, setIgUserId] = useState('');
   const [igHandle, setIgHandle] = useState('');
   const [igConnected, setIgConnected] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiSystemPrompt, setAiSystemPrompt] = useState('');
+  const [settingsSaved, setSettingsSaved] = useState(false);
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useState('');
@@ -111,6 +114,8 @@ export default function App() {
           setIgConnected(d.ig_connected);
           setIgUserId(d.ig_user_id || '');
           setIgHandle(d.ig_handle || '');
+          setAiEnabled(Boolean(d.ai_enabled));
+          setAiSystemPrompt(d.ai_system_prompt || '');
         });
     }
   }, [authed, tab, contactSearch]);
@@ -539,6 +544,58 @@ export default function App() {
               >
                 Save Credentials
               </button>
+            </div>
+
+            <h2 className="text-xl font-bold text-white pt-4">AI Replies (Gemini Free Tier)</h2>
+            <div className="bg-[#141416] border border-[#262629] rounded-xl p-4 space-y-3">
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div className="text-sm font-medium text-white">Enable AI Setter</div>
+                  <div className="text-xs text-zinc-400">
+                    Answers DMs only when no keyword flow matches (pauses 24h on manual reply).
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  onChange={(e) => setAiEnabled(e.target.checked)}
+                  className="w-4 h-4 accent-white"
+                />
+              </label>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">
+                  Instructions / System Prompt
+                </label>
+                <textarea
+                  rows={4}
+                  value={aiSystemPrompt}
+                  onChange={(e) => setAiSystemPrompt(e.target.value)}
+                  placeholder="You answer questions about our brand. Be warm, helpful, and brief."
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-500"
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={async () => {
+                    await fetch('/api/settings', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        ai_enabled: aiEnabled,
+                        ai_system_prompt: aiSystemPrompt,
+                      }),
+                    });
+                    setSettingsSaved(true);
+                    setTimeout(() => setSettingsSaved(false), 2000);
+                  }}
+                  className="bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
+                >
+                  Save AI Settings
+                </button>
+                {settingsSaved && (
+                  <span className="text-xs text-emerald-400">Saved!</span>
+                )}
+              </div>
             </div>
           </div>
         )}
