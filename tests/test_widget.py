@@ -171,6 +171,21 @@ async def test_widget_script_and_preview_page(api_client: AsyncClient) -> None:
     injected = await api_client.get("/widget/test?key=x'><script>alert(1)</script>")
     assert injected.status_code == 400
 
+    live = await api_client.get(
+        "/widget/test",
+        params={
+            "key": "key123",
+            "embedded": "true",
+            "title": "Shop' onload='alert(1)",
+            "color": "red;evil",
+            "greeting": "<b>Hi</b>",
+        },
+    )
+    assert "data-open='1'" in live.text
+    assert "data-title='Shop&#x27; onload=&#x27;alert(1)'" in live.text
+    assert "data-greeting='&lt;b&gt;Hi&lt;/b&gt;'" in live.text
+    assert "data-color" not in live.text  # only #hex colours pass
+
 
 async def test_agent_reply_to_website_chat_skips_instagram(
     api_client: AsyncClient,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 
 const inputCls =
@@ -31,6 +31,7 @@ export function ProjectSettings({
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(readNotice);
+  const [preview, setPreview] = useState<PreviewValues | null>(null);
 
   useEffect(() => {
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
@@ -79,6 +80,7 @@ export function ProjectSettings({
   if (!project) return <div className="text-sm text-zinc-500">Loading…</div>;
 
   return (
+    <div className="lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
     <div className="max-w-lg space-y-4">
       {notice && (
         <div
@@ -206,8 +208,52 @@ export function ProjectSettings({
         </div>
       </div>
 
-      <WidgetSettings project={project} onSave={save} onProjectUpdated={setProject} saved={saved === 'widget'} />
+      <WidgetSettings
+        project={project}
+        onSave={save}
+        onProjectUpdated={setProject}
+        saved={saved === 'widget'}
+        onPreviewChange={setPreview}
+      />
     </div>
+    <LivePreview widgetKey={project.widget_key} values={preview} />
+    </div>
+  );
+}
+
+interface PreviewValues {
+  title: string;
+  color: string;
+  greeting: string;
+}
+
+function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
+  const [src, setSrc] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    // Reload shortly after typing stops, not on every keystroke.
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const params = new URLSearchParams({ key: widgetKey, embedded: 'true' });
+      if (values?.title) params.set('title', values.title);
+      if (values?.color) params.set('color', values.color);
+      if (values?.greeting) params.set('greeting', values.greeting);
+      setSrc(`/widget/test?${params.toString()}`);
+    }, 500);
+    return () => clearTimeout(timer.current);
+  }, [widgetKey, values?.title, values?.color, values?.greeting]);
+
+  return (
+    <aside className="hidden lg:block sticky top-0">
+      <div className="flex items-center justify-between mb-2">
+        <h2 className="text-sm font-semibold text-white">Live preview</h2>
+        <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
+      </div>
+      <div className="rounded-xl overflow-hidden border border-[#262629] bg-white h-[min(640px,calc(100dvh-6rem))]">
+        {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
+      </div>
+    </aside>
   );
 }
 
@@ -216,11 +262,13 @@ function WidgetSettings({
   onSave,
   onProjectUpdated,
   saved,
+  onPreviewChange,
 }: {
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   onProjectUpdated: (p: ProjectDetail) => void;
   saved: boolean;
+  onPreviewChange: (values: PreviewValues) => void;
 }) {
   const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
   const [title, setTitle] = useState(project.widget_settings.title ?? '');
@@ -232,6 +280,10 @@ function WidgetSettings({
   useEffect(() => {
     setOrigins(project.widget_origins.join('\n'));
   }, [project.widget_origins]);
+
+  useEffect(() => {
+    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim() });
+  }, [title, color, greeting, onPreviewChange]);
 
   const snippet = `<script src="${window.location.origin}/widget.js" data-key="${project.widget_key}" async></script>`;
 

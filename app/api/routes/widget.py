@@ -13,6 +13,7 @@ Who the visitor is can come from two places:
 
 import hashlib
 import hmac
+import html
 import re
 import time
 import uuid
@@ -196,18 +197,44 @@ async def widget_script() -> FileResponse:
 
 
 @router.get("/widget/test", include_in_schema=False)
-async def widget_test_page(key: str = "") -> HTMLResponse:
-    """A blank page with the widget on it, for trying a project's widget before embedding it."""
+async def widget_test_page(
+    key: str = "",
+    title: str = "",
+    color: str = "",
+    greeting: str = "",
+    embedded: bool = False,
+) -> HTMLResponse:
+    """A blank page with the widget on it, for trying a project's widget before embedding it.
+
+    The dashboard shows it beside the widget settings (`embedded`), passing unsaved title,
+    colour and greeting so the preview updates while you type.
+    """
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid widget key")
+    attrs = [f"data-key='{key}'"]
+    if title.strip():
+        attrs.append(f"data-title='{html.escape(title.strip()[:60], quote=True)}'")
+    if re.fullmatch(r"#[0-9a-fA-F]{3,8}", color):
+        attrs.append(f"data-color='{color}'")
+    if greeting.strip():
+        attrs.append(f"data-greeting='{html.escape(greeting.strip()[:200], quote=True)}'")
+    if embedded:
+        attrs.append("data-open='1'")
+        body = (
+            "<p style='font-size:13px;color:#6b7280'>Live preview. Chats you send here are "
+            "real and appear in your Inbox.</p>"
+        )
+    else:
+        body = (
+            "<h1 style='font-size:20px'>Widget preview</h1>"
+            "<p>This is how the chat looks on a website. Click the bubble in the corner.</p>"
+        )
     return HTMLResponse(
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         "<title>Widget preview</title></head>"
-        "<body style='font-family:system-ui;margin:40px;color:#374151'>"
-        "<h1 style='font-size:20px'>Widget preview</h1>"
-        "<p>This is how the chat looks on a website. Click the bubble in the corner.</p>"
-        f"<script src='/widget.js' data-key='{key}' async></script></body></html>"
+        "<body style='font-family:system-ui;margin:24px;color:#374151;background:#fff'>"
+        f"{body}<script src='/widget.js' {' '.join(attrs)} async></script></body></html>"
     )
 
 

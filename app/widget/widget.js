@@ -67,7 +67,14 @@
       if (!r.ok) throw new Error('config ' + r.status);
       return r.json();
     })
-    .then(render)
+    .then(function (config) {
+      // The dashboard's live preview passes unsaved values to try before saving.
+      ['title', 'color', 'greeting'].forEach(function (name) {
+        var value = script.getAttribute('data-' + name);
+        if (value) config[name] = value;
+      });
+      render(config);
+    })
     .catch(function (err) {
       console.warn('[InstaFlow widget] not shown:', err.message,
         '- is this website listed in the project\'s Widget settings?');
@@ -340,5 +347,11 @@
     };
     window.InstaFlowChat = api;
     queued.forEach(function (call) { api[call[0]].apply(null, call[1]); });
+    if (script.getAttribute('data-open') === '1') {
+      // Open without moving keyboard focus (the preview reloads while someone types settings).
+      panel.classList.add('open');
+      bubble.setAttribute('aria-label', 'Close chat');
+      start();
+    }
   }
 })();
