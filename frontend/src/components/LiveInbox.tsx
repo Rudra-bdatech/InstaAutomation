@@ -120,6 +120,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const [replyText, setReplyText] = useState('');
   const [newTag, setNewTag] = useState('');
+  const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [showDetails, setShowDetails] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
@@ -236,8 +238,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   const deleteConversation = async () => {
     if (!activeSubId) return;
-    if (!window.confirm('Delete this conversation and all its messages? This can’t be undone.')) return;
+    setConfirmBusy(true);
     const res = await api(`/api/inbox/threads/${activeSubId}`, { method: 'DELETE' });
+    setConfirmBusy(false);
+    setConfirmAction(null);
     if (res.ok) {
       setActiveSubId(null);
       setLeadDetails(null);
@@ -249,12 +253,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   const setBlocked = async (blocked: boolean) => {
     if (!activeSubId) return;
-    if (blocked && !window.confirm('Block this contact? The bot and flows stop replying, and their chats move to Blocked.')) return;
+    setConfirmBusy(true);
     const res = await api(`/api/inbox/threads/${activeSubId}/block`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ blocked }),
     });
+    setConfirmBusy(false);
+    setConfirmAction(null);
     if (res.ok) {
       await loadThreads();
       await openThread(activeSubId);
@@ -832,14 +838,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     <Download className="w-3.5 h-3.5 text-zinc-400" /> Download transcript
                   </button>
                   <button
-                    onClick={() => setBlocked(leadDetails.status !== 'blocked')}
+                    onClick={() => {
+                      if (leadDetails.status === 'blocked') {
+                        void setBlocked(false);
+                      } else {
+                        setConfirmAction('block');
+                      }
+                    }}
                     className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-[#262629]"
                   >
                     <Ban className="w-3.5 h-3.5 text-zinc-400" />
                     {leadDetails.status === 'blocked' ? 'Unblock contact' : 'Block contact (spam)'}
                   </button>
                   <button
-                    onClick={deleteConversation}
+                    onClick={() => setConfirmAction('delete')}
                     className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-950/40"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete conversation
@@ -849,6 +861,82 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             </div>
           </div>
         </>
+      )}
+
+      {confirmAction !== null && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="inbox-confirm-title"
+          onClick={() => !confirmBusy && setConfirmAction(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !confirmBusy) setConfirmAction(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  confirmAction === 'delete'
+                    ? 'bg-rose-950/70 border border-rose-900/60 text-rose-400'
+                    : 'bg-amber-950/70 border border-amber-900/60 text-amber-400'
+                }`}
+              >
+                {confirmAction === 'delete' ? (
+                  <Trash2 className="w-4 h-4" />
+                ) : (
+                  <Ban className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h3 id="inbox-confirm-title" className="text-sm font-semibold text-white">
+                  {confirmAction === 'delete' ? 'Delete conversation?' : 'Block this contact?'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                  {confirmAction === 'delete'
+                    ? 'This will permanently delete this conversation and all its messages. This can’t be undone.'
+                    : 'The bot and flows will stop replying, and their chats will move to Blocked.'}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmAction(null)}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-300 bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                autoFocus
+                disabled={confirmBusy}
+                onClick={() => {
+                  if (confirmAction === 'delete') void deleteConversation();
+                  else void setBlocked(true);
+                }}
+                className={`px-3.5 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-50 ${
+                  confirmAction === 'delete'
+                    ? 'bg-rose-600 hover:bg-rose-500'
+                    : 'bg-amber-600 hover:bg-amber-500'
+                }`}
+              >
+                {confirmBusy
+                  ? confirmAction === 'delete'
+                    ? 'Deleting…'
+                    : 'Blocking…'
+                  : confirmAction === 'delete'
+                    ? 'Delete'
+                    : 'Block'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
