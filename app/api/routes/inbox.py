@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_project
+from app.api.deps import SESSION_COOKIE_NAME, get_inbox_project
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
 from app.core.redis import inbox_project_channel, publish_inbox_event
@@ -17,6 +17,7 @@ from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
+from app.models.team import ProjectMember, TeamUser
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
 
@@ -56,7 +57,7 @@ def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
 @router.get("/api/inbox/threads")
 async def list_threads(
     db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_project),
+    project: Project = Depends(get_inbox_project),
 ) -> list[dict[str, Any]]:
     """List the project's contacts ordered by most recent inbound activity."""
     leads = list(
@@ -102,7 +103,7 @@ async def list_threads(
 async def get_thread(
     subscriber_id: str,
     db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_project),
+    project: Project = Depends(get_inbox_project),
 ) -> dict[str, Any]:
     """Fetch full message history and tags for a specific contact."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -159,7 +160,7 @@ async def send_manual_reply(
     subscriber_id: str,
     body: ManualReplyRequest,
     db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_project),
+    project: Project = Depends(get_inbox_project),
 ) -> dict[str, Any]:
     """Send a manual reply from the Web Inbox (Instagram enforces Meta's 24h window)."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -220,7 +221,7 @@ async def send_manual_reply(
 async def toggle_pause(
     subscriber_id: str,
     db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_project),
+    project: Project = Depends(get_inbox_project),
 ) -> dict[str, str]:
     """Pause or resume automated flows on a lead thread."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -234,7 +235,7 @@ async def add_tag(
     subscriber_id: str,
     body: TagRequest,
     db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_project),
+    project: Project = Depends(get_inbox_project),
 ) -> dict[str, str]:
     """Assign a tag to a contact."""
     await _get_lead(db, project, subscriber_id)
@@ -254,20 +255,43 @@ async def add_tag(
 
 @router.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket) -> None:
-    """Real-time stream of one project's inbox events, for logged-in admins only."""
+    """Real-time stream of one project's inbox events, for logged-in admins or assigned agents."""
     session = websocket.cookies.get(SESSION_COOKIE_NAME)
     project_id = websocket.query_params.get("project_id", "")
-    if not session or verify_session_token(session) is None or not project_id.isdigit():
+    payload = verify_session_token(session) if session else None
+    if payload is None or not project_id.isdigit():
         await websocket.close(code=4401)
         return
+    pid = int(project_id)
     async with AsyncSessionLocal() as db:
-        if await db.scalar(select(Project.id).where(Project.id == int(project_id))) is None:
+        if await db.scalar(select(Project.id).where(Project.id == pid)) is None:
             await websocket.close(code=4404)
             return
+        if payload.get("role") == "agent":
+            uid = payload.get("uid")
+            active_agent = (
+                await db.scalar(
+                    select(TeamUser.id).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
+                )
+                if isinstance(uid, int)
+                else None
+            )
+            assigned = (
+                await db.scalar(
+                    select(ProjectMember.project_id).where(
+                        ProjectMember.user_id == uid, ProjectMember.project_id == pid
+                    )
+                )
+                if active_agent is not None
+                else None
+            )
+            if assigned is None:
+                await websocket.close(code=4403)
+                return
 
     await websocket.accept()
 
     async def forward(event: dict[str, Any]) -> None:
         await websocket.send_text(json.dumps(event))
 
-    await relay_channel(websocket, inbox_project_channel(int(project_id)), forward)
+    await relay_channel(websocket, inbox_project_channel(pid), forward)

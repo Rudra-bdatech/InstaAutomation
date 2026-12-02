@@ -24,6 +24,7 @@ export interface ProjectDetail extends ProjectSummary {
     title?: string;
     color?: string;
     greeting?: string;
+    avatar_url?: string;
     ask_contact?: boolean;
     theme?: WidgetTheme;
     identify_mode?: 'anonymous' | 'form' | 'login';

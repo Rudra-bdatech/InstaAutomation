@@ -58,6 +58,7 @@ async def test_config_only_for_allowed_websites(
         "title": "Shop help",
         "color": "#0f766e",
         "greeting": "Hi! How can we help you today?",
+        "avatar_url": "",
         "ask_contact": False,
         "theme": "light",
     }

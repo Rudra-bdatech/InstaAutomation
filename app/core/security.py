@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from typing import Any
 
 import bcrypt
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -50,19 +51,29 @@ def _get_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(settings.SESSION_SECRET, salt="instaflow-session")
 
 
-def create_session_token(username: str, role: str = "admin") -> str:
+def create_session_token(
+    username: str, role: str = "admin", user_id: int | None = None
+) -> str:
     """Create a signed session cookie token."""
     serializer = _get_serializer()
-    return serializer.dumps({"sub": username, "role": role})
+    payload: dict[str, Any] = {"sub": username, "role": role}
+    if user_id is not None:
+        payload["uid"] = user_id
+    return serializer.dumps(payload)
 
 
-def verify_session_token(token: str) -> dict[str, str] | None:
+def verify_session_token(token: str) -> dict[str, Any] | None:
     """Verify and decode a signed session cookie token."""
     serializer = _get_serializer()
     try:
         data = serializer.loads(token, max_age=SESSION_MAX_AGE_SECONDS)
         if isinstance(data, dict) and "sub" in data:
-            return {"sub": str(data["sub"]), "role": str(data.get("role", "admin"))}
+            uid = data.get("uid")
+            return {
+                "sub": str(data["sub"]),
+                "role": str(data.get("role", "admin")),
+                "uid": uid if isinstance(uid, int) else None,
+            }
         return None
     except (BadSignature, SignatureExpired):
         return None

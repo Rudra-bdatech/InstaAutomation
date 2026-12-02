@@ -86,6 +86,8 @@
         var value = script.getAttribute('data-' + name);
         if (value) config[name] = value;
       });
+      var previewAvatar = script.getAttribute('data-avatar');
+      if (previewAvatar) config.avatar_url = previewAvatar;
       render(config);
     })
     .catch(function (err) {
@@ -152,14 +154,19 @@
       '.cta:active{transform:scale(.99)}',
       // Messages view
       '.msgs-head{padding:16px 20px;text-align:center;font-weight:600;font-size:15px;border-bottom:1px solid var(--line);color:var(--text)}',
-      '.msgs-body{flex:1;display:flex;flex-direction:column;justify-content:space-between;overflow-y:auto}',
+      '.msgs-body{flex:1;min-height:0;display:flex;flex-direction:column}',
+      '.thread-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(155,155,155,.35) transparent}',
+      '.thread-list::-webkit-scrollbar{width:6px}',
+      '.thread-list::-webkit-scrollbar-track{background:transparent}',
+      '.thread-list::-webkit-scrollbar-thumb{background:rgba(155,155,155,.32);border-radius:999px}',
       '.thread-row{display:flex;align-items:center;border-bottom:1px solid var(--line);transition:background .15s ease}',
       '.thread-row:hover{background:var(--hover)}',
       '.thread{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:14px 10px 14px 18px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text)}',
       '.thread-del{background:transparent;border:0;color:var(--muted);cursor:pointer;padding:8px 12px;margin-right:6px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:color .15s ease,background .15s ease}',
       '.thread-del:hover{color:#ef4444;background:rgba(239,68,68,.1)}',
       '.msgs-empty{padding:36px 20px;text-align:center;font-size:13px;color:var(--muted)}',
-      '.avatar{width:36px;height:36px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent-fg)}',
+      '.avatar{width:36px;height:36px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent-fg);overflow:hidden}',
+      '.avatar-img{width:100%;height:100%;object-fit:cover;display:block}',
       '.thread-info{flex:1;min-width:0}',
       '.thread-name{font-weight:600;font-size:14px;color:var(--text)}',
       '.thread-preview{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}',
@@ -248,6 +255,20 @@
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', config.title);
 
+    function makeAvatar() {
+      var box = el('div', 'avatar');
+      if (config.avatar_url) {
+        var img = el('img', 'avatar-img');
+        img.src = config.avatar_url;
+        img.alt = '';
+        img.onerror = function () { box.innerHTML = SPARK_ICON; };
+        box.appendChild(img);
+      } else {
+        box.innerHTML = SPARK_ICON;
+      }
+      return box;
+    }
+
     function makeNav(activeTab) {
       var nav = el('div', 'nav');
       var hBtn = el('button', 'nav-btn' + (activeTab === 'home' ? ' active' : ''));
@@ -282,7 +303,7 @@
     var msgsView = el('div', 'view');
     msgsView.appendChild(el('div', 'msgs-head', 'Messages'));
     var msgsBody = el('div', 'msgs-body');
-    var threadList = el('div');
+    var threadList = el('div', 'thread-list');
     var threads = readThreads();
     if (threads.length === 0 && state.token) {
       threads = [{ token: state.token, preview: config.greeting, updatedAt: Date.now() }];
@@ -329,8 +350,7 @@
         var row = el('div', 'thread-row');
         var btn = el('button', 'thread');
         btn.type = 'button';
-        var av = el('div', 'avatar');
-        av.innerHTML = SPARK_ICON;
+        var av = makeAvatar();
         var info = el('div', 'thread-info');
         info.appendChild(el('div', 'thread-name', config.title));
         info.appendChild(el('div', 'thread-preview', t.preview || config.greeting));
@@ -392,8 +412,7 @@
     back.setAttribute('aria-label', 'Back to messages');
     back.innerHTML = BACK_ICON;
     back.addEventListener('click', function () { setView('messages'); });
-    var headAvatar = el('div', 'avatar');
-    headAvatar.innerHTML = SPARK_ICON;
+    var headAvatar = makeAvatar();
     var headInfo = el('div', 'head-info');
     headInfo.appendChild(el('div', 'title', config.title));
     var statusRow = el('div', 'status');

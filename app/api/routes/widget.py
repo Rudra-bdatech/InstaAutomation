@@ -135,6 +135,13 @@ def _theme(project: Project) -> str:
     return theme if theme in WIDGET_THEMES else "light"
 
 
+def _clean_avatar_url(value: Any) -> str:
+    url = str(value or "").strip()
+    if len(url) <= 1000 and (url.startswith("https://") or url.startswith("http://")):
+        return url
+    return ""
+
+
 def _asks_for_contact(project: Project) -> bool:
     return bool(project.widget_settings.get("ask_contact"))
 
@@ -215,6 +222,7 @@ async def widget_test_page(
     color: str = "",
     greeting: str = "",
     theme: str = "",
+    avatar: str = "",
     embedded: bool = False,
 ) -> HTMLResponse:
     """A blank page with the widget on it, for trying a project's widget before embedding it.
@@ -233,6 +241,9 @@ async def widget_test_page(
         attrs.append(f"data-greeting='{html.escape(greeting.strip()[:200], quote=True)}'")
     if theme in WIDGET_THEMES:
         attrs.append(f"data-theme='{theme}'")
+    clean_avatar = _clean_avatar_url(avatar)
+    if clean_avatar:
+        attrs.append(f"data-avatar='{html.escape(clean_avatar, quote=True)}'")
     if embedded:
         attrs.append("data-open='1'")
         body = (
@@ -269,6 +280,7 @@ async def widget_config(
         "title": str(ws.get("title") or project.name),
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
+        "avatar_url": _clean_avatar_url(ws.get("avatar_url")),
         "ask_contact": _asks_for_contact(project),
         "theme": _theme(project),
     }

@@ -1,5 +1,7 @@
 """FastAPI dependencies for authentication, database access, and the selected project."""
 
+from typing import Any
+
 from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,14 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import verify_session_token
 from app.models.project import Project
+from app.models.team import ProjectMember, TeamUser
 
 SESSION_COOKIE_NAME = "instaflow_session"
 
 
-async def get_current_admin(
+async def get_current_user(
     instaflow_session: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
-) -> dict[str, str]:
-    """Require a valid signed admin session cookie."""
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Require a valid signed session cookie (admin or active teammate)."""
     if not instaflow_session:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -26,7 +30,33 @@ async def get_current_admin(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session",
         )
+    if payload.get("role") == "agent":
+        uid = payload.get("uid")
+        user = (
+            await db.scalar(
+                select(TeamUser).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
+            )
+            if isinstance(uid, int)
+            else None
+        )
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Account disabled or not found",
+            )
     return payload
+
+
+async def get_current_admin(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Require an admin session (blocks teammate/agent accounts)."""
+    if user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
 
 
 async def load_project(db: AsyncSession, project_id: int | str | None) -> Project:
@@ -45,7 +75,29 @@ async def load_project(db: AsyncSession, project_id: int | str | None) -> Projec
 async def get_project(
     x_project_id: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_current_admin),
 ) -> Project:
-    """The project the admin has selected in the UI (sent as the X-Project-Id header)."""
+    """The project selected by an admin in the UI (sent as the X-Project-Id header)."""
     return await load_project(db, x_project_id)
+
+
+async def get_inbox_project(
+    x_project_id: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Project:
+    """Project for Inbox routes: admins see any project; agents see only assigned projects."""
+    project = await load_project(db, x_project_id)
+    if user.get("role") == "agent":
+        assigned = await db.scalar(
+            select(ProjectMember.project_id).where(
+                ProjectMember.user_id == user["uid"],
+                ProjectMember.project_id == project.id,
+            )
+        )
+        if assigned is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not assigned to this project",
+            )
+    return project

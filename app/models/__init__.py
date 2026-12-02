@@ -8,6 +8,7 @@ from app.models.link import LinkClick, TrackedLink
 from app.models.message import MediaCache, Message
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
+from app.models.team import ProjectMember, TeamUser
 
 __all__ = [
     "AppSetting",
@@ -27,5 +28,7 @@ __all__ = [
     "MediaCache",
     "Message",
     "Project",
+    "ProjectMember",
+    "TeamUser",
     "TrackedLink",
 ]

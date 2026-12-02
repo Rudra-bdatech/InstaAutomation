@@ -1,0 +1,121 @@
+"""Teammate (agent) accounts, project-scoped Inbox permissions, and widget avatar config."""
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.project import Project
+
+
+async def _login_admin(client: AsyncClient) -> None:
+    s = get_settings()
+    resp = await client.post(
+        "/api/auth/login",
+        json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["role"] == "admin"
+
+
+async def test_teammate_sees_only_assigned_projects_and_inbox(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    p1 = Project(
+        name="Brand A",
+        widget_origins=["https://a.example"],
+        widget_settings={"avatar_url": "https://a.example/logo.png"},
+    )
+    p2 = Project(name="Brand B")
+    db_session.add_all([p1, p2])
+    await db_session.commit()
+
+    await _login_admin(api_client)
+    created = await api_client.post(
+        "/api/team",
+        json={
+            "username": "priya",
+            "display_name": "Priya",
+            "password": "secret-password",
+            "project_ids": [p1.id],
+        },
+    )
+    assert created.status_code == 201
+    member = created.json()
+    assert member["project_ids"] == [p1.id]
+
+    # Log in as teammate
+    await api_client.post("/api/auth/logout")
+    login = await api_client.post(
+        "/api/auth/login",
+        json={"username": "priya", "password": "secret-password"},
+    )
+    assert login.status_code == 200
+    assert login.json()["role"] == "agent"
+
+    me = await api_client.get("/api/auth/me")
+    assert me.json() == {"username": "priya", "role": "agent"}
+
+    # Sees only Brand A in /api/projects
+    listed = await api_client.get("/api/projects")
+    assert [p["id"] for p in listed.json()] == [p1.id]
+
+    # Inbox works on Brand A, blocked on Brand B
+    assert (
+        await api_client.get("/api/inbox/threads", headers={"X-Project-Id": str(p1.id)})
+    ).status_code == 200
+    assert (
+        await api_client.get("/api/inbox/threads", headers={"X-Project-Id": str(p2.id)})
+    ).status_code == 403
+
+    # Admin-only endpoints are blocked for teammates
+    assert (
+        await api_client.get("/api/flows", headers={"X-Project-Id": str(p1.id)})
+    ).status_code == 403
+    assert (
+        await api_client.get("/api/analytics/summary", headers={"X-Project-Id": str(p1.id)})
+    ).status_code == 403
+    assert (await api_client.get("/api/team")).status_code == 403
+    assert (await api_client.post("/api/projects", json={"name": "Nope"})).status_code == 403
+
+    # Disabling teammate invalidates their session
+    await _login_admin(api_client)
+    off = await api_client.patch(f"/api/team/{member['id']}", json={"is_active": False})
+    assert off.status_code == 200 and off.json()["is_active"] is False
+
+    await api_client.post("/api/auth/logout")
+    blocked = await api_client.post(
+        "/api/auth/login",
+        json={"username": "priya", "password": "secret-password"},
+    )
+    assert blocked.status_code == 401
+
+
+async def test_widget_config_returns_clean_avatar_url(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    p = Project(
+        name="Brand",
+        widget_origins=["https://brand.example"],
+        widget_settings={"avatar_url": "https://brand.example/avatar.png"},
+    )
+    bad = Project(
+        name="Bad",
+        widget_origins=["https://bad.example"],
+        widget_settings={"avatar_url": "javascript:alert(1)"},
+    )
+    db_session.add_all([p, bad])
+    await db_session.commit()
+
+    ok = await api_client.get(
+        f"/api/widget/{p.widget_key}/config",
+        headers={"Origin": "https://brand.example"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["avatar_url"] == "https://brand.example/avatar.png"
+
+    sanitized = await api_client.get(
+        f"/api/widget/{bad.widget_key}/config",
+        headers={"Origin": "https://bad.example"},
+    )
+    assert sanitized.status_code == 200
+    assert sanitized.json()["avatar_url"] == ""

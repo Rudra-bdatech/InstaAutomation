@@ -226,6 +226,7 @@ interface PreviewValues {
   color: string;
   greeting: string;
   theme: WidgetTheme;
+  avatarUrl: string;
 }
 
 const THEMES: { id: WidgetTheme; label: string }[] = [
@@ -247,10 +248,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.color) params.set('color', values.color);
       if (values?.greeting) params.set('greeting', values.greeting);
       if (values?.theme) params.set('theme', values.theme);
+      if (values?.avatarUrl) params.set('avatar', values.avatarUrl);
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
     return () => clearTimeout(timer.current);
-  }, [widgetKey, values?.title, values?.color, values?.greeting, values?.theme]);
+  }, [widgetKey, values?.title, values?.color, values?.greeting, values?.theme, values?.avatarUrl]);
 
   return (
     <aside className="hidden lg:block sticky top-0">
@@ -394,6 +396,7 @@ function WidgetSettings({
   const [title, setTitle] = useState(project.widget_settings.title ?? '');
   const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
   const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
+  const [avatarUrl, setAvatarUrl] = useState(project.widget_settings.avatar_url ?? '');
   const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
   const [mode, setMode] = useState<IdentifyMode>(() => initialMode(project));
   // With logins, visitors who aren't logged in can still be asked for their details.
@@ -403,14 +406,57 @@ function WidgetSettings({
   const [stack, setStack] = useState<Stack>('nextjs');
   const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const uploadAvatar = async (file: File) => {
+    setAvatarError(null);
+    setUploadingAvatar(true);
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api('/api/media/upload', { method: 'POST', body: form });
+    setUploadingAvatar(false);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setAvatarError(typeof data?.detail === 'string' ? data.detail : 'Upload failed');
+      return;
+    }
+    const data = await res.json();
+    if (data?.url) {
+      setAvatarUrl(data.url);
+      await onSave(
+        {
+          widget_settings: {
+            ...project.widget_settings,
+            title: title.trim(),
+            color,
+            greeting: greeting.trim(),
+            avatar_url: data.url,
+            theme,
+            identify_mode: mode,
+            ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+          },
+        },
+        'widget',
+      );
+    }
+  };
 
   useEffect(() => {
     setOrigins(project.widget_origins.join('\n'));
   }, [project.widget_origins]);
 
   useEffect(() => {
-    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim(), theme });
-  }, [title, color, greeting, theme, onPreviewChange]);
+    onPreviewChange({
+      title: title.trim(),
+      color,
+      greeting: greeting.trim(),
+      theme,
+      avatarUrl: avatarUrl.trim(),
+    });
+  }, [title, color, greeting, theme, avatarUrl, onPreviewChange]);
 
   const origin = window.location.origin;
   const code = installCode(mode === 'login' ? stack : 'html', origin, project.widget_key);
@@ -445,6 +491,7 @@ function WidgetSettings({
           title: title.trim(),
           color,
           greeting: greeting.trim(),
+          avatar_url: avatarUrl.trim(),
           theme,
           identify_mode: mode,
           ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
@@ -493,6 +540,70 @@ function WidgetSettings({
           <div>
             <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
             <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
+            <div className="flex items-center gap-2">
+              {avatarUrl.trim().startsWith('http') && (
+                <img
+                  src={avatarUrl.trim()}
+                  alt=""
+                  className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0"
+                />
+              )}
+              <input
+                value={avatarUrl}
+                onChange={(e) => setAvatarUrl(e.target.value)}
+                placeholder="https://yoursite.com/logo.png or upload"
+                maxLength={1000}
+                className={inputCls}
+              />
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadAvatar(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                className="shrink-0 min-h-[40px] md:min-h-0 px-3 py-2 rounded-lg text-xs font-medium bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 disabled:opacity-50"
+              >
+                {uploadingAvatar ? 'Uploading…' : 'Upload'}
+              </button>
+              {avatarUrl.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvatarUrl('');
+                    void onSave(
+                      {
+                        widget_settings: {
+                          ...project.widget_settings,
+                          title: title.trim(),
+                          color,
+                          greeting: greeting.trim(),
+                          avatar_url: '',
+                          theme,
+                          identify_mode: mode,
+                          ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+                        },
+                      },
+                      'widget',
+                    );
+                  }}
+                  className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-[#262629]"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
           </div>
           <div>
             <label className="block text-xs text-zinc-400 mb-1">Theme</label>

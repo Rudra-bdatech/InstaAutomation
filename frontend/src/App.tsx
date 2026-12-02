@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   FolderKanban,
   BookOpen,
+  UserCog,
 } from 'lucide-react';
 import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { FlowEditor } from './components/FlowEditor';
@@ -19,8 +20,10 @@ import { KnowledgePage } from './components/KnowledgePage';
 import { LiveInbox } from './components/LiveInbox';
 import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
+import { TeamPage } from './components/TeamPage';
 
-type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'knowledge' | 'projects' | 'settings';
+type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'knowledge' | 'projects' | 'team' | 'settings';
+type UserRole = 'admin' | 'agent';
 
 const VALID_TABS: readonly Tab[] = [
   'dashboard',
@@ -29,6 +32,7 @@ const VALID_TABS: readonly Tab[] = [
   'contacts',
   'knowledge',
   'projects',
+  'team',
   'settings',
 ];
 
@@ -92,6 +96,7 @@ interface ContactItem {
 
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
+  const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -104,6 +109,7 @@ export default function App() {
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectId, setProjectIdState] = useState<number | null>(null);
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
@@ -128,7 +134,18 @@ export default function App() {
 
   useEffect(() => {
     fetch('/api/auth/me')
-      .then((r) => setAuthed(r.ok))
+      .then(async (r) => {
+        if (!r.ok) {
+          setAuthed(false);
+          return;
+        }
+        const data = await r.json().catch(() => null);
+        const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
+        setRole(nextRole);
+        if (data?.username) setUsername(data.username);
+        if (nextRole === 'agent') setTab('inbox');
+        setAuthed(true);
+      })
       .catch(() => setAuthed(false));
   }, []);
 
@@ -144,6 +161,10 @@ export default function App() {
     if (!res.ok) return;
     const list: ProjectSummary[] = await res.json();
     setProjects(list);
+    if (list.length === 0) {
+      setProjectIdState(null);
+      return;
+    }
     const stored = getProjectId();
     const pick = list.find((p) => p.id === stored) ?? list[0];
     if (pick) {
@@ -157,7 +178,7 @@ export default function App() {
   }, [authed, loadProjects]);
 
   useEffect(() => {
-    if (!authed || projectId === null) return;
+    if (!authed || projectId === null || role !== 'admin') return;
     if (tab === 'dashboard') {
       api('/api/analytics/summary').then((r) => r.json()).then(setSummary);
     } else if (tab === 'flows') {
@@ -167,7 +188,7 @@ export default function App() {
         .then((r) => r.json())
         .then(setContacts);
     }
-  }, [authed, tab, contactSearch, projectId]);
+  }, [authed, role, tab, contactSearch, projectId]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,8 +198,15 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
-    if (res.ok) setAuthed(true);
-    else setLoginError('Invalid credentials');
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
+      setRole(nextRole);
+      if (nextRole === 'agent') setTab('inbox');
+      setAuthed(true);
+    } else {
+      setLoginError('Invalid credentials');
+    }
   };
 
   const handleCreateFlow = async () => {
@@ -242,7 +270,26 @@ export default function App() {
     );
   }
 
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setAuthed(false);
+    setRole('admin');
+  };
+
   if (projectId === null) {
+    if (role === 'agent' && projects.length === 0) {
+      return (
+        <div className="min-h-dvh flex flex-col items-center justify-center gap-3 bg-[#0a0a0a] text-zinc-300 p-4 text-center">
+          <p className="text-sm">No projects are assigned to your account yet. Ask your admin to assign one.</p>
+          <button
+            onClick={handleLogout}
+            className="text-xs px-3 py-2 rounded-lg bg-[#1c1c1f] border border-[#262629] hover:bg-[#262629]"
+          >
+            Sign Out
+          </button>
+        </div>
+      );
+    }
     return (
       <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
         Loading projects...
@@ -252,7 +299,7 @@ export default function App() {
 
   const currentProject = projects.find((p) => p.id === projectId);
 
-  if (editingFlowId !== null) {
+  if (editingFlowId !== null && role === 'admin') {
     return (
       <div className="min-h-dvh bg-[#0a0a0a]">
         <FlowEditor
@@ -266,20 +313,19 @@ export default function App() {
     );
   }
 
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'flows', label: 'Automations', icon: Workflow },
-    { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
-    { id: 'contacts', label: 'Contacts', icon: Users },
-    { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
-    { id: 'projects', label: 'Projects', icon: FolderKanban },
-    { id: 'settings', label: 'Settings', icon: SettingsIcon },
-  ];
-
-  const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    setAuthed(false);
-  };
+  const navItems =
+    role === 'agent'
+      ? [{ id: 'inbox', label: 'Live Inbox', icon: MessageCircle }]
+      : [
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { id: 'flows', label: 'Automations', icon: Workflow },
+          { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
+          { id: 'contacts', label: 'Contacts', icon: Users },
+          { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+          { id: 'projects', label: 'Projects', icon: FolderKanban },
+          { id: 'team', label: 'Team', icon: UserCog },
+          { id: 'settings', label: 'Settings', icon: SettingsIcon },
+        ];
 
   return (
     <div className="h-dvh w-full flex flex-col md:flex-row bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
@@ -627,7 +673,9 @@ export default function App() {
             />
           )}
 
-          {tab === 'settings' && (
+          {role === 'admin' && tab === 'team' && <TeamPage projects={projects} />}
+
+          {role === 'admin' && tab === 'settings' && (
             <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
           )}
           </div>
@@ -635,6 +683,7 @@ export default function App() {
       )}
 
       {/* Mobile Bottom Navigation Bar */}
+      {navItems.length > 1 && (
       <nav
         aria-label="Primary"
         style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
@@ -658,6 +707,7 @@ export default function App() {
           );
         })}
       </nav>
+      )}
     </div>
   );
 }

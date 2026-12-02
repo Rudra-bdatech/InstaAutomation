@@ -8,9 +8,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, load_project
+from app.api.deps import get_current_admin, get_current_user, load_project
 from app.core.database import get_db
 from app.models.project import Project, new_widget_key, new_widget_secret
+from app.models.team import ProjectMember
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -74,9 +75,14 @@ def _detail(p: Project) -> dict[str, Any]:
 @router.get("")
 async def list_projects(
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    projects = (await db.scalars(select(Project).order_by(Project.id))).all()
+    stmt = select(Project).order_by(Project.id)
+    if user.get("role") == "agent":
+        stmt = stmt.join(ProjectMember, ProjectMember.project_id == Project.id).where(
+            ProjectMember.user_id == user["uid"]
+        )
+    projects = (await db.scalars(stmt)).all()
     return [_summary(p) for p in projects]
 
 

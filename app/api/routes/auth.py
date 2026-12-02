@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, load_project
+from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
@@ -22,6 +22,7 @@ from app.core.security import (
 )
 from app.models.project import Project
 from app.models.setting import ErrorLog
+from app.models.team import TeamUser
 
 router = APIRouter(tags=["auth"])
 
@@ -34,18 +35,32 @@ class LoginRequest(BaseModel):
 
 
 @router.post("/api/auth/login")
-async def login(body: LoginRequest, response: Response) -> dict[str, str]:
-    """Authenticate admin and issue HTTP-only signed session cookie."""
+async def login(
+    body: LoginRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Authenticate admin or teammate and issue HTTP-only signed session cookie."""
     settings = get_settings()
-    if body.username != settings.ADMIN_USERNAME or not verify_password(
-        body.password, settings.ADMIN_PASSWORD
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
-        )
+    uname = body.username.strip()
+    role = "admin"
+    user_id: int | None = None
 
-    token = create_session_token(body.username, role="admin")
+    if uname == settings.ADMIN_USERNAME and verify_password(body.password, settings.ADMIN_PASSWORD):
+        pass
+    else:
+        member = await db.scalar(
+            select(TeamUser).where(TeamUser.username == uname, TeamUser.is_active.is_(True))
+        )
+        if member is None or not verify_password(body.password, member.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid username or password",
+            )
+        role = "agent"
+        user_id = member.id
+
+    token = create_session_token(uname, role=role, user_id=user_id)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
@@ -54,20 +69,20 @@ async def login(body: LoginRequest, response: Response) -> dict[str, str]:
         secure=settings.BASE_URL.startswith("https://"),
         max_age=60 * 60 * 24 * 7,
     )
-    return {"status": "ok", "username": body.username}
+    return {"status": "ok", "username": uname, "role": role}
 
 
 @router.post("/api/auth/logout")
 async def logout(response: Response) -> dict[str, str]:
-    """Clear admin session cookie."""
+    """Clear session cookie."""
     response.delete_cookie(key=SESSION_COOKIE_NAME)
     return {"status": "ok"}
 
 
 @router.get("/api/auth/me")
-async def me(admin: dict[str, str] = Depends(get_current_admin)) -> dict[str, str]:
-    """Return currently authenticated admin user."""
-    return {"username": admin["sub"], "role": admin["role"]}
+async def me(user: dict[str, str] = Depends(get_current_user)) -> dict[str, str]:
+    """Return currently authenticated user."""
+    return {"username": str(user["sub"]), "role": str(user["role"])}
 
 
 @router.get("/auth/meta/start")
