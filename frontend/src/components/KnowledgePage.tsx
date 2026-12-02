@@ -261,8 +261,50 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
     else setError(await errorText(res));
   };
 
+  const testCard = (
+    <form onSubmit={runTest} className={card}>
+      <div className="text-sm font-medium text-white">Test the bot</div>
+      <div className="flex gap-2">
+        <input
+          value={testQuestion}
+          onChange={(e) => setTestQuestion(e.target.value)}
+          placeholder="Ask something a customer might ask…"
+          maxLength={1000}
+          className={input}
+        />
+        <button disabled={testing} className={`${primaryBtn} shrink-0`}>
+          {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Ask'}
+        </button>
+      </div>
+      {testResult && (
+        <div className="space-y-2">
+          <div className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-sm text-white whitespace-pre-wrap">
+            {testResult.text || <span className="text-zinc-500">(no reply)</span>}
+          </div>
+          <div className="text-[11px] text-zinc-400">
+            {SOURCE_LABEL[testResult.source ?? testResult.kind] ?? testResult.kind}
+            {testResult.matches.length > 0 && ` · best match ${testResult.matches[0].score.toFixed(2)}`}
+          </div>
+          {testResult.matches.length > 0 && (
+            <details className="text-[11px] text-zinc-500">
+              <summary className="cursor-pointer select-none">What it looked at</summary>
+              <ul className="mt-1 space-y-1">
+                {testResult.matches.map((m, i) => (
+                  <li key={i}>
+                    <span className="font-mono">{m.score.toFixed(2)}</span>{' '}
+                    {m.kind === 'qa' ? `Q&A: ${m.question}` : `Document: ${m.text.slice(0, 120)}…`}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </form>
+  );
+
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="max-w-7xl space-y-4">
       <div>
         <h2 className="text-lg md:text-xl font-bold text-white">
           Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>
@@ -287,46 +329,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
         </div>
       )}
 
-      <form onSubmit={runTest} className={card}>
-        <div className="text-sm font-medium text-white">Test the bot</div>
-        <div className="flex gap-2">
-          <input
-            value={testQuestion}
-            onChange={(e) => setTestQuestion(e.target.value)}
-            placeholder="Ask something a customer might ask…"
-            maxLength={1000}
-            className={input}
-          />
-          <button disabled={testing} className={`${primaryBtn} shrink-0`}>
-            {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Ask'}
-          </button>
-        </div>
-        {testResult && (
-          <div className="space-y-2">
-            <div className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-sm text-white whitespace-pre-wrap">
-              {testResult.text || <span className="text-zinc-500">(no reply)</span>}
-            </div>
-            <div className="text-[11px] text-zinc-400">
-              {SOURCE_LABEL[testResult.source ?? testResult.kind] ?? testResult.kind}
-              {testResult.matches.length > 0 && ` · best match ${testResult.matches[0].score.toFixed(2)}`}
-            </div>
-            {testResult.matches.length > 0 && (
-              <details className="text-[11px] text-zinc-500">
-                <summary className="cursor-pointer select-none">What it looked at</summary>
-                <ul className="mt-1 space-y-1">
-                  {testResult.matches.map((m, i) => (
-                    <li key={i}>
-                      <span className="font-mono">{m.score.toFixed(2)}</span>{' '}
-                      {m.kind === 'qa' ? `Q&A: ${m.question}` : `Document: ${m.text.slice(0, 120)}…`}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </div>
-        )}
-      </form>
-
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+        <div className="space-y-4">
       <section className={card}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-sm font-medium text-white">Questions &amp; answers ({qas.length})</div>
@@ -560,7 +564,10 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
           ))}
         </div>
       </section>
+        </div>
 
+        <div className="space-y-4">
+          {testCard}
       <section className={card}>
         <div>
           <div className="text-sm font-medium text-white">Unanswered questions ({misses.length})</div>
@@ -588,6 +595,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
           {misses.length === 0 && <div className="py-4 text-xs text-zinc-500">Nothing yet.</div>}
         </div>
       </section>
+        </div>
+      </div>
     </div>
   );
 }
