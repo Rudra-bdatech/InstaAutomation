@@ -4,8 +4,15 @@ These endpoints are called from other websites, so every request is checked agai
 project's allowed websites (plus InstaFlow's own origin, for testing) and rate-limited.
 Visitors are identified only by a signed token their browser keeps; it grants access to
 their own conversation and nothing else.
+
+Who the visitor is can come from two places:
+- the website, for logged-in users: name + email + an HMAC of the email made with the
+  project's widget secret on the website's server. Valid hash = "verified".
+- the visitor, through the optional pre-chat form. Shown as unverified.
 """
 
+import hashlib
+import hmac
 import re
 import time
 import uuid
@@ -23,7 +30,12 @@ from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_lead_channel, publish_inbox_event
-from app.core.security import create_widget_token, verify_widget_token
+from app.core.security import (
+    WidgetVisitor,
+    create_widget_token,
+    verify_widget_token,
+    widget_identity_hash,
+)
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -38,13 +50,80 @@ IP_MESSAGES_PER_MINUTE = 60
 IP_SESSIONS_PER_MINUTE = 30
 
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class UserIn(BaseModel):
+    """A logged-in user, as passed by the website (data-user-* attributes or identify())."""
+
+    name: str | None = Field(default=None, max_length=128)
+    email: str | None = Field(default=None, max_length=256)
+    hash: str | None = Field(default=None, max_length=128)
+
+
+class ContactIn(BaseModel):
+    """Name and email typed by the visitor into the pre-chat form."""
+
+    name: str = Field(min_length=1, max_length=128)
+    email: str = Field(min_length=3, max_length=256)
+
+
 class SessionIn(BaseModel):
     token: str | None = None
+    user: UserIn | None = None
+    contact: ContactIn | None = None
 
 
 class MessageIn(BaseModel):
     token: str
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    page: str | None = Field(default=None, max_length=1000)
+
+
+def _clean_email(email: str | None) -> str | None:
+    email = (email or "").strip().lower()
+    return email if EMAIL_RE.match(email) else None
+
+
+def _clean_name(name: str | None) -> str | None:
+    name = " ".join((name or "").split())[:128]
+    return name or None
+
+
+def _resolve_visitor(
+    project: Project, body: SessionIn, current: WidgetVisitor | None
+) -> WidgetVisitor:
+    """Work out who is chatting from what the website and the visitor sent."""
+    anonymous_id = current.visitor_id if current else uuid.uuid4().hex
+    user = body.user
+    email = _clean_email(user.email) if user else None
+    if user and email:
+        expected = widget_identity_hash(project.widget_secret, email)
+        if user.hash and hmac.compare_digest(expected, user.hash.strip().lower()):
+            # A verified user gets the same conversation on every device and browser.
+            digest = hashlib.sha256(f"{project.id}:{email}".encode()).hexdigest()[:24]
+            return WidgetVisitor(project.id, f"u{digest}", _clean_name(user.name), email, True)
+        return WidgetVisitor(project.id, anonymous_id, _clean_name(user.name), email, False)
+    if body.contact:
+        email = _clean_email(body.contact.email)
+        if email is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid email."
+            )
+        return WidgetVisitor(project.id, anonymous_id, _clean_name(body.contact.name), email)
+    return current or WidgetVisitor(project.id, anonymous_id)
+
+
+def _apply_identity(lead: Lead, visitor: WidgetVisitor) -> None:
+    if visitor.name:
+        lead.first_name = visitor.name
+    if visitor.email:
+        lead.email = visitor.email
+        lead.identity_verified = visitor.verified
+
+
+def _asks_for_contact(project: Project) -> bool:
+    return bool(project.widget_settings.get("ask_contact"))
 
 
 def _own_origin() -> str:
@@ -111,7 +190,8 @@ async def widget_script() -> FileResponse:
     return FileResponse(
         WIDGET_JS,
         media_type="application/javascript",
-        headers={"Cache-Control": "public, max-age=3600"},
+        # Revalidate every load (cheap 304 via ETag) so widget updates reach sites immediately.
+        headers={"Cache-Control": "no-cache"},
     )
 
 
@@ -142,6 +222,7 @@ async def widget_config(
         "title": str(ws.get("title") or project.name),
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
+        "ask_contact": _asks_for_contact(project),
     }
 
 
@@ -154,26 +235,32 @@ async def widget_session(
     _check_origin(project, _request_origin(request))
     await _rate_limit("session-ip", _client_ip(request), IP_SESSIONS_PER_MINUTE)
 
-    parsed = verify_widget_token(body.token) if body.token else None
-    if parsed is not None and parsed[0] == project.id:
-        visitor_id, token = parsed[1], body.token
-    else:
-        visitor_id = uuid.uuid4().hex
-        token = create_widget_token(project.id, visitor_id)
+    current = verify_widget_token(body.token) if body.token else None
+    if current is not None and current.project_id != project.id:
+        current = None
+    visitor = _resolve_visitor(project, body, current)
+    subscriber_id = _subscriber_id(visitor.visitor_id)
+
+    # Identity can arrive after the visitor has already chatted (e.g. they logged in).
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
+    )
+    if lead is not None and visitor.email:
+        _apply_identity(lead, visitor)
+        await db.commit()
 
     messages = (
         await db.scalars(
             select(Message)
-            .where(
-                Message.project_id == project.id,
-                Message.subscriber_id == _subscriber_id(visitor_id),
-            )
+            .where(Message.project_id == project.id, Message.subscriber_id == subscriber_id)
             .order_by(Message.id.desc())
             .limit(HISTORY_LIMIT)
         )
     ).all()
     return {
-        "token": token,
+        "token": create_widget_token(visitor),
+        "name": visitor.name,
+        "needs_contact": _asks_for_contact(project) and not visitor.email,
         "messages": [
             {"role": m.role, "text": m.text, "created_at_ms": m.created_at_ms}
             for m in reversed(messages)
@@ -181,30 +268,37 @@ async def widget_session(
     }
 
 
-async def _visitor(db: AsyncSession, token: str) -> tuple[Project, str]:
-    parsed = verify_widget_token(token)
+async def _visitor(db: AsyncSession, token: str) -> tuple[Project, WidgetVisitor]:
+    visitor = verify_widget_token(token)
     project = (
-        await db.scalar(select(Project).where(Project.id == parsed[0])) if parsed else None
+        await db.scalar(select(Project).where(Project.id == visitor.project_id))
+        if visitor
+        else None
     )
-    if parsed is None or project is None:
+    if visitor is None or project is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
-    return project, parsed[1]
+    return project, visitor
 
 
 @router.post("/api/widget/messages")
 async def widget_message(
     body: MessageIn, request: Request, db: AsyncSession = Depends(get_db)
 ) -> dict[str, str]:
-    project, visitor_id = await _visitor(db, body.token)
+    project, visitor = await _visitor(db, body.token)
     _check_origin(project, _request_origin(request))
-    await _rate_limit("visitor", visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    if _asks_for_contact(project) and not visitor.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please share your name and email first.",
+        )
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
     await _rate_limit("ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
 
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty message")
     now_ms = int(time.time() * 1000)
-    subscriber_id = _subscriber_id(visitor_id)
+    subscriber_id = _subscriber_id(visitor.visitor_id)
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
     )
@@ -213,10 +307,13 @@ async def widget_message(
             project_id=project.id,
             subscriber_id=subscriber_id,
             channel="web",
-            first_name=f"Website visitor {visitor_id[:4]}",
+            first_name=f"Website visitor {visitor.visitor_id[-4:]}",
         )
         db.add(lead)
+    _apply_identity(lead, visitor)
     lead.last_inbound_at = now_ms
+    if body.page and body.page.startswith(("http://", "https://")):
+        lead.metadata_json = {**(lead.metadata_json or {}), "page_url": body.page}
     db.add(
         Message(
             project_id=project.id,
@@ -244,12 +341,12 @@ async def widget_message(
 @router.websocket("/ws/widget")
 async def widget_socket(websocket: WebSocket) -> None:
     """Live replies (bot and human) for one visitor's conversation."""
-    parsed = verify_widget_token(websocket.query_params.get("token", ""))
-    if parsed is None:
+    visitor = verify_widget_token(websocket.query_params.get("token", ""))
+    if visitor is None:
         await websocket.close(code=4401)
         return
     async with AsyncSessionLocal() as db:
-        project = await db.scalar(select(Project).where(Project.id == parsed[0]))
+        project = await db.scalar(select(Project).where(Project.id == visitor.project_id))
     if project is None or not origin_allowed(project, websocket.headers.get("origin")):
         await websocket.close(code=4403)
         return
@@ -269,5 +366,5 @@ async def widget_socket(websocket: WebSocket) -> None:
             )
 
     await relay_channel(
-        websocket, inbox_lead_channel(project.id, _subscriber_id(parsed[1])), forward
+        websocket, inbox_lead_channel(project.id, _subscriber_id(visitor.visitor_id)), forward
     )

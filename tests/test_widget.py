@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.security import create_widget_token
+from app.core.security import WidgetVisitor, create_widget_token, widget_identity_hash
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -40,9 +40,11 @@ def arq_pool(api_client: AsyncClient) -> MagicMock:
     return pool
 
 
-async def _session(client: AsyncClient, token: str | None = None) -> dict[str, Any]:
+async def _session(
+    client: AsyncClient, token: str | None = None, **extra: Any
+) -> dict[str, Any]:
     resp = await client.post(
-        "/api/widget/key123/session", json={"token": token}, headers={"Origin": SITE}
+        "/api/widget/key123/session", json={"token": token, **extra}, headers={"Origin": SITE}
     )
     assert resp.status_code == 200
     return dict(resp.json())
@@ -56,6 +58,7 @@ async def test_config_only_for_allowed_websites(
         "title": "Shop help",
         "color": "#0f766e",
         "greeting": "Hi! How can we help you today?",
+        "ask_contact": False,
     }
     evil = await api_client.get(
         "/api/widget/key123/config", headers={"Origin": "https://evil.example"}
@@ -116,7 +119,7 @@ async def test_token_from_another_project_starts_a_new_visitor(
     site_project: Project,
     fake_redis: fakeredis.aioredis.FakeRedis,
 ) -> None:
-    other_token = create_widget_token(site_project.id + 99, "abc")
+    other_token = create_widget_token(WidgetVisitor(site_project.id + 99, "abc"))
     data = await _session(api_client, other_token)
     assert data["token"] != other_token
 
@@ -206,3 +209,123 @@ async def test_agent_reply_to_website_chat_skips_instagram(
     assert lead.needs_human is False and lead.bot_paused_at is not None
     threads = (await api_client.get("/api/inbox/threads")).json()
     assert threads[0]["channel"] == "web"
+
+
+async def _send(client: AsyncClient, token: str, text: str = "hi", **extra: Any) -> Any:
+    return await client.post(
+        "/api/widget/messages",
+        json={"token": token, "text": text, **extra},
+        headers={"Origin": SITE},
+    )
+
+
+async def test_logged_in_user_with_valid_hash_is_verified_on_every_device(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    good = widget_identity_hash(site_project.widget_secret, "Asha@Example.com")
+    user = {"name": "Asha  Rao", "email": " Asha@Example.com ", "hash": good}
+
+    laptop = await _session(api_client, user=user)
+    assert laptop["name"] == "Asha Rao" and laptop["needs_contact"] is False
+    resp = await _send(api_client, laptop["token"], "hello", page="https://shop.example.com/pricing")
+    assert resp.status_code == 200
+
+    lead = await db_session.scalar(select(Lead))
+    assert lead is not None
+    assert (lead.first_name, lead.email, lead.identity_verified) == (
+        "Asha Rao",
+        "asha@example.com",
+        True,
+    )
+    assert lead.metadata_json["page_url"] == "https://shop.example.com/pricing"
+
+    # Same person on their phone (no token yet) lands in the same conversation.
+    phone = await _session(api_client, user=user)
+    assert [m["text"] for m in phone["messages"]] == ["hello"]
+
+
+async def test_wrong_or_missing_hash_is_shown_but_not_verified(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    faked = await _session(
+        api_client, user={"name": "CEO", "email": "ceo@example.com", "hash": "0" * 64}
+    )
+    await _send(api_client, faked["token"])
+    lead = await db_session.scalar(select(Lead))
+    assert lead is not None
+    assert (lead.email, lead.identity_verified) == ("ceo@example.com", False)
+
+
+async def test_pre_chat_form_required_when_switched_on(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    site_project.widget_settings = {"ask_contact": True}
+    await db_session.commit()
+
+    config = await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})
+    assert config.json()["ask_contact"] is True
+    anon = await _session(api_client)
+    assert anon["needs_contact"] is True
+    assert (await _send(api_client, anon["token"])).status_code == 400
+
+    bad = await api_client.post(
+        "/api/widget/key123/session",
+        json={"token": anon["token"], "contact": {"name": "Ravi", "email": "not-an-email"}},
+        headers={"Origin": SITE},
+    )
+    assert bad.status_code == 400
+
+    filled = await _session(
+        api_client, anon["token"], contact={"name": "Ravi", "email": "ravi@example.com"}
+    )
+    assert filled["needs_contact"] is False
+    assert (await _send(api_client, filled["token"])).status_code == 200
+    lead = await db_session.scalar(select(Lead))
+    assert lead is not None
+    assert (lead.first_name, lead.email, lead.identity_verified) == (
+        "Ravi",
+        "ravi@example.com",
+        False,
+    )
+
+
+async def test_logging_in_mid_chat_updates_the_contact(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    anon = await _session(api_client)
+    await _send(api_client, anon["token"], "question before login")
+    # Unverified details typed later are attached to the same conversation.
+    await _session(api_client, anon["token"], contact={"name": "Meera", "email": "m@ex.com"})
+
+    lead = await db_session.scalar(select(Lead))
+    assert lead is not None
+    await db_session.refresh(lead)
+    assert (lead.first_name, lead.email) == ("Meera", "m@ex.com")
+
+
+async def test_admin_can_rotate_widget_secret(
+    api_client: AsyncClient, site_project: Project, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    before = (await api_client.get(f"/api/projects/{site_project.id}")).json()["widget_secret"]
+    after = (await api_client.post(f"/api/projects/{site_project.id}/widget-secret")).json()
+    assert len(after["widget_secret"]) == 64 and after["widget_secret"] != before

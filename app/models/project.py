@@ -21,6 +21,10 @@ def new_widget_key() -> str:
     return secrets.token_urlsafe(16)
 
 
+def new_widget_secret() -> str:
+    return secrets.token_hex(32)
+
+
 class Project(Base):
     """A brand or client: its Instagram connection, bot settings, and website widget."""
 
@@ -45,6 +49,10 @@ class Project(Base):
 
     widget_key: Mapped[str] = mapped_column(
         String(64), unique=True, default=new_widget_key, nullable=False
+    )
+    # Signs logged-in users' emails on the customer's server (HMAC), so names can't be faked.
+    widget_secret: Mapped[str] = mapped_column(
+        String(64), default=new_widget_secret, nullable=False
     )
     widget_origins: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
     widget_settings: Mapped[dict[str, Any]] = mapped_column(

@@ -89,13 +89,20 @@ async def list_contacts(
     stmt = select(Lead).where(Lead.project_id == project.id)
     if q.strip():
         pattern = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Lead.username.ilike(pattern), Lead.first_name.ilike(pattern)))
+        stmt = stmt.where(
+            or_(
+                Lead.username.ilike(pattern),
+                Lead.first_name.ilike(pattern),
+                Lead.email.ilike(pattern),
+            )
+        )
     leads = list((await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(200))).all())
     return [
         {
             "subscriber_id": lead.subscriber_id,
             "username": lead.username,
             "first_name": lead.first_name,
+            "email": lead.email,
             "channel": lead.channel,
             "status": lead.status,
             "stage": lead.stage,

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, load_project
 from app.core.database import get_db
-from app.models.project import Project, new_widget_key
+from app.models.project import Project, new_widget_key, new_widget_secret
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -65,6 +65,7 @@ def _detail(p: Project) -> dict[str, Any]:
         "bot_threshold": p.bot_threshold,
         "handoff_message": p.handoff_message,
         "widget_key": p.widget_key,
+        "widget_secret": p.widget_secret,
         "widget_origins": p.widget_origins,
         "widget_settings": p.widget_settings,
     }
@@ -177,5 +178,17 @@ async def regenerate_widget_key(
 ) -> dict[str, Any]:
     project = await load_project(db, project_id)
     project.widget_key = new_widget_key()
+    await db.commit()
+    return _detail(project)
+
+
+@router.post("/{project_id}/widget-secret")
+async def regenerate_widget_secret(
+    project_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    project = await load_project(db, project_id)
+    project.widget_secret = new_widget_secret()
     await db.commit()
     return _detail(project)

@@ -34,6 +34,9 @@ class Lead(Base):
     channel: Mapped[str] = mapped_column(String(16), default="instagram", nullable=False)
     username: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     first_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(256), nullable=True, index=True)
+    # True when the website vouched for name/email with the project's widget secret.
+    identity_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     profile_pic_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active", nullable=False)
     stage: Mapped[str] = mapped_column(String(64), default="opener", nullable=False, index=True)

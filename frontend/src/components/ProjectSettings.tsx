@@ -226,6 +226,7 @@ function WidgetSettings({
   const [title, setTitle] = useState(project.widget_settings.title ?? '');
   const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
   const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
+  const [askContact, setAskContact] = useState(Boolean(project.widget_settings.ask_contact));
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -298,13 +299,33 @@ function WidgetSettings({
           <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
           <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
         </div>
+        <label className="flex items-center justify-between gap-3 cursor-pointer">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-white">Ask for name and email before chatting</div>
+            <div className="text-xs text-zinc-400">
+              Visitors fill a short form first, so every chat has a name and email. Logged-in
+              users your website identifies (below) skip it.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={askContact}
+            onChange={(e) => setAskContact(e.target.checked)}
+            className="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-white"
+          />
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() =>
               onSave(
                 {
                   widget_origins: origins.split('\n').map((s) => s.trim()).filter(Boolean),
-                  widget_settings: { title: title.trim(), color, greeting: greeting.trim() },
+                  widget_settings: {
+                    title: title.trim(),
+                    color,
+                    greeting: greeting.trim(),
+                    ask_contact: askContact,
+                  },
                 },
                 'widget',
               )
@@ -316,6 +337,168 @@ function WidgetSettings({
           {saved && <span className="text-xs text-emerald-400">Saved!</span>}
         </div>
       </div>
+
+      <IdentitySetup project={project} onProjectUpdated={onProjectUpdated} />
     </>
+  );
+}
+
+type Stack = 'nextjs' | 'php' | 'python' | 'spa';
+
+function identityExample(stack: Stack, origin: string, key: string): string {
+  switch (stack) {
+    case 'nextjs':
+      return `// app/layout.tsx (a Server Component). Put the secret in .env as INSTAFLOW_WIDGET_SECRET
+import Script from "next/script";
+import crypto from "crypto";
+
+const user = await getCurrentUser(); // your own function; null when logged out
+const hash = user
+  ? crypto.createHmac("sha256", process.env.INSTAFLOW_WIDGET_SECRET!)
+      .update(user.email.toLowerCase()).digest("hex")
+  : undefined;
+
+<Script
+  src="${origin}/widget.js"
+  data-key="${key}"
+  data-user-name={user?.name}
+  data-user-email={user?.email}
+  data-user-hash={hash}
+  strategy="afterInteractive"
+/>`;
+    case 'php':
+      return `<?php // Put the secret in your server's environment as INSTAFLOW_WIDGET_SECRET
+$hash = $user ? hash_hmac('sha256', strtolower($user->email), getenv('INSTAFLOW_WIDGET_SECRET')) : '';
+?>
+<script src="${origin}/widget.js" data-key="${key}"
+  <?php if ($user): ?>
+  data-user-name="<?= htmlspecialchars($user->name) ?>"
+  data-user-email="<?= htmlspecialchars($user->email) ?>"
+  data-user-hash="<?= $hash ?>"
+  <?php endif; ?>
+  async></script>`;
+    case 'python':
+      return `# Django / Flask view. Put the secret in your environment as INSTAFLOW_WIDGET_SECRET
+import hashlib, hmac, os
+
+user_hash = hmac.new(
+    os.environ["INSTAFLOW_WIDGET_SECRET"].encode(),
+    user.email.lower().encode(),
+    hashlib.sha256,
+).hexdigest()
+
+# In the template:
+# <script src="${origin}/widget.js" data-key="${key}"
+#   data-user-name="{{ user.name }}" data-user-email="{{ user.email }}"
+#   data-user-hash="{{ user_hash }}" async></script>`;
+    case 'spa':
+      return `// React / Vue apps where login happens without a page reload.
+// Your API returns the hash (computed on the server, never in the browser).
+
+// After login:
+window.InstaFlowChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi });
+
+// After logout (so the next person on this browser starts a fresh chat):
+window.InstaFlowChat.reset();`;
+  }
+}
+
+function IdentitySetup({
+  project,
+  onProjectUpdated,
+}: {
+  project: ProjectDetail;
+  onProjectUpdated: (p: ProjectDetail) => void;
+}) {
+  const [showSecret, setShowSecret] = useState(false);
+  const [stack, setStack] = useState<Stack>('nextjs');
+  const [copied, setCopied] = useState<string | null>(null);
+  const example = identityExample(stack, window.location.origin, project.widget_key);
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(null), 2000);
+    } catch {
+      window.prompt('Copy this:', text);
+    }
+  };
+
+  const rotate = async () => {
+    if (!window.confirm('Create a new secret? Logged-in users show as unverified until you update the secret on your website.')) return;
+    const res = await api(`/api/projects/${project.id}/widget-secret`, { method: 'POST' });
+    if (res.ok) onProjectUpdated(await res.json());
+  };
+
+  const tabs: { id: Stack; label: string }[] = [
+    { id: 'nextjs', label: 'Next.js' },
+    { id: 'php', label: 'PHP / WordPress' },
+    { id: 'python', label: 'Python' },
+    { id: 'spa', label: 'React / Vue app' },
+  ];
+
+  return (
+    <details className={`${card} group`}>
+      <summary className="cursor-pointer select-none list-none">
+        <div className="text-sm font-medium text-white">Show logged-in users’ names (optional)</div>
+        <div className="text-xs text-zinc-400 mt-0.5">
+          If your website has logins, it can tell the chat who is chatting. Their real name and
+          email then appear in the Inbox with a <span className="text-emerald-400">Verified</span> badge.
+        </div>
+      </summary>
+
+      <div className="space-y-3 pt-3">
+        <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
+          <li>Copy the secret below into your website’s server settings as <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>.</li>
+          <li>Add the user’s name, email and hash to the widget code, as in the example for your website.</li>
+          <li>Never put the secret in browser code. It proves to InstaFlow that the name really comes from your website.</li>
+        </ol>
+
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Widget secret for {project.name}</label>
+          <div className="flex gap-2">
+            <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+              {showSecret ? project.widget_secret : '•'.repeat(32)}
+            </code>
+            <button onClick={() => setShowSecret((v) => !v)} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              {showSecret ? 'Hide' : 'Show'}
+            </button>
+            <button onClick={() => copy(project.widget_secret, 'secret')} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              {copied === 'secret' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <button onClick={rotate} className="mt-1.5 text-[11px] text-zinc-400 hover:text-white">
+            Create new secret
+          </button>
+        </div>
+
+        <div>
+          <div className="flex flex-wrap gap-1.5 mb-2" role="tablist" aria-label="Website type">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={stack === t.id}
+                onClick={() => setStack(t.id)}
+                className={`text-xs px-2.5 py-1 rounded-lg border ${
+                  stack === t.id ? 'bg-white text-[#0a0a0a] border-white' : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative">
+            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
+              {example}
+            </pre>
+            <button onClick={() => copy(example, 'example')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              {copied === 'example' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </details>
   );
 }

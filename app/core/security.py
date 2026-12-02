@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import secrets
+from dataclasses import dataclass
 
 import bcrypt
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -93,13 +94,31 @@ def _widget_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-widget-visitor")
 
 
-def create_widget_token(project_id: int, visitor_id: str) -> str:
+@dataclass(frozen=True)
+class WidgetVisitor:
+    """Who is chatting in a website widget, as vouched for by InstaFlow's own signature."""
+
+    project_id: int
+    visitor_id: str
+    name: str | None = None
+    email: str | None = None
+    verified: bool = False
+
+
+def create_widget_token(visitor: WidgetVisitor) -> str:
     """Signed token a website visitor's browser keeps to resume its own conversation."""
-    return _widget_serializer().dumps({"pid": project_id, "vid": visitor_id})
+    data: dict[str, object] = {"pid": visitor.project_id, "vid": visitor.visitor_id}
+    if visitor.name:
+        data["n"] = visitor.name
+    if visitor.email:
+        data["e"] = visitor.email
+    if visitor.verified:
+        data["v"] = 1
+    return _widget_serializer().dumps(data)
 
 
-def verify_widget_token(token: str) -> tuple[int, str] | None:
-    """Return (project_id, visitor_id) from a valid widget token, or None."""
+def verify_widget_token(token: str) -> WidgetVisitor | None:
+    """Decode a widget token, or None if it was forged, tampered with, or expired."""
     try:
         data = _widget_serializer().loads(token, max_age=WIDGET_TOKEN_MAX_AGE_SECONDS)
     except (BadSignature, SignatureExpired):
@@ -109,4 +128,18 @@ def verify_widget_token(token: str) -> tuple[int, str] | None:
     pid, vid = data.get("pid"), data.get("vid")
     if not isinstance(pid, int) or not isinstance(vid, str) or not vid:
         return None
-    return pid, vid
+    name, email = data.get("n"), data.get("e")
+    return WidgetVisitor(
+        project_id=pid,
+        visitor_id=vid,
+        name=name if isinstance(name, str) else None,
+        email=email if isinstance(email, str) else None,
+        verified=data.get("v") == 1,
+    )
+
+
+def widget_identity_hash(secret: str, email: str) -> str:
+    """HMAC-SHA256 of the lower-cased email: what a website's server computes to vouch for it."""
+    return hmac.new(
+        secret.encode("utf-8"), email.strip().lower().encode("utf-8"), hashlib.sha256
+    ).hexdigest()

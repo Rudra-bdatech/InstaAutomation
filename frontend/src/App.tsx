@@ -84,6 +84,7 @@ interface ContactItem {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
+  email?: string | null;
   status: string;
   stage: string;
   created_at: string;
@@ -520,7 +521,7 @@ export default function App() {
                 <input
                   value={contactSearch}
                   onChange={(e) => setContactSearch(e.target.value)}
-                  placeholder="Search @username or name..."
+                  placeholder="Search name, @username or email..."
                   className="w-full sm:w-64 min-h-[44px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
                 />
               </div>
@@ -536,7 +537,7 @@ export default function App() {
                     <thead className="bg-[#141416] text-xs uppercase text-zinc-400 border-b border-[#262629]">
                       <tr>
                         <th className="px-4 py-3">User</th>
-                        <th className="px-4 py-3">Subscriber ID</th>
+                        <th className="px-4 py-3">Email / ID</th>
                         <th className="px-4 py-3">Stage</th>
                         <th className="px-4 py-3">Status</th>
                       </tr>
@@ -555,7 +556,7 @@ export default function App() {
                             {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
                           </td>
                           <td className="px-4 py-3 text-zinc-400 font-mono text-xs">
-                            {c.subscriber_id}
+                            {c.email || c.subscriber_id}
                           </td>
                           <td className="px-4 py-3">
                             <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-xs">
@@ -597,7 +598,7 @@ export default function App() {
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-zinc-400 font-mono truncate">{c.subscriber_id}</span>
+                        <span className="text-zinc-400 font-mono truncate">{c.email || c.subscriber_id}</span>
                         <span className="text-zinc-300 shrink-0">{c.status}</span>
                       </div>
                     </button>

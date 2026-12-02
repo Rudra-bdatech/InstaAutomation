@@ -16,8 +16,9 @@ export interface ProjectDetail extends ProjectSummary {
   bot_threshold: number;
   handoff_message: string;
   widget_key: string;
+  widget_secret: string;
   widget_origins: string[];
-  widget_settings: Record<string, string>;
+  widget_settings: { title?: string; color?: string; greeting?: string; ask_contact?: boolean };
 }
 
 function readStoredProjectId(): number | null {

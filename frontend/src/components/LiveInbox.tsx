@@ -39,6 +39,9 @@ interface LeadDetails {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
+  email?: string | null;
+  identity_verified?: boolean;
+  page_url?: string | null;
   channel?: string;
   status: string;
   stage: string;
@@ -52,6 +55,12 @@ interface LiveInboxProps {
 }
 
 type InboxFilter = 'all' | 'active' | 'paused';
+
+function initialsOf(name: string | null | undefined): string {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] || 'IG').slice(0, 2).toUpperCase();
+}
 
 function formatWindow(ms: number): string {
   if (ms <= 0) return 'Expired';
@@ -275,8 +284,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         <div className="flex-1 overflow-y-auto divide-y divide-[#262629]">
           {filteredThreads.map((t) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
-            const initials =
-              t.channel === 'web' ? 'WV' : (t.username || t.first_name || 'IG').slice(0, 2).toUpperCase();
+            const initials = initialsOf(t.username || t.first_name);
             return (
               <div
                 key={t.subscriber_id}
@@ -517,18 +525,50 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-3.5 space-y-3">
                   <div className="flex items-center gap-3">
                     <div className="w-11 h-11 shrink-0 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-sm font-bold text-emerald-300">
-                      {(leadDetails.username || leadDetails.first_name || 'IG')
-                        .slice(0, 2)
-                        .toUpperCase()}
+                      {initialsOf(leadDetails.username || leadDetails.first_name)}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white truncate">{displayName}</div>
-                      <div className="text-[11px] text-zinc-500 font-mono mt-0.5 break-all">
-                        {leadDetails.subscriber_id}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-semibold text-white truncate">{displayName}</span>
+                        {leadDetails.email && (
+                          <span
+                            title={
+                              leadDetails.identity_verified
+                                ? 'Your website confirmed who this is'
+                                : 'Typed by the visitor; not confirmed by your website'
+                            }
+                            className={`shrink-0 px-1.5 py-px rounded text-[9px] font-medium border ${
+                              leadDetails.identity_verified
+                                ? 'bg-emerald-950 border-emerald-900 text-emerald-300'
+                                : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                            }`}
+                          >
+                            {leadDetails.identity_verified ? 'Verified' : 'Unverified'}
+                          </span>
+                        )}
                       </div>
+                      {leadDetails.email ? (
+                        <a href={`mailto:${leadDetails.email}`} className="block text-[11px] text-sky-400 hover:underline mt-0.5 break-all">
+                          {leadDetails.email}
+                        </a>
+                      ) : leadDetails.channel !== 'web' ? (
+                        <div className="text-[11px] text-zinc-500 font-mono mt-0.5 break-all">
+                          {leadDetails.subscriber_id}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-zinc-500 mt-0.5">Anonymous website visitor</div>
+                      )}
                     </div>
                   </div>
                   <div className="space-y-2 text-xs text-zinc-400 pt-2 border-t border-[#262629]">
+                    {leadDetails.page_url && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400 shrink-0">Page</span>
+                        <a href={leadDetails.page_url} target="_blank" rel="noreferrer" title={leadDetails.page_url} className="text-sky-400 hover:underline truncate">
+                          {leadDetails.page_url.replace(/^https?:\/\//, '')}
+                        </a>
+                      </div>
+                    )}
                     {leadDetails.channel !== 'web' && (
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-1.5 text-zinc-400">

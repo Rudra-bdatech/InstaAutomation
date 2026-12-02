@@ -1,5 +1,16 @@
 /* InstaFlow website chat widget.
- * Embed: <script src="https://YOUR-INSTAFLOW/widget.js" data-key="WIDGET_KEY" async></script>
+ *
+ * Basic embed (anyone can chat):
+ *   <script src="https://YOUR-INSTAFLOW/widget.js" data-key="WIDGET_KEY" async></script>
+ *
+ * Logged-in users (their name/email appear in the InstaFlow inbox, marked Verified):
+ *   <script src="..." data-key="WIDGET_KEY"
+ *           data-user-name="Asha Rao" data-user-email="asha@example.com"
+ *           data-user-hash="HMAC_SHA256(widget secret, lower-cased email), made on your server"
+ *           async></script>
+ *
+ * Single-page apps can also call, after login / logout:
+ *   InstaFlowChat.identify({ name, email, hash });   InstaFlowChat.reset();
  */
 (function () {
   'use strict';
@@ -20,10 +31,36 @@
     try { return window.localStorage.getItem(storageKey); } catch (e) { return null; }
   }
   function saveToken(t) {
-    try { window.localStorage.setItem(storageKey, t); } catch (e) { /* storage blocked */ }
+    try {
+      if (t) window.localStorage.setItem(storageKey, t);
+      else window.localStorage.removeItem(storageKey);
+    } catch (e) { /* storage blocked */ }
   }
 
-  var state = { token: readToken(), started: false, socket: null, retry: 0, typingTimer: null };
+  function userFromAttributes() {
+    var email = script.getAttribute('data-user-email');
+    if (!email) return null;
+    return {
+      name: script.getAttribute('data-user-name') || null,
+      email: email,
+      hash: script.getAttribute('data-user-hash') || null,
+    };
+  }
+
+  var state = {
+    token: readToken(),
+    user: userFromAttributes(),
+    started: false,
+    socket: null,
+    retry: 0,
+    typingTimer: null,
+  };
+  // Calls made before the widget finished loading are replayed once it has.
+  var api = { _queue: [] };
+  ['identify', 'reset', 'open', 'close'].forEach(function (name) {
+    api[name] = function () { api._queue.push([name, arguments]); };
+  });
+  window.InstaFlowChat = api;
 
   fetch(base + '/api/widget/' + encodeURIComponent(key) + '/config')
     .then(function (r) {
@@ -73,9 +110,13 @@
       '.note{align-self:center;font-size:12px;color:#6b7280;text-align:center}',
       '.typing{align-self:flex-start;font-size:12px;color:#6b7280;padding:2px 4px}',
       '.form{display:flex;gap:8px;padding:10px;border-top:1px solid #e5e7eb;background:#fff}',
+      '.contact{display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid #e5e7eb;background:#fff}',
+      '.contact.show{display:flex}.form.hide{display:none}',
+      '.contact p{margin:0;font-size:13px;color:#374151}',
+      '.field{border:1px solid #d1d5db;border-radius:10px;padding:10px 12px;font-size:14px;color:#111827;background:#fff;width:100%}',
+      '.field:focus,.input:focus{outline:none;border-color:' + color + '}',
       '.input{flex:1;border:1px solid #d1d5db;border-radius:10px;padding:10px 12px;font-size:14px;resize:none;max-height:96px;color:#111827;background:#fff}',
-      '.input:focus{outline:none;border-color:' + color + '}',
-      '.send{border:0;border-radius:10px;padding:0 14px;background:' + color + ';color:#fff;font-weight:600;cursor:pointer;font-size:14px}',
+      '.send{border:0;border-radius:10px;padding:10px 14px;background:' + color + ';color:#fff;font-weight:600;cursor:pointer;font-size:14px}',
       '.send:disabled{opacity:.5;cursor:default}',
       '@media (max-width:480px){.panel{right:8px;left:8px;width:auto;max-width:none;bottom:84px;height:calc(100vh - 100px)}}',
     ].join('');
@@ -97,6 +138,28 @@
     head.appendChild(close);
     var log = el('div', 'log');
     log.setAttribute('aria-live', 'polite');
+
+    var contact = el('form', 'contact');
+    contact.appendChild(el('p', null, 'Please share your name and email so we can follow up.'));
+    var nameField = el('input', 'field');
+    nameField.placeholder = 'Your name';
+    nameField.required = true;
+    nameField.maxLength = 128;
+    nameField.autocomplete = 'name';
+    nameField.setAttribute('aria-label', 'Your name');
+    var emailField = el('input', 'field');
+    emailField.type = 'email';
+    emailField.placeholder = 'Your email';
+    emailField.required = true;
+    emailField.maxLength = 256;
+    emailField.autocomplete = 'email';
+    emailField.setAttribute('aria-label', 'Your email');
+    var startBtn = el('button', 'send', 'Start chat');
+    startBtn.type = 'submit';
+    contact.appendChild(nameField);
+    contact.appendChild(emailField);
+    contact.appendChild(startBtn);
+
     var form = el('form', 'form');
     var input = el('textarea', 'input');
     input.rows = 1;
@@ -107,8 +170,10 @@
     send.type = 'submit';
     form.appendChild(input);
     form.appendChild(send);
+
     panel.appendChild(head);
     panel.appendChild(log);
+    panel.appendChild(contact);
     panel.appendChild(form);
     root.appendChild(panel);
     root.appendChild(bubble);
@@ -138,6 +203,18 @@
       if (typing) { typing.remove(); typing = null; }
       clearTimeout(state.typingTimer);
     }
+    function showContactForm(show) {
+      contact.classList.toggle('show', show);
+      form.classList.toggle('hide', show);
+    }
+
+    function disconnect() {
+      if (state.socket) {
+        state.socket.onclose = null;
+        state.socket.close();
+        state.socket = null;
+      }
+    }
 
     function connect() {
       if (!state.token) return;
@@ -153,26 +230,41 @@
       socket.onclose = function (e) {
         if (e.code === 4401 || e.code === 4403) return;
         state.retry = Math.min(state.retry + 1, 6);
-        setTimeout(connect, 1000 * Math.pow(2, state.retry));
+        setTimeout(function () { if (state.socket === socket) connect(); }, 1000 * Math.pow(2, state.retry));
       };
+    }
+
+    function postSession(extra) {
+      var body = { token: state.token, user: state.user };
+      for (var k in extra) body[k] = extra[k];
+      return fetch(base + '/api/widget/' + encodeURIComponent(key) + '/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok) throw new Error(data.detail || String(r.status));
+          return data;
+        });
+      });
+    }
+
+    function applySession(data) {
+      var changed = data.token !== state.token;
+      state.token = data.token;
+      saveToken(data.token);
+      log.textContent = '';
+      add('bot', config.greeting);
+      data.messages.forEach(function (m) { add(m.role, m.text); });
+      showContactForm(Boolean(data.needs_contact));
+      if (changed || !state.socket) { disconnect(); connect(); }
     }
 
     function start() {
       if (state.started) return;
       state.started = true;
-      fetch(base + '/api/widget/' + encodeURIComponent(key) + '/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: state.token }),
-      })
-        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-        .then(function (data) {
-          state.token = data.token;
-          saveToken(data.token);
-          if (!data.messages.length) add('bot', config.greeting);
-          data.messages.forEach(function (m) { add(m.role, m.text); });
-          connect();
-        })
+      postSession({})
+        .then(applySession)
         .catch(function () {
           state.started = false;
           note('Chat is unavailable right now. Please try again later.');
@@ -182,8 +274,12 @@
     function toggle(open) {
       panel.classList.toggle('open', open);
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
-      if (open) { start(); setTimeout(function () { input.focus(); }, 50); }
-      else bubble.focus();
+      if (open) {
+        start();
+        setTimeout(function () {
+          (contact.classList.contains('show') ? nameField : input).focus();
+        }, 50);
+      } else bubble.focus();
     }
 
     bubble.addEventListener('click', function () { toggle(!panel.classList.contains('open')); });
@@ -191,6 +287,15 @@
     panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+
+    contact.addEventListener('submit', function (e) {
+      e.preventDefault();
+      startBtn.disabled = true;
+      postSession({ contact: { name: nameField.value, email: emailField.value } })
+        .then(function (data) { applySession(data); input.focus(); })
+        .catch(function (err) { note(err.message || 'Please check your details and try again.'); })
+        .finally(function () { startBtn.disabled = false; });
     });
 
     form.addEventListener('submit', function (e) {
@@ -203,7 +308,7 @@
       fetch(base + '/api/widget/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: state.token, text: text }),
+        body: JSON.stringify({ token: state.token, text: text, page: window.location.href }),
       })
         .then(function (r) {
           if (r.status === 429) note('You’re sending messages too fast. Please wait a moment.');
@@ -213,5 +318,27 @@
         .catch(function () { note('Message not sent. Check your connection.'); })
         .finally(function () { send.disabled = false; input.focus(); });
     });
+
+    var queued = api._queue;
+    api = {
+      identify: function (user) {
+        state.user = user && user.email ? { name: user.name || null, email: user.email, hash: user.hash || null } : null;
+        if (state.started) postSession({}).then(applySession).catch(function () {});
+      },
+      reset: function () {
+        // Call on logout so the next person on this browser starts a fresh chat.
+        state.user = null;
+        state.token = null;
+        saveToken(null);
+        disconnect();
+        state.started = false;
+        log.textContent = '';
+        if (panel.classList.contains('open')) start();
+      },
+      open: function () { toggle(true); },
+      close: function () { toggle(false); },
+    };
+    window.InstaFlowChat = api;
+    queued.forEach(function (call) { api[call[0]].apply(null, call[1]); });
   }
 })();
