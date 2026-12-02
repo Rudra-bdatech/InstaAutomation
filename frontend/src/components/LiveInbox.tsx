@@ -426,7 +426,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     className={`max-w-[85%] sm:max-w-md px-3.5 py-2.5 rounded-xl text-sm break-words ${
                       m.role === 'lead'
                         ? 'bg-[#1c1c1f] border border-[#262629] text-zinc-100'
-                        : 'bg-white text-[#0a0a0a] font-medium'
+                        : 'bg-[#1b2e28] border border-emerald-800/40 text-zinc-100'
                     }`}
                   >
                     {m.text}
