@@ -458,9 +458,9 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       <section className={card}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-white">Documents &amp; Synced URLs ({docs.length})</div>
+            <div className="text-sm font-medium text-white">Documents &amp; URLs ({docs.length})</div>
             <div className="text-[11px] text-zinc-500">
-              Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or paste a public URL for daily auto-sync.
+              Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them.
             </div>
           </div>
           <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
@@ -491,7 +491,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
             </button>
           </div>
           <p className="text-[11px] text-zinc-500">
-            Works on public HTML pages or <code className="text-zinc-300">.txt/.md</code> files and syncs daily. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&amp;As for those.
+            Works on public HTML pages or <code className="text-zinc-300">.txt/.md</code> files. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&amp;As for those.
           </p>
         </form>
         <div className="divide-y divide-[#262629]">
@@ -520,24 +520,26 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {d.source_url ? (
                   <button
                     type="button"
                     aria-label={`Sync ${d.filename}`}
-                    title="Sync now"
+                    title="Sync latest changes from URL"
                     disabled={d.status === 'processing'}
                     onClick={() => void syncDocNow(d)}
-                    className={`${iconBtn} disabled:opacity-40`}
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40"
                   >
-                    <RefreshCw className={`w-4 h-4 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
+                    Sync now
                   </button>
                 ) : (
                   <label
-                    title="Replace file"
-                    className={`${iconBtn} cursor-pointer inline-flex items-center`}
+                    title="Upload a newer version of this file"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-zinc-200 border border-zinc-700 cursor-pointer"
                   >
-                    <Upload className="w-4 h-4" />
+                    <Upload className="w-3.5 h-3.5" />
+                    Update file
                     <input
                       type="file"
                       accept=".pdf,.docx,.txt,.md"

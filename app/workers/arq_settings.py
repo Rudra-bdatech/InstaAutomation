@@ -15,7 +15,6 @@ from app.workers.tasks import (
     process_webhook_payload,
     refresh_meta_tokens,
     run_delayed_flow,
-    sync_all_url_docs,
     sync_url_doc_job,
     test_bot_answer,
     widget_bot_reply,
@@ -42,7 +41,6 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),
-        cron(sync_all_url_docs, hour=4, minute=0),
         cron(drain_queued_comments, minute={i for i in range(60)}),
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
     ]
