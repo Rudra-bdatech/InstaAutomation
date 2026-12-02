@@ -46,6 +46,9 @@
   function render(config) {
     var host = el('div');
     host.style.cssText = 'position:fixed;z-index:2147483000;bottom:0;right:0;';
+    // Smooth-scroll libraries (Lenis, Locomotive) hijack wheel/touch events page-wide.
+    host.setAttribute('data-lenis-prevent', '');
+    host.setAttribute('data-scroll-lock-scrollable', '');
     document.body.appendChild(host);
     var root = host.attachShadow({ mode: 'open' });
     var color = /^#[0-9a-fA-F]{3,8}$/.test(config.color) ? config.color : '#111827';
@@ -63,7 +66,7 @@
       '.head{background:' + color + ';color:#fff;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px}',
       '.title{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.close{background:transparent;border:0;color:#fff;font-size:22px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}',
-      '.log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f9fafb}',
+      '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px;display:flex;flex-direction:column;gap:8px;background:#f9fafb}',
       '.msg{max-width:80%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word}',
       '.msg.them{align-self:flex-start;background:#fff;border:1px solid #e5e7eb}',
       '.msg.me{align-self:flex-end;background:' + color + ';color:#fff}',
@@ -111,6 +114,11 @@
     root.appendChild(bubble);
 
     var typing = null;
+
+    // Keep scroll gestures inside the chat from reaching page-level scroll hijackers.
+    ['wheel', 'touchmove'].forEach(function (type) {
+      panel.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
+    });
 
     function scroll() { log.scrollTop = log.scrollHeight; }
     function add(role, text) {
