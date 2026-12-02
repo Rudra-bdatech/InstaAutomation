@@ -36,6 +36,10 @@ class QAIn(BaseModel):
     answer: str = Field(min_length=1, max_length=4000)
 
 
+class QABulkIn(BaseModel):
+    items: list[QAIn] = Field(min_length=1, max_length=200)
+
+
 class TestIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
@@ -127,6 +131,49 @@ async def create_qa(
     await db.commit()
     await _enqueue(request, "embed_knowledge_job", project.id)
     return _qa_out(item)
+
+
+@router.post("/qa/bulk", status_code=status.HTTP_201_CREATED)
+async def create_qa_bulk(
+    body: QABulkIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    count = await db.scalar(
+        select(func.count()).select_from(KnowledgeItem).where(
+            KnowledgeItem.project_id == project.id
+        )
+    )
+    if int(count or 0) + len(body.items) > MAX_ITEMS_PER_PROJECT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This project would exceed {MAX_ITEMS_PER_PROJECT} knowledge entries.",
+        )
+    now_ms = int(time.time() * 1000)
+    created: list[KnowledgeItem] = []
+    for entry in body.items:
+        q = entry.question.strip()
+        a = entry.answer.strip()
+        if not q or not a:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Each Q&A must have a non-empty question and answer.",
+            )
+        created.append(
+            KnowledgeItem(
+                project_id=project.id,
+                kind="qa",
+                question=q,
+                alt_questions=_clean_alts(entry.alt_questions, q),
+                answer=a,
+                updated_at_ms=now_ms,
+            )
+        )
+    db.add_all(created)
+    await db.commit()
+    await _enqueue(request, "embed_knowledge_job", project.id)
+    return {"created": len(created), "items": [_qa_out(i) for i in created]}
 
 
 @router.patch("/qa/{item_id}")

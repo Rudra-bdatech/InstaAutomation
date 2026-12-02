@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ClipboardPaste, FileText, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
+import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 
 interface QA {
   id: number;
@@ -66,6 +67,11 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const [alts, setAlts] = useState('');
   const [answer, setAnswer] = useState('');
 
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkItems, setBulkItems] = useState<ParsedQA[]>([]);
+  const [bulkSaving, setBulkSaving] = useState(false);
+
   const [testQuestion, setTestQuestion] = useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -99,10 +105,61 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   }, [busy, load]);
 
   const openEditor = (qa: QA | null, prefillQuestion = '') => {
+    setBulkOpen(false);
     setEditingId(qa ? qa.id : 'new');
     setQuestion(qa?.question ?? prefillQuestion);
     setAlts(qa?.alt_questions.join('\n') ?? '');
     setAnswer(qa?.answer ?? '');
+  };
+
+  const openBulk = (initialText = '') => {
+    setEditingId(null);
+    setBulkOpen(true);
+    setBulkText(initialText);
+    setBulkItems(initialText ? parseQaBulk(initialText) : []);
+  };
+
+  const handleBulkTextChange = (text: string) => {
+    setBulkText(text);
+    setBulkItems(parseQaBulk(text));
+  };
+
+  const handleQuestionPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (editingId !== 'new') return;
+    const pasted = e.clipboardData.getData('text');
+    if (!pasted.includes('\n')) return;
+    const parsed = parseQaBulk(pasted);
+    if (
+      parsed.length >= 2 ||
+      (parsed.length === 1 && /^\s*(?:topics\s*:|-\s+(?:id|topic)|(?:Q|Question)\s*:|\[|\{)/im.test(pasted))
+    ) {
+      e.preventDefault();
+      openBulk(pasted);
+    }
+  };
+
+  const saveBulk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (bulkItems.length === 0) return;
+    setError(null);
+    setBulkSaving(true);
+    for (let i = 0; i < bulkItems.length; i += 200) {
+      const batch = bulkItems.slice(i, i + 200);
+      const res = await api('/api/knowledge/qa/bulk', {
+        method: 'POST',
+        ...jsonBody({ items: batch }),
+      });
+      if (!res.ok) {
+        setBulkSaving(false);
+        setError(await errorText(res));
+        return;
+      }
+    }
+    setBulkSaving(false);
+    setBulkOpen(false);
+    setBulkText('');
+    setBulkItems([]);
+    await load();
   };
 
   const saveQa = async (e: React.FormEvent) => {
@@ -233,18 +290,95 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       </form>
 
       <section className={card}>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-sm font-medium text-white">Questions &amp; answers ({qas.length})</div>
-          {editingId === null && (
-            <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              <Plus className="w-3.5 h-3.5" /> Add Q&amp;A
-            </button>
+          {editingId === null && !bulkOpen && (
+            <div className="flex items-center gap-2">
+              <button onClick={() => openBulk()} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+                <ClipboardPaste className="w-3.5 h-3.5" /> Bulk paste
+              </button>
+              <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+                <Plus className="w-3.5 h-3.5" /> Add Q&amp;A
+              </button>
+            </div>
           )}
         </div>
 
+        {bulkOpen && (
+          <form onSubmit={saveBulk} className="space-y-3 border border-[#262629] rounded-lg p-3">
+            <div className="text-xs text-zinc-400">
+              Paste multiple Q&amp;As at once—supports <span className="text-zinc-200">Q: / Also: / A:</span> blocks,
+              YAML <span className="text-zinc-200">topics:</span> files, or JSON.
+            </div>
+            <textarea
+              value={bulkText}
+              onChange={(e) => handleBulkTextChange(e.target.value)}
+              rows={7}
+              placeholder={'Q: What is a Locked PDF?\nAlso: locked pdf kya hai, how does a locked pdf work\nA: A Locked PDF lets you share a PDF that people unlock with their email.\n\nQ: What are your opening hours?\nA: Mon–Sat, 9 AM to 7 PM.'}
+              className={`${input} font-mono text-xs`}
+            />
+            {bulkText.trim() && (
+              <div className="space-y-1.5">
+                <div className="text-xs text-zinc-300 font-medium">
+                  {bulkItems.length > 0
+                    ? `Ready to import ${bulkItems.length} Q&A${bulkItems.length === 1 ? '' : 's'}`
+                    : 'No Q&As detected yet—check the format above.'}
+                </div>
+                {bulkItems.length > 0 && (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-[#262629] border border-[#262629] rounded-lg bg-[#141416]">
+                    {bulkItems.map((item, idx) => (
+                      <div key={idx} className="p-2.5 flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white truncate">{item.question}</div>
+                          {item.alt_questions.length > 0 && (
+                            <div className="text-[11px] text-zinc-500 truncate">
+                              +{item.alt_questions.length} variant{item.alt_questions.length === 1 ? '' : 's'}: {item.alt_questions.join(' · ')}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">{item.answer}</div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Remove item"
+                          onClick={() => setBulkItems((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1 rounded text-zinc-500 hover:text-rose-400 shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button disabled={bulkSaving || bulkItems.length === 0} className={primaryBtn}>
+                {bulkSaving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Importing…
+                  </>
+                ) : (
+                  `Import ${bulkItems.length} Q&A${bulkItems.length === 1 ? '' : 's'}`
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkOpen(false);
+                  setBulkText('');
+                  setBulkItems([]);
+                }}
+                className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
         {editingId !== null && (
           <form onSubmit={saveQa} className="space-y-2 border border-[#262629] rounded-lg p-3">
-            <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Question, e.g. What are your opening hours?" maxLength={500} required className={input} />
+            <input value={question} onChange={(e) => setQuestion(e.target.value)} onPaste={handleQuestionPaste} placeholder="Question, e.g. What are your opening hours? (or paste multiple Q&As)" maxLength={500} required className={input} />
             <textarea value={alts} onChange={(e) => setAlts(e.target.value)} rows={3} placeholder={'Other ways people ask it (one per line), e.g.\nwhen are you open\naap kab khulte ho'} className={input} />
             <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} placeholder="Answer" maxLength={4000} required className={input} />
             <div className="flex gap-2">

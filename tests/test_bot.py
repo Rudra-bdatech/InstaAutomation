@@ -472,3 +472,35 @@ async def test_project_api_saves_bot_settings(admin: AsyncClient, project: Proje
         0.8,
     )
     assert "ig_token" not in data
+
+
+async def test_bulk_qa_import_creates_items_and_enqueues_once(
+    admin: AsyncClient, arq_pool: MagicMock, project: Project
+) -> None:
+    resp = await admin.post(
+        "/api/knowledge/qa/bulk",
+        json={
+            "items": [
+                {
+                    "question": "What is a funnel?",
+                    "alt_questions": ["funnel kya hota hai?", "What is a funnel?"],
+                    "answer": "A lead magnet flow.",
+                },
+                {
+                    "question": "Pricing?",
+                    "alt_questions": [],
+                    "answer": "Free tier available.",
+                },
+            ]
+        },
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["created"] == 2
+    assert body["items"][0]["alt_questions"] == ["funnel kya hota hai?"]
+    arq_pool.enqueue_job.assert_awaited_once_with("embed_knowledge_job", project.id)
+    listed = (await admin.get("/api/knowledge/qa")).json()
+    assert len(listed) == 2
+
+    empty = await admin.post("/api/knowledge/qa/bulk", json={"items": []})
+    assert empty.status_code == 422
