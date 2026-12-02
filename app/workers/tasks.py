@@ -12,11 +12,13 @@ from app.core.database import AsyncSessionLocal
 from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun
+from app.models.knowledge import KnowledgeDoc
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import send_alert
+from app.services.bot.crawler import sync_url_doc
 from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
 from app.services.bot.respond import run_bot
@@ -368,6 +370,22 @@ async def ingest_document_job(ctx: dict[str, Any], doc_id: int) -> None:
     """Extract, chunk and embed an uploaded knowledge document."""
     async with AsyncSessionLocal() as db:
         await ingest_document(db, doc_id)
+
+
+async def sync_url_doc_job(ctx: dict[str, Any], doc_id: int) -> None:
+    """Fetch, diff-check, chunk and embed a synced URL knowledge source."""
+    async with AsyncSessionLocal() as db:
+        await sync_url_doc(db, doc_id)
+
+
+async def sync_all_url_docs(ctx: dict[str, Any]) -> None:
+    """Daily cron: refresh any URL knowledge sources whose content has changed."""
+    async with AsyncSessionLocal() as db:
+        stmt = select(KnowledgeDoc.id).where(KnowledgeDoc.source_url.is_not(None))
+        doc_ids = list((await db.scalars(stmt)).all())
+    for doc_id in doc_ids:
+        async with AsyncSessionLocal() as db:
+            await sync_url_doc(db, doc_id)
 
 
 async def embed_knowledge_job(ctx: dict[str, Any], project_id: int) -> int:

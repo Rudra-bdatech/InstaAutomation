@@ -2,6 +2,7 @@
 
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from arq.jobs import Job
 from fastapi import (
@@ -22,6 +23,7 @@ from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
+from app.services.bot.crawler import validate_public_url
 from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
@@ -42,6 +44,10 @@ class QABulkIn(BaseModel):
 
 class TestIn(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+
+
+class URLIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1024)
 
 
 async def _enqueue(request: Request, function: str, *args: Any) -> Job:
@@ -212,10 +218,12 @@ def _doc_out(doc: KnowledgeDoc) -> dict[str, Any]:
     return {
         "id": doc.id,
         "filename": doc.filename,
+        "source_url": doc.source_url,
         "status": doc.status,
         "chunk_count": doc.chunk_count,
         "error": doc.error,
         "created_at_ms": doc.created_at_ms,
+        "last_synced_at_ms": doc.last_synced_at_ms,
     }
 
 
@@ -259,6 +267,112 @@ async def upload_doc(
         created_at_ms=int(time.time() * 1000),
     )
     db.add(doc)
+    await db.commit()
+    await _enqueue(request, "ingest_document_job", doc.id)
+    return _doc_out(doc)
+
+
+@router.post("/urls", status_code=status.HTTP_201_CREATED)
+async def add_url(
+    body: URLIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    try:
+        clean_url = validate_public_url(body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    existing = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.project_id == project.id,
+            KnowledgeDoc.source_url == clean_url,
+        )
+    )
+    if existing is not None:
+        existing.status = "processing"
+        existing.error = None
+        await db.commit()
+        await _enqueue(request, "sync_url_doc_job", existing.id)
+        return _doc_out(existing)
+
+    parts = urlsplit(clean_url)
+    display = f"{parts.netloc}{parts.path}".rstrip("/")[:256]
+    doc = KnowledgeDoc(
+        project_id=project.id,
+        filename=display,
+        source_url=clean_url,
+        status="processing",
+        created_at_ms=int(time.time() * 1000),
+    )
+    db.add(doc)
+    await db.commit()
+    await _enqueue(request, "sync_url_doc_job", doc.id)
+    return _doc_out(doc)
+
+
+@router.post("/docs/{doc_id}/sync")
+async def sync_doc_now(
+    doc_id: int,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    doc = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+        )
+    )
+    if doc is None or not doc.source_url:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Synced URL not found"
+        )
+    doc.status = "processing"
+    doc.error = None
+    await db.commit()
+    await _enqueue(request, "sync_url_doc_job", doc.id)
+    return _doc_out(doc)
+
+
+@router.post("/docs/{doc_id}/replace")
+async def replace_doc(
+    doc_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    doc = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+        )
+    )
+    if doc is None or doc.source_url:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Uploaded document not found"
+        )
+    filename = (file.filename or "document").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:256]
+    if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a PDF, Word (.docx), .txt or .md file.",
+        )
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File exceeds 10 MB"
+        )
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File is empty")
+
+    await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id == doc.id))
+    doc.filename = filename
+    doc.content = content
+    doc.status = "processing"
+    doc.chunk_count = 0
+    doc.error = None
+    project.knowledge_version += 1
     await db.commit()
     await _enqueue(request, "ingest_document_job", doc.id)
     return _doc_out(doc)

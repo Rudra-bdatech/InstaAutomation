@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, FileText, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ClipboardPaste, FileText, Globe, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 
@@ -14,9 +14,11 @@ interface QA {
 interface Doc {
   id: number;
   filename: string;
+  source_url: string | null;
   status: 'processing' | 'ready' | 'failed';
   chunk_count: number;
   error: string | null;
+  last_synced_at_ms: number | null;
 }
 
 interface Miss {
@@ -77,6 +79,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+  const [addingUrl, setAddingUrl] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -203,6 +207,40 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const deleteDoc = async (doc: Doc) => {
     if (!window.confirm(`Remove "${doc.filename}" from the bot's knowledge?`)) return;
     await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  const addUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urlInput.trim()) return;
+    setError(null);
+    setAddingUrl(true);
+    const res = await api('/api/knowledge/urls', {
+      method: 'POST',
+      ...jsonBody({ url: urlInput.trim() }),
+    });
+    setAddingUrl(false);
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    setUrlInput('');
+    await load();
+  };
+
+  const syncDocNow = async (doc: Doc) => {
+    setError(null);
+    const res = await api(`/api/knowledge/docs/${doc.id}/sync`, { method: 'POST' });
+    if (!res.ok) setError(await errorText(res));
+    await load();
+  };
+
+  const replaceDoc = async (doc: Doc, file: File) => {
+    setError(null);
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api(`/api/knowledge/docs/${doc.id}/replace`, { method: 'POST', body: form });
+    if (!res.ok) setError(await errorText(res));
     await load();
   };
 
@@ -420,8 +458,10 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       <section className={card}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-white">Documents ({docs.length})</div>
-            <div className="text-[11px] text-zinc-500">PDF, Word (.docx), .txt or .md, up to 10 MB. Scanned PDFs aren’t supported.</div>
+            <div className="text-sm font-medium text-white">Documents &amp; Synced URLs ({docs.length})</div>
+            <div className="text-[11px] text-zinc-500">
+              Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or paste a public URL for daily auto-sync.
+            </div>
           </div>
           <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
             {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Upload
@@ -437,23 +477,83 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
             />
           </label>
         </div>
+        <form onSubmit={addUrl} className="space-y-1.5">
+          <div className="flex gap-2">
+            <input
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder="https://yoursite.com/help-knowledge-base.txt or webpage URL"
+              maxLength={1024}
+              className={input}
+            />
+            <button disabled={addingUrl || !urlInput.trim()} className={`${primaryBtn} shrink-0`}>
+              {addingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add URL'}
+            </button>
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Works on public HTML pages or <code className="text-zinc-300">.txt/.md</code> files and syncs daily. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&amp;As for those.
+          </p>
+        </form>
         <div className="divide-y divide-[#262629]">
           {docs.map((d) => (
             <div key={d.id} className="py-2.5 flex items-center gap-3 justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
-                <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                {d.source_url ? (
+                  <Globe className="w-4 h-4 text-sky-400 shrink-0" />
+                ) : (
+                  <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                )}
                 <div className="min-w-0">
                   <div className="text-sm text-white truncate">{d.filename}</div>
+                  {d.source_url && (
+                    <div className="text-[11px] text-zinc-500 truncate">{d.source_url}</div>
+                  )}
                   <div className="text-[11px]">
-                    {d.status === 'processing' && <span className="text-amber-400">Processing…</span>}
-                    {d.status === 'ready' && <span className="text-emerald-400">Ready · {d.chunk_count} {d.chunk_count === 1 ? 'section' : 'sections'}</span>}
+                    {d.status === 'processing' && <span className="text-amber-400">Syncing…</span>}
+                    {d.status === 'ready' && (
+                      <span className="text-emerald-400">
+                        Ready · {d.chunk_count} {d.chunk_count === 1 ? 'section' : 'sections'}
+                        {d.last_synced_at_ms ? ` · synced ${new Date(d.last_synced_at_ms).toLocaleDateString()}` : ''}
+                      </span>
+                    )}
                     {d.status === 'failed' && <span className="text-rose-400">Failed: {d.error}</span>}
                   </div>
                 </div>
               </div>
-              <button aria-label={`Remove ${d.filename}`} title="Remove" onClick={() => deleteDoc(d)} className={`${iconBtn} hover:text-rose-400 shrink-0`}>
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {d.source_url ? (
+                  <button
+                    type="button"
+                    aria-label={`Sync ${d.filename}`}
+                    title="Sync now"
+                    disabled={d.status === 'processing'}
+                    onClick={() => void syncDocNow(d)}
+                    className={`${iconBtn} disabled:opacity-40`}
+                  >
+                    <RefreshCw className={`w-4 h-4 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
+                  </button>
+                ) : (
+                  <label
+                    title="Replace file"
+                    className={`${iconBtn} cursor-pointer inline-flex items-center`}
+                  >
+                    <Upload className="w-4 h-4" />
+                    <input
+                      type="file"
+                      accept=".pdf,.docx,.txt,.md"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) void replaceDoc(d, f);
+                      }}
+                    />
+                  </label>
+                )}
+                <button aria-label={`Remove ${d.filename}`} title="Remove" onClick={() => deleteDoc(d)} className={`${iconBtn} hover:text-rose-400`}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           ))}
         </div>

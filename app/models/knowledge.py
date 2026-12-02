@@ -29,6 +29,9 @@ class KnowledgeDoc(Base):
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
     filename: Mapped[str] = mapped_column(String(256), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_synced_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # cleared once read
     status: Mapped[str] = mapped_column(
         String(16), default="processing", nullable=False

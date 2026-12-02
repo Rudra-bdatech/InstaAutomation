@@ -504,3 +504,49 @@ async def test_bulk_qa_import_creates_items_and_enqueues_once(
 
     empty = await admin.post("/api/knowledge/qa/bulk", json={"items": []})
     assert empty.status_code == 422
+
+
+async def test_url_sync_and_replace_doc(
+    admin: AsyncClient, db_session: AsyncSession, arq_pool: MagicMock, project: Project
+) -> None:
+    from app.services.bot.crawler import sync_url_doc
+
+    bad = await admin.post("/api/knowledge/urls", json={"url": "http://127.0.0.1:8000/secret"})
+    assert bad.status_code == 400
+
+    created = await admin.post(
+        "/api/knowledge/urls",
+        json={"url": "https://funnels.co.in/help-knowledge-base.txt"},
+    )
+    assert created.status_code == 201
+    doc = created.json()
+    assert doc["source_url"] == "https://funnels.co.in/help-knowledge-base.txt"
+    arq_pool.enqueue_job.assert_awaited_with("sync_url_doc_job", doc["id"])
+
+    sample_text = "Funnels lets you share Locked PDFs and collect leads automatically. " * 4
+    with patch(
+        "app.services.bot.crawler.fetch_url_text",
+        new=AsyncMock(return_value=sample_text),
+    ):
+        assert await sync_url_doc(db_session, doc["id"]) is True
+        # Second sync with identical content skips re-embedding.
+        assert await sync_url_doc(db_session, doc["id"]) is False
+
+    sync_now = await admin.post(f"/api/knowledge/docs/{doc['id']}/sync")
+    assert sync_now.status_code == 200
+    assert sync_now.json()["status"] == "processing"
+
+    # Uploaded local file can be replaced in-place.
+    up = await admin.post(
+        "/api/knowledge/docs",
+        files={"file": ("v1.txt", b"hello v1", "text/plain")},
+    )
+    assert up.status_code == 201
+    up_id = up.json()["id"]
+    rep = await admin.post(
+        f"/api/knowledge/docs/{up_id}/replace",
+        files={"file": ("v2.txt", b"hello v2", "text/plain")},
+    )
+    assert rep.status_code == 200
+    assert rep.json()["filename"] == "v2.txt"
+    arq_pool.enqueue_job.assert_awaited_with("ingest_document_job", up_id)
