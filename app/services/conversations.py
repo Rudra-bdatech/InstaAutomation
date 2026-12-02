@@ -4,16 +4,21 @@ Like Intercom: a conversation is Open until someone closes or snoozes it. A new 
 the contact reopens it, and a snooze ends on its own when its time is up.
 """
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import publish_inbox_event
-from app.models.lead import Lead
+from app.models.lead import Lead, LeadTag
+from app.models.message import Message
 
 OPEN = "open"
 SNOOZED = "snoozed"
 CLOSED = "closed"
 STATUSES = (OPEN, SNOOZED, CLOSED)
+
+# Lead.status values: "active" and "paused" control the bot and flows; "blocked" also hides
+# the contact from Open and keeps new messages from reopening the conversation.
+BLOCKED = "blocked"
 
 
 def apply_status(
@@ -39,7 +44,7 @@ async def publish_status(lead: Lead) -> None:
 
 def reopen_on_message(lead: Lead, now_ms: int) -> bool:
     """A new message from the contact brings a snoozed or closed conversation back to Open."""
-    if lead.conversation_status == OPEN:
+    if lead.conversation_status == OPEN or lead.status == BLOCKED:
         return False
     apply_status(lead, OPEN, now_ms)
     return True
@@ -64,3 +69,23 @@ async def wake_snoozed(db: AsyncSession, now_ms: int) -> int:
     for lead in due:
         await publish_status(lead)
     return len(due)
+
+
+async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: str) -> None:
+    """Permanently delete a contact's conversation: the contact, messages and tags."""
+    await db.execute(
+        delete(Message).where(
+            Message.project_id == project_id, Message.subscriber_id == subscriber_id
+        )
+    )
+    await db.execute(
+        delete(LeadTag).where(
+            LeadTag.project_id == project_id, LeadTag.subscriber_id == subscriber_id
+        )
+    )
+    await db.execute(
+        delete(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+    )
+    await db.commit()
+    # Open dashboards drop the thread; the visitor's widget starts a fresh chat.
+    await publish_inbox_event(project_id, subscriber_id, "conversation.deleted", {})

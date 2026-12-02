@@ -78,7 +78,8 @@ async def test_close_then_visitor_message_reopens(
 
     # The visitor writes again: the conversation is open again.
     sent = await client.post(
-        "/api/widget/messages", json={"token": token, "text": "one more question"},
+        "/api/widget/messages",
+        json={"token": token, "text": "one more question"},
         headers={"Origin": SITE},
     )
     assert sent.status_code == 200
@@ -135,3 +136,85 @@ async def test_status_change_reaches_the_visitors_widget(
     event = json.loads(message["data"])
     assert event["type"] == "conversation.status" and event["data"]["status"] == "closed"
     await pubsub.aclose()
+
+
+async def test_delete_conversation_removes_it_and_tells_the_widget(
+    setup: tuple[AsyncClient, Project, Lead],
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.message import Message
+
+    client, project, _ = setup
+    db_session.add(
+        Message(
+            project_id=project.id, subscriber_id="web:v1", role="lead", text="hi", created_at_ms=1
+        )
+    )
+    await db_session.commit()
+    pubsub = fake_redis.pubsub()
+    await pubsub.subscribe(inbox_lead_channel(project.id, "web:v1"))
+    await pubsub.get_message(timeout=1)
+
+    resp = await client.delete("/api/inbox/threads/web:v1")
+
+    assert resp.status_code == 204
+    db_session.expire_all()
+    assert list(await db_session.scalars(select(Lead))) == []
+    assert list(await db_session.scalars(select(Message))) == []
+    event = json.loads(
+        (await pubsub.get_message(ignore_subscribe_messages=True, timeout=1))["data"]
+    )
+    assert event["type"] == "conversation.deleted"
+    assert (await client.delete("/api/inbox/threads/web:v1")).status_code == 404
+    await pubsub.aclose()
+
+
+async def test_blocked_contact_gets_no_bot_and_stays_out_of_open(
+    setup: tuple[AsyncClient, Project, Lead], db_session: AsyncSession
+) -> None:
+    from app.core.security import WidgetVisitor, create_widget_token
+
+    client, project, lead = setup
+    await _status(client, "closed")
+    resp = await client.post("/api/inbox/threads/web:v1/block", json={"blocked": True})
+    assert resp.json() == {"status": "blocked"}
+    assert (await client.post("/api/inbox/threads/web:v1/toggle-pause")).status_code == 400
+
+    token = create_widget_token(WidgetVisitor(project.id, "v1"))
+    transport: Any = client._transport
+    pool = transport.app.state.arq
+    pool.enqueue_job.reset_mock()
+    await client.post(
+        "/api/widget/messages", json={"token": token, "text": "spam spam"}, headers={"Origin": SITE}
+    )
+
+    pool.enqueue_job.assert_not_called()  # no bot reply
+    await db_session.refresh(lead)
+    assert lead.conversation_status == "closed"  # a blocked contact doesn't reopen
+
+    resp = await client.post("/api/inbox/threads/web:v1/block", json={"blocked": False})
+    assert resp.json() == {"status": "active"}
+
+
+async def test_bot_pause_after_teammate_reply_is_shown_and_can_be_ended(
+    setup: tuple[AsyncClient, Project, Lead], db_session: AsyncSession
+) -> None:
+    client, _, lead = setup
+    before = (await client.get("/api/inbox/threads/web:v1")).json()["lead"]
+    assert before["bot_paused_until"] is None
+
+    await client.post(
+        "/api/inbox/threads/web:v1/reply", json={"text": "Hi, I'm Asha from the team"}
+    )
+    paused = (await client.get("/api/inbox/threads/web:v1")).json()["lead"]["bot_paused_until"]
+    assert paused and paused > int(time.time() * 1000) + 23 * 3600 * 1000
+
+    assert (await client.post("/api/inbox/threads/web:v1/resume-bot")).status_code == 200
+    assert (await client.get("/api/inbox/threads/web:v1")).json()["lead"][
+        "bot_paused_until"
+    ] is None
+    await db_session.refresh(lead)
+    assert lead.bot_paused_at is None

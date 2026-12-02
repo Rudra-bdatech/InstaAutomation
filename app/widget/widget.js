@@ -718,6 +718,13 @@
       socket.onmessage = function (e) {
         try {
           var m = JSON.parse(e.data);
+          if (m && m.type === 'deleted') {
+            // The team deleted this conversation: drop it and start fresh.
+            hideTyping();
+            deleteThread(state.token);
+            if (panel.classList.contains('open')) start();
+            return;
+          }
           if (m && m.type === 'status') {
             // Closed by the team: show it right away. Snoozing is internal, so ignore it.
             if (m.status === 'closed') { hideTyping(); showClosed(true); }

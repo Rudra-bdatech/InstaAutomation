@@ -78,6 +78,10 @@ async def handle_comment(
         )
         db.add(lead)
         await db.flush()
+    if lead.status == "blocked":
+        _record("ignored")
+        await db.commit()
+        return "ignored"
 
     if not token or not ig_user_id:
         _record("failed", matched.id, "Missing Instagram access token")

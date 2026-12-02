@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -37,10 +37,14 @@ from app.core.security import (
     verify_widget_token,
     widget_identity_hash,
 )
-from app.models.lead import Lead, LeadTag
+from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
-from app.services.conversations import publish_status, reopen_on_message
+from app.services.conversations import (
+    delete_conversation,
+    publish_status,
+    reopen_on_message,
+)
 
 router = APIRouter(tags=["widget"])
 
@@ -364,21 +368,7 @@ async def delete_widget_session(
     """Permanently delete a visitor's conversation (Lead + Messages) from the database."""
     project, visitor = await _visitor(db, body.token)
     _check_origin(project, _request_origin(request))
-    subscriber_id = _subscriber_id(visitor.visitor_id)
-    await db.execute(
-        delete(Message).where(
-            Message.project_id == project.id, Message.subscriber_id == subscriber_id
-        )
-    )
-    await db.execute(
-        delete(LeadTag).where(
-            LeadTag.project_id == project.id, LeadTag.subscriber_id == subscriber_id
-        )
-    )
-    await db.execute(
-        delete(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
-    )
-    await db.commit()
+    await delete_conversation(db, project.id, _subscriber_id(visitor.visitor_id))
     return {"status": "deleted"}
 
 
@@ -463,6 +453,9 @@ async def widget_socket(websocket: WebSocket) -> None:
         data = event.get("data") or {}
         if event.get("type") == "conversation.status":
             await websocket.send_json({"type": "status", "status": data.get("status")})
+            return
+        if event.get("type") == "conversation.deleted":
+            await websocket.send_json({"type": "deleted"})
             return
         if event.get("type") == "message.created" and data.get("role") in ("bot", "agent"):
             await websocket.send_json(

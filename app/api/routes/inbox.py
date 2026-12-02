@@ -4,7 +4,7 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, status
 from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,10 +18,13 @@ from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.conversations import (
+    BLOCKED,
     SNOOZED,
     STATUSES,
     apply_status,
+    delete_conversation,
     publish_status,
     reopen_on_message,
 )
@@ -47,6 +50,12 @@ class StatusRequest(BaseModel):
     snoozed_until: int | None = None  # epoch ms, required when snoozing
 
 
+class BlockRequest(BaseModel):
+    """Block (spam) or unblock a contact."""
+
+    blocked: bool
+
+
 class TagRequest(BaseModel):
     """Add or remove a tag on a contact."""
 
@@ -60,6 +69,14 @@ async def _get_lead(db: AsyncSession, project: Project, subscriber_id: str) -> L
     if lead is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
     return lead
+
+
+def _bot_paused_until(lead: Lead, now_ms: int) -> int | None:
+    """When the bot resumes after a teammate's reply, or None if it isn't paused."""
+    if not lead.bot_paused_at:
+        return None
+    until = lead.bot_paused_at + BOT_PAUSE_MS
+    return until if until > now_ms else None
 
 
 def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
@@ -159,6 +176,7 @@ async def get_thread(
             "needs_human": lead.needs_human,
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,
+            "bot_paused_until": _bot_paused_until(lead, now_ms),
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "tags": tags,
         },
@@ -274,9 +292,55 @@ async def toggle_pause(
 ) -> dict[str, str]:
     """Pause or resume automated flows on a lead thread."""
     lead = await _get_lead(db, project, subscriber_id)
+    if lead.status == BLOCKED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Unblock this contact first"
+        )
     lead.status = "paused" if lead.status == "active" else "active"
     await db.commit()
     return {"status": lead.status}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/resume-bot")
+async def resume_bot(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, str]:
+    """End the 24-hour bot pause that a teammate's reply started."""
+    lead = await _get_lead(db, project, subscriber_id)
+    lead.bot_paused_at = None
+    await db.commit()
+    return {"status": "resumed"}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/block")
+async def block_contact(
+    subscriber_id: str,
+    body: BlockRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, str]:
+    """Block (spam): no bot or flow replies, hidden from Open. Unblocking makes them active."""
+    lead = await _get_lead(db, project, subscriber_id)
+    lead.status = BLOCKED if body.blocked else "active"
+    if body.blocked:
+        lead.needs_human = False
+    await db.commit()
+    await publish_status(lead)
+    return {"status": lead.status}
+
+
+@router.delete("/api/inbox/threads/{subscriber_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_thread(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> Response:
+    """Permanently delete a conversation (contact, messages, tags)."""
+    await _get_lead(db, project, subscriber_id)
+    await delete_conversation(db, project.id, subscriber_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/tags")

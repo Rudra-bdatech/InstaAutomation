@@ -9,6 +9,10 @@ import {
   CheckCircle2,
   RotateCcw,
   AlarmClock,
+  Download,
+  Ban,
+  Trash2,
+  Bot,
   PanelRightClose,
   PanelRightOpen,
   Paperclip,
@@ -50,6 +54,7 @@ interface LeadDetails {
   channel?: string;
   conversation_status?: ConversationStatus;
   snoozed_until?: number | null;
+  bot_paused_until?: number | null;
   status: string;
   stage: string;
   window_remaining_ms: number;
@@ -62,7 +67,7 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus;
+type InboxFilter = ConversationStatus | 'blocked';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
   return t.conversation_status ?? 'open';
@@ -228,8 +233,66 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     }
   };
 
+  const deleteConversation = async () => {
+    if (!activeSubId) return;
+    if (!window.confirm('Delete this conversation and all its messages? This can’t be undone.')) return;
+    const res = await api(`/api/inbox/threads/${activeSubId}`, { method: 'DELETE' });
+    if (res.ok) {
+      setActiveSubId(null);
+      setLeadDetails(null);
+      setMessages([]);
+      setShowDetails(false);
+      await loadThreads();
+    }
+  };
+
+  const setBlocked = async (blocked: boolean) => {
+    if (!activeSubId) return;
+    if (blocked && !window.confirm('Block this contact? The bot and flows stop replying, and their chats move to Blocked.')) return;
+    const res = await api(`/api/inbox/threads/${activeSubId}/block`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ blocked }),
+    });
+    if (res.ok) {
+      await loadThreads();
+      await openThread(activeSubId);
+    }
+  };
+
+  const resumeBot = async () => {
+    if (!activeSubId) return;
+    const res = await api(`/api/inbox/threads/${activeSubId}/resume-bot`, { method: 'POST' });
+    if (res.ok) await openThread(activeSubId);
+  };
+
+  const downloadTranscript = () => {
+    if (!leadDetails) return;
+    const who = leadDetails.username
+      ? `@${leadDetails.username}`
+      : leadDetails.first_name || leadDetails.subscriber_id;
+    const roleLabel: Record<string, string> = { lead: who, bot: 'Bot', agent: 'Team' };
+    const lines = [
+      `Conversation with ${who}${leadDetails.email ? ` <${leadDetails.email}>` : ''}`,
+      `Channel: ${leadDetails.channel === 'web' ? 'Website' : 'Instagram'}`,
+      `Exported: ${new Date().toLocaleString()}`,
+      '',
+      ...messages.map(
+        (m) => `[${new Date(m.created_at_ms).toLocaleString()}] ${roleLabel[m.role] ?? m.role}: ${m.text}`,
+      ),
+    ];
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `conversation-${who.replace(/[^\w@.-]+/g, '_')}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const filteredThreads = threads.filter((t) => {
-    if (statusOf(t) !== filter) return false;
+    if (filter === 'blocked' ? t.status !== 'blocked' : t.status === 'blocked' || statusOf(t) !== filter)
+      return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -243,19 +306,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     ? `@${leadDetails.username}`
     : leadDetails?.first_name || activeSubId || 'Conversation';
 
+  const countIn = (st: ConversationStatus) =>
+    threads.filter((t) => t.status !== 'blocked' && statusOf(t) === st).length;
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
-    { id: 'open', label: 'Open', shortLabel: 'Open', count: threads.filter((t) => statusOf(t) === 'open').length },
+    { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
+    { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
+    { id: 'closed', label: 'Closed', shortLabel: 'Closed', count: countIn('closed') },
     {
-      id: 'snoozed',
-      label: 'Snoozed',
-      shortLabel: 'Snoozed',
-      count: threads.filter((t) => statusOf(t) === 'snoozed').length,
-    },
-    {
-      id: 'closed',
-      label: 'Closed',
-      shortLabel: 'Closed',
-      count: threads.filter((t) => statusOf(t) === 'closed').length,
+      id: 'blocked',
+      label: 'Blocked',
+      shortLabel: 'Blocked',
+      count: threads.filter((t) => t.status === 'blocked').length,
     },
   ];
   const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
@@ -671,33 +732,55 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         {leadDetails.stage}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-zinc-400">Bot &amp; automations</span>
-                      <button
-                        onClick={async () => {
-                          const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
-                            method: 'POST',
-                          });
-                          if (res.ok && activeSubId) await openThread(activeSubId);
-                        }}
-                        title={
-                          leadDetails.status === 'paused'
-                            ? 'Paused: the bot and flows won’t reply. Click to resume.'
-                            : 'Active: the bot and flows can reply. Click to pause.'
-                        }
-                        className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200 hover:bg-[#262629]"
-                      >
-                        {leadDetails.status === 'paused' ? (
-                          <>
-                            <PlayCircle className="w-3 h-3 text-emerald-400" /> Paused
-                          </>
-                        ) : (
-                          <>
-                            <PauseCircle className="w-3 h-3 text-amber-400" /> Active
-                          </>
-                        )}
-                      </button>
-                    </div>
+                    {leadDetails.status === 'blocked' ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Bot &amp; automations</span>
+                        <span className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-950/50 border border-rose-900/60 text-rose-300">
+                          <Ban className="w-3 h-3" /> Blocked
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Bot &amp; automations</span>
+                        <button
+                          onClick={async () => {
+                            const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
+                              method: 'POST',
+                            });
+                            if (res.ok && activeSubId) await openThread(activeSubId);
+                          }}
+                          title={
+                            leadDetails.status === 'paused'
+                              ? 'Paused: the bot and flows won’t reply. Click to resume.'
+                              : 'Active: the bot and flows can reply. Click to pause.'
+                          }
+                          className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200 hover:bg-[#262629]"
+                        >
+                          {leadDetails.status === 'paused' ? (
+                            <>
+                              <PlayCircle className="w-3 h-3 text-emerald-400" /> Paused
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="w-3 h-3 text-amber-400" /> Active
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    {leadDetails.status === 'active' && leadDetails.bot_paused_until && (
+                      <div className="rounded-lg bg-amber-950/30 border border-amber-900/50 px-2.5 py-2 text-[11px] text-amber-200 space-y-1.5">
+                        <div className="flex items-start gap-1.5">
+                          <Bot className="w-3.5 h-3.5 shrink-0 mt-px" />
+                          <span>
+                            Bot is quiet until {formatWhen(leadDetails.bot_paused_until)} because a teammate replied.
+                          </span>
+                        </div>
+                        <button onClick={resumeBot} className="text-amber-100 underline underline-offset-2 hover:text-white">
+                          Let the bot reply again now
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -733,6 +816,29 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       Add
                     </button>
                   </form>
+                </div>
+
+                {/* Actions */}
+                <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-1.5">
+                  <button
+                    onClick={downloadTranscript}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-[#262629]"
+                  >
+                    <Download className="w-3.5 h-3.5 text-zinc-400" /> Download transcript
+                  </button>
+                  <button
+                    onClick={() => setBlocked(leadDetails.status !== 'blocked')}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-[#262629]"
+                  >
+                    <Ban className="w-3.5 h-3.5 text-zinc-400" />
+                    {leadDetails.status === 'blocked' ? 'Unblock contact' : 'Block contact (spam)'}
+                  </button>
+                  <button
+                    onClick={deleteConversation}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-950/40"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete conversation
+                  </button>
                 </div>
               </div>
             </div>
