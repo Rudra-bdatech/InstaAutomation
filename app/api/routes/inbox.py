@@ -2,11 +2,12 @@
 
 import json
 import time
+import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, status
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_inbox_project
@@ -60,6 +61,21 @@ class TagRequest(BaseModel):
     """Add or remove a tag on a contact."""
 
     tag: str
+
+
+class UpdateLeadRequest(BaseModel):
+    """Update editable contact details and pipeline stage."""
+
+    first_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    stage: str | None = None
+
+
+class NoteRequest(BaseModel):
+    """Add a private internal note to a conversation."""
+
+    text: str
 
 
 async def _get_lead(db: AsyncSession, project: Project, subscriber_id: str) -> Lead:
@@ -161,14 +177,22 @@ async def get_thread(
         ).all()
     )
     now_ms = int(time.time() * 1000)
+    meta = lead.metadata_json or {}
+    reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
+    visited_pages = meta.get("visited_pages") or ([meta["page_url"]] if meta.get("page_url") else [])
     return {
         "lead": {
             "subscriber_id": lead.subscriber_id,
             "username": lead.username,
             "first_name": lead.first_name,
             "email": lead.email,
+            "phone": meta.get("phone"),
             "identity_verified": lead.identity_verified,
-            "page_url": (lead.metadata_json or {}).get("page_url"),
+            "page_url": meta.get("page_url"),
+            "visited_pages": visited_pages,
+            "user_agent": meta.get("user_agent"),
+            "ip_address": meta.get("ip"),
+            "notes": meta.get("notes", []),
             "profile_pic_url": lead.profile_pic_url,
             "channel": lead.channel,
             "status": lead.status,
@@ -176,6 +200,10 @@ async def get_thread(
             "needs_human": lead.needs_human,
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,
+            "created_at_ms": int(lead.created_at.timestamp() * 1000) if lead.created_at else None,
+            "closed_at": lead.closed_at,
+            "first_reply_at": reply_times[0] if reply_times else None,
+            "last_reply_at": reply_times[-1] if reply_times else None,
             "bot_paused_until": _bot_paused_until(lead, now_ms),
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "tags": tags,
@@ -363,6 +391,103 @@ async def add_tag(
     if existing is None and tag:
         db.add(LeadTag(project_id=project.id, subscriber_id=subscriber_id, tag=tag))
         await db.commit()
+    return {"status": "ok"}
+
+
+@router.delete("/api/inbox/threads/{subscriber_id}/tags/{tag}")
+async def remove_tag(
+    subscriber_id: str,
+    tag: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, str]:
+    """Remove a tag from a contact."""
+    await _get_lead(db, project, subscriber_id)
+    await db.execute(
+        delete(LeadTag).where(
+            LeadTag.project_id == project.id,
+            LeadTag.subscriber_id == subscriber_id,
+            LeadTag.tag == tag,
+        )
+    )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.patch("/api/inbox/threads/{subscriber_id}")
+async def update_lead_details(
+    subscriber_id: str,
+    body: UpdateLeadRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Update editable contact details (name, email, phone) and stage."""
+    lead = await _get_lead(db, project, subscriber_id)
+    if body.first_name is not None:
+        lead.first_name = body.first_name.strip() or None
+    if body.email is not None:
+        lead.email = body.email.strip() or None
+    if body.stage is not None and body.stage.strip():
+        lead.stage = body.stage.strip()[:64]
+    if body.phone is not None:
+        meta = dict(lead.metadata_json or {})
+        cleaned = body.phone.strip()
+        if cleaned:
+            meta["phone"] = cleaned
+        else:
+            meta.pop("phone", None)
+        lead.metadata_json = meta
+    await db.commit()
+    await publish_inbox_event(
+        project.id,
+        subscriber_id,
+        "lead.updated",
+        {"stage": lead.stage},
+    )
+    return {"status": "ok", "stage": lead.stage}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/notes")
+async def add_note(
+    subscriber_id: str,
+    body: NoteRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Add a private internal note to a conversation."""
+    lead = await _get_lead(db, project, subscriber_id)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
+    meta = dict(lead.metadata_json or {})
+    notes = list(meta.get("notes") or [])
+    note = {
+        "id": uuid.uuid4().hex[:12],
+        "author": "Team",
+        "text": text,
+        "created_at_ms": int(time.time() * 1000),
+    }
+    notes.insert(0, note)
+    meta["notes"] = notes[:100]
+    lead.metadata_json = meta
+    await db.commit()
+    return note
+
+
+@router.delete("/api/inbox/threads/{subscriber_id}/notes/{note_id}")
+async def delete_note(
+    subscriber_id: str,
+    note_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, str]:
+    """Delete a private internal note from a conversation."""
+    lead = await _get_lead(db, project, subscriber_id)
+    meta = dict(lead.metadata_json or {})
+    notes = [n for n in (meta.get("notes") or []) if n.get("id") != note_id]
+    meta["notes"] = notes
+    lead.metadata_json = meta
+    await db.commit()
     return {"status": "ok"}
 
 

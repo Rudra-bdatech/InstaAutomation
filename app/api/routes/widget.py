@@ -405,8 +405,19 @@ async def widget_message(
     _apply_identity(lead, visitor)
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
+    meta = dict(lead.metadata_json or {})
+    ip = _client_ip(request)
+    ua = request.headers.get("user-agent")
+    if ip:
+        meta["ip"] = ip
+    if ua:
+        meta["user_agent"] = ua[:256]
     if body.page and body.page.startswith(("http://", "https://")):
-        lead.metadata_json = {**(lead.metadata_json or {}), "page_url": body.page}
+        meta["page_url"] = body.page
+        pages = [p for p in (meta.get("visited_pages") or []) if p != body.page]
+        pages.insert(0, body.page)
+        meta["visited_pages"] = pages[:15]
+    lead.metadata_json = meta
     db.add(
         Message(
             project_id=project.id,
