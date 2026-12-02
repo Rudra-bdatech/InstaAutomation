@@ -687,7 +687,7 @@ export default function App() {
       <nav
         aria-label="Primary"
         style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
-        className="flex md:hidden items-center justify-around bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1 pt-1 gap-0.5"
+        className="flex md:hidden items-center overflow-x-auto bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -697,12 +697,12 @@ export default function App() {
               key={item.id}
               onClick={() => setTab(item.id as Tab)}
               aria-current={active ? 'page' : undefined}
-              className={`flex-1 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${
+              className={`shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${
                 active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+              <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
             </button>
           );
         })}

@@ -550,3 +550,48 @@ async def test_url_sync_and_replace_doc(
     assert rep.status_code == 200
     assert rep.json()["filename"] == "v2.txt"
     arq_pool.enqueue_job.assert_awaited_with("ingest_document_job", up_id)
+
+
+async def test_bot_reply_attaches_source_citations(
+    db_session: AsyncSession, gemini_key: None, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session)
+    doc = KnowledgeDoc(
+        project_id=p.id,
+        filename="funnels.co.in/pricing",
+        source_url="https://funnels.co.in/pricing",
+        status="ready",
+        chunk_count=1,
+        created_at_ms=NOW_MS,
+    )
+    db_session.add(doc)
+    await db_session.flush()
+    fake = WordHashEmbedder()
+    chunk_text_val = "Pro plan cost per month is $29 and includes unlimited locked PDFs."
+    vec = fake.embed([chunk_text_val], "passage")
+    db_session.add(
+        KnowledgeItem(
+            project_id=p.id,
+            kind="chunk",
+            doc_id=doc.id,
+            text=chunk_text_val,
+            embedding=to_bytes(vec),
+            updated_at_ms=NOW_MS,
+        )
+    )
+    lead = await _lead(db_session, p, subscriber_id="web:v1", channel="web")
+
+    with patch(GEMINI, new=AsyncMock(return_value="The **Pro plan** is $29/month.")):
+        await run_bot(db_session, p, lead, "Pro plan cost per month?", NOW_MS)
+
+    saved = await db_session.scalar(
+        select(Message).where(Message.project_id == p.id, Message.role == "bot")
+    )
+    assert saved is not None
+    assert saved.attachments == [
+        {
+            "type": "source",
+            "label": "funnels.co.in/pricing",
+            "url": "https://funnels.co.in/pricing",
+        }
+    ]

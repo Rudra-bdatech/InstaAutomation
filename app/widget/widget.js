@@ -191,9 +191,18 @@
       '.log::-webkit-scrollbar-track{background:transparent}',
       '.log::-webkit-scrollbar-thumb{background:rgba(155,155,155,.32);border-radius:999px}',
       '.subtitle{align-self:center;font-size:13px;color:var(--muted);text-align:center;margin:4px 0 8px}',
-      '.msg{max-width:82%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.msg{max-width:82%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:1.45;word-wrap:break-word;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       '.msg.them{align-self:flex-start;background:var(--them);border:1px solid var(--them-border);border-bottom-left-radius:4px;color:var(--text)}',
       '.msg.me{align-self:flex-end;background:' + color + ';border-bottom-right-radius:4px;color:#fff}',
+      '.msg p{margin:0 0 6px}.msg p:last-child{margin-bottom:0}',
+      '.msg ul,.msg ol{margin:4px 0 6px;padding-left:18px}.msg ul:last-child,.msg ol:last-child{margin-bottom:0}',
+      '.msg li{margin:2px 0}',
+      '.msg a{color:var(--accent-fg);text-decoration:underline;word-break:break-word}',
+      '.msg.me a{color:#fff}',
+      '.msg code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16)}',
+      '.sources{margin-top:8px;padding-top:7px;border-top:1px solid var(--them-border);display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:11px;color:var(--muted)}',
+      '.source-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--them-border);color:var(--sub);text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:border-color .15s ease,color .15s ease}',
+      'a.source-chip:hover{color:var(--accent-fg);border-color:var(--accent-fg)}',
       '.note{align-self:center;font-size:12px;color:var(--muted);text-align:center;padding:2px 8px}',
       '.typing{align-self:flex-start;font-size:12px;color:var(--muted);padding:2px 4px}',
       '.form{padding:12px;background:var(--bg)}',
@@ -310,11 +319,14 @@
       saveThreads(threads);
     }
 
-    function upsertThread(token, preview) {
+    function upsertThread(token, preview, visitorId, prevToken) {
       if (!token) return;
-      var next = [{ token: token, preview: preview || config.greeting, updatedAt: Date.now() }];
+      var vid = visitorId || state.visitorId || null;
+      var next = [{ id: vid, token: token, preview: preview || config.greeting, updatedAt: Date.now() }];
       threads.forEach(function (t) {
-        if (t.token !== token) next.push(t);
+        if (t.token === token || (prevToken && t.token === prevToken)) return;
+        if (vid && t.id === vid) return;
+        next.push(t);
       });
       threads = next.slice(0, 25);
       saveThreads(threads);
@@ -326,6 +338,7 @@
       saveThreads(threads);
       if (state.token === token) {
         state.token = threads[0] ? threads[0].token : null;
+        state.visitorId = threads[0] ? (threads[0].id || null) : null;
         saveToken(state.token);
         disconnect();
         state.started = false;
@@ -360,6 +373,7 @@
         btn.addEventListener('click', function () {
           if (state.token !== t.token) {
             state.token = t.token;
+            state.visitorId = t.id || null;
             saveToken(t.token);
             disconnect();
             state.started = false;
@@ -389,6 +403,7 @@
     msgsCta.addEventListener('click', function () {
       if (state.hasMessages || state.token) {
         state.token = null;
+        state.visitorId = null;
         saveToken(null);
         disconnect();
         state.started = false;
@@ -507,12 +522,136 @@
       panel.addEventListener(type, function (e) { e.stopPropagation(); }, { passive: true });
     });
 
+    function safeHref(url) {
+      return /^https?:\/\/\S+$/i.test(url) ? url : '';
+    }
+    function appendInline(parent, str) {
+      var tokenRe = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|(https?:\/\/[^\s<]+)/g;
+      var last = 0;
+      var m;
+      while ((m = tokenRe.exec(str)) !== null) {
+        if (m.index > last) parent.appendChild(document.createTextNode(str.slice(last, m.index)));
+        if (m[1] && m[2]) {
+          var href = safeHref(m[2]);
+          if (href) {
+            var a = el('a', null, m[1]);
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            parent.appendChild(a);
+          } else {
+            parent.appendChild(document.createTextNode(m[0]));
+          }
+        } else if (m[3]) {
+          parent.appendChild(el('strong', null, m[3]));
+        } else if (m[4]) {
+          parent.appendChild(el('code', null, m[4]));
+        } else if (m[5]) {
+          var rawUrl = m[5];
+          var trimmed = rawUrl.replace(/[.,;:!?)]+$/, '');
+          var trail = rawUrl.slice(trimmed.length);
+          var linkHref = safeHref(trimmed);
+          if (linkHref) {
+            var link = el('a', null, trimmed);
+            link.href = linkHref;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            parent.appendChild(link);
+            if (trail) parent.appendChild(document.createTextNode(trail));
+          } else {
+            parent.appendChild(document.createTextNode(rawUrl));
+          }
+        }
+        last = tokenRe.lastIndex;
+      }
+      if (last < str.length) parent.appendChild(document.createTextNode(str.slice(last)));
+    }
+    function appendFormatted(container, text) {
+      var lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+      var listEl = null;
+      var listTag = null;
+      var paraLines = [];
+
+      function flushPara() {
+        if (!paraLines.length) return;
+        var p = el('p');
+        paraLines.forEach(function (ln, idx) {
+          if (idx > 0) p.appendChild(document.createElement('br'));
+          appendInline(p, ln);
+        });
+        container.appendChild(p);
+        paraLines = [];
+      }
+      function flushList() {
+        if (listEl) {
+          container.appendChild(listEl);
+          listEl = null;
+          listTag = null;
+        }
+      }
+
+      lines.forEach(function (line) {
+        var trimmed = line.trim();
+        var ul = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+        var ol = trimmed.match(/^\d+\.\s+(.+)$/);
+        if (ul) {
+          flushPara();
+          if (listTag !== 'ul') {
+            flushList();
+            listTag = 'ul';
+            listEl = el('ul');
+          }
+          var liU = el('li');
+          appendInline(liU, ul[1]);
+          listEl.appendChild(liU);
+        } else if (ol) {
+          flushPara();
+          if (listTag !== 'ol') {
+            flushList();
+            listTag = 'ol';
+            listEl = el('ol');
+          }
+          var liO = el('li');
+          appendInline(liO, ol[1]);
+          listEl.appendChild(liO);
+        } else if (!trimmed) {
+          flushPara();
+          flushList();
+        } else {
+          flushList();
+          paraLines.push(line);
+        }
+      });
+      flushPara();
+      flushList();
+    }
+
     function scroll() { log.scrollTop = log.scrollHeight; }
-    function add(role, text) {
+    function add(role, text, sources) {
       hideTyping();
       if (role === 'lead') state.hasMessages = true;
-      log.appendChild(el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'), text));
-      if (state.token && state.hasMessages) upsertThread(state.token, text);
+      var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'));
+      appendFormatted(bubbleEl, text);
+      if (role !== 'lead' && Array.isArray(sources) && sources.length > 0) {
+        var srcWrap = el('div', 'sources');
+        srcWrap.appendChild(el('span', null, 'Sources:'));
+        sources.forEach(function (s) {
+          if (!s || !s.label) return;
+          var href = s.url ? safeHref(s.url) : '';
+          if (href) {
+            var chip = el('a', 'source-chip', s.label);
+            chip.href = href;
+            chip.target = '_blank';
+            chip.rel = 'noopener noreferrer';
+            srcWrap.appendChild(chip);
+          } else {
+            srcWrap.appendChild(el('span', 'source-chip', s.label));
+          }
+        });
+        bubbleEl.appendChild(srcWrap);
+      }
+      log.appendChild(bubbleEl);
+      if (state.token && state.hasMessages) upsertThread(state.token, text, state.visitorId);
       scroll();
     }
     function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
@@ -548,7 +687,7 @@
       socket.onmessage = function (e) {
         try {
           var m = JSON.parse(e.data);
-          if (m && m.text) add(m.role, m.text);
+          if (m && m.text) add(m.role, m.text, m.sources);
         } catch (err) { /* ignore malformed frames */ }
       };
       socket.onclose = function (e) {
@@ -574,17 +713,21 @@
     }
 
     function applySession(data) {
+      var prevToken = state.token;
       var changed = data.token !== state.token;
       state.token = data.token;
+      state.visitorId = data.visitor_id || state.visitorId || null;
       saveToken(data.token);
       state.hasMessages = Boolean(data.messages && data.messages.length);
       log.textContent = '';
       add('bot', config.greeting);
-      data.messages.forEach(function (m) { add(m.role, m.text); });
+      data.messages.forEach(function (m) { add(m.role, m.text, m.sources); });
       if (state.hasMessages) {
         upsertThread(
           data.token,
-          data.messages[data.messages.length - 1].text
+          data.messages[data.messages.length - 1].text,
+          state.visitorId,
+          prevToken
         );
       }
       showContactForm(Boolean(data.needs_contact));

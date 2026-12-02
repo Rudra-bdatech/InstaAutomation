@@ -317,12 +317,27 @@ async def widget_session(
             .limit(HISTORY_LIMIT)
         )
     ).all()
+    token_out = (
+        body.token
+        if (body.token and current is not None and current == visitor)
+        else create_widget_token(visitor)
+    )
     return {
-        "token": create_widget_token(visitor),
+        "token": token_out,
+        "visitor_id": visitor.visitor_id,
         "name": visitor.name,
         "needs_contact": _asks_for_contact(project) and not visitor.email,
         "messages": [
-            {"role": m.role, "text": m.text, "created_at_ms": m.created_at_ms}
+            {
+                "role": m.role,
+                "text": m.text,
+                "created_at_ms": m.created_at_ms,
+                "sources": [
+                    a
+                    for a in (m.attachments or [])
+                    if isinstance(a, dict) and a.get("type") == "source"
+                ],
+            }
             for m in reversed(messages)
         ],
     }

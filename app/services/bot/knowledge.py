@@ -22,6 +22,7 @@ class Entry:
     kind: str  # qa | chunk
     question: str | None
     answer: str  # the Q&A answer, or the chunk text
+    doc_id: int | None = None
     from_answer: bool = False  # matched the Q&A's answer text rather than one of its phrasings
 
 
@@ -67,6 +68,7 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             kind=item.kind,
             question=item.question,
             answer=(item.answer if item.kind == "qa" else item.text) or "",
+            doc_id=item.doc_id,
         )
         blocks.append(vectors)
         if item.kind == "qa" and len(vectors) > 1:
