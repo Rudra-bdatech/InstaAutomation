@@ -350,3 +350,40 @@ async def test_admin_can_rotate_widget_secret(
     before = (await api_client.get(f"/api/projects/{site_project.id}")).json()["widget_secret"]
     after = (await api_client.post(f"/api/projects/{site_project.id}/widget-secret")).json()
     assert len(after["widget_secret"]) == 64 and after["widget_secret"] != before
+
+
+async def test_delete_widget_session_removes_lead_and_messages(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    session = await _session(api_client)
+    assert (await _send(api_client, session["token"], "hello")).status_code == 200
+    assert await db_session.scalar(select(Lead)) is not None
+    assert await db_session.scalar(select(Message)) is not None
+
+    bad = await api_client.post(
+        "/api/widget/session/delete",
+        json={"token": "forged"},
+        headers={"Origin": SITE},
+    )
+    assert bad.status_code == 401
+
+    evil = await api_client.post(
+        "/api/widget/session/delete",
+        json={"token": session["token"]},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert evil.status_code == 403
+
+    ok = await api_client.post(
+        "/api/widget/session/delete",
+        json={"token": session["token"]},
+        headers={"Origin": SITE},
+    )
+    assert ok.status_code == 200
+    assert ok.json() == {"status": "deleted"}
+    assert await db_session.scalar(select(Lead)) is None
+    assert await db_session.scalar(select(Message)) is None

@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -37,7 +37,7 @@ from app.core.security import (
     verify_widget_token,
     widget_identity_hash,
 )
-from app.models.lead import Lead
+from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
 
@@ -79,6 +79,10 @@ class MessageIn(BaseModel):
     token: str
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     page: str | None = Field(default=None, max_length=1000)
+
+
+class DeleteSessionIn(BaseModel):
+    token: str
 
 
 def _clean_email(email: str | None) -> str | None:
@@ -322,6 +326,31 @@ async def _visitor(db: AsyncSession, token: str) -> tuple[Project, WidgetVisitor
     if visitor is None or project is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
     return project, visitor
+
+
+@router.post("/api/widget/session/delete")
+async def delete_widget_session(
+    body: DeleteSessionIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """Permanently delete a visitor's conversation (Lead + Messages) from the database."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    subscriber_id = _subscriber_id(visitor.visitor_id)
+    await db.execute(
+        delete(Message).where(
+            Message.project_id == project.id, Message.subscriber_id == subscriber_id
+        )
+    )
+    await db.execute(
+        delete(LeadTag).where(
+            LeadTag.project_id == project.id, LeadTag.subscriber_id == subscriber_id
+        )
+    )
+    await db.execute(
+        delete(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
+    )
+    await db.commit()
+    return {"status": "deleted"}
 
 
 @router.post("/api/widget/messages")
