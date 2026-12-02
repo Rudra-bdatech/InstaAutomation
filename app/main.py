@@ -3,9 +3,10 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from arq import create_pool
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,6 +22,7 @@ from app.api.routes import (
     media,
     meta,
     projects,
+    widget,
 )
 from app.core.config import get_settings
 from app.core.database import engine
@@ -55,6 +57,25 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.middleware("http")
+    async def widget_cors(request: Request, call_next: Any) -> Response:
+        """Let other websites call the public widget API (no cookies; each route checks origin)."""
+        if not request.url.path.startswith("/api/widget/"):
+            response: Response = await call_next(request)
+            return response
+        if request.method == "OPTIONS":
+            response = Response(status_code=204)
+        else:
+            response = await call_next(request)
+        origin = request.headers.get("origin")
+        if origin:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+            response.headers["Access-Control-Max-Age"] = "600"
+        return response
+
     # Register routers
     app.include_router(health.router)
     app.include_router(meta.router)
@@ -66,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(analytics.router)
     app.include_router(projects.router)
     app.include_router(knowledge.router)
+    app.include_router(widget.router)
     app.include_router(legal.router)
 
     # Serve compiled React SPA in production

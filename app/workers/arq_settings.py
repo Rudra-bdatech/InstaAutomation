@@ -16,6 +16,7 @@ from app.workers.tasks import (
     refresh_meta_tokens,
     run_delayed_flow,
     test_bot_answer,
+    widget_bot_reply,
 )
 
 
@@ -32,6 +33,7 @@ class WorkerSettings:
         run_delayed_flow,
         embed_knowledge_job,
         test_bot_answer,
+        widget_bot_reply,
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),
     ]

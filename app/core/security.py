@@ -84,3 +84,29 @@ def verify_oauth_state(state: str) -> int | None:
         return None
     pid = data.get("pid") if isinstance(data, dict) else None
     return pid if isinstance(pid, int) else None
+
+
+WIDGET_TOKEN_MAX_AGE_SECONDS = 180 * 24 * 60 * 60
+
+
+def _widget_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-widget-visitor")
+
+
+def create_widget_token(project_id: int, visitor_id: str) -> str:
+    """Signed token a website visitor's browser keeps to resume its own conversation."""
+    return _widget_serializer().dumps({"pid": project_id, "vid": visitor_id})
+
+
+def verify_widget_token(token: str) -> tuple[int, str] | None:
+    """Return (project_id, visitor_id) from a valid widget token, or None."""
+    try:
+        data = _widget_serializer().loads(token, max_age=WIDGET_TOKEN_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid, vid = data.get("pid"), data.get("vid")
+    if not isinstance(pid, int) or not isinstance(vid, str) or not vid:
+        return None
+    return pid, vid

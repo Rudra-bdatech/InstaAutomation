@@ -20,6 +20,8 @@ interface ThreadItem {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
+  channel?: string;
+  needs_human?: boolean;
   status: string;
   stage?: string;
   window_remaining_ms: number;
@@ -37,6 +39,7 @@ interface LeadDetails {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
+  channel?: string;
   status: string;
   stage: string;
   window_remaining_ms: number;
@@ -272,7 +275,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         <div className="flex-1 overflow-y-auto divide-y divide-[#262629]">
           {filteredThreads.map((t) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
-            const initials = (t.username || t.first_name || 'IG').slice(0, 2).toUpperCase();
+            const initials =
+              t.channel === 'web' ? 'WV' : (t.username || t.first_name || 'IG').slice(0, 2).toUpperCase();
             return (
               <div
                 key={t.subscriber_id}
@@ -286,10 +290,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-medium text-xs text-white truncate">{label}</span>
-                    <span className="text-[10px] text-zinc-500 shrink-0">
-                      {formatWindow(t.window_remaining_ms)}
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-medium text-xs text-white truncate">{label}</span>
+                      {t.channel === 'web' && (
+                        <span className="shrink-0 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
+                          Website
+                        </span>
+                      )}
+                      {t.needs_human && (
+                        <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
+                          Needs reply
+                        </span>
+                      )}
                     </span>
+                    {t.channel !== 'web' && (
+                      <span className="text-[10px] text-zinc-500 shrink-0">
+                        {formatWindow(t.window_remaining_ms)}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-zinc-400 truncate mt-0.5">{t.last_message}</div>
                 </div>
@@ -511,15 +529,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     </div>
                   </div>
                   <div className="space-y-2 text-xs text-zinc-400 pt-2 border-t border-[#262629]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 text-zinc-400">
-                        <Clock className="w-3.5 h-3.5 text-zinc-500" />
-                        24h Window
-                      </span>
-                      <span className="text-zinc-200 font-medium">
-                        {formatWindow(leadDetails.window_remaining_ms)}
-                      </span>
-                    </div>
+                    {leadDetails.channel !== 'web' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 text-zinc-400">
+                          <Clock className="w-3.5 h-3.5 text-zinc-500" />
+                          24h Window
+                        </span>
+                        <span className="text-zinc-200 font-medium">
+                          {formatWindow(leadDetails.window_remaining_ms)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-zinc-400">Stage</span>
                       <span className="px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200">

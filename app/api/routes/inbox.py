@@ -1,17 +1,18 @@
 """Live Inbox API routes and real-time Redis Pub/Sub WebSocket."""
 
-import asyncio
+import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, status
 from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_project
 from app.core.database import AsyncSessionLocal, get_db
-from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
+from app.core.realtime import relay_channel
+from app.core.redis import inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
 from app.models.message import Message
@@ -260,17 +261,8 @@ async def inbox_websocket(websocket: WebSocket) -> None:
             return
 
     await websocket.accept()
-    channel = inbox_project_channel(int(project_id))
-    pubsub = get_redis().pubsub()
-    await pubsub.subscribe(channel)
-    try:
-        while True:
-            message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-            if message and message.get("data"):
-                await websocket.send_text(str(message["data"]))
-            await asyncio.sleep(0.05)
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await pubsub.unsubscribe(channel)
-        await pubsub.aclose()  # type: ignore[no-untyped-call]
+
+    async def forward(event: dict[str, Any]) -> None:
+        await websocket.send_text(json.dumps(event))
+
+    await relay_channel(websocket, inbox_project_channel(int(project_id)), forward)

@@ -205,6 +205,117 @@ export function ProjectSettings({
           {saved === 'ai' && <span className="text-xs text-emerald-400">Saved!</span>}
         </div>
       </div>
+
+      <WidgetSettings project={project} onSave={save} onProjectUpdated={setProject} saved={saved === 'widget'} />
     </div>
+  );
+}
+
+function WidgetSettings({
+  project,
+  onSave,
+  onProjectUpdated,
+  saved,
+}: {
+  project: ProjectDetail;
+  onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
+  onProjectUpdated: (p: ProjectDetail) => void;
+  saved: boolean;
+}) {
+  const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
+  const [title, setTitle] = useState(project.widget_settings.title ?? '');
+  const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
+  const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setOrigins(project.widget_origins.join('\n'));
+  }, [project.widget_origins]);
+
+  const snippet = `<script src="${window.location.origin}/widget.js" data-key="${project.widget_key}" async></script>`;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt('Copy this code:', snippet);
+    }
+  };
+
+  const regenerate = async () => {
+    if (!window.confirm('Create a new widget key? The chat stops working on websites until you replace the code there.')) return;
+    const res = await api(`/api/projects/${project.id}/widget-key`, { method: 'POST' });
+    if (res.ok) onProjectUpdated(await res.json());
+  };
+
+  return (
+    <>
+      <h2 className="text-lg md:text-xl font-bold text-white pt-4">Website Chat Widget</h2>
+      <div className={card}>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Paste this code before &lt;/body&gt; on your website</label>
+          <div className="flex gap-2">
+            <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+              {snippet}
+            </code>
+            <button onClick={copy} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-3 mt-2 text-[11px]">
+            <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
+              Preview the widget
+            </a>
+            <button onClick={regenerate} className="text-zinc-400 hover:text-white">
+              Create new key
+            </button>
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Websites allowed to show the chat (one per line)</label>
+          <textarea
+            rows={3}
+            value={origins}
+            onChange={(e) => setOrigins(e.target.value)}
+            placeholder={'example.com\nshop.example.com'}
+            className={inputCls}
+          />
+          <p className="text-[11px] text-zinc-500 mt-1">The chat won’t load on any other website.</p>
+        </div>
+        <div className="grid sm:grid-cols-[1fr_auto] gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Colour</label>
+            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-[#141416] border border-[#262629] rounded-lg p-1" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
+          <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() =>
+              onSave(
+                {
+                  widget_origins: origins.split('\n').map((s) => s.trim()).filter(Boolean),
+                  widget_settings: { title: title.trim(), color, greeting: greeting.trim() },
+                },
+                'widget',
+              )
+            }
+            className={primaryBtn}
+          >
+            Save Widget Settings
+          </button>
+          {saved && <span className="text-xs text-emerald-400">Saved!</span>}
+        </div>
+      </div>
+    </>
   );
 }

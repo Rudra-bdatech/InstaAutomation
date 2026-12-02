@@ -407,3 +407,16 @@ async def test_bot_answer(ctx: dict[str, Any], project_id: int, question: str) -
             for m in reply.matches
         ],
     }
+
+
+async def widget_bot_reply(
+    ctx: dict[str, Any], project_id: int, subscriber_id: str, text: str, now_ms: int
+) -> None:
+    """Let the project's bot answer a website visitor's message."""
+    async with AsyncSessionLocal() as db:
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        lead = await db.scalar(
+            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+        )
+        if project is not None and lead is not None:
+            await run_bot(db, project, lead, text, now_ms)
