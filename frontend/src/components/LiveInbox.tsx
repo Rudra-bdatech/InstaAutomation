@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { FormattedText, plainPreview } from './FormattedText';
 import {
   Inbox,
   Search,
@@ -425,7 +426,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-zinc-400 truncate mt-0.5">{t.last_message}</div>
+                  <div className="text-xs text-zinc-400 truncate mt-0.5">{plainPreview(t.last_message)}</div>
                 </div>
               </div>
             );
@@ -575,7 +576,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         : 'bg-[#1b2e28] border border-emerald-800/40 text-zinc-100'
                     }`}
                   >
-                    {m.text}
+                    {m.role === 'lead' ? (
+                      <span className="whitespace-pre-wrap">{m.text}</span>
+                    ) : (
+                      <FormattedText text={m.text} />
+                    )}
                   </div>
                   <span className="text-[10px] text-zinc-500 mt-1 px-1">
                     {formatTime(m.created_at_ms)}
