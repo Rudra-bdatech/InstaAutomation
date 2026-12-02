@@ -26,6 +26,7 @@ export interface ProjectDetail extends ProjectSummary {
     greeting?: string;
     ask_contact?: boolean;
     theme?: WidgetTheme;
+    identify_mode?: 'anonymous' | 'form' | 'login';
   };
 }
 

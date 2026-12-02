@@ -269,176 +269,37 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
   );
 }
 
-function WidgetSettings({
-  project,
-  onSave,
-  onProjectUpdated,
-  saved,
-  onPreviewChange,
-}: {
-  project: ProjectDetail;
-  onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
-  onProjectUpdated: (p: ProjectDetail) => void;
-  saved: boolean;
-  onPreviewChange: (values: PreviewValues) => void;
-}) {
-  const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
-  const [title, setTitle] = useState(project.widget_settings.title ?? '');
-  const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
-  const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
-  const [askContact, setAskContact] = useState(Boolean(project.widget_settings.ask_contact));
-  const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
-  const [copied, setCopied] = useState(false);
+type IdentifyMode = 'anonymous' | 'form' | 'login';
+type Stack = 'nextjs' | 'php' | 'python' | 'spa' | 'html';
 
-  useEffect(() => {
-    setOrigins(project.widget_origins.join('\n'));
-  }, [project.widget_origins]);
+const MODES: { id: IdentifyMode; title: string; detail: string }[] = [
+  {
+    id: 'anonymous',
+    title: 'Anonymous',
+    detail: 'Anyone can chat. Chats show as “Website visitor”.',
+  },
+  {
+    id: 'form',
+    title: 'Ask for name and email',
+    detail: 'Visitors fill a short form before their first message. No code changes.',
+  },
+  {
+    id: 'login',
+    title: 'My website has logins',
+    detail: 'Your website tells the chat who is logged in. Real names with a Verified badge.',
+  },
+];
 
-  useEffect(() => {
-    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim(), theme });
-  }, [title, color, greeting, theme, onPreviewChange]);
-
-  const snippet = `<script src="${window.location.origin}/widget.js" data-key="${project.widget_key}" async></script>`;
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(snippet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      window.prompt('Copy this code:', snippet);
-    }
-  };
-
-  const regenerate = async () => {
-    if (!window.confirm('Create a new widget key? The chat stops working on websites until you replace the code there.')) return;
-    const res = await api(`/api/projects/${project.id}/widget-key`, { method: 'POST' });
-    if (res.ok) onProjectUpdated(await res.json());
-  };
-
-  return (
-    <>
-      <h2 className="text-lg md:text-xl font-bold text-white pt-4">Website Chat Widget</h2>
-      <div className={card}>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Paste this code before &lt;/body&gt; on your website</label>
-          <div className="flex gap-2">
-            <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
-              {snippet}
-            </code>
-            <button onClick={copy} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-3 mt-2 text-[11px]">
-            <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
-              Preview the widget
-            </a>
-            <button onClick={regenerate} className="text-zinc-400 hover:text-white">
-              Create new key
-            </button>
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Websites allowed to show the chat (one per line)</label>
-          <textarea
-            rows={3}
-            value={origins}
-            onChange={(e) => setOrigins(e.target.value)}
-            placeholder={'example.com\nshop.example.com'}
-            className={inputCls}
-          />
-          <p className="text-[11px] text-zinc-500 mt-1">The chat won’t load on any other website.</p>
-        </div>
-        <div className="grid sm:grid-cols-[1fr_auto] gap-3">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Colour</label>
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-[#141416] border border-[#262629] rounded-lg p-1" />
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
-          <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Theme</label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={theme === t.id}
-                onClick={() => setTheme(t.id)}
-                className={`text-xs px-3 py-1.5 rounded-lg border ${
-                  theme === t.id
-                    ? 'bg-white text-[#0a0a0a] border-white font-medium'
-                    : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          {theme === 'auto' && (
-            <p className="text-[11px] text-zinc-500 mt-1">
-              Light or dark to match each visitor’s phone or computer. The preview follows your own device.
-            </p>
-          )}
-        </div>
-        <label className="flex items-center justify-between gap-3 cursor-pointer">
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-white">Ask for name and email before chatting</div>
-            <div className="text-xs text-zinc-400">
-              Visitors fill a short form first, so every chat has a name and email. Logged-in
-              users your website identifies (below) skip it.
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={askContact}
-            onChange={(e) => setAskContact(e.target.checked)}
-            className="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-white"
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() =>
-              onSave(
-                {
-                  widget_origins: origins.split('\n').map((s) => s.trim()).filter(Boolean),
-                  widget_settings: {
-                    title: title.trim(),
-                    color,
-                    greeting: greeting.trim(),
-                    ask_contact: askContact,
-                    theme,
-                  },
-                },
-                'widget',
-              )
-            }
-            className={primaryBtn}
-          >
-            Save Widget Settings
-          </button>
-          {saved && <span className="text-xs text-emerald-400">Saved!</span>}
-        </div>
-      </div>
-
-      <IdentitySetup project={project} onProjectUpdated={onProjectUpdated} />
-    </>
-  );
+function initialMode(project: ProjectDetail): IdentifyMode {
+  const saved = project.widget_settings.identify_mode;
+  if (saved === 'anonymous' || saved === 'form' || saved === 'login') return saved;
+  return project.widget_settings.ask_contact ? 'form' : 'anonymous';
 }
 
-type Stack = 'nextjs' | 'php' | 'python' | 'spa';
-
-function identityExample(stack: Stack, origin: string, key: string): string {
+function installCode(stack: Stack, origin: string, key: string): string {
   switch (stack) {
+    case 'html':
+      return `<script src="${origin}/widget.js" data-key="${key}" async></script>`;
     case 'nextjs':
       return `// app/layout.tsx (a Server Component). Put the secret in .env as INSTAFLOW_WIDGET_SECRET
 import Script from "next/script";
@@ -450,6 +311,7 @@ const hash = user
       .update(user.email.toLowerCase()).digest("hex")
   : undefined;
 
+// Inside <body>, just before </body>:
 <Script
   src="${origin}/widget.js"
   data-key="${key}"
@@ -479,33 +341,79 @@ user_hash = hmac.new(
     hashlib.sha256,
 ).hexdigest()
 
-# In the template:
+# In the template, before </body>:
 # <script src="${origin}/widget.js" data-key="${key}"
 #   data-user-name="{{ user.name }}" data-user-email="{{ user.email }}"
 #   data-user-hash="{{ user_hash }}" async></script>`;
     case 'spa':
-      return `// React / Vue apps where login happens without a page reload.
-// Your API returns the hash (computed on the server, never in the browser).
+      return `<!-- 1. In index.html, before </body>: -->
+<script src="${origin}/widget.js" data-key="${key}" async></script>
 
-// After login:
+// 2. After login (your API computes the hash on the server, never in the browser):
 window.InstaFlowChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi });
 
-// After logout (so the next person on this browser starts a fresh chat):
+// 3. After logout, so the next person on this browser starts a fresh chat:
 window.InstaFlowChat.reset();`;
   }
 }
 
-function IdentitySetup({
+function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2.5 pt-4 first:pt-0 border-t border-[#262629] first:border-t-0">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+        <span className="w-5 h-5 shrink-0 rounded-full bg-white text-[#0a0a0a] text-[11px] font-bold flex items-center justify-center">
+          {n}
+        </span>
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+const chipBtn = (active: boolean) =>
+  `text-xs px-3 py-1.5 rounded-lg border ${
+    active ? 'bg-white text-[#0a0a0a] border-white font-medium' : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
+  }`;
+const smallBtn = 'shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700';
+
+function WidgetSettings({
   project,
+  onSave,
   onProjectUpdated,
+  saved,
+  onPreviewChange,
 }: {
   project: ProjectDetail;
+  onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   onProjectUpdated: (p: ProjectDetail) => void;
+  saved: boolean;
+  onPreviewChange: (values: PreviewValues) => void;
 }) {
-  const [showSecret, setShowSecret] = useState(false);
+  const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
+  const [title, setTitle] = useState(project.widget_settings.title ?? '');
+  const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
+  const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
+  const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
+  const [mode, setMode] = useState<IdentifyMode>(() => initialMode(project));
+  // With logins, visitors who aren't logged in can still be asked for their details.
+  const [askLoggedOut, setAskLoggedOut] = useState(
+    initialMode(project) === 'login' && Boolean(project.widget_settings.ask_contact),
+  );
   const [stack, setStack] = useState<Stack>('nextjs');
+  const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  const example = identityExample(stack, window.location.origin, project.widget_key);
+
+  useEffect(() => {
+    setOrigins(project.widget_origins.join('\n'));
+  }, [project.widget_origins]);
+
+  useEffect(() => {
+    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim(), theme });
+  }, [title, color, greeting, theme, onPreviewChange]);
+
+  const origin = window.location.origin;
+  const code = installCode(mode === 'login' ? stack : 'html', origin, project.widget_key);
 
   const copy = async (text: string, what: string) => {
     try {
@@ -517,13 +425,35 @@ function IdentitySetup({
     }
   };
 
-  const rotate = async () => {
+  const newKey = async () => {
+    if (!window.confirm('Create a new widget key? The chat stops working on websites until you replace the code there.')) return;
+    const res = await api(`/api/projects/${project.id}/widget-key`, { method: 'POST' });
+    if (res.ok) onProjectUpdated(await res.json());
+  };
+
+  const newSecret = async () => {
     if (!window.confirm('Create a new secret? Logged-in users show as unverified until you update the secret on your website.')) return;
     const res = await api(`/api/projects/${project.id}/widget-secret`, { method: 'POST' });
     if (res.ok) onProjectUpdated(await res.json());
   };
 
-  const tabs: { id: Stack; label: string }[] = [
+  const saveAll = () =>
+    onSave(
+      {
+        widget_origins: origins.split('\n').map((s) => s.trim()).filter(Boolean),
+        widget_settings: {
+          title: title.trim(),
+          color,
+          greeting: greeting.trim(),
+          theme,
+          identify_mode: mode,
+          ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+        },
+      },
+      'widget',
+    );
+
+  const stacks: { id: Stack; label: string }[] = [
     { id: 'nextjs', label: 'Next.js' },
     { id: 'php', label: 'PHP / WordPress' },
     { id: 'python', label: 'Python' },
@@ -531,66 +461,149 @@ function IdentitySetup({
   ];
 
   return (
-    <details className={`${card} group`}>
-      <summary className="cursor-pointer select-none list-none">
-        <div className="text-sm font-medium text-white">Show logged-in users’ names (optional)</div>
-        <div className="text-xs text-zinc-400 mt-0.5">
-          If your website has logins, it can tell the chat who is chatting. Their real name and
-          email then appear in the Inbox with a <span className="text-emerald-400">Verified</span> badge.
-        </div>
-      </summary>
+    <>
+      <div className="pt-4">
+        <h2 className="text-lg md:text-xl font-bold text-white">Website Chat Widget</h2>
+        <p className="text-xs text-zinc-400 mt-1">Set it up in four steps, then click Save.</p>
+      </div>
+      <div className={`${card} !space-y-0`}>
+        <Step n={1} title="Where can the chat appear?">
+          <textarea
+            rows={2}
+            value={origins}
+            onChange={(e) => setOrigins(e.target.value)}
+            placeholder={'example.com\nshop.example.com'}
+            aria-label="Websites allowed to show the chat"
+            className={inputCls}
+          />
+          <p className="text-[11px] text-zinc-500">One website per line. The chat won’t load anywhere else.</p>
+        </Step>
 
-      <div className="space-y-3 pt-3">
-        <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
-          <li>Copy the secret below into your website’s server settings as <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>.</li>
-          <li>Add the user’s name, email and hash to the widget code, as in the example for your website.</li>
-          <li>Never put the secret in browser code. It proves to InstaFlow that the name really comes from your website.</li>
-        </ol>
-
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Widget secret for {project.name}</label>
-          <div className="flex gap-2">
-            <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
-              {showSecret ? project.widget_secret : '•'.repeat(32)}
-            </code>
-            <button onClick={() => setShowSecret((v) => !v)} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              {showSecret ? 'Hide' : 'Show'}
-            </button>
-            <button onClick={() => copy(project.widget_secret, 'secret')} className="shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              {copied === 'secret' ? 'Copied' : 'Copy'}
-            </button>
+        <Step n={2} title="How does it look?">
+          <div className="grid grid-cols-[1fr_auto] gap-3">
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Colour</label>
+              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-[#141416] border border-[#262629] rounded-lg p-1" />
+            </div>
           </div>
-          <button onClick={rotate} className="mt-1.5 text-[11px] text-zinc-400 hover:text-white">
-            Create new secret
-          </button>
-        </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
+            <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Theme</label>
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
+              {THEMES.map((t) => (
+                <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            {theme === 'auto' && (
+              <p className="text-[11px] text-zinc-500 mt-1">
+                Light or dark to match each visitor’s phone or computer. The preview follows your own device.
+              </p>
+            )}
+          </div>
+        </Step>
 
-        <div>
-          <div className="flex flex-wrap gap-1.5 mb-2" role="tablist" aria-label="Website type">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={stack === t.id}
-                onClick={() => setStack(t.id)}
-                className={`text-xs px-2.5 py-1 rounded-lg border ${
-                  stack === t.id ? 'bg-white text-[#0a0a0a] border-white' : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
+        <Step n={3} title="Who is chatting?">
+          <p className="text-[11px] text-zinc-400">Choose how names and emails reach your Inbox.</p>
+          <div className="grid gap-2" role="radiogroup" aria-label="How visitors are identified">
+            {MODES.map((m) => (
+              <label
+                key={m.id}
+                className={`flex gap-3 items-start rounded-lg border p-3 cursor-pointer ${
+                  mode === m.id ? 'border-white bg-[#232327]' : 'border-[#262629] hover:bg-[#232327]'
                 }`}
               >
-                {t.label}
-              </button>
+                <input type="radio" name="identify-mode" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5 accent-white" />
+                <span className="min-w-0">
+                  <span className="block text-sm text-white font-medium">
+                    {m.title}
+                    {m.id === 'login' && <span className="ml-1.5 text-[10px] font-medium text-emerald-400">Recommended if you have logins</span>}
+                  </span>
+                  <span className="block text-xs text-zinc-400">{m.detail}</span>
+                </span>
+              </label>
             ))}
           </div>
+          {mode === 'login' && (
+            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input type="checkbox" checked={askLoggedOut} onChange={(e) => setAskLoggedOut(e.target.checked)} className="accent-white" />
+              Also ask visitors who aren’t logged in for their name and email
+            </label>
+          )}
+        </Step>
+
+        <Step n={4} title="Add it to your website">
+          {mode === 'login' ? (
+            <>
+              <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
+                <li>
+                  Copy this secret into your website’s server settings as{' '}
+                  <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
+                </li>
+                <li>Pick your website type and paste the code, using your own “current user”.</li>
+              </ol>
+              <div className="flex gap-2">
+                <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+                  {showSecret ? project.widget_secret : '•'.repeat(32)}
+                </code>
+                <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
+                  {showSecret ? 'Hide' : 'Show'}
+                </button>
+                <button onClick={() => copy(project.widget_secret, 'secret')} className={smallBtn}>
+                  {copied === 'secret' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
+                {stacks.map((t) => (
+                  <button key={t.id} role="tab" aria-selected={stack === t.id} onClick={() => setStack(t.id)} className={chipBtn(stack === t.id)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-zinc-300">
+              Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
+            </p>
+          )}
           <div className="relative">
-            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
-              {example}
+            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
+              {code}
             </pre>
-            <button onClick={() => copy(example, 'example')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              {copied === 'example' ? 'Copied' : 'Copy'}
+            <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              {copied === 'code' ? 'Copied' : 'Copy'}
             </button>
           </div>
+          <div className="flex flex-wrap gap-3 text-[11px]">
+            <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
+              Open preview in a new tab
+            </a>
+            <button onClick={newKey} className="text-zinc-400 hover:text-white">
+              Create new widget key
+            </button>
+            {mode === 'login' && (
+              <button onClick={newSecret} className="text-zinc-400 hover:text-white">
+                Create new secret
+              </button>
+            )}
+          </div>
+        </Step>
+
+        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#262629]">
+          <button onClick={saveAll} className={primaryBtn}>
+            Save Widget Settings
+          </button>
+          {saved && <span className="text-xs text-emerald-400">Saved!</span>}
         </div>
       </div>
-    </details>
+    </>
   );
 }
