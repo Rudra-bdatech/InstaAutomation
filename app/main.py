@@ -9,7 +9,18 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import analytics, auth, flows, health, inbox, legal, links, media, meta
+from app.api.routes import (
+    analytics,
+    auth,
+    flows,
+    health,
+    inbox,
+    legal,
+    links,
+    media,
+    meta,
+    projects,
+)
 from app.core.config import get_settings
 from app.core.database import engine
 from app.core.redis import close_redis
@@ -52,6 +63,7 @@ def create_app() -> FastAPI:
     app.include_router(links.router)
     app.include_router(media.router)
     app.include_router(analytics.router)
+    app.include_router(projects.router)
     app.include_router(legal.router)
 
     # Serve compiled React SPA in production

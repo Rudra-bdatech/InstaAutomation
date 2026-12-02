@@ -75,7 +75,7 @@ async def _request(
     params: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Execute an authenticated Meta Graph API request with rate-limit detection."""
-    if await is_meta_held():
+    if await is_meta_held(token):
         raise MetaAPIError(429, "Meta API temporarily held due to previous rate limit", code=613)
 
     url = f"{_base_url(token)}/{path.lstrip('/')}"
@@ -95,7 +95,7 @@ async def _request(
         code = err.get("code")
         msg = err.get("message") or resp.text or f"HTTP {resp.status_code}"
         if resp.status_code == 429 or code in RATE_LIMIT_ERROR_CODES:
-            await set_meta_hold(300)  # 5-minute safety backoff
+            await set_meta_hold(token, 300)  # 5-minute safety backoff
         raise MetaAPIError(resp.status_code, str(msg), code=int(code) if code is not None else None)
 
     return data

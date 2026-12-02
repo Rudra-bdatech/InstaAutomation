@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.flow import Flow, FlowRun, FlowSend
 from app.models.lead import Lead
+from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import alerts
 from app.services.flow.engine import RATE_LIMIT_RETRY_SECONDS, start_flow_for_lead
@@ -27,7 +28,11 @@ GRAPH = {
 
 async def make_flow_and_leads(db: AsyncSession, n: int) -> tuple[Flow, list[Lead]]:
     now = int(time.time() * 1000)
+    project = Project(name="Default", ig_token="tok", ig_user_id="me")
+    db.add(project)
+    await db.flush()
     flow = Flow(
+        project_id=project.id,
         name="Welcome",
         trigger_type="welcome",
         status="published",
@@ -35,7 +40,10 @@ async def make_flow_and_leads(db: AsyncSession, n: int) -> tuple[Flow, list[Lead
         draft_graph=GRAPH,
         published_graph=GRAPH,
     )
-    leads = [Lead(subscriber_id=f"u{i}", last_inbound_at=now - 1000) for i in range(n)]
+    leads = [
+        Lead(project_id=project.id, subscriber_id=f"u{i}", last_inbound_at=now - 1000)
+        for i in range(n)
+    ]
     db.add_all([flow, *leads])
     await db.commit()
     return flow, leads

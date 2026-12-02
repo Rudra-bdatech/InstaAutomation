@@ -7,9 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.flow import Flow, FlowSend, FlowStart
+from app.models.project import Project
 
 router = APIRouter(prefix="/api/flows", tags=["flows"])
 
@@ -40,10 +41,16 @@ class FlowUpdate(BaseModel):
 @router.get("")
 async def list_flows(
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> list[dict[str, Any]]:
     """List all automation flows with run and send counts."""
-    flows = list((await db.scalars(select(Flow).order_by(Flow.id.desc()))).all())
+    flows = list(
+        (
+            await db.scalars(
+                select(Flow).where(Flow.project_id == project.id).order_by(Flow.id.desc())
+            )
+        ).all()
+    )
     result: list[dict[str, Any]] = []
     for f in flows:
         runs = await db.scalar(
@@ -74,7 +81,7 @@ async def list_flows(
 async def create_flow(
     body: FlowCreate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> dict[str, Any]:
     """Create a new automation flow with a default Trigger + Message node graph."""
     default_graph = body.draft_graph or {
@@ -101,6 +108,7 @@ async def create_flow(
     }
 
     flow = Flow(
+        project_id=project.id,
         name=body.name,
         trigger_type=body.trigger_type,
         keyword=body.keyword,
@@ -120,10 +128,12 @@ async def create_flow(
 async def get_flow(
     flow_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> dict[str, Any]:
     """Return full flow details including visual node graph."""
-    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    flow = await db.scalar(
+        select(Flow).where(Flow.id == flow_id, Flow.project_id == project.id)
+    )
     if flow is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
     return {
@@ -145,10 +155,12 @@ async def update_flow(
     flow_id: int,
     body: FlowUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> dict[str, str]:
     """Auto-save draft changes or update trigger settings."""
-    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    flow = await db.scalar(
+        select(Flow).where(Flow.id == flow_id, Flow.project_id == project.id)
+    )
     if flow is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
 
@@ -175,10 +187,12 @@ async def update_flow(
 async def publish_flow(
     flow_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> dict[str, str]:
     """Copy draft_graph into published_graph and activate the flow."""
-    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    flow = await db.scalar(
+        select(Flow).where(Flow.id == flow_id, Flow.project_id == project.id)
+    )
     if flow is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
 
@@ -193,10 +207,12 @@ async def publish_flow(
 async def delete_flow(
     flow_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> None:
     """Delete an automation flow."""
-    flow = await db.scalar(select(Flow).where(Flow.id == flow_id))
+    flow = await db.scalar(
+        select(Flow).where(Flow.id == flow_id, Flow.project_id == project.id)
+    )
     if flow is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
     await db.delete(flow)

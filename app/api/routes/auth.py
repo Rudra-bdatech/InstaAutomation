@@ -1,6 +1,7 @@
 """Admin authentication and Meta OAuth login routes."""
 
 import time
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import httpx
@@ -10,11 +11,17 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_current_admin
+from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, load_project
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import create_session_token, verify_password
-from app.models.setting import AppSetting, ErrorLog
+from app.core.security import (
+    create_oauth_state,
+    create_session_token,
+    verify_oauth_state,
+    verify_password,
+)
+from app.models.project import Project
+from app.models.setting import ErrorLog
 
 router = APIRouter(tags=["auth"])
 
@@ -65,15 +72,19 @@ async def me(admin: dict[str, str] = Depends(get_current_admin)) -> dict[str, st
 
 @router.get("/auth/meta/start")
 async def meta_oauth_start(
+    project_id: int = Query(...),
+    db: AsyncSession = Depends(get_db),
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> RedirectResponse:
-    """Redirect to Meta OAuth consent screen (Unified Login or Instagram Login)."""
+    """Redirect to Meta's consent screen to connect Instagram to one project."""
     settings = get_settings()
     if not settings.META_APP_ID:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="META_APP_ID is not configured",
         )
+    project = await load_project(db, project_id)
+    state = create_oauth_state(project.id)
     redirect_uri = f"{settings.BASE_URL.rstrip('/')}/auth/meta/callback"
     if settings.META_LOGIN_CONFIG_ID:
         params = urlencode(
@@ -82,6 +93,7 @@ async def meta_oauth_start(
                 "redirect_uri": redirect_uri,
                 "config_id": settings.META_LOGIN_CONFIG_ID,
                 "response_type": "code",
+                "state": state,
             }
         )
         return RedirectResponse(
@@ -98,43 +110,66 @@ async def meta_oauth_start(
                 "instagram_business_manage_comments"
             ),
             "response_type": "code",
+            "state": state,
         }
     )
     return RedirectResponse(f"https://www.instagram.com/oauth/authorize?{params}")
 
 
+def _back_to_settings(**params: str) -> RedirectResponse:
+    return RedirectResponse(url=f"/settings?{urlencode(params)}", status_code=status.HTTP_302_FOUND)
+
+
 @router.get("/auth/meta/callback")
 async def meta_oauth_callback(
     code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    error_description: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> RedirectResponse:
-    """Exchange Meta OAuth authorization code for an Instagram access token and account ID."""
+    """Exchange Meta's authorization code and save the Instagram account on the project."""
+    project_id = verify_oauth_state(state or "")
+    if project_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Login link expired or invalid. Start again from the project's settings.",
+        )
+    project = await load_project(db, project_id)
     if not code:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing OAuth code")
+        return _back_to_settings(meta_error=error_description or "Meta login was cancelled")
 
     settings = get_settings()
     redirect_uri = f"{settings.BASE_URL.rstrip('/')}/auth/meta/callback"
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         if settings.META_LOGIN_CONFIG_ID:
-            access_token, ig_user_id, ig_handle = await _connect_via_facebook_login(
-                client, code, redirect_uri, db
-            )
+            account = await _connect_via_facebook_login(client, code, redirect_uri, db, project.id)
         else:
-            access_token, ig_user_id, ig_handle = await _connect_via_instagram_login(
-                client, code, redirect_uri
-            )
+            account = await _connect_via_instagram_login(client, code, redirect_uri)
 
-    for k, v in [("ig_token", access_token), ("ig_user_id", ig_user_id), ("ig_handle", ig_handle)]:
-        if v:
-            row = await db.scalar(select(AppSetting).where(AppSetting.key == k))
-            if row:
-                row.value = v
-            else:
-                db.add(AppSetting(key=k, value=v))
+    clash = await db.scalar(
+        select(Project).where(Project.ig_user_id == account.ig_user_id, Project.id != project.id)
+    )
+    if clash is not None:
+        return _back_to_settings(
+            meta_error=f"This Instagram account is already connected to project {clash.name}"
+        )
+
+    project.ig_token = account.token
+    project.ig_user_id = account.ig_user_id
+    project.ig_page_id = account.page_id
+    project.ig_handle = account.handle or None
     await db.commit()
-    return RedirectResponse(url="/?connected=1", status_code=status.HTTP_302_FOUND)
+    return _back_to_settings(connected="1")
+
+
+@dataclass(frozen=True)
+class ConnectedAccount:
+    token: str
+    ig_user_id: str
+    handle: str
+    page_id: str | None = None
 
 
 def _oauth_error(detail: str) -> HTTPException:
@@ -142,8 +177,8 @@ def _oauth_error(detail: str) -> HTTPException:
 
 
 async def _connect_via_facebook_login(
-    client: httpx.AsyncClient, code: str, redirect_uri: str, db: AsyncSession
-) -> tuple[str, str, str]:
+    client: httpx.AsyncClient, code: str, redirect_uri: str, db: AsyncSession, project_id: int
+) -> ConnectedAccount:
     """Unified (Facebook) Login: return the Page token, Instagram account ID and handle."""
     settings = get_settings()
     graph = f"https://graph.facebook.com/{settings.META_GRAPH_VERSION}"
@@ -212,6 +247,7 @@ async def _connect_via_facebook_login(
     if sub.status_code >= 400:
         db.add(
             ErrorLog(
+                project_id=project_id,
                 kind="meta_subscribe",
                 ref=str(page["id"]),
                 detail=sub.text[:500],
@@ -219,12 +255,17 @@ async def _connect_via_facebook_login(
             )
         )
 
-    return page_token, str(ig_account["id"]), str(ig_account.get("username") or "")
+    return ConnectedAccount(
+        token=page_token,
+        ig_user_id=str(ig_account["id"]),
+        handle=str(ig_account.get("username") or ""),
+        page_id=str(page["id"]),
+    )
 
 
 async def _connect_via_instagram_login(
     client: httpx.AsyncClient, code: str, redirect_uri: str
-) -> tuple[str, str, str]:
+) -> ConnectedAccount:
     """Instagram Login: return a long-lived Instagram token, account ID and handle."""
     settings = get_settings()
     token_data = (
@@ -264,4 +305,6 @@ async def _connect_via_instagram_login(
     ig_user_id = str(me_data.get("user_id") or me_data.get("id") or "")
     if not ig_user_id:
         raise _oauth_error(f"Could not read the Instagram account: {me_data}")
-    return access_token, ig_user_id, str(me_data.get("username") or "")
+    return ConnectedAccount(
+        token=access_token, ig_user_id=ig_user_id, handle=str(me_data.get("username") or "")
+    )

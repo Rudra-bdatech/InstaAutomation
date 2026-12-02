@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { api } from '../api';
 import {
   Inbox,
   Search,
@@ -43,6 +44,7 @@ interface LeadDetails {
 }
 
 interface LiveInboxProps {
+  projectId: number;
   initialSubscriberId?: string | null;
 }
 
@@ -59,7 +61,7 @@ function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [search, setSearch] = useState('');
@@ -78,13 +80,13 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
   const draggingRef = useRef<'list' | 'details' | null>(null);
 
   const loadThreads = async () => {
-    const res = await fetch('/api/inbox/threads');
+    const res = await api('/api/inbox/threads');
     if (res.ok) setThreads(await res.json());
   };
 
   const openThread = async (subId: string) => {
     setActiveSubId(subId);
-    const res = await fetch(`/api/inbox/threads/${subId}`);
+    const res = await api(`/api/inbox/threads/${subId}`);
     if (res.ok) {
       const d = await res.json();
       setMessages(d.messages || []);
@@ -99,13 +101,13 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
 
   useEffect(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox`);
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox?project_id=${projectId}`);
     ws.onmessage = () => {
       void loadThreads();
       if (activeSubId) void openThread(activeSubId);
     };
     return () => ws.close();
-  }, [activeSubId]);
+  }, [activeSubId, projectId]);
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -130,7 +132,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
 
   const sendReply = async (attachmentUrl?: string) => {
     if (!activeSubId || (!replyText.trim() && !attachmentUrl)) return;
-    const res = await fetch(`/api/inbox/threads/${activeSubId}/reply`, {
+    const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -147,7 +149,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
   const handleUploadAttachment = async (file: File) => {
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch('/api/media/upload', { method: 'POST', body: form });
+    const res = await api('/api/media/upload', { method: 'POST', body: form });
     if (res.ok) {
       const data = await res.json();
       await sendReply(data.url);
@@ -157,7 +159,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSubId || !newTag.trim()) return;
-    const res = await fetch(`/api/inbox/threads/${activeSubId}/tags`, {
+    const res = await api(`/api/inbox/threads/${activeSubId}/tags`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tag: newTag.trim() }),
@@ -354,7 +356,7 @@ export function LiveInbox({ initialSubscriberId = null }: LiveInboxProps) {
               <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                 <button
                   onClick={async () => {
-                    const res = await fetch(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
+                    const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
                       method: 'POST',
                     });
                     if (res.ok) await openThread(activeSubId);

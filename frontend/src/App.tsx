@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Workflow,
@@ -10,13 +10,17 @@ import {
   Trash2,
   PanelLeftOpen,
   PanelLeftClose,
+  FolderKanban,
 } from 'lucide-react';
+import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { FlowEditor } from './components/FlowEditor';
 import { LiveInbox } from './components/LiveInbox';
+import { ProjectSettings } from './components/ProjectSettings';
+import { ProjectsPage } from './components/ProjectsPage';
 
-type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'settings';
+type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'projects' | 'settings';
 
-const VALID_TABS: readonly Tab[] = ['dashboard', 'flows', 'inbox', 'contacts', 'settings'];
+const VALID_TABS: readonly Tab[] = ['dashboard', 'flows', 'inbox', 'contacts', 'projects', 'settings'];
 
 function parsePath(): { tab: Tab; flowId: number | null } {
   const raw = window.location.pathname.replace(/^\/+|\/+$/g, '');
@@ -88,13 +92,8 @@ export default function App() {
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
 
-  const [igToken, setIgToken] = useState('');
-  const [igUserId, setIgUserId] = useState('');
-  const [igHandle, setIgHandle] = useState('');
-  const [igConnected, setIgConnected] = useState(false);
-  const [aiEnabled, setAiEnabled] = useState(false);
-  const [aiSystemPrompt, setAiSystemPrompt] = useState('');
-  const [settingsSaved, setSettingsSaved] = useState(false);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectId, setProjectIdState] = useState<number | null>(null);
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useState('');
@@ -122,28 +121,42 @@ export default function App() {
       .catch(() => setAuthed(false));
   }, []);
 
+  const selectProject = useCallback((id: number) => {
+    storeProjectId(id);
+    setProjectIdState(id);
+    setEditingFlowId(null);
+    setSelectedContactId(null);
+  }, []);
+
+  const loadProjects = useCallback(async () => {
+    const res = await api('/api/projects');
+    if (!res.ok) return;
+    const list: ProjectSummary[] = await res.json();
+    setProjects(list);
+    const stored = getProjectId();
+    const pick = list.find((p) => p.id === stored) ?? list[0];
+    if (pick) {
+      storeProjectId(pick.id);
+      setProjectIdState(pick.id);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!authed) return;
+    if (authed) loadProjects();
+  }, [authed, loadProjects]);
+
+  useEffect(() => {
+    if (!authed || projectId === null) return;
     if (tab === 'dashboard') {
-      fetch('/api/analytics/summary').then((r) => r.json()).then(setSummary);
+      api('/api/analytics/summary').then((r) => r.json()).then(setSummary);
     } else if (tab === 'flows') {
-      fetch('/api/flows').then((r) => r.json()).then(setFlows);
+      api('/api/flows').then((r) => r.json()).then(setFlows);
     } else if (tab === 'contacts') {
-      fetch(`/api/contacts?q=${encodeURIComponent(contactSearch)}`)
+      api(`/api/contacts?q=${encodeURIComponent(contactSearch)}`)
         .then((r) => r.json())
         .then(setContacts);
-    } else if (tab === 'settings') {
-      fetch('/api/settings')
-        .then((r) => r.json())
-        .then((d) => {
-          setIgConnected(d.ig_connected);
-          setIgUserId(d.ig_user_id || '');
-          setIgHandle(d.ig_handle || '');
-          setAiEnabled(Boolean(d.ai_enabled));
-          setAiSystemPrompt(d.ai_system_prompt || '');
-        });
     }
-  }, [authed, tab, contactSearch]);
+  }, [authed, tab, contactSearch, projectId]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,7 +171,7 @@ export default function App() {
   };
 
   const handleCreateFlow = async () => {
-    const res = await fetch('/api/flows', {
+    const res = await api('/api/flows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -218,6 +231,16 @@ export default function App() {
     );
   }
 
+  if (projectId === null) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
+        Loading projects...
+      </div>
+    );
+  }
+
+  const currentProject = projects.find((p) => p.id === projectId);
+
   if (editingFlowId !== null) {
     return (
       <div className="min-h-dvh bg-[#0a0a0a]">
@@ -225,7 +248,7 @@ export default function App() {
           flowId={editingFlowId}
           onBack={() => {
             setEditingFlowId(null);
-            fetch('/api/flows').then((r) => r.json()).then(setFlows);
+            api('/api/flows').then((r) => r.json()).then(setFlows);
           }}
         />
       </div>
@@ -237,6 +260,7 @@ export default function App() {
     { id: 'flows', label: 'Automations', icon: Workflow },
     { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
     { id: 'contacts', label: 'Contacts', icon: Users },
+    { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
 
@@ -256,9 +280,18 @@ export default function App() {
           <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
           <span className="font-bold text-sm text-white whitespace-nowrap">InstaFlow</span>
           <span className="text-zinc-600">/</span>
-          <span className="text-xs font-medium text-zinc-300 truncate">
-            {navItems.find((n) => n.id === tab)?.label}
-          </span>
+          <select
+            aria-label="Project"
+            value={projectId}
+            onChange={(e) => selectProject(Number(e.target.value))}
+            className="min-w-0 max-w-[45vw] truncate bg-transparent text-xs font-medium text-zinc-200 focus:outline-none"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id} className="bg-[#141416]">
+                {p.name}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <div
@@ -308,6 +341,29 @@ export default function App() {
               )}
             </button>
           </div>
+
+          {sidebarOpen ? (
+            <select
+              aria-label="Project"
+              value={projectId}
+              onChange={(e) => selectProject(Number(e.target.value))}
+              className="mb-2 h-9 w-full rounded-lg bg-[#1c1c1f] border border-[#262629] px-2 text-xs font-medium text-white focus:outline-none focus:border-zinc-500"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <button
+              title={`Project: ${currentProject?.name ?? ''} (click to switch)`}
+              onClick={() => setSidebarOpen(true)}
+              className="mb-2 w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press"
+            >
+              {(currentProject?.name ?? '?').charAt(0)}
+            </button>
+          )}
 
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -370,10 +426,10 @@ export default function App() {
 
       {/* Main Content Area */}
       {tab === 'inbox' ? (
-        <LiveInbox initialSubscriberId={selectedContactId} />
+        <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />
       ) : (
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
-          <div key={tab} className="apple-enter">
+          <div key={`${tab}-${projectId}`} className="apple-enter">
           {tab === 'dashboard' && summary && (
             <div className="space-y-4 md:space-y-6">
               <h2 className="text-lg md:text-xl font-bold text-white">Overview</h2>
@@ -430,7 +486,7 @@ export default function App() {
                       <button
                         onClick={async (e) => {
                           e.stopPropagation();
-                          await fetch(`/api/flows/${f.id}`, { method: 'DELETE' });
+                          await api(`/api/flows/${f.id}`, { method: 'DELETE' });
                           setFlows((prev) => prev.filter((item) => item.id !== f.id));
                         }}
                         aria-label="Delete automation"
@@ -545,112 +601,20 @@ export default function App() {
             </div>
           )}
 
-          {tab === 'settings' && (
-            <div className="max-w-lg space-y-4">
-              <h2 className="text-lg md:text-xl font-bold text-white">Instagram Connection</h2>
-              <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3">
-                <div className="flex flex-wrap justify-between items-center gap-2">
-                  <span className="text-xs text-zinc-400">
-                    Status:{' '}
-                    <span className={igConnected ? 'text-emerald-400' : 'text-amber-400'}>
-                      {igConnected ? 'Connected' : 'Not Connected'}
-                    </span>
-                  </span>
-                  <a
-                    href="/auth/meta/start"
-                    className="inline-flex items-center min-h-[36px] text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white font-medium border border-zinc-700"
-                  >
-                    Log in with Meta
-                  </a>
-                </div>
-                <input
-                  value={igHandle}
-                  onChange={(e) => setIgHandle(e.target.value)}
-                  placeholder="Instagram @username"
-                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
-                />
-                <input
-                  value={igUserId}
-                  onChange={(e) => setIgUserId(e.target.value)}
-                  placeholder="Instagram Business Account ID"
-                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
-                />
-                <input
-                  type="password"
-                  value={igToken}
-                  onChange={(e) => setIgToken(e.target.value)}
-                  placeholder="Long-Lived Access Token"
-                  className="w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
-                />
-                <button
-                  onClick={async () => {
-                    await fetch('/api/settings', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        ig_handle: igHandle,
-                        ig_user_id: igUserId,
-                        ig_token: igToken || undefined,
-                      }),
-                    });
-                    setIgConnected(true);
-                  }}
-                  className="w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
-                >
-                  Save Credentials
-                </button>
-              </div>
+          {tab === 'projects' && (
+            <ProjectsPage
+              projects={projects}
+              currentId={projectId}
+              onSelect={(id) => {
+                selectProject(id);
+                setTab('dashboard');
+              }}
+              onChanged={loadProjects}
+            />
+          )}
 
-              <h2 className="text-lg md:text-xl font-bold text-white pt-4">AI Replies (Gemini Free Tier)</h2>
-              <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3">
-                <label className="flex items-center justify-between gap-3 cursor-pointer">
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-white">Enable AI Setter</div>
-                    <div className="text-xs text-zinc-400">
-                      Answers DMs only when no keyword flow matches (pauses 24h on manual reply).
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={aiEnabled}
-                    onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-white"
-                  />
-                </label>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">
-                    Instructions / System Prompt
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={aiSystemPrompt}
-                    onChange={(e) => setAiSystemPrompt(e.target.value)}
-                    placeholder="You answer questions about our brand. Be warm, helpful, and brief."
-                    className="w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    onClick={async () => {
-                      await fetch('/api/settings', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          ai_enabled: aiEnabled,
-                          ai_system_prompt: aiSystemPrompt,
-                        }),
-                      });
-                      setSettingsSaved(true);
-                      setTimeout(() => setSettingsSaved(false), 2000);
-                    }}
-                    className="w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
-                  >
-                    Save AI Settings
-                  </button>
-                  {settingsSaved && <span className="text-xs text-emerald-400">Saved!</span>}
-                </div>
-              </div>
-            </div>
+          {tab === 'settings' && (
+            <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
           )}
           </div>
         </main>

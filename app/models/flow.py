@@ -18,6 +18,9 @@ class Flow(Base):
     __tablename__ = "flows"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     trigger_type: Mapped[str] = mapped_column(
         String(32), default="comment", nullable=False, index=True

@@ -1,6 +1,6 @@
 """Comment webhook ingestion and rate-limit queue model."""
 
-from sqlalchemy import BigInteger, Index, Integer, String, Text
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -11,6 +11,9 @@ class CommentEvent(Base):
 
     __tablename__ = "comments"
 
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
     comment_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     subscriber_id: Mapped[str] = mapped_column(String(128), nullable=False)
     username: Mapped[str | None] = mapped_column(String(128), nullable=True)

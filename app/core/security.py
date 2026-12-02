@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import secrets
 
 import bcrypt
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -9,6 +10,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from app.core.config import get_settings
 
 SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7  # 7 days
+OAUTH_STATE_MAX_AGE_SECONDS = 15 * 60
 
 
 def verify_meta_signature(raw_body: bytes, signature_header: str | None, app_secret: str) -> bool:
@@ -63,3 +65,22 @@ def verify_session_token(token: str) -> dict[str, str] | None:
         return None
     except (BadSignature, SignatureExpired):
         return None
+
+
+def _oauth_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-oauth-state")
+
+
+def create_oauth_state(project_id: int) -> str:
+    """Signed, short-lived Meta OAuth state naming the project being connected."""
+    return _oauth_serializer().dumps({"pid": project_id, "n": secrets.token_hex(8)})
+
+
+def verify_oauth_state(state: str) -> int | None:
+    """Return the project ID from a valid OAuth state, or None if forged or expired."""
+    try:
+        data = _oauth_serializer().loads(state, max_age=OAUTH_STATE_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
+        return None
+    pid = data.get("pid") if isinstance(data, dict) else None
+    return pid if isinstance(pid, int) else None

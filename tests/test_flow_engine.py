@@ -24,6 +24,8 @@ def test_24h_window_check() -> None:
 
 
 async def test_redis_rate_limiter(fake_redis: fakeredis.aioredis.FakeRedis) -> None:
-    assert await acquire_dm_rate_slot(hourly_limit=2) is True
-    assert await acquire_dm_rate_slot(hourly_limit=2) is True
-    assert await acquire_dm_rate_slot(hourly_limit=2) is False
+    assert await acquire_dm_rate_slot(1, hourly_limit=2) is True
+    assert await acquire_dm_rate_slot(1, hourly_limit=2) is True
+    assert await acquire_dm_rate_slot(1, hourly_limit=2) is False
+    # Each project (Instagram account) has its own hourly budget.
+    assert await acquire_dm_rate_slot(2, hourly_limit=2) is True

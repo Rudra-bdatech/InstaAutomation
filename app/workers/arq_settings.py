@@ -35,3 +35,4 @@ class WorkerSettings:
     redis_settings: ClassVar[RedisSettings] = get_redis_settings()
     max_jobs: int = 50
     job_timeout: int = 60
+    health_check_interval: int = 60

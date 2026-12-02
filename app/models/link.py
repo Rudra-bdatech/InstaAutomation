@@ -1,6 +1,6 @@
 """Short-link tracking and click attribution models."""
 
-from sqlalchemy import BigInteger, Index, Integer, String, Text
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -12,11 +12,16 @@ class TrackedLink(Base):
     __tablename__ = "links"
 
     code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
     subscriber_id: Mapped[str] = mapped_column(String(128), nullable=False)
     target_url: Mapped[str] = mapped_column(Text, nullable=False)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
-    __table_args__ = (Index("idx_links_lead_url", "subscriber_id", "target_url", unique=True),)
+    __table_args__ = (
+        Index("idx_links_lead_url", "project_id", "subscriber_id", "target_url", unique=True),
+    )
 
 
 class LinkClick(Base):

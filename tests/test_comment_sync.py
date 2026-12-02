@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.comment import CommentEvent
 from app.models.flow import Flow
-from app.models.setting import AppSetting, ErrorLog
+from app.models.project import Project
+from app.models.setting import ErrorLog
 from app.services import comment_sync
-from app.services.comment_sync import WATERMARK_KEY, parse_graph_timestamp, sync_missed_comments
+from app.services.comment_sync import parse_graph_timestamp, sync_missed_comments
 from app.services.meta.client import MetaAPIError, MetaComment
 
 NOW_MS = 1_800_000_000_000
@@ -36,12 +37,18 @@ def comment(cid: str, text: str, at_ms: int, from_id: str = "999") -> MetaCommen
     )
 
 
-async def seed(db: AsyncSession, *, watermark: int | None, media_id: str | None = None) -> None:
+async def seed(
+    db: AsyncSession, *, watermark: int | None, media_id: str | None = None
+) -> Project:
+    project = Project(
+        name="Default", ig_token="tok", ig_user_id=OWN_ID, comments_watermark=watermark or 0
+    )
+    db.add(project)
+    await db.flush()
     db.add_all(
         [
-            AppSetting(key="ig_token", value="tok"),
-            AppSetting(key="ig_user_id", value=OWN_ID),
             Flow(
+                project_id=project.id,
                 name="Guide",
                 trigger_type="comment",
                 keyword="guide",
@@ -53,9 +60,8 @@ async def seed(db: AsyncSession, *, watermark: int | None, media_id: str | None 
             ),
         ]
     )
-    if watermark is not None:
-        db.add(AppSetting(key=WATERMARK_KEY, value=str(watermark)))
     await db.commit()
+    return project
 
 
 @pytest.fixture
@@ -94,9 +100,10 @@ def fake_graph(
 
 
 async def get_watermark(db: AsyncSession) -> int:
-    row = await db.scalar(select(AppSetting).where(AppSetting.key == WATERMARK_KEY))
-    assert row is not None
-    return int(row.value)
+    project = await db.scalar(select(Project))
+    assert project is not None
+    await db.refresh(project)
+    return project.comments_watermark
 
 
 def test_parse_graph_timestamp() -> None:
@@ -111,10 +118,10 @@ async def test_first_run_only_sets_watermark(
     monkeypatch: pytest.MonkeyPatch,
     sent: list[str],
 ) -> None:
-    await seed(db_session, watermark=None)
+    project = await seed(db_session, watermark=None)
     fake_graph(monkeypatch, {"post1": [[comment("c1", "guide", NOW_MS - 1000)]]}, ["post1"])
 
-    assert await sync_missed_comments(db_session, NOW_MS) == 0
+    assert await sync_missed_comments(db_session, project, NOW_MS) == 0
     assert sent == []
     assert await get_watermark(db_session) == NOW_MS
 
@@ -126,9 +133,10 @@ async def test_answers_missed_comment_and_skips_seen_and_own(
     sent: list[str],
 ) -> None:
     since = NOW_MS - 5 * 60_000
-    await seed(db_session, watermark=since)
+    project = await seed(db_session, watermark=since)
     db_session.add(
         CommentEvent(
+            project_id=project.id,
             comment_id="seen",
             subscriber_id="888",
             text="guide",
@@ -153,7 +161,7 @@ async def test_answers_missed_comment_and_skips_seen_and_own(
         ["post1"],
     )
 
-    handled = await sync_missed_comments(db_session, NOW_MS)
+    handled = await sync_missed_comments(db_session, project, NOW_MS)
 
     assert handled == 2  # "missed" (sent) + "chatter" (ignored); "seen" and "own" skipped
     assert sent == ["missed"]
@@ -169,7 +177,7 @@ async def test_stops_paging_at_old_comments(
     sent: list[str],
 ) -> None:
     since = NOW_MS - 60_000
-    await seed(db_session, watermark=since, media_id="post9")
+    project = await seed(db_session, watermark=since, media_id="post9")
     too_old = since - comment_sync.OVERLAP_MS - 1
     fake_graph(
         monkeypatch,
@@ -181,7 +189,7 @@ async def test_stops_paging_at_old_comments(
         },
     )
 
-    assert await sync_missed_comments(db_session, NOW_MS) == 1
+    assert await sync_missed_comments(db_session, project, NOW_MS) == 1
     assert sent == ["new"]
 
 
@@ -192,14 +200,14 @@ async def test_meta_error_keeps_watermark(
     sent: list[str],
 ) -> None:
     since = NOW_MS - 60_000
-    await seed(db_session, watermark=since)
+    project = await seed(db_session, watermark=since)
 
     async def failing_recent(token: str, ig_user_id: str, limit: int = 10) -> list[str]:
         raise MetaAPIError(429, "rate limited", code=4)
 
     monkeypatch.setattr(comment_sync, "list_recent_media_ids", failing_recent)
 
-    assert await sync_missed_comments(db_session, NOW_MS) == 0
+    assert await sync_missed_comments(db_session, project, NOW_MS) == 0
     assert await get_watermark(db_session) == since
     errors = list(await db_session.scalars(select(ErrorLog)))
     assert [e.kind for e in errors] == ["comment_sync"]
@@ -211,14 +219,14 @@ async def test_alerts_when_many_missed(
     monkeypatch: pytest.MonkeyPatch,
     sent: list[str],
 ) -> None:
-    await seed(db_session, watermark=NOW_MS - 60_000)
+    project = await seed(db_session, watermark=NOW_MS - 60_000)
     fake_graph(
         monkeypatch,
         {"p": [[comment(f"c{i}", "guide", NOW_MS - i * 1000, from_id=f"u{i}") for i in range(3)]]},
         ["p"],
     )
 
-    assert await sync_missed_comments(db_session, NOW_MS) == 3
+    assert await sync_missed_comments(db_session, project, NOW_MS) == 3
     assert len(sent) == 3
     kinds = [e.kind for e in await db_session.scalars(select(ErrorLog))]
     assert kinds == ["missed_comments"]

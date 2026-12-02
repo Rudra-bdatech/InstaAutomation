@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { api } from '../api';
 import {
   ReactFlow,
   Background,
@@ -198,7 +199,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   );
 
   useEffect(() => {
-    fetch(`/api/flows/${flowId}`)
+    api(`/api/flows/${flowId}`)
       .then((r) => r.json())
       .then((d) => {
         const loadedName = d.name || '';
@@ -308,7 +309,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
-    await fetch(`/api/flows/${flowId}`, {
+    await api(`/api/flows/${flowId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -326,7 +327,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const handlePublish = async () => {
     if (!hasUnpublishedChanges) return;
     await handleSave();
-    await fetch(`/api/flows/${flowId}/publish`, { method: 'POST' });
+    await api(`/api/flows/${flowId}/publish`, { method: 'POST' });
     setStatus('published');
     setPublishedSnapshot(currentSnapshot);
   };
@@ -334,7 +335,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const handleCloudinaryUpload = async (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch('/api/media/upload', { method: 'POST', body: formData });
+    const res = await api('/api/media/upload', { method: 'POST', body: formData });
     if (res.ok) {
       const data = await res.json();
       updateSelectedNodeData({ mediaUrl: data.url, mediaType: data.media_type });

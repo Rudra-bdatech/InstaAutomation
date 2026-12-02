@@ -9,6 +9,7 @@ from app.core.redis import acquire_dm_rate_slot
 from app.models.comment import CommentEvent
 from app.models.flow import Flow
 from app.models.lead import Lead
+from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
 from app.services.flow.engine import ScheduleDelayFn, start_flow_for_lead
@@ -21,9 +22,8 @@ async def handle_comment(
     db: AsyncSession,
     c: ParsedComment,
     *,
+    project: Project,
     flows: list[Flow],
-    token: str | None,
-    ig_user_id: str | None,
     hourly_dm_limit: int,
     now_ms: int,
     schedule_delay: ScheduleDelayFn | None = None,
@@ -33,13 +33,19 @@ async def handle_comment(
     Returns the stored status (sent | repeat | queued | failed | ignored), or None if this
     comment was already handled before (by the webhook or an earlier backfill pass).
     """
-    existing = await db.scalar(select(CommentEvent).where(CommentEvent.comment_id == c.comment_id))
+    existing = await db.scalar(
+        select(CommentEvent).where(
+            CommentEvent.project_id == project.id, CommentEvent.comment_id == c.comment_id
+        )
+    )
     if existing is not None:
         return None
+    token, ig_user_id = project.ig_token, project.ig_user_id
 
     def _record(status: str, flow_id: int | None = None, error: str | None = None) -> None:
         db.add(
             CommentEvent(
+                project_id=project.id,
                 comment_id=c.comment_id,
                 subscriber_id=c.subscriber_id,
                 username=c.username,
@@ -58,9 +64,12 @@ async def handle_comment(
         await db.commit()
         return "ignored"
 
-    lead = await db.scalar(select(Lead).where(Lead.subscriber_id == c.subscriber_id))
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == c.subscriber_id)
+    )
     if lead is None:
         lead = Lead(
+            project_id=project.id,
             subscriber_id=c.subscriber_id,
             username=c.username,
             status="active",
@@ -76,7 +85,7 @@ async def handle_comment(
         return "failed"
 
     # Rate limit check (viral spike protection); drain_queued_comments retries these.
-    if not await acquire_dm_rate_slot(hourly_dm_limit):
+    if not await acquire_dm_rate_slot(project.id, hourly_dm_limit):
         _record("queued", matched.id)
         await db.commit()
         return "queued"
@@ -98,10 +107,18 @@ async def handle_comment(
         await db.commit()
         return status
     except MetaAPIError as exc:
-        db.add(ErrorLog(kind="comment_dm", ref=c.comment_id, detail=str(exc), created_at_ms=now_ms))
+        db.add(
+            ErrorLog(
+                project_id=project.id,
+                kind="comment_dm",
+                ref=c.comment_id,
+                detail=str(exc),
+                created_at_ms=now_ms,
+            )
+        )
         status = "queued" if exc.status_code == 429 else "failed"
         _record(status, matched.id, str(exc))
         await db.commit()
         if status == "failed":
-            await record_send_failure(str(exc))
+            await record_send_failure(str(exc), project.name)
         return status

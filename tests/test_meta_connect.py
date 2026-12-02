@@ -9,7 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.setting import AppSetting, ErrorLog
+from app.core.security import create_oauth_state
+from app.models.project import Project
+from app.models.setting import ErrorLog
 from app.services.meta import client as meta_client
 
 _RealAsyncClient = httpx.AsyncClient
@@ -40,13 +42,31 @@ async def _login(api_client: AsyncClient) -> None:
     assert resp.status_code == 200
 
 
-async def _settings(db: AsyncSession) -> dict[str, str]:
-    return {r.key: r.value for r in await db.scalars(select(AppSetting))}
+async def _new_project(db: AsyncSession, name: str = "Client") -> Project:
+    project = Project(name=name)
+    db.add(project)
+    await db.commit()
+    return project
+
+
+async def _settings(db: AsyncSession, project: Project) -> dict[str, str]:
+    await db.refresh(project)
+    fields = {
+        "ig_token": project.ig_token,
+        "ig_user_id": project.ig_user_id,
+        "ig_handle": project.ig_handle,
+    }
+    return {k: v for k, v in fields.items() if v}
+
+
+def _callback(project: Project) -> str:
+    return f"/auth/meta/callback?code=abc&state={create_oauth_state(project.id)}"
 
 
 async def test_facebook_login_saves_page_token_and_subscribes(
     api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = await _new_project(db_session)
     v = get_settings().META_GRAPH_VERSION
     monkeypatch.setattr(get_settings(), "META_APP_ID", "app1")
     monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
@@ -75,10 +95,12 @@ async def test_facebook_login_saves_page_token_and_subscribes(
     await _login(api_client)
     monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, calls))
 
-    resp = await api_client.get("/auth/meta/callback?code=abc")
+    resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 302
-    assert await _settings(db_session) == {
+    assert resp.headers["location"] == "/settings?connected=1"
+    assert project.ig_page_id == "p1"
+    assert await _settings(db_session, project) == {
         "ig_token": "EAApage1",
         "ig_user_id": "17841",
         "ig_handle": "bda",
@@ -93,6 +115,7 @@ async def test_facebook_login_saves_page_token_and_subscribes(
 async def test_facebook_login_without_instagram_page_is_rejected(
     api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = await _new_project(db_session)
     v = get_settings().META_GRAPH_VERSION
     monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
     responses = {
@@ -102,16 +125,17 @@ async def test_facebook_login_without_instagram_page_is_rejected(
     await _login(api_client)
     monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
 
-    resp = await api_client.get("/auth/meta/callback?code=abc")
+    resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 400
     assert "Instagram" in resp.json()["detail"]
-    assert await _settings(db_session) == {}
+    assert await _settings(db_session, project) == {}
 
 
 async def test_facebook_login_logs_failed_page_subscription(
     api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = await _new_project(db_session)
     v = get_settings().META_GRAPH_VERSION
     monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
     responses = {
@@ -130,16 +154,17 @@ async def test_facebook_login_logs_failed_page_subscription(
     await _login(api_client)
     monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
 
-    resp = await api_client.get("/auth/meta/callback?code=abc")
+    resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 302
-    assert (await _settings(db_session))["ig_user_id"] == "17841"
+    assert (await _settings(db_session, project))["ig_user_id"] == "17841"
     assert [e.kind for e in await db_session.scalars(select(ErrorLog))] == ["meta_subscribe"]
 
 
 async def test_instagram_login_exchanges_for_long_lived_token(
     api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    project = await _new_project(db_session)
     v = get_settings().META_GRAPH_VERSION
     monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "")
     responses = {
@@ -150,10 +175,10 @@ async def test_instagram_login_exchanges_for_long_lived_token(
     await _login(api_client)
     monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
 
-    resp = await api_client.get("/auth/meta/callback?code=abc")
+    resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 302
-    assert await _settings(db_session) == {
+    assert await _settings(db_session, project) == {
         "ig_token": "IGlong",
         "ig_user_id": "999",
         "ig_handle": "brand",
@@ -181,3 +206,62 @@ async def test_send_dm_uses_server_matching_token(
 
 async def test_page_token_refresh_is_a_no_op() -> None:
     assert await meta_client.refresh_long_lived_token("EAApage") == "EAApage"
+
+
+async def test_callback_rejects_forged_state(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project = await _new_project(db_session)
+    await _login(api_client)
+
+    resp = await api_client.get("/auth/meta/callback?code=abc&state=forged")
+    assert resp.status_code == 400
+    assert await _settings(db_session, project) == {}
+
+
+async def test_start_puts_project_state_in_meta_link(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    from app.core.security import verify_oauth_state
+
+    project = await _new_project(db_session)
+    monkeypatch.setattr(get_settings(), "META_APP_ID", "app1")
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
+    await _login(api_client)
+
+    resp = await api_client.get(f"/auth/meta/start?project_id={project.id}")
+
+    assert resp.status_code == 307
+    state = parse_qs(urlsplit(resp.headers["location"]).query)["state"][0]
+    assert verify_oauth_state(state) == project.id
+
+
+async def test_instagram_already_on_another_project_is_refused(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = get_settings().META_GRAPH_VERSION
+    db_session.add(Project(name="Owner", ig_token="EAAx", ig_user_id="17841"))
+    project = await _new_project(db_session)
+    monkeypatch.setattr(get_settings(), "META_LOGIN_CONFIG_ID", "cfg1")
+    responses = {
+        f"/{v}/oauth/access_token": {"access_token": "EAAuser"},
+        f"/{v}/me/accounts": {
+            "data": [
+                {
+                    "id": "p1",
+                    "access_token": "EAApage1",
+                    "instagram_business_account": {"id": "17841"},
+                }
+            ]
+        },
+    }
+    await _login(api_client)
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, []))
+
+    resp = await api_client.get(_callback(project))
+
+    assert resp.status_code == 302
+    assert "already+connected+to+project+Owner" in resp.headers["location"]
+    assert await _settings(db_session, project) == {}

@@ -3,7 +3,17 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Index, String
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,11 +23,15 @@ JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 
 
 class Lead(Base):
-    """Instagram subscriber / contact."""
+    """A contact in one project: an Instagram user or a website visitor (`web:<uuid>`)."""
 
     __tablename__ = "leads"
 
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
     subscriber_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), default="instagram", nullable=False)
     username: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     first_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     profile_pic_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -25,6 +39,8 @@ class Lead(Base):
     stage: Mapped[str] = mapped_column(String(64), default="opener", nullable=False, index=True)
     last_inbound_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    bot_paused_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )
@@ -40,9 +56,8 @@ class LeadTag(Base):
 
     __tablename__ = "lead_tags"
 
-    subscriber_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("leads.subscriber_id", ondelete="CASCADE"), primary_key=True
-    )
+    project_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subscriber_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     tag: Mapped[str] = mapped_column(String(128), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -50,4 +65,11 @@ class LeadTag(Base):
         nullable=False,
     )
 
-    __table_args__ = (Index("idx_lead_tags_tag", "tag"),)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["project_id", "subscriber_id"],
+            ["leads.project_id", "leads.subscriber_id"],
+            ondelete="CASCADE",
+        ),
+        Index("idx_lead_tags_tag", "project_id", "tag"),
+    )

@@ -44,11 +44,12 @@ def render_variables(text: str, lead: Lead) -> str:
 
 
 async def get_or_create_tracked_url(
-    db: AsyncSession, subscriber_id: str, target_url: str
+    db: AsyncSession, project_id: int, subscriber_id: str, target_url: str
 ) -> str:
     """Create or reuse a tracked short link `/l/{code}` for a subscriber and URL."""
     existing = await db.scalar(
         select(TrackedLink).where(
+            TrackedLink.project_id == project_id,
             TrackedLink.subscriber_id == subscriber_id,
             TrackedLink.target_url == target_url,
         )
@@ -62,6 +63,7 @@ async def get_or_create_tracked_url(
     db.add(
         TrackedLink(
             code=code,
+            project_id=project_id,
             subscriber_id=subscriber_id,
             target_url=target_url,
             created_at_ms=int(time.time() * 1000),
@@ -189,7 +191,7 @@ async def execute_from_node(
             # in handle_comment; every other message (DM, story, welcome, follow-ups) takes one
             # here. When the hour is full, retry this same node shortly instead of dropping it.
             if used_comment_id is None and not await acquire_dm_rate_slot(
-                get_settings().HOURLY_DM_LIMIT
+                lead.project_id, get_settings().HOURLY_DM_LIMIT
             ):
                 if schedule_delay is not None:
                     run = FlowRun(
@@ -215,7 +217,7 @@ async def execute_from_node(
                 title = str(b.get("title") or "Open")
                 if b.get("url"):
                     tracked = await get_or_create_tracked_url(
-                        db, lead.subscriber_id, str(b["url"])
+                        db, lead.project_id, lead.subscriber_id, str(b["url"])
                     )
                     meta_buttons.append(MetaButton(title=title, url=tracked))
                 elif b.get("id"):
@@ -273,6 +275,7 @@ async def execute_from_node(
                     )
                     db.add(
                         ErrorLog(
+                            project_id=lead.project_id,
                             kind="flow_dm",
                             ref=f"{flow.id}:{current_id}",
                             detail=str(exc),
@@ -295,6 +298,7 @@ async def execute_from_node(
             )
             db.add(
                 Message(
+                    project_id=lead.project_id,
                     subscriber_id=lead.subscriber_id,
                     role="bot",
                     text=text,
@@ -309,6 +313,7 @@ async def execute_from_node(
             )
             await db.commit()
             await publish_inbox_event(
+                lead.project_id,
                 lead.subscriber_id,
                 "message.created",
                 {"role": "bot", "text": text, "mid": mid, "created_at_ms": now_ms},
@@ -345,12 +350,17 @@ async def execute_from_node(
             if action_kind == "add_tag" and value:
                 existing_tag = await db.scalar(
                     select(LeadTag).where(
+                        LeadTag.project_id == lead.project_id,
                         LeadTag.subscriber_id == lead.subscriber_id,
                         LeadTag.tag == value,
                     )
                 )
                 if existing_tag is None:
-                    db.add(LeadTag(subscriber_id=lead.subscriber_id, tag=value))
+                    db.add(
+                        LeadTag(
+                            project_id=lead.project_id, subscriber_id=lead.subscriber_id, tag=value
+                        )
+                    )
             elif action_kind == "set_stage" and value:
                 lead.stage = value
             await db.commit()
@@ -362,6 +372,7 @@ async def execute_from_node(
             if tag_check:
                 found = await db.scalar(
                     select(LeadTag).where(
+                        LeadTag.project_id == lead.project_id,
                         LeadTag.subscriber_id == lead.subscriber_id,
                         LeadTag.tag == tag_check,
                     )

@@ -51,7 +51,7 @@ async def send_alert(kind: str, title: str, body: str) -> bool:
         return False
 
 
-async def record_send_failure(detail: str) -> bool:
+async def record_send_failure(detail: str, project_name: str | None = None) -> bool:
     """Count a failed automated send; alert once failures pile up within an hour."""
     settings = get_settings()
     try:
@@ -73,5 +73,6 @@ async def record_send_failure(detail: str) -> bool:
     return await send_alert(
         "send_failures",
         "DMs are failing",
-        f"{failures} automated messages failed in the last hour. Latest error: {detail[:300]}",
+        f"{failures} automated messages failed in the last hour. Latest error"
+        f"{f' (project {project_name})' if project_name else ''}: {detail[:300]}",
     )

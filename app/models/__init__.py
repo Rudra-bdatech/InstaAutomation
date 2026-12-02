@@ -5,6 +5,7 @@ from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
 from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import MediaCache, Message
+from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 
 __all__ = [
@@ -21,5 +22,6 @@ __all__ = [
     "LinkClick",
     "MediaCache",
     "Message",
+    "Project",
     "TrackedLink",
 ]

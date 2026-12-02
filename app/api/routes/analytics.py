@@ -1,51 +1,67 @@
-"""Dashboard analytics, contacts directory, and settings routes."""
+"""Dashboard analytics and contacts directory routes, scoped to the selected project."""
 
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowSend
 from app.models.lead import Lead
-from app.models.link import LinkClick
+from app.models.link import LinkClick, TrackedLink
 from app.models.message import Message
-from app.models.setting import AppSetting, ErrorLog
+from app.models.project import Project
+from app.models.setting import ErrorLog
 
-router = APIRouter(prefix="/api", tags=["analytics-settings"])
-
-
-class SettingsUpdate(BaseModel):
-    """Save Instagram credentials or brand settings."""
-
-    ig_token: str | None = None
-    ig_user_id: str | None = None
-    ig_handle: str | None = None
-    ai_enabled: bool | None = None
-    ai_system_prompt: str | None = None
+router = APIRouter(prefix="/api", tags=["analytics"])
 
 
 @router.get("/analytics/summary")
 async def analytics_summary(
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> dict[str, Any]:
-    """Return key console KPIs."""
-    total_leads = await db.scalar(select(func.count()).select_from(Lead)) or 0
-    total_messages = await db.scalar(select(func.count()).select_from(Message)) or 0
-    total_flows = await db.scalar(select(func.count()).select_from(Flow)) or 0
-    total_sends = await db.scalar(select(func.count()).select_from(FlowSend)) or 0
-    total_clicks = await db.scalar(select(func.count()).select_from(LinkClick)) or 0
-    total_comments = await db.scalar(select(func.count()).select_from(CommentEvent)) or 0
+    """Return key console KPIs for the selected project."""
+    pid = project.id
+
+    async def count(stmt: Any) -> int:
+        return int(await db.scalar(stmt) or 0)
+
+    total_leads = await count(select(func.count()).select_from(Lead).where(Lead.project_id == pid))
+    total_messages = await count(
+        select(func.count()).select_from(Message).where(Message.project_id == pid)
+    )
+    total_flows = await count(select(func.count()).select_from(Flow).where(Flow.project_id == pid))
+    total_sends = await count(
+        select(func.count())
+        .select_from(FlowSend)
+        .join(Flow, Flow.id == FlowSend.flow_id)
+        .where(Flow.project_id == pid)
+    )
+    total_clicks = await count(
+        select(func.count())
+        .select_from(LinkClick)
+        .join(TrackedLink, TrackedLink.code == LinkClick.code)
+        .where(TrackedLink.project_id == pid)
+    )
+    total_comments = await count(
+        select(func.count()).select_from(CommentEvent).where(CommentEvent.project_id == pid)
+    )
 
     ctr = round((total_clicks / total_sends) * 100, 1) if total_sends > 0 else 0.0
 
     recent_errors = list(
-        (await db.scalars(select(ErrorLog).order_by(desc(ErrorLog.id)).limit(10))).all()
+        (
+            await db.scalars(
+                select(ErrorLog)
+                .where(or_(ErrorLog.project_id == pid, ErrorLog.project_id.is_(None)))
+                .order_by(desc(ErrorLog.id))
+                .limit(10)
+            )
+        ).all()
     )
 
     return {
@@ -67,70 +83,23 @@ async def analytics_summary(
 async def list_contacts(
     q: str = "",
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    project: Project = Depends(get_project),
 ) -> list[dict[str, Any]]:
-    """Searchable contact CRM list."""
-    stmt = select(Lead).order_by(desc(Lead.created_at)).limit(200)
+    """Searchable contact list for the selected project."""
+    stmt = select(Lead).where(Lead.project_id == project.id)
     if q.strip():
         pattern = f"%{q.strip()}%"
-        stmt = (
-            select(Lead)
-            .where((Lead.username.ilike(pattern)) | (Lead.first_name.ilike(pattern)))
-            .order_by(desc(Lead.created_at))
-            .limit(200)
-        )
-    leads = list((await db.scalars(stmt)).all())
+        stmt = stmt.where(or_(Lead.username.ilike(pattern), Lead.first_name.ilike(pattern)))
+    leads = list((await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(200))).all())
     return [
         {
             "subscriber_id": lead.subscriber_id,
             "username": lead.username,
             "first_name": lead.first_name,
+            "channel": lead.channel,
             "status": lead.status,
             "stage": lead.stage,
             "created_at": lead.created_at.isoformat(),
         }
         for lead in leads
     ]
-
-
-@router.get("/settings")
-async def get_app_settings(
-    db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
-) -> dict[str, Any]:
-    """Fetch current Instagram connection status (redacts raw token)."""
-    rows = list((await db.scalars(select(AppSetting))).all())
-    kv = {r.key: r.value for r in rows}
-    return {
-        "ig_connected": bool(kv.get("ig_token") and kv.get("ig_user_id")),
-        "ig_user_id": kv.get("ig_user_id", ""),
-        "ig_handle": kv.get("ig_handle", ""),
-        "ai_enabled": kv.get("ai_enabled", "false") == "true",
-        "ai_system_prompt": kv.get("ai_system_prompt", ""),
-    }
-
-
-@router.post("/settings")
-async def save_app_settings(
-    body: SettingsUpdate,
-    db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
-) -> dict[str, str]:
-    """Update Instagram token, user ID, or handle."""
-    updates: dict[str, str | None] = {
-        "ig_token": body.ig_token,
-        "ig_user_id": body.ig_user_id,
-        "ig_handle": body.ig_handle,
-        "ai_system_prompt": body.ai_system_prompt,
-    }
-    if body.ai_enabled is not None:
-        updates["ai_enabled"] = "true" if body.ai_enabled else "false"
-    for k, v in updates.items():
-        if v is not None:
-            existing = await db.scalar(select(AppSetting).where(AppSetting.key == k))
-            if existing:
-                existing.value = v.strip()
-            else:
-                db.add(AppSetting(key=k, value=v.strip()))
-    await db.commit()
-    return {"status": "saved"}
