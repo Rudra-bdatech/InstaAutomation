@@ -388,6 +388,11 @@ function buildAiPrompt(opts: {
 }): string {
   const { mode, askLoggedOut, origin, widgetKey, allowedSites } = opts;
   const sites = allowedSites.length ? allowedSites.join(', ') : '(none yet)';
+  // Suggest a common dev address that isn't allowed yet, so the example is actually useful.
+  const exampleDevSite =
+    ['http://localhost:3000', 'http://localhost:5173', 'http://localhost:8080', 'http://localhost:4321'].find(
+      (site) => !allowedSites.includes(site),
+    ) ?? 'http://127.0.0.1:3000';
   const lines: string[] = [
     'Add the InstaFlow chat widget to this website.',
     '',
@@ -417,6 +422,8 @@ function buildAiPrompt(opts: {
     '- WordPress: the theme footer (footer.php, before wp_footer()) or a header/footer scripts plugin.',
     '- PHP, Django, Flask, Rails, Laravel or plain HTML: the base template, before </body>.',
     'Load it only once.',
+    'Only render the script when both the address and the widget key are set (non-empty). If either is missing, render nothing,',
+    'so a forgotten variable never produces a broken "undefined/widget.js" request.',
   ];
 
   if (mode === 'login') {
@@ -481,7 +488,7 @@ function buildAiPrompt(opts: {
   }
   lines.push(
     `- The chat only loads on websites allowed in InstaFlow. Currently allowed: ${sites}.`,
-    '  If you test on another address (for example http://localhost:3000), tell me so I can add it in InstaFlow under Settings, Website Chat Widget, step 1.',
+    `  If you test on an address that isn't listed (for example ${exampleDevSite}), tell me so I can add it in InstaFlow under Settings, Website Chat Widget, step 1.`,
     '',
     'When you are done, list the files you changed and the environment variables I need to set in production.',
   );
