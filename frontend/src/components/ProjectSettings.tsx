@@ -387,50 +387,71 @@ function buildAiPrompt(opts: {
   allowedSites: string[];
 }): string {
   const { mode, askLoggedOut, origin, widgetKey, allowedSites } = opts;
-  const tag = `<script src="${origin}/widget.js" data-key="${widgetKey}" async></script>`;
   const sites = allowedSites.length ? allowedSites.join(', ') : '(none yet)';
   const lines: string[] = [
     'Add the InstaFlow chat widget to this website.',
     '',
-    '## 1. Load the widget on every page',
-    'Add this script once, in the shared root layout/template (not on individual pages), just before </body>:',
+    '## 1. Settings go in environment variables, not in code',
+    'The InstaFlow address and widget key differ between local development and production, so never hard-code them.',
+    'Add these two public settings (they are not secret) using the convention this project already uses:',
+    `- InstaFlow address: ${origin}`,
+    `- Widget key: ${widgetKey}`,
+    'Names to use:',
+    '- Next.js: NEXT_PUBLIC_INSTAFLOW_URL and NEXT_PUBLIC_INSTAFLOW_WIDGET_KEY',
+    '- Vite (React, Vue, Svelte): VITE_INSTAFLOW_URL and VITE_INSTAFLOW_WIDGET_KEY',
+    '- Server-rendered sites (PHP, Laravel, Django, Flask, Rails, WordPress): INSTAFLOW_URL and INSTAFLOW_WIDGET_KEY',
+    'Put the values above in the local env file (.env.local or .env), add the names with empty values to .env.example if it exists,',
+    'and if this project already loads the widget from a hard-coded address, replace that with these variables.',
+    'Tell me at the end that the same variables must be set in the production hosting settings, with the production InstaFlow address and key.',
     '',
-    tag,
+    '## 2. Load the widget on every page',
+    'Add the script once, in the shared root layout/template (not on individual pages), just before </body>:',
+    '<script src="{INSTAFLOW_URL}/widget.js" data-key="{INSTAFLOW_WIDGET_KEY}" async></script>',
     '',
     'Use the right place for this project:',
-    '- Next.js App Router: in app/layout.tsx inside <body>, using next/script:',
-    `  <Script src="${origin}/widget.js" data-key="${widgetKey}" strategy="afterInteractive" />`,
+    '- Next.js App Router: app/layout.tsx inside <body>, with next/script:',
+    '  <Script src={`${process.env.NEXT_PUBLIC_INSTAFLOW_URL}/widget.js`} data-key={process.env.NEXT_PUBLIC_INSTAFLOW_WIDGET_KEY} strategy="afterInteractive" />',
+    '  Keep the root layout static: do not make it async and do not read cookies, headers or the session in it.',
     '- Next.js Pages Router: pages/_app.tsx (next/script) or pages/_document.tsx.',
-    '- Vite / Create React App / Vue / Svelte single-page apps: index.html, before </body>.',
+    '- Vite / Create React App / Vue / Svelte single-page apps: index.html before </body> (or inject it from main.ts using the env variables).',
     '- WordPress: the theme footer (footer.php, before wp_footer()) or a header/footer scripts plugin.',
     '- PHP, Django, Flask, Rails, Laravel or plain HTML: the base template, before </body>.',
-    'Load it only once. Keep data-key exactly as written.',
+    'Load it only once.',
   ];
 
   if (mode === 'login') {
     lines.push(
       '',
-      '## 2. Tell the widget who is logged in (required)',
+      '## 3. Tell the widget who is logged in (required)',
       'When a user is logged in, the widget must receive their name, email and a signature, so InstaFlow shows their real name with a "Verified" badge.',
       '',
-      '1. Find how this project already gets the logged-in user (for example NextAuth getServerSession, Clerk currentUser, Supabase auth, a session cookie, Django request.user, Laravel Auth::user()). Use that; do not add a new login system.',
-      '2. On the server only, compute the signature:',
+      'a) Find how this project already gets the logged-in user (for example NextAuth getServerSession, Clerk currentUser, Supabase auth, a session cookie, Django request.user, Laravel Auth::user()). Use that; do not add a new login system.',
+      'b) On the server only, compute the signature:',
       '   hash = HMAC-SHA256(key = the INSTAFLOW_WIDGET_SECRET environment variable, message = the user\'s email, trimmed and lower-cased), as a lowercase hex string.',
-      '   Node example: crypto.createHmac("sha256", process.env.INSTAFLOW_WIDGET_SECRET!).update(email.trim().toLowerCase()).digest("hex")',
-      '   PHP example: hash_hmac(\'sha256\', strtolower(trim($email)), getenv(\'INSTAFLOW_WIDGET_SECRET\'))',
-      '   Python example: hmac.new(os.environ["INSTAFLOW_WIDGET_SECRET"].encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()',
-      '3. Add these attributes to the same script tag when a user is logged in, and leave all three out when nobody is:',
-      '   data-user-name="<user\'s name>" data-user-email="<user\'s email>" data-user-hash="<hash>"',
-      '4. If the site logs users in or out without a full page reload (single-page app), also:',
-      '   - add a small server endpoint that returns { name, email, hash } for the current user,',
-      '   - after login call: window.InstaFlowChat.identify({ name, email, hash })',
-      '   - after logout call: window.InstaFlowChat.reset()',
+      '   Node: crypto.createHmac("sha256", process.env.INSTAFLOW_WIDGET_SECRET!).update(email.trim().toLowerCase()).digest("hex")',
+      '   PHP: hash_hmac(\'sha256\', strtolower(trim($email)), getenv(\'INSTAFLOW_WIDGET_SECRET\'))',
+      '   Python: hmac.new(os.environ["INSTAFLOW_WIDGET_SECRET"].encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()',
+      'c) Send it to the widget. Pick the approach that matches this project:',
+      '',
+      '   Next.js, React, Vue and other JavaScript apps (keeps pages static and cacheable):',
+      '   - Add a server endpoint, e.g. GET /api/instaflow/identity, that returns { name, email, hash } for the logged-in user,',
+      '     returns 401 when nobody is logged in, and sends Cache-Control: no-store.',
+      '   - Add a small client component (or app start-up code) that calls this endpoint once the page loads and, if it succeeds, calls',
+      '     window.InstaFlowChat.identify({ name, email, hash }). The widget script loads asynchronously, so wait until',
+      '     window.InstaFlowChat exists (check every few hundred milliseconds, give up after about 10 seconds).',
+      '     In Next.js, render this client component from the root layout; the layout itself stays static.',
+      '   - Call window.InstaFlowChat.identify again after a successful login, and window.InstaFlowChat.reset() after logout.',
+      '',
+      '   Server-rendered templates (PHP, Laravel, Django, Flask, Rails, WordPress), where pages are built per request anyway:',
+      '   - Add these attributes to the script tag when a user is logged in, and leave all three out when nobody is:',
+      '     data-user-name="<user\'s name>" data-user-email="<user\'s email>" data-user-hash="<hash>"',
+      '   - Escape the values for HTML.',
       '',
       'Security rules (important):',
       '- Read the secret only on the server, from the environment variable INSTAFLOW_WIDGET_SECRET.',
-      '- Never hard-code the secret, never send it to the browser, and never give it a public prefix such as NEXT_PUBLIC_ or VITE_.',
+      '- Never hard-code the secret, never send it to the browser, and never give it a public prefix such as NEXT_PUBLIC_ or VITE_ (the address and widget key are public; the secret is not).',
       '- Never compute the hash in browser code.',
-      '- If the project has a .env.example, add an empty line INSTAFLOW_WIDGET_SECRET= to it. Do not write the real value anywhere; I will put it in .env myself.',
+      '- Add an empty line INSTAFLOW_WIDGET_SECRET= to .env.example if it exists. Do not write the real secret anywhere; I will put it in .env myself.',
     );
     if (askLoggedOut) {
       lines.push(
@@ -447,7 +468,7 @@ function buildAiPrompt(opts: {
 
   lines.push(
     '',
-    `## ${mode === 'login' ? '3' : '2'}. Check that it works`,
+    `## ${mode === 'login' ? '4' : '3'}. Check that it works`,
     '- The project builds and type-checks without errors.',
     '- The round chat bubble appears in the bottom-right corner of the site, and the chat answers.',
   );
@@ -455,13 +476,14 @@ function buildAiPrompt(opts: {
     lines.push(
       '- Logged in: send a chat message, then check that the InstaFlow Inbox shows your real name with a "Verified" badge.',
       '- Logged out: the chat still works.',
+      '- Next.js: public pages that were static before are still static in the build output.',
     );
   }
   lines.push(
     `- The chat only loads on websites allowed in InstaFlow. Currently allowed: ${sites}.`,
     '  If you test on another address (for example http://localhost:3000), tell me so I can add it in InstaFlow under Settings, Website Chat Widget, step 1.',
     '',
-    'When you are done, list the files you changed.',
+    'When you are done, list the files you changed and the environment variables I need to set in production.',
   );
   return lines.join('\n');
 }
