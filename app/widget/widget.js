@@ -204,7 +204,11 @@
       '.source-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--them-border);color:var(--sub);text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:border-color .15s ease,color .15s ease}',
       'a.source-chip:hover{color:var(--accent-fg);border-color:var(--accent-fg)}',
       '.note{align-self:center;font-size:12px;color:var(--muted);text-align:center;padding:2px 8px}',
-      '.typing{align-self:flex-start;font-size:12px;color:var(--muted);padding:2px 4px}',
+      '@keyframes ifBounce{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}',
+      '.typing{align-self:flex-start;background:var(--them);border:1px solid var(--them-border);border-radius:16px;border-bottom-left-radius:4px;padding:12px 15px;display:inline-flex;align-items:center;gap:4px;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.typing-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45;animation:ifBounce 1.2s infinite ease-in-out}',
+      '.typing-dot:nth-child(2){animation-delay:.16s}',
+      '.typing-dot:nth-child(3){animation-delay:.32s}',
       '.form{padding:12px;background:var(--bg)}',
       '.composer{display:flex;align-items:flex-end;gap:8px;border:1px solid var(--field-border);border-radius:14px;padding:8px 8px 8px 14px;background:var(--field);transition:border-color .15s ease}',
       '.composer:focus-within{border-color:' + color + '}',
@@ -222,7 +226,7 @@
       '.send:disabled{opacity:.45;cursor:default}',
       '.contact .send{width:100%;height:auto;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px}',
       '@media (max-width:480px){.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:82px;height:calc(100vh - 98px);transform-origin:bottom center}.expand{display:none}}',
-      '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg{transition:none!important;animation:none!important}}',
+      '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
     root.appendChild(style);
 
@@ -657,7 +661,11 @@
     function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
     function showTyping() {
       hideTyping();
-      typing = el('div', 'typing', 'Typing…');
+      typing = el('div', 'typing');
+      typing.setAttribute('aria-label', 'Typing');
+      typing.appendChild(el('span', 'typing-dot'));
+      typing.appendChild(el('span', 'typing-dot'));
+      typing.appendChild(el('span', 'typing-dot'));
       log.appendChild(typing);
       scroll();
       state.typingTimer = setTimeout(hideTyping, 25000);
