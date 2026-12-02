@@ -9,6 +9,8 @@ export interface ProjectSummary {
   ig_handle: string;
 }
 
+export type WidgetTheme = 'light' | 'dark' | 'auto';
+
 export interface ProjectDetail extends ProjectSummary {
   ig_user_id: string;
   ai_enabled: boolean;
@@ -18,7 +20,13 @@ export interface ProjectDetail extends ProjectSummary {
   widget_key: string;
   widget_secret: string;
   widget_origins: string[];
-  widget_settings: { title?: string; color?: string; greeting?: string; ask_contact?: boolean };
+  widget_settings: {
+    title?: string;
+    color?: string;
+    greeting?: string;
+    ask_contact?: boolean;
+    theme?: WidgetTheme;
+  };
 }
 
 function readStoredProjectId(): number | null {

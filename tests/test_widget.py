@@ -59,6 +59,7 @@ async def test_config_only_for_allowed_websites(
         "color": "#0f766e",
         "greeting": "Hi! How can we help you today?",
         "ask_contact": False,
+        "theme": "light",
     }
     evil = await api_client.get(
         "/api/widget/key123/config", headers={"Origin": "https://evil.example"}
@@ -185,6 +186,11 @@ async def test_widget_script_and_preview_page(api_client: AsyncClient) -> None:
     assert "data-title='Shop&#x27; onload=&#x27;alert(1)'" in live.text
     assert "data-greeting='&lt;b&gt;Hi&lt;/b&gt;'" in live.text
     assert "data-color" not in live.text  # only #hex colours pass
+
+    dark = await api_client.get("/widget/test", params={"key": "key123", "theme": "dark"})
+    assert "data-theme='dark'" in dark.text and "class='dark'" in dark.text
+    junk = await api_client.get("/widget/test", params={"key": "key123", "theme": "x' onload='1"})
+    assert "data-theme" not in junk.text and "class='light'" in junk.text
 
 
 async def test_agent_reply_to_website_chat_skips_instagram(

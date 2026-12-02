@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, jsonBody, type ProjectDetail } from '../api';
+import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
@@ -225,7 +225,14 @@ interface PreviewValues {
   title: string;
   color: string;
   greeting: string;
+  theme: WidgetTheme;
 }
+
+const THEMES: { id: WidgetTheme; label: string }[] = [
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'auto', label: 'Match visitor’s device' },
+];
 
 function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
   const [src, setSrc] = useState('');
@@ -239,10 +246,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.title) params.set('title', values.title);
       if (values?.color) params.set('color', values.color);
       if (values?.greeting) params.set('greeting', values.greeting);
+      if (values?.theme) params.set('theme', values.theme);
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
     return () => clearTimeout(timer.current);
-  }, [widgetKey, values?.title, values?.color, values?.greeting]);
+  }, [widgetKey, values?.title, values?.color, values?.greeting, values?.theme]);
 
   return (
     <aside className="hidden lg:block sticky top-0">
@@ -250,7 +258,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
         <h2 className="text-sm font-semibold text-white">Live preview</h2>
         <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
       </div>
-      <div className="rounded-xl overflow-hidden border border-[#262629] bg-white h-[min(640px,calc(100dvh-6rem))]">
+      <div
+        className={`rounded-xl overflow-hidden border border-[#262629] h-[min(640px,calc(100dvh-6rem))] ${
+          values?.theme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#0a0a0a]'
+        }`}
+      >
         {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
       </div>
     </aside>
@@ -275,6 +287,7 @@ function WidgetSettings({
   const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
   const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
   const [askContact, setAskContact] = useState(Boolean(project.widget_settings.ask_contact));
+  const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -282,8 +295,8 @@ function WidgetSettings({
   }, [project.widget_origins]);
 
   useEffect(() => {
-    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim() });
-  }, [title, color, greeting, onPreviewChange]);
+    onPreviewChange({ title: title.trim(), color, greeting: greeting.trim(), theme });
+  }, [title, color, greeting, theme, onPreviewChange]);
 
   const snippet = `<script src="${window.location.origin}/widget.js" data-key="${project.widget_key}" async></script>`;
 
@@ -351,6 +364,32 @@ function WidgetSettings({
           <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
           <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
         </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Theme</label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="radio"
+                aria-checked={theme === t.id}
+                onClick={() => setTheme(t.id)}
+                className={`text-xs px-3 py-1.5 rounded-lg border ${
+                  theme === t.id
+                    ? 'bg-white text-[#0a0a0a] border-white font-medium'
+                    : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {theme === 'auto' && (
+            <p className="text-[11px] text-zinc-500 mt-1">
+              Light or dark to match each visitor’s phone or computer. The preview follows your own device.
+            </p>
+          )}
+        </div>
         <label className="flex items-center justify-between gap-3 cursor-pointer">
           <div className="min-w-0">
             <div className="text-sm font-medium text-white">Ask for name and email before chatting</div>
@@ -377,6 +416,7 @@ function WidgetSettings({
                     color,
                     greeting: greeting.trim(),
                     ask_contact: askContact,
+                    theme,
                   },
                 },
                 'widget',

@@ -123,6 +123,14 @@ def _apply_identity(lead: Lead, visitor: WidgetVisitor) -> None:
         lead.identity_verified = visitor.verified
 
 
+WIDGET_THEMES = ("light", "dark", "auto")
+
+
+def _theme(project: Project) -> str:
+    theme = project.widget_settings.get("theme")
+    return theme if theme in WIDGET_THEMES else "light"
+
+
 def _asks_for_contact(project: Project) -> bool:
     return bool(project.widget_settings.get("ask_contact"))
 
@@ -202,6 +210,7 @@ async def widget_test_page(
     title: str = "",
     color: str = "",
     greeting: str = "",
+    theme: str = "",
     embedded: bool = False,
 ) -> HTMLResponse:
     """A blank page with the widget on it, for trying a project's widget before embedding it.
@@ -218,6 +227,8 @@ async def widget_test_page(
         attrs.append(f"data-color='{color}'")
     if greeting.strip():
         attrs.append(f"data-greeting='{html.escape(greeting.strip()[:200], quote=True)}'")
+    if theme in WIDGET_THEMES:
+        attrs.append(f"data-theme='{theme}'")
     if embedded:
         attrs.append("data-open='1'")
         body = (
@@ -232,8 +243,13 @@ async def widget_test_page(
     return HTMLResponse(
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        "<title>Widget preview</title></head>"
-        "<body style='font-family:system-ui;margin:24px;color:#374151;background:#fff'>"
+        "<title>Widget preview</title>"
+        # The preview page stands in for a website; its colours follow the chat theme.
+        "<style>body{font-family:system-ui;margin:24px;color:#4b5563;background:#f4f4f5}"
+        "body.dark{color:#a1a1aa;background:#0a0a0a}"
+        "@media (prefers-color-scheme:dark){body.auto{color:#a1a1aa;background:#0a0a0a}}"
+        "</style></head>"
+        f"<body class='{theme if theme in WIDGET_THEMES else 'light'}'>"
         f"{body}<script src='/widget.js' {' '.join(attrs)} async></script></body></html>"
     )
 
@@ -250,6 +266,7 @@ async def widget_config(
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
         "ask_contact": _asks_for_contact(project),
+        "theme": _theme(project),
     }
 
 
