@@ -217,6 +217,9 @@
       '.composer:focus-within{border-color:var(--accent-fg);box-shadow:0 0 0 3px rgba(147,197,253,.16)}',
       '.contact{display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}',
       '.contact.show{display:flex}.form.hide{display:none}',
+      '.closed-bar{display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
+      '.closed-bar.show{display:flex}',
+      '.closed-bar p{margin:0;font-size:13px;color:var(--sub)}',
       '.contact p{margin:0;font-size:13px;color:var(--sub)}',
       '.field{border:1px solid var(--field-border);border-radius:12px;padding:10px 12px;font-size:14px;color:var(--text);background:var(--field);width:100%}',
       '.field:focus{outline:none;border-color:var(--accent-fg)}',
@@ -498,9 +501,17 @@
     composer.appendChild(send);
     form.appendChild(composer);
 
+    // Shown instead of the message box once the team closes the conversation.
+    var closedBar = el('div', 'closed-bar');
+    closedBar.appendChild(el('p', null, 'This conversation has been closed.'));
+    var newConvBtn = el('button', 'cta', 'Start a new conversation');
+    newConvBtn.type = 'button';
+    closedBar.appendChild(newConvBtn);
+
     chatView.appendChild(head);
     chatView.appendChild(log);
     chatView.appendChild(contact);
+    chatView.appendChild(closedBar);
     chatView.appendChild(form);
     panel.appendChild(homeView);
     panel.appendChild(msgsView);
@@ -684,6 +695,12 @@
       contact.classList.toggle('show', show);
       form.classList.toggle('hide', show);
     }
+    function showClosed(closed) {
+      state.closed = closed;
+      closedBar.classList.toggle('show', closed);
+      if (closed) form.classList.add('hide');
+      else if (!contact.classList.contains('show')) form.classList.remove('hide');
+    }
 
     function disconnect() {
       if (state.socket) {
@@ -701,6 +718,12 @@
       socket.onmessage = function (e) {
         try {
           var m = JSON.parse(e.data);
+          if (m && m.type === 'status') {
+            // Closed by the team: show it right away. Snoozing is internal, so ignore it.
+            if (m.status === 'closed') { hideTyping(); showClosed(true); }
+            else if (m.status === 'open' && state.closed) showClosed(false);
+            return;
+          }
           if (m && m.text) add(m.role, m.text, m.sources);
         } catch (err) { /* ignore malformed frames */ }
       };
@@ -745,6 +768,7 @@
         );
       }
       showContactForm(Boolean(data.needs_contact));
+      showClosed(data.conversation_status === 'closed' && !data.needs_contact);
       if (changed || !state.socket) { disconnect(); connect(); }
     }
 
@@ -800,6 +824,13 @@
         .then(function (data) { applySession(data); input.focus(); })
         .catch(function (err) { note(err.message || 'Please check your details and try again.'); })
         .finally(function () { startBtn.disabled = false; });
+    });
+
+    newConvBtn.addEventListener('click', function () {
+      // The next message reopens the conversation for the team.
+      showClosed(false);
+      note('New conversation');
+      input.focus();
     });
 
     form.addEventListener('submit', function (e) {

@@ -6,6 +6,9 @@ import {
   Send,
   PauseCircle,
   PlayCircle,
+  CheckCircle2,
+  RotateCcw,
+  AlarmClock,
   PanelRightClose,
   PanelRightOpen,
   Paperclip,
@@ -22,6 +25,8 @@ interface ThreadItem {
   first_name: string | null;
   channel?: string;
   needs_human?: boolean;
+  conversation_status?: ConversationStatus;
+  snoozed_until?: number | null;
   status: string;
   stage?: string;
   window_remaining_ms: number;
@@ -43,6 +48,8 @@ interface LeadDetails {
   identity_verified?: boolean;
   page_url?: string | null;
   channel?: string;
+  conversation_status?: ConversationStatus;
+  snoozed_until?: number | null;
   status: string;
   stage: string;
   window_remaining_ms: number;
@@ -54,7 +61,31 @@ interface LiveInboxProps {
   initialSubscriberId?: string | null;
 }
 
-type InboxFilter = 'all' | 'active' | 'paused';
+type ConversationStatus = 'open' | 'snoozed' | 'closed';
+type InboxFilter = ConversationStatus;
+
+function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
+  return t.conversation_status ?? 'open';
+}
+
+function snoozeOptions(): { label: string; until: number }[] {
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  tomorrow.setHours(9, 0, 0, 0);
+  const nextMonday = new Date(now);
+  nextMonday.setDate(now.getDate() + (((8 - now.getDay()) % 7) || 7));
+  nextMonday.setHours(9, 0, 0, 0);
+  return [
+    { label: 'In 1 hour', until: now.getTime() + 60 * 60 * 1000 },
+    { label: 'Tomorrow, 9 am', until: tomorrow.getTime() },
+    { label: 'Next Monday, 9 am', until: nextMonday.getTime() },
+  ];
+}
+
+function formatWhen(ms: number): string {
+  return new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+}
 
 function initialsOf(name: string | null | undefined): string {
   const words = (name || '').trim().split(/\s+/).filter(Boolean);
@@ -75,7 +106,8 @@ function formatTime(ms: number): string {
 
 export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
-  const [filter, setFilter] = useState<InboxFilter>('all');
+  const [filter, setFilter] = useState<InboxFilter>('open');
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -182,8 +214,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     }
   };
 
+  const setConversationStatus = async (next: ConversationStatus, snoozedUntil?: number) => {
+    if (!activeSubId) return;
+    setSnoozeOpen(false);
+    const res = await api(`/api/inbox/threads/${activeSubId}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: next, snoozed_until: snoozedUntil ?? null }),
+    });
+    if (res.ok) {
+      await loadThreads();
+      await openThread(activeSubId);
+    }
+  };
+
   const filteredThreads = threads.filter((t) => {
-    if (filter !== 'all' && t.status !== filter) return false;
+    if (statusOf(t) !== filter) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -198,20 +244,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     : leadDetails?.first_name || activeSubId || 'Conversation';
 
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
-    { id: 'all', label: 'All Conversations', shortLabel: 'All', count: threads.length },
+    { id: 'open', label: 'Open', shortLabel: 'Open', count: threads.filter((t) => statusOf(t) === 'open').length },
     {
-      id: 'active',
-      label: 'Active',
-      shortLabel: 'Active',
-      count: threads.filter((t) => t.status === 'active').length,
+      id: 'snoozed',
+      label: 'Snoozed',
+      shortLabel: 'Snoozed',
+      count: threads.filter((t) => statusOf(t) === 'snoozed').length,
     },
     {
-      id: 'paused',
-      label: 'Paused',
-      shortLabel: 'Paused',
-      count: threads.filter((t) => t.status === 'paused').length,
+      id: 'closed',
+      label: 'Closed',
+      shortLabel: 'Closed',
+      count: threads.filter((t) => statusOf(t) === 'closed').length,
     },
   ];
+  const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
 
   return (
     <div className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden select-none">
@@ -370,37 +417,75 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </button>
                 <span className="text-sm font-semibold text-white truncate">{displayName}</span>
                 <span
-                  className={`shrink-0 text-[10px] px-2 py-0.5 rounded-full font-medium ${
-                    leadDetails?.status === 'paused'
-                      ? 'bg-amber-950/70 text-amber-300 border border-amber-800/50'
-                      : 'bg-emerald-950/70 text-emerald-300 border border-emerald-800/50'
+                  className={`shrink-0 text-[10px] px-2 py-0.5 rounded-full font-medium border ${
+                    activeStatus === 'closed'
+                      ? 'bg-zinc-900 text-zinc-400 border-zinc-700'
+                      : activeStatus === 'snoozed'
+                        ? 'bg-sky-950/70 text-sky-300 border-sky-800/50'
+                        : 'bg-emerald-950/70 text-emerald-300 border-emerald-800/50'
                   }`}
                 >
-                  {leadDetails?.status === 'paused' ? 'Paused' : 'Open'}
+                  {activeStatus === 'closed'
+                    ? 'Closed'
+                    : activeStatus === 'snoozed'
+                      ? `Snoozed${leadDetails?.snoozed_until ? ` until ${formatWhen(leadDetails.snoozed_until)}` : ''}`
+                      : 'Open'}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-                <button
-                  onClick={async () => {
-                    const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
-                      method: 'POST',
-                    });
-                    if (res.ok) await openThread(activeSubId);
-                  }}
-                  className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
-                >
-                  {leadDetails?.status === 'paused' ? (
-                    <>
-                      <PlayCircle className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="hidden sm:inline">Resume</span>
-                    </>
-                  ) : (
-                    <>
-                      <PauseCircle className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="hidden sm:inline">Pause</span>
-                    </>
-                  )}
-                </button>
+                {activeStatus === 'closed' ? (
+                  <button
+                    onClick={() => setConversationStatus('open')}
+                    className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Reopen</span>
+                  </button>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <button
+                        onClick={() => setSnoozeOpen((v) => !v)}
+                        aria-haspopup="menu"
+                        aria-expanded={snoozeOpen}
+                        title="Snooze: hide this conversation until later"
+                        className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-200"
+                      >
+                        <AlarmClock className="w-3.5 h-3.5 text-sky-400" />
+                        <span className="hidden sm:inline">Snooze</span>
+                      </button>
+                      {snoozeOpen && (
+                        <div
+                          role="menu"
+                          className="absolute right-0 mt-1 z-20 w-48 rounded-lg border border-[#262629] bg-[#141416] shadow-xl py-1"
+                        >
+                          {snoozeOptions().map((o) => (
+                            <button
+                              key={o.label}
+                              role="menuitem"
+                              onClick={() => setConversationStatus('snoozed', o.until)}
+                              className="w-full text-left px-3 py-2 text-xs text-zinc-200 hover:bg-[#262629]"
+                            >
+                              {o.label}
+                              <span className="block text-[10px] text-zinc-500">{formatWhen(o.until)}</span>
+                            </button>
+                          ))}
+                          <div className="px-3 pt-1 pb-1.5 text-[10px] text-zinc-500 border-t border-[#262629] mt-1">
+                            Comes back sooner if they reply.
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => setConversationStatus('closed')}
+                      title="Close: mark this conversation as done"
+                      className="flex items-center gap-1.5 min-h-[36px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Close</span>
+                    </button>
+                  </>
+                )}
                 <button
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
@@ -585,6 +670,33 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       <span className="px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200">
                         {leadDetails.stage}
                       </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-zinc-400">Bot &amp; automations</span>
+                      <button
+                        onClick={async () => {
+                          const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
+                            method: 'POST',
+                          });
+                          if (res.ok && activeSubId) await openThread(activeSubId);
+                        }}
+                        title={
+                          leadDetails.status === 'paused'
+                            ? 'Paused: the bot and flows won’t reply. Click to resume.'
+                            : 'Active: the bot and flows can reply. Click to pause.'
+                        }
+                        className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#141416] border border-[#262629] text-zinc-200 hover:bg-[#262629]"
+                      >
+                        {leadDetails.status === 'paused' ? (
+                          <>
+                            <PlayCircle className="w-3 h-3 text-emerald-400" /> Paused
+                          </>
+                        ) : (
+                          <>
+                            <PauseCircle className="w-3 h-3 text-amber-400" /> Active
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
                 </div>

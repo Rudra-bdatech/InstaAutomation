@@ -17,6 +17,7 @@ from app.workers.tasks import (
     run_delayed_flow,
     sync_url_doc_job,
     test_bot_answer,
+    wake_snoozed_conversations,
     widget_bot_reply,
 )
 
@@ -43,6 +44,7 @@ class WorkerSettings:
         cron(refresh_meta_tokens, hour=3, minute=0),
         cron(drain_queued_comments, minute={i for i in range(60)}),
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
+        cron(wake_snoozed_conversations, minute=set(range(60))),
     ]
     redis_settings: ClassVar[RedisSettings] = get_redis_settings()
     max_jobs: int = 50

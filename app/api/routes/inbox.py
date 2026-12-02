@@ -18,10 +18,19 @@ from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.services.conversations import (
+    SNOOZED,
+    STATUSES,
+    apply_status,
+    publish_status,
+    reopen_on_message,
+)
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
 
 router = APIRouter(tags=["inbox"])
+
+MAX_SNOOZE_MS = 90 * 24 * 60 * 60 * 1000
 
 
 class ManualReplyRequest(BaseModel):
@@ -29,6 +38,13 @@ class ManualReplyRequest(BaseModel):
 
     text: str
     attachment_url: str | None = None
+
+
+class StatusRequest(BaseModel):
+    """Open, snooze or close a conversation."""
+
+    status: str
+    snoozed_until: int | None = None  # epoch ms, required when snoozing
 
 
 class TagRequest(BaseModel):
@@ -91,6 +107,8 @@ async def list_threads(
                 "status": lead.status,
                 "stage": lead.stage,
                 "needs_human": lead.needs_human,
+                "conversation_status": lead.conversation_status,
+                "snoozed_until": lead.snoozed_until,
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
                 "last_message": last_msg.text if last_msg else "",
                 "last_message_at": last_msg.created_at_ms if last_msg else None,
@@ -139,6 +157,8 @@ async def get_thread(
             "status": lead.status,
             "stage": lead.stage,
             "needs_human": lead.needs_human,
+            "conversation_status": lead.conversation_status,
+            "snoozed_until": lead.snoozed_until,
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "tags": tags,
         },
@@ -206,6 +226,8 @@ async def send_manual_reply(
     # Pause the bot for 24h so a human conversation stays uninterrupted.
     lead.bot_paused_at = now_ms
     lead.needs_human = False
+    # Replying to a snoozed or closed conversation brings it back, as in Intercom.
+    reopened = reopen_on_message(lead, now_ms)
     await db.commit()
 
     await publish_inbox_event(
@@ -214,7 +236,34 @@ async def send_manual_reply(
         "message.created",
         {"role": "agent", "text": body.text, "mid": mid, "created_at_ms": now_ms},
     )
+    if reopened:
+        await publish_status(lead)
     return {"status": "sent", "mid": mid}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/status")
+async def set_conversation_status(
+    subscriber_id: str,
+    body: StatusRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Open, snooze (until a time) or close a conversation; the visitor's widget updates live."""
+    if body.status not in STATUSES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown status")
+    now_ms = int(time.time() * 1000)
+    if body.status == SNOOZED and not (
+        body.snoozed_until and now_ms < body.snoozed_until <= now_ms + MAX_SNOOZE_MS
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a snooze time in the future (up to 90 days).",
+        )
+    lead = await _get_lead(db, project, subscriber_id)
+    apply_status(lead, body.status, now_ms, body.snoozed_until)
+    await db.commit()
+    await publish_status(lead)
+    return {"conversation_status": lead.conversation_status, "snoozed_until": lead.snoozed_until}
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/toggle-pause")

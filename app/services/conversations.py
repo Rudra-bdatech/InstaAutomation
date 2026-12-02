@@ -1,0 +1,66 @@
+"""Conversation status (Open / Snoozed / Closed), shared by the inbox, webhooks and widget.
+
+Like Intercom: a conversation is Open until someone closes or snoozes it. A new message from
+the contact reopens it, and a snooze ends on its own when its time is up.
+"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.redis import publish_inbox_event
+from app.models.lead import Lead
+
+OPEN = "open"
+SNOOZED = "snoozed"
+CLOSED = "closed"
+STATUSES = (OPEN, SNOOZED, CLOSED)
+
+
+def apply_status(
+    lead: Lead, status: str, now_ms: int, snoozed_until: int | None = None
+) -> None:
+    """Change a conversation's status in the session (the caller commits)."""
+    lead.conversation_status = status
+    lead.snoozed_until = snoozed_until if status == SNOOZED else None
+    lead.closed_at = now_ms if status == CLOSED else None
+    if status == CLOSED:
+        lead.needs_human = False
+
+
+async def publish_status(lead: Lead) -> None:
+    """Tell open dashboards and the visitor's widget about the new status."""
+    await publish_inbox_event(
+        lead.project_id,
+        lead.subscriber_id,
+        "conversation.status",
+        {"status": lead.conversation_status, "snoozed_until": lead.snoozed_until},
+    )
+
+
+def reopen_on_message(lead: Lead, now_ms: int) -> bool:
+    """A new message from the contact brings a snoozed or closed conversation back to Open."""
+    if lead.conversation_status == OPEN:
+        return False
+    apply_status(lead, OPEN, now_ms)
+    return True
+
+
+async def wake_snoozed(db: AsyncSession, now_ms: int) -> int:
+    """Reopen conversations whose snooze has ended. Returns how many."""
+    due = list(
+        (
+            await db.scalars(
+                select(Lead).where(
+                    Lead.conversation_status == SNOOZED,
+                    Lead.snoozed_until.is_not(None),
+                    Lead.snoozed_until <= now_ms,
+                )
+            )
+        ).all()
+    )
+    for lead in due:
+        apply_status(lead, OPEN, now_ms)
+    await db.commit()
+    for lead in due:
+        await publish_status(lead)
+    return len(due)

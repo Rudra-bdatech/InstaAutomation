@@ -40,6 +40,7 @@ from app.core.security import (
 from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
+from app.services.conversations import publish_status, reopen_on_message
 
 router = APIRouter(tags=["widget"])
 
@@ -327,6 +328,7 @@ async def widget_session(
         "visitor_id": visitor.visitor_id,
         "name": visitor.name,
         "needs_contact": _asks_for_contact(project) and not visitor.email,
+        "conversation_status": lead.conversation_status if lead is not None else "open",
         "messages": [
             {
                 "role": m.role,
@@ -412,6 +414,7 @@ async def widget_message(
         db.add(lead)
     _apply_identity(lead, visitor)
     lead.last_inbound_at = now_ms
+    reopened = reopen_on_message(lead, now_ms)
     if body.page and body.page.startswith(("http://", "https://")):
         lead.metadata_json = {**(lead.metadata_json or {}), "page_url": body.page}
     db.add(
@@ -431,6 +434,8 @@ async def widget_message(
         "message.created",
         {"role": "lead", "text": text, "created_at_ms": now_ms},
     )
+    if reopened:
+        await publish_status(lead)
 
     pool = getattr(request.app.state, "arq", None)
     if pool is not None and lead.status == "active":
@@ -456,6 +461,9 @@ async def widget_socket(websocket: WebSocket) -> None:
     async def forward(event: dict[str, Any]) -> None:
         # Only replies reach the visitor; never internal fields or other conversations.
         data = event.get("data") or {}
+        if event.get("type") == "conversation.status":
+            await websocket.send_json({"type": "status", "status": data.get("status")})
+            return
         if event.get("type") == "message.created" and data.get("role") in ("bot", "agent"):
             await websocket.send_json(
                 {

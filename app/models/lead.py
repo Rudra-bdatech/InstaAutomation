@@ -44,6 +44,12 @@ class Lead(Base):
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     bot_paused_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     needs_human: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Inbox state: open | snoozed | closed (see app/services/conversations.py).
+    conversation_status: Mapped[str] = mapped_column(
+        String(16), default="open", nullable=False, index=True
+    )
+    snoozed_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    closed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )

@@ -24,6 +24,7 @@ from app.services.bot.ingest import embed_pending_items, ingest_document
 from app.services.bot.respond import run_bot
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
+from app.services.conversations import publish_status, reopen_on_message, wake_snoozed
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
@@ -155,6 +156,7 @@ async def _process_entry(
             await db.flush()
         elif ev.kind == "inbound":
             lead.last_inbound_at = ev.at_ms
+        reopened = ev.kind == "inbound" and reopen_on_message(lead, ev.at_ms)
 
         role = "bot" if ev.kind == "echo" else "lead"
         db.add(
@@ -176,6 +178,8 @@ async def _process_entry(
             "message.created",
             {"role": role, "text": ev.text, "mid": ev.mid, "created_at_ms": ev.at_ms},
         )
+        if reopened:
+            await publish_status(lead)
 
         if ev.kind != "inbound" or not token or not ig_user_id or lead.status != "active":
             continue
@@ -438,3 +442,9 @@ async def widget_bot_reply(
         )
         if project is not None and lead is not None:
             await run_bot(db, project, lead, text, now_ms)
+
+
+async def wake_snoozed_conversations(ctx: dict[str, Any]) -> None:
+    """Cron: bring snoozed conversations back to Open when their time is up."""
+    async with AsyncSessionLocal() as db:
+        await wake_snoozed(db, int(time.time() * 1000))
