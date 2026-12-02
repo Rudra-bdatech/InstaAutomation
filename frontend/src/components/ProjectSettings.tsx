@@ -379,6 +379,93 @@ const chipBtn = (active: boolean) =>
   }`;
 const smallBtn = 'shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700';
 
+function buildAiPrompt(opts: {
+  mode: IdentifyMode;
+  askLoggedOut: boolean;
+  origin: string;
+  widgetKey: string;
+  allowedSites: string[];
+}): string {
+  const { mode, askLoggedOut, origin, widgetKey, allowedSites } = opts;
+  const tag = `<script src="${origin}/widget.js" data-key="${widgetKey}" async></script>`;
+  const sites = allowedSites.length ? allowedSites.join(', ') : '(none yet)';
+  const lines: string[] = [
+    'Add the InstaFlow chat widget to this website.',
+    '',
+    '## 1. Load the widget on every page',
+    'Add this script once, in the shared root layout/template (not on individual pages), just before </body>:',
+    '',
+    tag,
+    '',
+    'Use the right place for this project:',
+    '- Next.js App Router: in app/layout.tsx inside <body>, using next/script:',
+    `  <Script src="${origin}/widget.js" data-key="${widgetKey}" strategy="afterInteractive" />`,
+    '- Next.js Pages Router: pages/_app.tsx (next/script) or pages/_document.tsx.',
+    '- Vite / Create React App / Vue / Svelte single-page apps: index.html, before </body>.',
+    '- WordPress: the theme footer (footer.php, before wp_footer()) or a header/footer scripts plugin.',
+    '- PHP, Django, Flask, Rails, Laravel or plain HTML: the base template, before </body>.',
+    'Load it only once. Keep data-key exactly as written.',
+  ];
+
+  if (mode === 'login') {
+    lines.push(
+      '',
+      '## 2. Tell the widget who is logged in (required)',
+      'When a user is logged in, the widget must receive their name, email and a signature, so InstaFlow shows their real name with a "Verified" badge.',
+      '',
+      '1. Find how this project already gets the logged-in user (for example NextAuth getServerSession, Clerk currentUser, Supabase auth, a session cookie, Django request.user, Laravel Auth::user()). Use that; do not add a new login system.',
+      '2. On the server only, compute the signature:',
+      '   hash = HMAC-SHA256(key = the INSTAFLOW_WIDGET_SECRET environment variable, message = the user\'s email, trimmed and lower-cased), as a lowercase hex string.',
+      '   Node example: crypto.createHmac("sha256", process.env.INSTAFLOW_WIDGET_SECRET!).update(email.trim().toLowerCase()).digest("hex")',
+      '   PHP example: hash_hmac(\'sha256\', strtolower(trim($email)), getenv(\'INSTAFLOW_WIDGET_SECRET\'))',
+      '   Python example: hmac.new(os.environ["INSTAFLOW_WIDGET_SECRET"].encode(), email.strip().lower().encode(), hashlib.sha256).hexdigest()',
+      '3. Add these attributes to the same script tag when a user is logged in, and leave all three out when nobody is:',
+      '   data-user-name="<user\'s name>" data-user-email="<user\'s email>" data-user-hash="<hash>"',
+      '4. If the site logs users in or out without a full page reload (single-page app), also:',
+      '   - add a small server endpoint that returns { name, email, hash } for the current user,',
+      '   - after login call: window.InstaFlowChat.identify({ name, email, hash })',
+      '   - after logout call: window.InstaFlowChat.reset()',
+      '',
+      'Security rules (important):',
+      '- Read the secret only on the server, from the environment variable INSTAFLOW_WIDGET_SECRET.',
+      '- Never hard-code the secret, never send it to the browser, and never give it a public prefix such as NEXT_PUBLIC_ or VITE_.',
+      '- Never compute the hash in browser code.',
+      '- If the project has a .env.example, add an empty line INSTAFLOW_WIDGET_SECRET= to it. Do not write the real value anywhere; I will put it in .env myself.',
+    );
+    if (askLoggedOut) {
+      lines.push(
+        '',
+        'Visitors who are not logged in will be asked for their name and email inside the chat itself; that needs no extra code.',
+      );
+    }
+  } else if (mode === 'form') {
+    lines.push(
+      '',
+      'Visitors are asked for their name and email inside the chat itself, so no other code is needed.',
+    );
+  }
+
+  lines.push(
+    '',
+    `## ${mode === 'login' ? '3' : '2'}. Check that it works`,
+    '- The project builds and type-checks without errors.',
+    '- The round chat bubble appears in the bottom-right corner of the site, and the chat answers.',
+  );
+  if (mode === 'login') {
+    lines.push(
+      '- Logged in: send a chat message, then check that the InstaFlow Inbox shows your real name with a "Verified" badge.',
+      '- Logged out: the chat still works.',
+    );
+  }
+  lines.push(
+    `- The chat only loads on websites allowed in InstaFlow. Currently allowed: ${sites}.`,
+    '  If you test on another address (for example http://localhost:3000), tell me so I can add it in InstaFlow under Settings, Website Chat Widget, step 1.',
+    '',
+    'When you are done, list the files you changed.',
+  );
+  return lines.join('\n');
+}
+
 function WidgetSettings({
   project,
   onSave,
@@ -404,6 +491,7 @@ function WidgetSettings({
     initialMode(project) === 'login' && Boolean(project.widget_settings.ask_contact),
   );
   const [stack, setStack] = useState<Stack>('nextjs');
+  const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
   const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -460,6 +548,13 @@ function WidgetSettings({
 
   const origin = window.location.origin;
   const code = installCode(mode === 'login' ? stack : 'html', origin, project.widget_key);
+  const aiPrompt = buildAiPrompt({
+    mode,
+    askLoggedOut,
+    origin,
+    widgetKey: project.widget_key,
+    allowedSites: origins.split('\n').map((x) => x.trim()).filter(Boolean),
+  });
 
   const copy = async (text: string, what: string) => {
     try {
@@ -652,47 +747,104 @@ function WidgetSettings({
         </Step>
 
         <Step n={4} title="Add it to your website">
-          {mode === 'login' ? (
-            <>
-              <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
-                <li>
-                  Copy this secret into your website’s server settings as{' '}
-                  <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
-                </li>
-                <li>Pick your website type and paste the code, using your own “current user”.</li>
-              </ol>
-              <div className="flex gap-2">
-                <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
-                  {showSecret ? project.widget_secret : '•'.repeat(32)}
-                </code>
-                <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
-                  {showSecret ? 'Hide' : 'Show'}
-                </button>
-                <button onClick={() => copy(project.widget_secret, 'secret')} className={smallBtn}>
-                  {copied === 'secret' ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
-                {stacks.map((t) => (
-                  <button key={t.id} role="tab" aria-selected={stack === t.id} onClick={() => setStack(t.id)} className={chipBtn(stack === t.id)}>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <p className="text-xs text-zinc-300">
-              Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
-            </p>
-          )}
-          <div className="relative">
-            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
-              {code}
-            </pre>
-            <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-              {copied === 'code' ? 'Copied' : 'Copy'}
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="How to install">
+            <button role="tab" aria-selected={installWith === 'ai'} onClick={() => setInstallWith('ai')} className={chipBtn(installWith === 'ai')}>
+              ✨ Ask your AI <span className="opacity-70">(easiest)</span>
+            </button>
+            <button role="tab" aria-selected={installWith === 'manual'} onClick={() => setInstallWith('manual')} className={chipBtn(installWith === 'manual')}>
+              Do it myself
             </button>
           </div>
+
+          {installWith === 'ai' ? (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-300">
+                Your AI coding tool (Claude Code, Cursor, Copilot, Antigravity…) can add the chat for you. It finds the
+                right files in your project by itself.
+              </p>
+              {mode === 'login' && (
+                <div>
+                  <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>
+                  <div className="flex gap-2">
+                    <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+                      INSTAFLOW_WIDGET_SECRET={showSecret ? project.widget_secret : '•'.repeat(24)}
+                    </code>
+                    <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
+                      {showSecret ? 'Hide' : 'Show'}
+                    </button>
+                    <button onClick={() => copy(`INSTAFLOW_WIDGET_SECRET=${project.widget_secret}`, 'envline')} className={smallBtn}>
+                      {copied === 'envline' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-1">
+                    You paste this yourself. The prompt below doesn’t contain the secret, so it never ends up in an AI chat.
+                  </p>
+                </div>
+              )}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="text-xs font-medium text-white">
+                    {mode === 'login' ? 'b) ' : ''}Copy this prompt and paste it into your AI tool, inside your website’s project
+                  </div>
+                  <button onClick={() => copy(aiPrompt, 'prompt')} className="shrink-0 text-xs px-3 py-1.5 rounded-lg bg-white text-[#0a0a0a] font-semibold hover:bg-zinc-200">
+                    {copied === 'prompt' ? 'Copied!' : 'Copy prompt'}
+                  </button>
+                </div>
+                <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
+                  {aiPrompt}
+                </pre>
+              </div>
+              <p className="text-[11px] text-zinc-400">
+                {mode === 'login' ? 'c) ' : ''}When the AI is done, open your website and send a chat message. It appears in your
+                Inbox{mode === 'login' ? ' with the person’s name and a Verified badge when they’re logged in' : ''}.
+                The prompt follows your choices above, so set steps 1 to 3 first.
+              </p>
+            </div>
+          ) : (
+            <>
+            {mode === 'login' ? (
+              <>
+                <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
+                  <li>
+                    Copy this secret into your website’s server settings as{' '}
+                    <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
+                  </li>
+                  <li>Pick your website type and paste the code, using your own “current user”.</li>
+                </ol>
+                <div className="flex gap-2">
+                  <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+                    {showSecret ? project.widget_secret : '•'.repeat(32)}
+                  </code>
+                  <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
+                    {showSecret ? 'Hide' : 'Show'}
+                  </button>
+                  <button onClick={() => copy(project.widget_secret, 'secret')} className={smallBtn}>
+                    {copied === 'secret' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
+                  {stacks.map((t) => (
+                    <button key={t.id} role="tab" aria-selected={stack === t.id} onClick={() => setStack(t.id)} className={chipBtn(stack === t.id)}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-zinc-300">
+                Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
+              </p>
+            )}
+            <div className="relative">
+              <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
+                {code}
+              </pre>
+              <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+                {copied === 'code' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            </>
+          )}
           <div className="flex flex-wrap gap-3 text-[11px]">
             <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
               Open preview in a new tab
