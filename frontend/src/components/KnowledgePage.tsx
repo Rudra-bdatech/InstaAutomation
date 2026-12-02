@@ -1,0 +1,357 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText, Loader2, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { api, jsonBody, type ProjectDetail } from '../api';
+
+interface QA {
+  id: number;
+  question: string;
+  alt_questions: string[];
+  answer: string;
+  indexed: boolean;
+}
+
+interface Doc {
+  id: number;
+  filename: string;
+  status: 'processing' | 'ready' | 'failed';
+  chunk_count: number;
+  error: string | null;
+}
+
+interface Miss {
+  id: number;
+  question: string;
+  best_score: number;
+  channel: string;
+  created_at_ms: number;
+}
+
+interface TestResult {
+  kind: string;
+  source?: string;
+  text: string;
+  score: number;
+  matches: { kind: string; question: string | null; text: string; score: number }[];
+}
+
+const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+const input =
+  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
+const primaryBtn =
+  'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-50';
+const iconBtn = 'p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
+
+const SOURCE_LABEL: Record<string, string> = {
+  qa: 'Answered from a saved Q&A',
+  ai: 'Written by Gemini from your knowledge',
+  greeting: 'Greeting',
+  handoff: 'Handed to your team',
+  none: 'Bot would stay silent',
+};
+
+async function errorText(res: Response): Promise<string> {
+  const data = await res.json().catch(() => null);
+  return typeof data?.detail === 'string' ? data.detail : 'Something went wrong';
+}
+
+export function KnowledgePage({ projectId }: { projectId: number }) {
+  const [project, setProject] = useState<ProjectDetail | null>(null);
+  const [qas, setQas] = useState<QA[]>([]);
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [misses, setMisses] = useState<Miss[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<number | 'new' | null>(null);
+  const [question, setQuestion] = useState('');
+  const [alts, setAlts] = useState('');
+  const [answer, setAnswer] = useState('');
+
+  const [testQuestion, setTestQuestion] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    const [p, q, d, m] = await Promise.all([
+      api(`/api/projects/${projectId}`).then((r) => r.json()),
+      api('/api/knowledge/qa').then((r) => r.json()),
+      api('/api/knowledge/docs').then((r) => r.json()),
+      api('/api/knowledge/misses').then((r) => r.json()),
+    ]);
+    setProject(p);
+    setQas(q);
+    setDocs(d);
+    setMisses(m);
+  }, [projectId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Poll while documents are being processed or Q&As are being indexed.
+  const busy = docs.some((d) => d.status === 'processing') || qas.some((q) => !q.indexed);
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
+  }, [busy, load]);
+
+  const openEditor = (qa: QA | null, prefillQuestion = '') => {
+    setEditingId(qa ? qa.id : 'new');
+    setQuestion(qa?.question ?? prefillQuestion);
+    setAlts(qa?.alt_questions.join('\n') ?? '');
+    setAnswer(qa?.answer ?? '');
+  };
+
+  const saveQa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const body = jsonBody({
+      question,
+      alt_questions: alts.split('\n').map((s) => s.trim()).filter(Boolean),
+      answer,
+    });
+    const res =
+      editingId === 'new'
+        ? await api('/api/knowledge/qa', { method: 'POST', ...body })
+        : await api(`/api/knowledge/qa/${editingId}`, { method: 'PATCH', ...body });
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    setEditingId(null);
+    await load();
+  };
+
+  const deleteQa = async (qa: QA) => {
+    if (!window.confirm(`Delete the Q&A "${qa.question}"?`)) return;
+    await api(`/api/knowledge/qa/${qa.id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  const upload = async (file: File) => {
+    setError(null);
+    setUploading(true);
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api('/api/knowledge/docs', { method: 'POST', body: form });
+    setUploading(false);
+    if (fileRef.current) fileRef.current.value = '';
+    if (!res.ok) setError(await errorText(res));
+    await load();
+  };
+
+  const deleteDoc = async (doc: Doc) => {
+    if (!window.confirm(`Remove "${doc.filename}" from the bot's knowledge?`)) return;
+    await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
+    await load();
+  };
+
+  const dismissMiss = async (miss: Miss) => {
+    await api(`/api/knowledge/misses/${miss.id}`, { method: 'DELETE' });
+    setMisses((prev) => prev.filter((m) => m.id !== miss.id));
+  };
+
+  const runTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!testQuestion.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    setError(null);
+    const res = await api('/api/knowledge/test', { method: 'POST', ...jsonBody({ question: testQuestion }) });
+    setTesting(false);
+    if (res.ok) setTestResult(await res.json());
+    else setError(await errorText(res));
+  };
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      <div>
+        <h2 className="text-lg md:text-xl font-bold text-white">
+          Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>
+        </h2>
+        <p className="text-xs text-zinc-400 mt-1">
+          What the chatbot knows. It answers from these on Instagram and your website, and hands
+          anything else to your team.
+        </p>
+      </div>
+
+      {project && !project.ai_enabled && (
+        <div className="text-xs text-amber-300 bg-amber-950/30 border border-amber-900/50 p-2.5 rounded-lg">
+          The bot is off for this project. Turn on “Enable AI Setter” in Settings to let it reply.
+        </div>
+      )}
+      {error && (
+        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} aria-label="Dismiss">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={runTest} className={card}>
+        <div className="text-sm font-medium text-white">Test the bot</div>
+        <div className="flex gap-2">
+          <input
+            value={testQuestion}
+            onChange={(e) => setTestQuestion(e.target.value)}
+            placeholder="Ask something a customer might ask…"
+            maxLength={1000}
+            className={input}
+          />
+          <button disabled={testing} className={`${primaryBtn} shrink-0`}>
+            {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Ask'}
+          </button>
+        </div>
+        {testResult && (
+          <div className="space-y-2">
+            <div className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-sm text-white whitespace-pre-wrap">
+              {testResult.text || <span className="text-zinc-500">(no reply)</span>}
+            </div>
+            <div className="text-[11px] text-zinc-400">
+              {SOURCE_LABEL[testResult.source ?? testResult.kind] ?? testResult.kind}
+              {testResult.matches.length > 0 && ` · best match ${testResult.matches[0].score.toFixed(2)}`}
+            </div>
+            {testResult.matches.length > 0 && (
+              <details className="text-[11px] text-zinc-500">
+                <summary className="cursor-pointer select-none">What it looked at</summary>
+                <ul className="mt-1 space-y-1">
+                  {testResult.matches.map((m, i) => (
+                    <li key={i}>
+                      <span className="font-mono">{m.score.toFixed(2)}</span>{' '}
+                      {m.kind === 'qa' ? `Q&A: ${m.question}` : `Document: ${m.text.slice(0, 120)}…`}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+      </form>
+
+      <section className={card}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="text-sm font-medium text-white">Questions &amp; answers ({qas.length})</div>
+          {editingId === null && (
+            <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              <Plus className="w-3.5 h-3.5" /> Add Q&amp;A
+            </button>
+          )}
+        </div>
+
+        {editingId !== null && (
+          <form onSubmit={saveQa} className="space-y-2 border border-[#262629] rounded-lg p-3">
+            <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Question, e.g. What are your opening hours?" maxLength={500} required className={input} />
+            <textarea value={alts} onChange={(e) => setAlts(e.target.value)} rows={3} placeholder={'Other ways people ask it (one per line), e.g.\nwhen are you open\naap kab khulte ho'} className={input} />
+            <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} placeholder="Answer" maxLength={4000} required className={input} />
+            <div className="flex gap-2">
+              <button className={primaryBtn}>Save</button>
+              <button type="button" onClick={() => setEditingId(null)} className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]">
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="divide-y divide-[#262629]">
+          {qas.map((qa) => (
+            <div key={qa.id} className="py-2.5 flex gap-3 justify-between">
+              <div className="min-w-0">
+                <div className="text-sm text-white">{qa.question}</div>
+                {qa.alt_questions.length > 0 && (
+                  <div className="text-[11px] text-zinc-500 truncate">also: {qa.alt_questions.join(' · ')}</div>
+                )}
+                <div className="text-xs text-zinc-300 mt-1 whitespace-pre-wrap">{qa.answer}</div>
+                {!qa.indexed && <div className="text-[11px] text-amber-400 mt-1">Indexing…</div>}
+              </div>
+              <div className="flex shrink-0 items-start">
+                <button aria-label="Edit" title="Edit" onClick={() => openEditor(qa)} className={iconBtn}>
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button aria-label="Delete" title="Delete" onClick={() => deleteQa(qa)} className={`${iconBtn} hover:text-rose-400`}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+          {qas.length === 0 && editingId === null && (
+            <div className="py-4 text-xs text-zinc-500">No Q&amp;As yet. Add the questions customers ask most.</div>
+          )}
+        </div>
+      </section>
+
+      <section className={card}>
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium text-white">Documents ({docs.length})</div>
+            <div className="text-[11px] text-zinc-500">PDF, Word (.docx), .txt or .md, up to 10 MB. Scanned PDFs aren’t supported.</div>
+          </div>
+          <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Upload
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void upload(f);
+              }}
+            />
+          </label>
+        </div>
+        <div className="divide-y divide-[#262629]">
+          {docs.map((d) => (
+            <div key={d.id} className="py-2.5 flex items-center gap-3 justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm text-white truncate">{d.filename}</div>
+                  <div className="text-[11px]">
+                    {d.status === 'processing' && <span className="text-amber-400">Processing…</span>}
+                    {d.status === 'ready' && <span className="text-emerald-400">Ready · {d.chunk_count} {d.chunk_count === 1 ? 'section' : 'sections'}</span>}
+                    {d.status === 'failed' && <span className="text-rose-400">Failed: {d.error}</span>}
+                  </div>
+                </div>
+              </div>
+              <button aria-label={`Remove ${d.filename}`} title="Remove" onClick={() => deleteDoc(d)} className={`${iconBtn} hover:text-rose-400 shrink-0`}>
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className={card}>
+        <div>
+          <div className="text-sm font-medium text-white">Unanswered questions ({misses.length})</div>
+          <div className="text-[11px] text-zinc-500">Questions the bot handed to your team. Turn the common ones into Q&amp;As.</div>
+        </div>
+        <div className="divide-y divide-[#262629]">
+          {misses.map((m) => (
+            <div key={m.id} className="py-2.5 flex items-center gap-3 justify-between">
+              <div className="min-w-0">
+                <div className="text-sm text-white break-words">{m.question}</div>
+                <div className="text-[11px] text-zinc-500">
+                  {m.channel === 'web' ? 'Website' : 'Instagram'} · {new Date(m.created_at_ms).toLocaleString()}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button onClick={() => openEditor(null, m.question)} className="text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+                  Add as Q&amp;A
+                </button>
+                <button aria-label="Dismiss" title="Dismiss" onClick={() => dismissMiss(m)} className={iconBtn}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+          {misses.length === 0 && <div className="py-4 text-xs text-zinc-500">Nothing yet.</div>}
+        </div>
+      </section>
+    </div>
+  );
+}

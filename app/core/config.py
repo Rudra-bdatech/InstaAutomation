@@ -45,6 +45,11 @@ class Settings(BaseSettings):
 
     # Optional Gemini Free Tier AI Setter
     GEMINI_API_KEY: str = ""
+    # "-latest" aliases follow Google's current free Flash models, so a retirement doesn't
+    # silently break replies (gemini-2.0-flash was retired and every call returned 404).
+    GEMINI_MODEL: str = "gemini-flash-lite-latest"
+    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
+    EMBEDDING_MODEL_DIR: str = "/app/models/e5-small"
 
     # Meta rate limit protection: max automated DMs per hour (all flows)
     HOURLY_DM_LIMIT: int = 250

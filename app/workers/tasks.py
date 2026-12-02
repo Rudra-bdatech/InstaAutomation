@@ -16,14 +16,15 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
-from app.services.ai.setter import generate_ai_reply
-from app.services.alerts import record_send_failure, send_alert
+from app.services.alerts import send_alert
+from app.services.bot.engine import answer
+from app.services.bot.ingest import embed_pending_items, ingest_document
+from app.services.bot.respond import run_bot
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
-    is_within_24h_window,
     start_flow_for_lead,
 )
 from app.services.flow.matcher import match_dm_flow
@@ -32,20 +33,10 @@ from app.services.meta.client import (
     fetch_profile,
     refresh_long_lived_token,
 )
-from app.services.meta.client import (
-    send_dm as _send_dm,
-)
 from app.services.meta.parser import (
     parse_comments,
     parse_messages,
     parse_postbacks,
-)
-
-BOT_PAUSE_MS = 24 * 60 * 60 * 1000
-DEFAULT_SYSTEM_PROMPT = (
-    "You are a helpful, friendly assistant answering Instagram DMs on behalf of this account. "
-    "Be concise (under 200 words), warm, and on-brand. "
-    "If you don't know the answer, say so and suggest they reply for more help."
 )
 
 
@@ -75,93 +66,6 @@ async def _connected_projects(db: AsyncSession) -> list[Project]:
         select(Project).where(Project.ig_token.is_not(None), Project.ig_user_id.is_not(None))
     )
     return list(rows.all())
-
-
-async def _maybe_ai_reply(
-    db: AsyncSession,
-    project: Project,
-    lead: Lead,
-    now_ms: int,
-) -> None:
-    """Generate and send an AI reply when the project's AI setter is enabled.
-
-    Skips if: AI is off, Gemini key missing, 24h window closed, or a human replied recently.
-    Records the reply as a bot Message so it appears in the inbox.
-    """
-    settings = get_settings()
-    token, ig_user_id = project.ig_token, project.ig_user_id
-    if not settings.GEMINI_API_KEY or not project.ai_enabled or not token or not ig_user_id:
-        return
-    if not is_within_24h_window(lead, now_ms):
-        return
-
-    # If you replied manually within the last 24h, stay quiet so you can handle it.
-    if lead.bot_paused_at:
-        if (now_ms - lead.bot_paused_at) < BOT_PAUSE_MS:
-            return
-        lead.bot_paused_at = None
-        await db.commit()
-
-    recent = list(
-        (
-            await db.scalars(
-                select(Message)
-                .where(
-                    Message.project_id == project.id,
-                    Message.subscriber_id == lead.subscriber_id,
-                )
-                .order_by(Message.created_at_ms.desc())
-                .limit(10)
-            )
-        ).all()
-    )
-    history = [{"role": m.role, "text": m.text or ""} for m in reversed(recent)]
-
-    reply = await generate_ai_reply(
-        system_prompt=project.ai_system_prompt or DEFAULT_SYSTEM_PROMPT,
-        conversation_history=history,
-    )
-    if not reply:
-        return
-
-    # Rate-limit check: AI replies count toward the hourly cap.
-    if not await acquire_dm_rate_slot(project.id, settings.HOURLY_DM_LIMIT):
-        return  # Drop quietly; this is best-effort.
-
-    try:
-        mid = await _send_dm(token, ig_user_id, lead.subscriber_id, reply)
-    except MetaAPIError as exc:
-        await record_send_failure(str(exc), project.name)
-        db.add(
-            ErrorLog(
-                project_id=project.id,
-                kind="ai_dm",
-                ref=lead.subscriber_id,
-                detail=str(exc),
-                created_at_ms=now_ms,
-            )
-        )
-        await db.commit()
-        return
-
-    db.add(
-        Message(
-            project_id=project.id,
-            subscriber_id=lead.subscriber_id,
-            role="bot",
-            text=reply,
-            mid=mid,
-            attachments=[],
-            created_at_ms=now_ms,
-        )
-    )
-    await db.commit()
-    await publish_inbox_event(
-        project.id,
-        lead.subscriber_id,
-        "message.created",
-        {"role": "bot", "text": reply, "mid": mid, "created_at_ms": now_ms},
-    )
 
 
 async def _continue_from_button(
@@ -297,8 +201,8 @@ async def _process_entry(
                 schedule_delay=schedule_delay,
             )
         else:
-            # No keyword flow matched: try the AI setter (if enabled).
-            await _maybe_ai_reply(db, project, lead, now_ms)
+            # No keyword flow matched: let the project's knowledge bot answer (if enabled).
+            await run_bot(db, project, lead, ev.text, now_ms)
 
     # 3. Button postbacks
     for pb in parse_postbacks(entry_payload, now_ms):
@@ -458,3 +362,48 @@ async def backfill_missed_comments(ctx: dict[str, Any]) -> None:
     async with AsyncSessionLocal() as db:
         for project in await _connected_projects(db):
             await sync_missed_comments(db, project, int(time.time() * 1000), schedule_delay)
+
+
+async def ingest_document_job(ctx: dict[str, Any], doc_id: int) -> None:
+    """Extract, chunk and embed an uploaded knowledge document."""
+    async with AsyncSessionLocal() as db:
+        await ingest_document(db, doc_id)
+
+
+async def embed_knowledge_job(ctx: dict[str, Any], project_id: int) -> int:
+    """Embed Q&A pairs added or edited in the dashboard."""
+    async with AsyncSessionLocal() as db:
+        return await embed_pending_items(db, project_id)
+
+
+async def test_bot_answer(ctx: dict[str, Any], project_id: int, question: str) -> dict[str, Any]:
+    """Dry-run the bot for the dashboard's "Test the bot" box. Sends and records nothing."""
+    async with AsyncSessionLocal() as db:
+        await embed_pending_items(db, project_id)
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None:
+            return {"kind": "error", "text": "Project not found", "score": 0.0, "matches": []}
+        reply = await answer(db, project, [{"role": "lead", "text": question}], question)
+    if reply is None:
+        return {
+            "kind": "silent",
+            "source": "none",
+            "text": "",
+            "score": 0.0,
+            "matches": [],
+        }
+    return {
+        "kind": reply.kind,
+        "source": reply.source,
+        "text": reply.text,
+        "score": round(reply.score, 3),
+        "matches": [
+            {
+                "kind": m.entry.kind,
+                "question": m.entry.question,
+                "text": m.entry.answer[:300],
+                "score": round(m.score, 3),
+            }
+            for m in reply.matches
+        ],
+    }

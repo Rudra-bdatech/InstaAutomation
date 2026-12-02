@@ -2,6 +2,7 @@
 
 from typing import ClassVar
 
+from arq import func
 from arq.connections import RedisSettings
 from arq.cron import cron
 
@@ -9,9 +10,12 @@ from app.core.config import get_settings
 from app.workers.tasks import (
     backfill_missed_comments,
     drain_queued_comments,
+    embed_knowledge_job,
+    ingest_document_job,
     process_webhook_payload,
     refresh_meta_tokens,
     run_delayed_flow,
+    test_bot_answer,
 )
 
 
@@ -26,6 +30,10 @@ class WorkerSettings:
     functions: ClassVar[list[object]] = [
         process_webhook_payload,
         run_delayed_flow,
+        embed_knowledge_job,
+        test_bot_answer,
+        # Embedding a long document on CPU can take minutes.
+        func(ingest_document_job, timeout=600),
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),

@@ -1,0 +1,123 @@
+"""Answer a message from a project's knowledge, or decide to hand it to a human."""
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.project import Project
+from app.services.ai.setter import generate_ai_reply
+from app.services.bot.knowledge import Match, embed_query, get_index, search
+
+# Scores from multilingual-e5-small run high: on calibration, real paraphrases scored 0.86-0.96,
+# Hinglish 0.81-0.86, and unrelated questions still 0.72-0.82. So the project threshold (default
+# 0.80) only decides what Gemini gets to see; Gemini must then say HANDOFF if it isn't covered.
+# A typed Q&A this far above the threshold is answered word for word, with no Gemini call.
+DIRECT_QA_MARGIN = 0.07
+# Without Gemini nothing judges relevance, so a stored answer needs this much more confidence.
+FALLBACK_QA_MARGIN = 0.04
+TOP_K = 5
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a helpful, friendly assistant answering customer messages on behalf of this "
+    "business. Be concise, warm, and on-brand."
+)
+DEFAULT_GREETING = "Hi! How can I help you today?"
+
+GROUNDING_RULES = """
+Answer the customer's latest message using ONLY the knowledge below.
+- If the knowledge does not contain the answer, reply with exactly: HANDOFF
+- Never invent prices, dates, policies, links, or contact details.
+- Reply in the same language the customer used (Hinglish if they wrote Hinglish).
+- Keep it under 120 words, friendly, plain text without markdown.
+""".strip()
+
+_GREETINGS = {
+    "hi", "hii", "hiii", "hello", "helo", "hey", "heyy", "hey there", "hi there", "hello there",
+    "namaste", "namaskar", "hola", "yo", "sup", "good morning", "good afternoon",
+    "good evening", "gm", "hlo", "hy",
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class BotReply:
+    kind: Literal["answer", "handoff", "greeting"]
+    text: str
+    score: float
+    source: Literal["qa", "ai", "greeting", "handoff"]
+    matches: list[Match] = field(default_factory=list)
+
+
+def is_greeting(text: str) -> bool:
+    normalized = re.sub(r"[^\w\s]", "", text.lower()).strip()
+    return re.sub(r"\s+", " ", normalized) in _GREETINGS
+
+
+def _grounded_prompt(project: Project, matches: list[Match]) -> str:
+    blocks = []
+    for i, m in enumerate(matches, start=1):
+        if m.entry.kind == "qa":
+            blocks.append(f"[{i}] Q: {m.entry.question}\nA: {m.entry.answer}")
+        else:
+            blocks.append(f"[{i}] {m.entry.answer}")
+    return "\n\n".join(
+        [
+            project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
+            GROUNDING_RULES,
+            "Knowledge:\n" + "\n\n".join(blocks),
+        ]
+    )
+
+
+async def answer(
+    db: AsyncSession,
+    project: Project,
+    history: list[dict[str, str]],
+    text: str,
+) -> BotReply | None:
+    """Pick a reply for `text`. None means stay silent (nothing useful to say, no knowledge)."""
+    if not text.strip():
+        return None
+    if is_greeting(text):
+        greeting = str(project.widget_settings.get("greeting") or DEFAULT_GREETING)
+        return BotReply(kind="greeting", text=greeting, score=1.0, source="greeting")
+
+    has_gemini = bool(get_settings().GEMINI_API_KEY)
+    index = await get_index(db, project)
+    if index.empty:
+        # No knowledge yet: behave like the plain AI setter.
+        if not has_gemini:
+            return None
+        reply = await generate_ai_reply(
+            system_prompt=project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
+            conversation_history=history,
+        )
+        return BotReply(kind="answer", text=reply, score=0.0, source="ai") if reply else None
+
+    matches = search(index, await embed_query(text), k=TOP_K)
+    best_score = matches[0].score if matches else 0.0
+    threshold = project.bot_threshold
+    # Only a match on one of the Q&A's own phrasings justifies sending its answer verbatim.
+    best_qa = next((m for m in matches if m.entry.kind == "qa" and not m.entry.from_answer), None)
+
+    if best_qa and best_qa.score >= threshold + DIRECT_QA_MARGIN:
+        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches)
+
+    relevant: list[Match] = []  # one snippet per item, best first
+    for m in matches:
+        if m.score >= threshold and all(r.entry.item_id != m.entry.item_id for r in relevant):
+            relevant.append(m)
+    if relevant and has_gemini:
+        reply = await generate_ai_reply(
+            system_prompt=_grounded_prompt(project, relevant), conversation_history=history
+        )
+        if reply and not reply.strip().upper().startswith("HANDOFF"):
+            return BotReply("answer", reply, best_score, "ai", matches)
+        if reply:  # Gemini read the knowledge and said it doesn't cover this.
+            return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)
+    if best_qa and best_qa.score >= threshold + FALLBACK_QA_MARGIN:
+        # Gemini unavailable (no key, error, or free-tier limit): fall back to the stored answer.
+        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches)
+    return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)

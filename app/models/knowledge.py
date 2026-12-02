@@ -1,0 +1,81 @@
+"""Per-project chatbot knowledge: Q&A pairs, uploaded documents, and unanswered questions."""
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import Base
+
+JSONVariant = JSON().with_variant(JSONB(), "postgresql")
+
+
+class KnowledgeDoc(Base):
+    """An uploaded document; the worker extracts its text and splits it into chunks."""
+
+    __tablename__ = "knowledge_docs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    filename: Mapped[str] = mapped_column(String(256), nullable=False)
+    content: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # cleared once read
+    status: Mapped[str] = mapped_column(
+        String(16), default="processing", nullable=False
+    )  # processing | ready | failed
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class KnowledgeItem(Base):
+    """One searchable unit: a Q&A pair (several phrasings) or one document chunk.
+
+    `embedding` holds concatenated float32 vectors: for a Q&A, one per phrasing followed by one
+    for the whole Q&A as a passage; for a chunk, a single vector. NULL until the worker has
+    embedded the item.
+    """
+
+    __tablename__ = "knowledge_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)  # qa | chunk
+    question: Mapped[str | None] = mapped_column(Text, nullable=True)
+    alt_questions: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doc_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), nullable=True
+    )
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (Index("idx_knowledge_items_project_kind", "project_id", "kind"),)
+
+
+class BotMiss(Base):
+    """A question the bot couldn't answer and handed to a human."""
+
+    __tablename__ = "bot_misses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    question: Mapped[str] = mapped_column(Text, nullable=False)
+    best_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)

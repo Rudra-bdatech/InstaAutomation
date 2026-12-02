@@ -23,6 +23,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY pyproject.toml ./
 RUN pip install --upgrade pip && pip install .
 
+# Chatbot embedding model (multilingual-e5-small, int8 ONNX), pinned and checksum-verified.
+ARG E5_REVISION=761b726dd34fb83930e26aab4e9ac3899aa1fa78
+RUN mkdir -p /app/models/e5-small && cd /app/models/e5-small \
+    && base="https://huggingface.co/Xenova/multilingual-e5-small/resolve/${E5_REVISION}" \
+    && curl -fsSL -o model_quantized.onnx "${base}/onnx/model_quantized.onnx" \
+    && curl -fsSL -o tokenizer.json "${base}/tokenizer.json" \
+    && echo "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  model_quantized.onnx" | sha256sum -c - \
+    && echo "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  tokenizer.json" | sha256sum -c -
+
 # Copy backend code & Alembic migrations
 COPY alembic.ini ./
 COPY alembic/ ./alembic/

@@ -11,16 +11,26 @@ import {
   PanelLeftOpen,
   PanelLeftClose,
   FolderKanban,
+  BookOpen,
 } from 'lucide-react';
 import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { FlowEditor } from './components/FlowEditor';
+import { KnowledgePage } from './components/KnowledgePage';
 import { LiveInbox } from './components/LiveInbox';
 import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
 
-type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'projects' | 'settings';
+type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'knowledge' | 'projects' | 'settings';
 
-const VALID_TABS: readonly Tab[] = ['dashboard', 'flows', 'inbox', 'contacts', 'projects', 'settings'];
+const VALID_TABS: readonly Tab[] = [
+  'dashboard',
+  'flows',
+  'inbox',
+  'contacts',
+  'knowledge',
+  'projects',
+  'settings',
+];
 
 function parsePath(): { tab: Tab; flowId: number | null } {
   const raw = window.location.pathname.replace(/^\/+|\/+$/g, '');
@@ -260,6 +270,7 @@ export default function App() {
     { id: 'flows', label: 'Automations', icon: Workflow },
     { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
     { id: 'contacts', label: 'Contacts', icon: Users },
+    { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
     { id: 'projects', label: 'Projects', icon: FolderKanban },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ];
@@ -600,6 +611,8 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
 
           {tab === 'projects' && (
             <ProjectsPage

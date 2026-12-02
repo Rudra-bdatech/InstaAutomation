@@ -20,6 +20,11 @@ dependencies = [
     "bcrypt>=4.2.0",
     "python-multipart>=0.0.12",
     "itsdangerous>=2.2.0",
+    "numpy>=2.1.0",
+    "onnxruntime>=1.20.0",
+    "tokenizers>=0.20.0",
+    "pypdf>=5.1.0",
+    "python-docx>=1.1.2",
 ]
 
 [project.optional-dependencies]

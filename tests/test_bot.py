@@ -1,0 +1,474 @@
+"""Knowledge-base bot: answering, hand-off, ingestion, and the knowledge API."""
+
+import re
+import zlib
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import fakeredis.aioredis
+import numpy as np
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
+from app.models.lead import Lead
+from app.models.message import Message
+from app.models.project import Project
+from app.models.setting import ErrorLog
+from app.services.bot import embedder as embedder_mod
+from app.services.bot import ingest, knowledge
+from app.services.bot.embedder import DIM, to_bytes
+from app.services.bot.engine import answer, is_greeting
+from app.services.bot.respond import run_bot
+
+NOW_MS = 1_800_000_000_000
+GEMINI = "app.services.bot.engine.generate_ai_reply"
+SEND_DM = "app.services.bot.respond.send_dm"
+
+
+class WordHashEmbedder:
+    """Deterministic stand-in for e5: texts sharing words get similar vectors."""
+
+    def embed(self, texts: list[str], kind: str) -> np.ndarray:
+        out = np.zeros((len(texts), DIM), dtype=np.float32)
+        for row, text in enumerate(texts):
+            for word in re.findall(r"\w+", text.lower()):
+                out[row, zlib.crc32(word.encode()) % DIM] += 1.0
+            norm = np.linalg.norm(out[row])
+            if norm:
+                out[row] /= norm
+        return out
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder() -> Any:
+    embedder_mod.set_embedder(WordHashEmbedder())
+    knowledge.clear_cache()
+    yield
+    embedder_mod.set_embedder(None)
+    knowledge.clear_cache()
+
+
+@pytest.fixture
+def gemini_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "key123")
+
+
+async def _project(db: AsyncSession, **kw: Any) -> Project:
+    fields: dict[str, Any] = {
+        "name": "Default",
+        "ig_token": "tok",
+        "ig_user_id": "me",
+        "ai_enabled": True,
+        "ai_system_prompt": "Be helpful.",
+        "bot_threshold": 0.5,
+    }
+    fields.update(kw)
+    project = Project(**fields)
+    db.add(project)
+    await db.commit()
+    return project
+
+
+async def _lead(db: AsyncSession, project: Project, **kw: Any) -> Lead:
+    lead = Lead(
+        project_id=project.id,
+        subscriber_id=kw.pop("subscriber_id", "u1"),
+        username="fan",
+        last_inbound_at=kw.pop("last_inbound_at", NOW_MS - 1000),
+        **kw,
+    )
+    db.add(lead)
+    await db.commit()
+    return lead
+
+
+async def _qa(db: AsyncSession, project: Project, question: str, answer_text: str) -> None:
+    fake = WordHashEmbedder()
+    vectors = np.vstack(
+        [fake.embed([question], "query"), fake.embed([f"{question}\n{answer_text}"], "passage")]
+    )
+    db.add(
+        KnowledgeItem(
+            project_id=project.id,
+            kind="qa",
+            question=question,
+            answer=answer_text,
+            embedding=to_bytes(vectors),
+            updated_at_ms=NOW_MS,
+        )
+    )
+    project.knowledge_version += 1
+    await db.commit()
+
+
+async def _bot_messages(db: AsyncSession) -> list[str]:
+    msgs = await db.scalars(select(Message).where(Message.role == "bot").order_by(Message.id))
+    return [m.text for m in msgs]
+
+
+# --- answering without knowledge (the plain AI setter) ---------------------------------
+
+
+async def test_no_knowledge_uses_plain_gemini_reply(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session)
+    lead = await _lead(db_session, project)
+
+    with (
+        patch(GEMINI, new=AsyncMock(return_value="Hello!")) as gen,
+        patch(SEND_DM, new=AsyncMock(return_value="mid-ai")),
+    ):
+        await run_bot(db_session, project, lead, "can you help me", NOW_MS)
+
+    assert gen.call_args.kwargs["system_prompt"] == "Be helpful."
+    msgs = list(await db_session.scalars(select(Message)))
+    assert [(m.project_id, m.role, m.text, m.mid) for m in msgs] == [
+        (project.id, "bot", "Hello!", "mid-ai")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("project_kw", "lead_kw"),
+    [
+        ({"ai_enabled": False}, {}),
+        ({}, {"last_inbound_at": NOW_MS - 25 * 60 * 60 * 1000}),  # Instagram window closed
+        ({}, {"bot_paused_at": NOW_MS - 60_000}),  # a human replied a minute ago
+    ],
+)
+async def test_bot_stays_silent(
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    gemini_key: None,
+    project_kw: dict[str, Any],
+    lead_kw: dict[str, Any],
+) -> None:
+    project = await _project(db_session, **project_kw)
+    lead = await _lead(db_session, project, **lead_kw)
+
+    with patch(GEMINI, new=AsyncMock(return_value="Hi!")) as gen:
+        await run_bot(db_session, project, lead, "can you help me", NOW_MS)
+        gen.assert_not_called()
+    assert await _bot_messages(db_session) == []
+
+
+async def test_bot_resumes_after_24h_pause(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session)
+    lead = await _lead(db_session, project, bot_paused_at=NOW_MS - 25 * 60 * 60 * 1000)
+
+    with (
+        patch(GEMINI, new=AsyncMock(return_value="Back!")),
+        patch(SEND_DM, new=AsyncMock(return_value="mid-r")),
+    ):
+        await run_bot(db_session, project, lead, "can you help me", NOW_MS)
+
+    await db_session.refresh(lead)
+    assert lead.bot_paused_at is None
+    assert await _bot_messages(db_session) == ["Back!"]
+
+
+async def test_instagram_send_failure_logged(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    from app.services.meta.client import MetaAPIError
+
+    project = await _project(db_session)
+    lead = await _lead(db_session, project)
+
+    with (
+        patch(GEMINI, new=AsyncMock(return_value="Hi!")),
+        patch(SEND_DM, new=AsyncMock(side_effect=MetaAPIError(400, "blocked", code=551))),
+    ):
+        await run_bot(db_session, project, lead, "can you help me", NOW_MS)
+
+    errors = list(await db_session.scalars(select(ErrorLog)))
+    assert [(e.project_id, e.kind) for e in errors] == [(project.id, "ai_dm")]
+    assert await _bot_messages(db_session) == []
+
+
+# --- answering from knowledge ----------------------------------------------------------
+
+
+async def test_strong_qa_match_answers_verbatim_without_gemini(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session)
+    await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
+
+    with patch(GEMINI, new=AsyncMock()) as gen:
+        reply = await answer(db_session, project, [], "What are your opening hours?")
+        gen.assert_not_called()
+    assert reply is not None
+    assert (reply.kind, reply.source, reply.text) == ("answer", "qa", "We're open 9am to 6pm.")
+
+
+async def test_partial_match_asks_gemini_with_knowledge(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3)
+    await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
+
+    with patch(GEMINI, new=AsyncMock(return_value="We open at 9 on Sunday too.")) as gen:
+        reply = await answer(db_session, project, [], "are you open on sunday morning hours")
+
+    assert reply is not None and (reply.kind, reply.source) == ("answer", "ai")
+    prompt = gen.call_args.kwargs["system_prompt"]
+    assert "Be helpful." in prompt and "We're open 9am to 6pm." in prompt and "HANDOFF" in prompt
+
+
+async def test_gemini_handoff_and_unrelated_question_hand_off_once(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3, handoff_message="A human will reply.")
+    await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
+    lead = await _lead(db_session, project)
+
+    with (
+        patch(GEMINI, new=AsyncMock(return_value="HANDOFF")) as gen,
+        patch(SEND_DM, new=AsyncMock(side_effect=["m1", "m2"])),
+    ):
+        # Related to the knowledge (Gemini is asked, says it isn't covered), then unrelated.
+        await run_bot(db_session, project, lead, "are you open on sunday morning hours", NOW_MS)
+        await run_bot(db_session, project, lead, "do you sell gift cards", NOW_MS)
+        assert gen.await_count == 1
+
+    assert await _bot_messages(db_session) == ["A human will reply."]  # sent only once
+    await db_session.refresh(lead)
+    assert lead.needs_human is True
+    misses = [m.question for m in await db_session.scalars(select(BotMiss))]
+    assert misses == ["are you open on sunday morning hours", "do you sell gift cards"]
+
+
+async def test_fact_inside_an_answer_goes_through_gemini_not_verbatim(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3)
+    await _qa(db_session, project, "course price", "Rs 4999 with a seven day refund window.")
+
+    with patch(GEMINI, new=AsyncMock(return_value="Yes, within 7 days.")) as gen:
+        reply = await answer(db_session, project, [], "seven day refund window")
+
+    assert reply is not None and (reply.source, reply.text) == ("ai", "Yes, within 7 days.")
+    assert gen.await_count == 1
+
+
+async def test_gemini_unavailable_falls_back_to_stored_answer(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.28)
+    await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
+
+    with patch(GEMINI, new=AsyncMock(return_value=None)):  # error or free-tier limit
+        reply = await answer(db_session, project, [], "are you open on sunday morning hours")
+
+    assert reply is not None and (reply.source, reply.text) == ("qa", "We're open 9am to 6pm.")
+
+
+async def test_greeting_gets_greeting_reply(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    project = await _project(db_session, widget_settings={"greeting": "Hey! Ask me anything."})
+    assert is_greeting("Hii!!") and is_greeting("good morning") and not is_greeting("hi, price?")
+    reply = await answer(db_session, project, [], "Hello!")
+    assert reply is not None and reply.text == "Hey! Ask me anything."
+
+
+# --- ingestion -------------------------------------------------------------------------
+
+
+def test_chunk_text_splits_long_text_with_overlap() -> None:
+    words = [f"w{i}" for i in range(800)]
+    chunks = ingest.chunk_text(" ".join(words), words=300, overlap=50)
+    assert len(chunks) == 3
+    assert chunks[0].split()[-50:] == chunks[1].split()[:50]
+    assert ingest.chunk_text("short para.\n\nanother one.") == ["short para. another one."]
+
+
+async def test_ingest_document_creates_chunks(db_session: AsyncSession) -> None:
+    project = await _project(db_session)
+    doc = KnowledgeDoc(
+        project_id=project.id,
+        filename="faq.md",
+        content=b"# Shipping\n\nWe ship across India in 3-5 days.\n\nReturns within 7 days.",
+        status="processing",
+        created_at_ms=NOW_MS,
+    )
+    db_session.add(doc)
+    await db_session.commit()
+
+    await ingest.ingest_document(db_session, doc.id)
+
+    await db_session.refresh(doc)
+    await db_session.refresh(project)
+    assert (doc.status, doc.chunk_count, doc.content) == ("ready", 1, None)
+    assert project.knowledge_version == 1
+    items = list(await db_session.scalars(select(KnowledgeItem)))
+    assert [(i.kind, i.doc_id) for i in items] == [("chunk", doc.id)]
+    assert "3-5 days" in (items[0].text or "")
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "error"),
+    [
+        ("blank.txt", b"   \n\n  ", "No extractable text"),
+        ("broken.pdf", b"not a pdf", "Could not read this PDF"),
+    ],
+)
+async def test_ingest_document_failures_are_reported(
+    db_session: AsyncSession, filename: str, content: bytes, error: str
+) -> None:
+    project = await _project(db_session)
+    doc = KnowledgeDoc(
+        project_id=project.id,
+        filename=filename,
+        content=content,
+        status="processing",
+        created_at_ms=NOW_MS,
+    )
+    db_session.add(doc)
+    await db_session.commit()
+
+    await ingest.ingest_document(db_session, doc.id)
+
+    await db_session.refresh(doc)
+    assert doc.status == "failed" and error in (doc.error or "")
+    assert list(await db_session.scalars(select(KnowledgeItem))) == []
+
+
+async def test_embed_pending_items_embeds_all_phrasings(db_session: AsyncSession) -> None:
+    project = await _project(db_session)
+    db_session.add(
+        KnowledgeItem(
+            project_id=project.id,
+            kind="qa",
+            question="price?",
+            alt_questions=["kitne ka hai", "cost"],
+            answer="₹499",
+            updated_at_ms=NOW_MS,
+        )
+    )
+    await db_session.commit()
+
+    assert await ingest.embed_pending_items(db_session, project.id) == 1
+
+    item = await db_session.scalar(select(KnowledgeItem))
+    assert item is not None and item.embedding is not None
+    assert len(item.embedding) == 4 * DIM * 4  # three phrasings + the answer passage
+    reply = await answer(db_session, project, [], "kitne ka hai")
+    assert reply is not None and reply.text == "₹499"
+
+
+# --- knowledge API ---------------------------------------------------------------------
+
+
+@pytest.fixture
+async def admin(api_client: AsyncClient, project: Project) -> AsyncClient:
+    s = get_settings()
+    resp = await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    assert resp.status_code == 200
+    api_client.headers["X-Project-Id"] = str(project.id)
+    return api_client
+
+
+@pytest.fixture
+def arq_pool(api_client: AsyncClient) -> MagicMock:
+    pool = MagicMock()
+    job = MagicMock()
+    job.result = AsyncMock(return_value={"kind": "answer", "text": "ok", "matches": []})
+    pool.enqueue_job = AsyncMock(return_value=job)
+    transport: Any = api_client._transport
+    transport.app.state.arq = pool
+    return pool
+
+
+async def test_qa_crud_queues_embedding(
+    admin: AsyncClient, arq_pool: MagicMock, project: Project
+) -> None:
+    resp = await admin.post(
+        "/api/knowledge/qa",
+        json={"question": "Price?", "alt_questions": ["price?", " cost ", ""], "answer": "₹499"},
+    )
+    assert resp.status_code == 201
+    created = resp.json()
+    assert created["alt_questions"] == ["cost"] and created["indexed"] is False
+    arq_pool.enqueue_job.assert_awaited_with("embed_knowledge_job", project.id)
+
+    resp = await admin.patch(
+        f"/api/knowledge/qa/{created['id']}",
+        json={"question": "Price?", "alt_questions": [], "answer": "₹599"},
+    )
+    assert resp.json()["answer"] == "₹599"
+    assert [q["answer"] for q in (await admin.get("/api/knowledge/qa")).json()] == ["₹599"]
+    assert (await admin.delete(f"/api/knowledge/qa/{created['id']}")).status_code == 204
+    assert (await admin.get("/api/knowledge/qa")).json() == []
+
+
+async def test_document_upload_validation_and_queueing(
+    admin: AsyncClient, arq_pool: MagicMock
+) -> None:
+    bad = await admin.post("/api/knowledge/docs", files={"file": ("x.exe", b"MZ", "a/b")})
+    assert bad.status_code == 400
+    big = b"x" * (10 * 1024 * 1024 + 1)
+    too_big = await admin.post("/api/knowledge/docs", files={"file": ("a.txt", big, "text/plain")})
+    assert too_big.status_code == 413
+
+    ok = await admin.post(
+        "/api/knowledge/docs", files={"file": ("../../faq.txt", b"hello", "text/plain")}
+    )
+    assert ok.status_code == 201
+    doc = ok.json()
+    assert (doc["filename"], doc["status"]) == ("faq.txt", "processing")
+    arq_pool.enqueue_job.assert_awaited_with("ingest_document_job", doc["id"])
+
+
+async def test_test_endpoint_runs_on_worker(
+    admin: AsyncClient, arq_pool: MagicMock, project: Project
+) -> None:
+    resp = await admin.post("/api/knowledge/test", json={"question": "price?"})
+    assert resp.json()["text"] == "ok"
+    arq_pool.enqueue_job.assert_awaited_with("test_bot_answer", project.id, "price?")
+
+
+async def test_knowledge_is_isolated_per_project(
+    admin: AsyncClient, db_session: AsyncSession, arq_pool: MagicMock
+) -> None:
+    other = Project(name="Other")
+    db_session.add(other)
+    await db_session.commit()
+    db_session.add(
+        KnowledgeItem(
+            project_id=other.id, kind="qa", question="q", answer="secret", updated_at_ms=1
+        )
+    )
+    await db_session.commit()
+    item = await db_session.scalar(select(KnowledgeItem))
+    assert item is not None
+
+    assert (await admin.get("/api/knowledge/qa")).json() == []
+    resp = await admin.patch(
+        f"/api/knowledge/qa/{item.id}", json={"question": "q", "answer": "mine now"}
+    )
+    assert resp.status_code == 404
+
+
+async def test_project_api_saves_bot_settings(admin: AsyncClient, project: Project) -> None:
+    resp = await admin.patch(
+        f"/api/projects/{project.id}",
+        json={"ai_enabled": True, "ai_system_prompt": "Be concise.", "bot_threshold": 0.8},
+    )
+    assert resp.status_code == 200
+    data = (await admin.get(f"/api/projects/{project.id}")).json()
+    assert (data["ai_enabled"], data["ai_system_prompt"], data["bot_threshold"]) == (
+        True,
+        "Be concise.",
+        0.8,
+    )
+    assert "ig_token" not in data

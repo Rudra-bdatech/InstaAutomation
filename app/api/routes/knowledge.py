@@ -1,0 +1,291 @@
+"""Knowledge-base management for the selected project's chatbot."""
+
+import time
+from typing import Any
+
+from arq.jobs import Job
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_project
+from app.core.database import get_db
+from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
+from app.models.project import Project
+from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
+
+router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+TEST_TIMEOUT_SECONDS = 30
+
+
+class QAIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    alt_questions: list[str] = Field(default_factory=list, max_length=20)
+    answer: str = Field(min_length=1, max_length=4000)
+
+
+class TestIn(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+async def _enqueue(request: Request, function: str, *args: Any) -> Job:
+    pool = getattr(request.app.state, "arq", None)
+    job: Job | None = await pool.enqueue_job(function, *args) if pool is not None else None
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background worker is unavailable; try again shortly.",
+        )
+    return job
+
+
+def _qa_out(item: KnowledgeItem) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "question": item.question,
+        "alt_questions": item.alt_questions,
+        "answer": item.answer,
+        "indexed": item.embedding is not None,
+        "updated_at_ms": item.updated_at_ms,
+    }
+
+
+def _clean_alts(alts: list[str], question: str) -> list[str]:
+    seen = {question.strip().lower()}
+    out = []
+    for alt in alts:
+        alt = alt.strip()[:500]
+        if alt and alt.lower() not in seen:
+            seen.add(alt.lower())
+            out.append(alt)
+    return out
+
+
+async def _get_qa(db: AsyncSession, project: Project, item_id: int) -> KnowledgeItem:
+    item = await db.scalar(
+        select(KnowledgeItem).where(
+            KnowledgeItem.id == item_id,
+            KnowledgeItem.project_id == project.id,
+            KnowledgeItem.kind == "qa",
+        )
+    )
+    if item is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Q&A not found")
+    return item
+
+
+@router.get("/qa")
+async def list_qa(
+    db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
+) -> list[dict[str, Any]]:
+    items = await db.scalars(
+        select(KnowledgeItem)
+        .where(KnowledgeItem.project_id == project.id, KnowledgeItem.kind == "qa")
+        .order_by(desc(KnowledgeItem.id))
+    )
+    return [_qa_out(i) for i in items]
+
+
+@router.post("/qa", status_code=status.HTTP_201_CREATED)
+async def create_qa(
+    body: QAIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    count = await db.scalar(
+        select(func.count()).select_from(KnowledgeItem).where(
+            KnowledgeItem.project_id == project.id
+        )
+    )
+    if int(count or 0) >= MAX_ITEMS_PER_PROJECT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This project already has {MAX_ITEMS_PER_PROJECT} knowledge entries.",
+        )
+    item = KnowledgeItem(
+        project_id=project.id,
+        kind="qa",
+        question=body.question.strip(),
+        alt_questions=_clean_alts(body.alt_questions, body.question),
+        answer=body.answer.strip(),
+        updated_at_ms=int(time.time() * 1000),
+    )
+    db.add(item)
+    await db.commit()
+    await _enqueue(request, "embed_knowledge_job", project.id)
+    return _qa_out(item)
+
+
+@router.patch("/qa/{item_id}")
+async def update_qa(
+    item_id: int,
+    body: QAIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    item = await _get_qa(db, project, item_id)
+    item.question = body.question.strip()
+    item.alt_questions = _clean_alts(body.alt_questions, body.question)
+    item.answer = body.answer.strip()
+    item.embedding = None
+    item.updated_at_ms = int(time.time() * 1000)
+    project.knowledge_version += 1
+    await db.commit()
+    await _enqueue(request, "embed_knowledge_job", project.id)
+    return _qa_out(item)
+
+
+@router.delete("/qa/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_qa(
+    item_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    await db.delete(await _get_qa(db, project, item_id))
+    project.knowledge_version += 1
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _doc_out(doc: KnowledgeDoc) -> dict[str, Any]:
+    return {
+        "id": doc.id,
+        "filename": doc.filename,
+        "status": doc.status,
+        "chunk_count": doc.chunk_count,
+        "error": doc.error,
+        "created_at_ms": doc.created_at_ms,
+    }
+
+
+@router.get("/docs")
+async def list_docs(
+    db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
+) -> list[dict[str, Any]]:
+    docs = await db.scalars(
+        select(KnowledgeDoc)
+        .where(KnowledgeDoc.project_id == project.id)
+        .order_by(desc(KnowledgeDoc.id))
+    )
+    return [_doc_out(d) for d in docs]
+
+
+@router.post("/docs", status_code=status.HTTP_201_CREATED)
+async def upload_doc(
+    request: Request,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    filename = (file.filename or "document").rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:256]
+    if not filename.lower().endswith(SUPPORTED_EXTENSIONS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a PDF, Word (.docx), .txt or .md file.",
+        )
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="File exceeds 10 MB"
+        )
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File is empty")
+    doc = KnowledgeDoc(
+        project_id=project.id,
+        filename=filename,
+        content=content,
+        status="processing",
+        created_at_ms=int(time.time() * 1000),
+    )
+    db.add(doc)
+    await db.commit()
+    await _enqueue(request, "ingest_document_job", doc.id)
+    return _doc_out(doc)
+
+
+@router.delete("/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_doc(
+    doc_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    doc = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+        )
+    )
+    if doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id == doc.id))
+    await db.delete(doc)
+    project.knowledge_version += 1
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/misses")
+async def list_misses(
+    db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
+) -> list[dict[str, Any]]:
+    misses = await db.scalars(
+        select(BotMiss)
+        .where(BotMiss.project_id == project.id)
+        .order_by(desc(BotMiss.id))
+        .limit(100)
+    )
+    return [
+        {
+            "id": m.id,
+            "question": m.question,
+            "best_score": round(m.best_score, 3),
+            "channel": m.channel,
+            "created_at_ms": m.created_at_ms,
+        }
+        for m in misses
+    ]
+
+
+@router.delete("/misses/{miss_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_miss(
+    miss_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    await db.execute(
+        delete(BotMiss).where(BotMiss.id == miss_id, BotMiss.project_id == project.id)
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/test")
+async def test_bot(
+    body: TestIn,
+    request: Request,
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Ask the bot a question without sending anything (runs on the worker, which has the model)."""
+    job = await _enqueue(request, "test_bot_answer", project.id, body.question.strip())
+    try:
+        result: dict[str, Any] = await job.result(timeout=TEST_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The bot took too long to answer. If you just deployed, the model may "
+            "still be loading; try again in a minute.",
+        ) from exc
+    return result
