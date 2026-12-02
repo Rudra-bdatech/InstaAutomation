@@ -30,7 +30,8 @@ GROUNDING_RULES = """
 Answer the customer's latest message using ONLY the knowledge below.
 - If the knowledge does not contain the answer, reply with exactly: HANDOFF
 - Never invent prices, dates, policies, links, or contact details.
-- Reply in the same language the customer used (Hinglish if they wrote Hinglish).
+- Reply in English when the customer writes in English (even if the knowledge contains
+  Hinglish phrases); reply in Hinglish only when the customer writes in Hinglish.
 - Keep it under 120 words, friendly, and easy to scan (use **bold** for key terms,
   short bullet lists, or [label](url) links from the knowledge when helpful).
 """.strip()
