@@ -512,7 +512,7 @@
       hideTyping();
       if (role === 'lead') state.hasMessages = true;
       log.appendChild(el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'), text));
-      if (state.token) upsertThread(state.token, text);
+      if (state.token && state.hasMessages) upsertThread(state.token, text);
       scroll();
     }
     function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
@@ -581,10 +581,12 @@
       log.textContent = '';
       add('bot', config.greeting);
       data.messages.forEach(function (m) { add(m.role, m.text); });
-      upsertThread(
-        data.token,
-        data.messages && data.messages.length ? data.messages[data.messages.length - 1].text : config.greeting
-      );
+      if (state.hasMessages) {
+        upsertThread(
+          data.token,
+          data.messages[data.messages.length - 1].text
+        );
+      }
       showContactForm(Boolean(data.needs_contact));
       if (changed || !state.socket) { disconnect(); connect(); }
     }
@@ -614,8 +616,8 @@
       bubble.innerHTML = open ? CHEVRON_ICON : CHAT_ICON;
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
       if (open) {
-        start();
         if (activeView === 'chat') {
+          start();
           setTimeout(function () {
             (contact.classList.contains('show') ? nameField : input).focus();
           }, 50);
