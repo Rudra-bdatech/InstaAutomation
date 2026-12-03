@@ -245,6 +245,11 @@ export function TicketCard({
                 #{t.number} · {t.subject}
               </span>
               <span className="flex items-center gap-1 shrink-0">
+                {t.rating != null && (
+                  <span className="text-[10px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
+                    ★ {t.rating}
+                  </span>
+                )}
                 <span className={`px-1.5 py-px rounded text-[10px] ${statusPill(t.status)}`}>{STATUS_LABEL[t.status]}</span>
                 {t.status === 'resolved' && (
                   <button

@@ -148,6 +148,11 @@ export function TicketsPage({
                     <span className={`text-[10px] font-semibold px-1.5 py-px rounded ${statusPill(t.status)}`}>
                       {STATUS_LABEL[t.status]}
                     </span>
+                    {t.rating != null && (
+                      <span className="ml-2 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
+                        ★ {t.rating}/5
+                      </span>
+                    )}
                   </span>
                   <span className={`text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
                     {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}

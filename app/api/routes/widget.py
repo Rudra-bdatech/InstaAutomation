@@ -40,6 +40,7 @@ from app.core.security import (
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
+from app.models.ticket import Ticket
 from app.services import tickets as ticket_svc
 from app.services.bot import ticket_flow
 from app.services.conversations import (
@@ -108,6 +109,24 @@ class TicketIn(BaseModel):
     email: str | None = Field(default=None, max_length=256)
     phone: str | None = Field(default=None, max_length=32)
     video_url: str | None = Field(default=None, max_length=1000)
+
+
+class RateIn(BaseModel):
+    token: str
+    ticket: str = Field(max_length=32)
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class ReopenIn(BaseModel):
+    token: str
+    ticket: str = Field(max_length=32)
+
+
+class TicketsIn(BaseModel):
+    """All the visitor's chat tokens on this website (the widget keeps up to 25)."""
+
+    tokens: list[str] = Field(max_length=25)
 
 
 # Message attachments the visitor's widget understands (citations, buttons, ticket markers).
@@ -408,6 +427,9 @@ async def widget_session(
         "known_email": bool(visitor.email or (lead is not None and lead.email)),
         "known_phone": bool(lead is not None and ticket_svc.lead_phone(lead)),
         "ticket": ticket_svc.public_view(ticket) if ticket is not None else None,
+        "last_ticket": (
+            await _last_ticket_view(db, project.id, subscriber_id) if lead is not None else None
+        ),
         "messages": [
             {
                 "role": m.role,
@@ -421,6 +443,24 @@ async def widget_session(
             }
             for m in reversed(messages)
         ],
+    }
+
+
+async def _last_ticket_view(
+    db: AsyncSession, project_id: int, subscriber_id: str
+) -> dict[str, Any] | None:
+    """The chat's latest ticket, so the widget can offer "Reopen ticket" or the rating."""
+    ticket = await db.scalar(
+        select(Ticket)
+        .where(Ticket.project_id == project_id, Ticket.subscriber_id == subscriber_id)
+        .order_by(Ticket.id.desc())
+        .limit(1)
+    )
+    if ticket is None:
+        return None
+    return {
+        **ticket_svc.public_view(ticket),
+        "can_reopen": ticket_svc.can_reopen(ticket, int(time.time() * 1000)),
     }
 
 
@@ -484,6 +524,66 @@ async def widget_ticket(
     except ticket_svc.TicketExists as exc:
         return {"ticket": ticket_svc.public_view(exc.ticket), "existing": True}
     return {"ticket": ticket_svc.public_view(ticket), "existing": False}
+
+
+@router.post("/api/widget/rate")
+async def widget_rate(
+    body: RateIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """The visitor rates a resolved ticket."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    lead = await _visitor_lead(db, project, visitor)
+    try:
+        ticket = await ticket_flow.rate_ticket(
+            db, project, lead, body.ticket, body.rating, body.comment, int(time.time() * 1000)
+        )
+    except ticket_flow.TicketFormError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"ticket": ticket_svc.public_view(ticket)}
+
+
+@router.post("/api/widget/reopen")
+async def widget_reopen(
+    body: ReopenIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """'Reopen ticket': within 3 days of it being resolved."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    lead = await _visitor_lead(db, project, visitor)
+    try:
+        ticket = await ticket_flow.reopen_by_customer(
+            db, project, lead, body.ticket, int(time.time() * 1000)
+        )
+    except ticket_flow.TicketFormError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"ticket": ticket_svc.public_view(ticket)}
+
+
+@router.post("/api/widget/tickets")
+async def widget_tickets(
+    body: TicketsIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """'Your tickets': every ticket from the visitor's chats on this website."""
+    if not body.tokens:
+        return {"tickets": []}
+    project, _ = await _visitor(db, body.tokens[0])
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("presence-ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
+    token_by_sub: dict[str, str] = {}
+    for token in body.tokens:
+        visitor = verify_widget_token(token)
+        if visitor is not None and visitor.project_id == project.id:
+            token_by_sub.setdefault(_subscriber_id(visitor.visitor_id), token)
+    tickets = await ticket_flow.visitor_tickets(db, project.id, list(token_by_sub))
+    return {
+        "tickets": [
+            {**ticket_svc.public_view(t), "token": token_by_sub[t.subscriber_id]}
+            for t in tickets
+        ]
+    }
 
 
 async def _visitor(db: AsyncSession, token: str) -> tuple[Project, WidgetVisitor]:
@@ -618,9 +718,12 @@ async def widget_socket(websocket: WebSocket) -> None:
                     "type": "ticket",
                     "ticket": {
                         "number": data.get("number"),
+                        "subject": data.get("subject"),
                         "status": data.get("status"),
                         "due_at_ms": data.get("due_at_ms"),
                         "created_at_ms": data.get("created_at_ms"),
+                        "resolved_at_ms": data.get("resolved_at_ms"),
+                        "rating": data.get("rating"),
                     },
                 }
             )

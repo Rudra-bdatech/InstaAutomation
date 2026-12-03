@@ -234,6 +234,26 @@
       '.send:active:not(:disabled){transform:scale(.9)}',
       '.send:disabled{opacity:.38;cursor:default}',
       '.contact .send{width:100%;height:auto;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px}',
+      // Rating, reopen, "Your tickets"
+      '.rate{align-self:stretch;border:1px solid var(--them-border);background:var(--surface);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.rate-title{font-weight:600;font-size:14px;color:var(--text)}',
+      '.stars{display:flex;gap:4px}',
+      '.star{background:transparent;border:0;cursor:pointer;font-size:26px;line-height:1;padding:0 2px;color:var(--field-border);transition:transform .12s ease,color .12s ease}',
+      '.star.on{color:#f59e0b}',
+      '.star:hover{transform:scale(1.12)}',
+      '.rate .send{width:100%;height:auto;border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px}',
+      '.cta.ghost{background:transparent;color:var(--accent-fg);border:1px solid var(--accent-fg);box-shadow:none}',
+      '.cta.hidden{display:none}',
+      '.my-tickets{padding:12px 18px 4px;border-bottom:1px solid var(--line)}',
+      '.my-tickets:empty{display:none}',
+      '.my-tickets-title{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}',
+      '.my-ticket{width:100%;display:flex;align-items:center;gap:8px;padding:8px 0;background:transparent;border:0;border-top:1px solid var(--line);cursor:pointer;text-align:left;color:var(--text)}',
+      '.my-ticket:first-of-type{border-top:0}',
+      '.my-ticket-main{flex:1;min-width:0}',
+      '.my-ticket-num{font-size:13px;font-weight:600}',
+      '.my-ticket-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.tpill.resolved{background:rgba(59,130,246,.14);color:#2563eb}',
+      '.tpill.closed{background:rgba(113,113,122,.16);color:var(--muted)}',
       // Chatbot buttons, raise-a-ticket form, ticket banner, team status
       '.choices{display:flex;flex-wrap:wrap;gap:6px;align-self:flex-start;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       '.choice{border:1px solid var(--accent-fg);color:var(--accent-fg);background:var(--bg);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s ease}',
@@ -447,6 +467,8 @@
       setView('chat');
     });
     msgsCtaWrap.appendChild(msgsCta);
+    var myTickets = el('div', 'my-tickets');
+    msgsBody.appendChild(myTickets);
     msgsBody.appendChild(threadList);
     msgsBody.appendChild(msgsCtaWrap);
     msgsView.appendChild(msgsBody);
@@ -523,6 +545,9 @@
     // Shown instead of the message box once the team closes the conversation.
     var closedBar = el('div', 'closed-bar');
     closedBar.appendChild(el('p', null, 'This conversation has been closed.'));
+    var reopenBtn = el('button', 'cta ghost hidden', 'Reopen ticket');
+    reopenBtn.type = 'button';
+    closedBar.appendChild(reopenBtn);
     var newConvBtn = el('button', 'cta', 'Start a new conversation');
     newConvBtn.type = 'button';
     closedBar.appendChild(newConvBtn);
@@ -548,6 +573,7 @@
       homeView.classList.toggle('active', name === 'home');
       msgsView.classList.toggle('active', name === 'messages');
       chatView.classList.toggle('active', name === 'chat');
+      if (name === 'messages') loadMyTickets();
       if (name === 'chat') {
         start();
         scroll();
@@ -697,7 +723,11 @@
         bubbleEl.appendChild(srcWrap);
       }
       log.appendChild(bubbleEl);
-      if (role !== 'lead' && buttons.length) renderChoices(buttons[buttons.length - 1].kind);
+      var lastButtons = buttons[buttons.length - 1];
+      if (role !== 'lead' && lastButtons) {
+        if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
+        else renderChoices(lastButtons.kind);
+      }
       if (state.token && state.hasMessages) upsertThread(state.token, text, state.visitorId);
       scroll();
     }
@@ -751,6 +781,129 @@
         return new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
       } catch (e) { return ''; }
     }
+    var STATUS_TEXT = { open: 'Open', pending: 'Waiting for you', resolved: 'Resolved', closed: 'Closed' };
+
+    // Star rating card, shown under the "resolved" message until the visitor rates.
+    function renderRating(number) {
+      var last = state.lastTicket;
+      if (!number || !last || last.number !== number || last.rating) return;
+      var old = log.querySelectorAll('.rate');
+      for (var i = 0; i < old.length; i++) old[i].remove();
+      var card = el('div', 'rate');
+      card.appendChild(el('div', 'rate-title', 'How did we do?'));
+      var stars = el('div', 'stars');
+      var chosen = 0;
+      var buttons = [];
+      function paint(n) { buttons.forEach(function (b, idx) { b.classList.toggle('on', idx < n); }); }
+      for (var s = 1; s <= 5; s++) {
+        (function (n) {
+          var b = el('button', 'star', '★');
+          b.type = 'button';
+          b.setAttribute('aria-label', n + ' star' + (n > 1 ? 's' : ''));
+          b.addEventListener('mouseenter', function () { paint(n); });
+          b.addEventListener('mouseleave', function () { paint(chosen); });
+          b.addEventListener('click', function () {
+            chosen = n;
+            paint(n);
+            extra.style.display = 'flex';
+            comment.focus();
+          });
+          buttons.push(b);
+          stars.appendChild(b);
+        })(s);
+      }
+      card.appendChild(stars);
+      var extra = el('form');
+      extra.style.cssText = 'display:none;flex-direction:column;gap:8px';
+      var comment = el('textarea', 'field');
+      comment.rows = 2;
+      comment.maxLength = 1000;
+      comment.placeholder = 'Anything to add? (optional)';
+      comment.setAttribute('aria-label', 'Comment (optional)');
+      var err = el('div', 'tform-err');
+      var submit = el('button', 'send', 'Send rating');
+      submit.type = 'submit';
+      extra.appendChild(comment);
+      extra.appendChild(err);
+      extra.appendChild(submit);
+      card.appendChild(extra);
+      extra.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!chosen) return;
+        submit.disabled = true;
+        var text = comment.value.trim();
+        postJson('/api/widget/rate', { token: state.token, ticket: number, rating: chosen, comment: text || null })
+          .then(function (data) {
+            card.remove();
+            state.lastTicket = data.ticket;
+            add('lead', 'Rated ' + new Array(chosen + 1).join('⭐') + ' (' + chosen + '/5)' + (text ? ': ' + text : ''));
+            showTyping();
+          })
+          .catch(function (error) { err.textContent = error.message; })
+          .finally(function () { submit.disabled = false; });
+      });
+      log.appendChild(card);
+      scroll();
+    }
+
+    function setLastTicket(t) {
+      state.lastTicket = t || null;
+      var reopenable = Boolean(t && t.status === 'resolved' && t.can_reopen !== false);
+      reopenBtn.classList.toggle('hidden', !reopenable);
+      closedBar.querySelector('p').textContent = reopenable
+        ? 'Ticket #' + t.number + ' is resolved. Not fixed? Reopen it within 3 days.'
+        : 'This conversation has been closed.';
+    }
+
+    reopenBtn.addEventListener('click', function () {
+      var t = state.lastTicket;
+      if (!t) return;
+      reopenBtn.disabled = true;
+      postJson('/api/widget/reopen', { token: state.token, ticket: t.number })
+        .then(function (data) {
+          add('lead', 'Reopen ticket');
+          setLastTicket(data.ticket);
+          setTicket(data.ticket);
+          showClosed(false);
+        })
+        .catch(function (error) { note(error.message); })
+        .finally(function () { reopenBtn.disabled = false; });
+    });
+
+    // "Your tickets" in the Messages view, from all of this visitor's chats here.
+    function loadMyTickets() {
+      var tokens = threads.map(function (t) { return t.token; });
+      if (state.token && tokens.indexOf(state.token) < 0) tokens.unshift(state.token);
+      if (!tokens.length) { myTickets.textContent = ''; return; }
+      postJson('/api/widget/tickets', { tokens: tokens.slice(0, 25) })
+        .then(function (data) {
+          myTickets.textContent = '';
+          if (!data.tickets || !data.tickets.length) return;
+          myTickets.appendChild(el('div', 'my-tickets-title', 'Your tickets'));
+          data.tickets.slice(0, 5).forEach(function (t) {
+            var row = el('button', 'my-ticket');
+            row.type = 'button';
+            var main = el('div', 'my-ticket-main');
+            main.appendChild(el('div', 'my-ticket-num', '#' + t.number));
+            main.appendChild(el('div', 'my-ticket-sub', t.subject || ''));
+            row.appendChild(main);
+            row.appendChild(el('span', 'tpill ' + t.status, STATUS_TEXT[t.status] || t.status));
+            row.addEventListener('click', function () {
+              if (state.token !== t.token) {
+                state.token = t.token;
+                saveToken(t.token);
+                disconnect();
+                state.started = false;
+                log.textContent = '';
+              }
+              setView('chat');
+            });
+            myTickets.appendChild(row);
+          });
+        })
+        .catch(function () { myTickets.textContent = ''; });
+    }
+
     function setTicket(t) {
       state.ticket = t && (t.status === 'open' || t.status === 'pending') ? t : null;
       ticketBanner.textContent = '';
@@ -871,6 +1024,7 @@
       closedBar.classList.toggle('show', closed);
       if (closed) form.classList.add('hide');
       else if (!contact.classList.contains('show')) form.classList.remove('hide');
+      scroll();
     }
 
     function disconnect() {
@@ -902,7 +1056,11 @@
             else if (m.status === 'open' && state.closed) showClosed(false);
             return;
           }
-          if (m && m.type === 'ticket') { setTicket(m.ticket); return; }
+          if (m && m.type === 'ticket') {
+            setTicket(m.ticket);
+            setLastTicket(m.ticket);
+            return;
+          }
           if (m && m.text) add(m.role, m.text, m.sources);
         } catch (err) { /* ignore malformed frames */ }
       };
@@ -936,6 +1094,7 @@
       saveToken(data.token);
       state.hasMessages = Boolean(data.messages && data.messages.length);
       log.textContent = '';
+      setLastTicket(data.last_ticket);
       add('bot', config.greeting);
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources); });
       if (state.hasMessages) {
@@ -952,6 +1111,7 @@
       setTeamLive(data.team_live);
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
+      scroll();  // the closed bar or contact form may have shrunk the message area
       if (changed || !state.socket) { disconnect(); connect(); }
     }
 

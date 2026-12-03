@@ -18,6 +18,8 @@ export interface Ticket {
   resolved_at_ms: number | null;
   closed_at_ms: number | null;
   reopened_count: number;
+  rating: number | null;
+  rating_comment: string | null;
   created_at_ms: number;
   updated_at_ms: number;
   contact?: { name: string | null; username: string | null };

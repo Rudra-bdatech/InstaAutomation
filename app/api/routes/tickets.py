@@ -15,6 +15,7 @@ from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
 from app.services import tickets as svc
+from app.services.bot.ticket_flow import notify_status
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -209,7 +210,10 @@ async def update_ticket(
                 category=body.category,
             )
         if body.status is not None:
+            previous = ticket.status
             await svc.set_status(db, ticket, body.status, actor, at)
+            # Tell the customer in the chat (resolved + rating, or reopened).
+            await notify_status(db, project, ticket, previous, at)
     except svc.TicketExists as exc:
         raise _exists(exc) from exc
     except ValueError as exc:

@@ -23,7 +23,8 @@ from app.core.redis import get_redis, publish_inbox_event
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.ticket import Ticket, TicketEvent
-from app.services.conversations import CLOSED, OPEN as CONVO_OPEN, apply_status, publish_status
+from app.services.conversations import CLOSED, apply_status, publish_status
+from app.services.conversations import OPEN as CONVO_OPEN
 
 OPEN = "open"
 PENDING = "pending"
@@ -187,6 +188,8 @@ def serialize(ticket: Ticket) -> dict[str, Any]:
         "resolved_at_ms": ticket.resolved_at_ms,
         "closed_at_ms": ticket.closed_at_ms,
         "reopened_count": ticket.reopened_count,
+        "rating": ticket.rating,
+        "rating_comment": ticket.rating_comment,
         "previous_ticket_id": ticket.previous_ticket_id,
         "created_at_ms": ticket.created_at_ms,
         "updated_at_ms": ticket.updated_at_ms,
@@ -197,10 +200,50 @@ def public_view(ticket: Ticket) -> dict[str, Any]:
     """What the customer may see about their own ticket."""
     return {
         "number": display_id(ticket),
+        "subject": ticket.subject,
         "status": ticket.status,
         "due_at_ms": ticket.due_at_ms,
         "created_at_ms": ticket.created_at_ms,
+        "resolved_at_ms": ticket.resolved_at_ms,
+        "rating": ticket.rating,
     }
+
+
+def local_time(project: Project, at_ms: int) -> str:
+    """A time as the customer reads it, in the project's time zone, e.g. "Fri 1:29 PM"."""
+    offset = ticket_settings(project)["tz_offset_minutes"]
+    local = datetime.fromtimestamp(at_ms / 1000, UTC) + timedelta(minutes=offset)
+    return local.strftime("%a %I:%M %p").replace(" 0", " ")
+
+
+def parse_number(value: str) -> int | None:
+    """'#TKT-10042', 'tkt 10042' or '10042' -> 10042."""
+    match = re.search(r"(\d{1,9})", value or "")
+    return int(match.group(1)) if match else None
+
+
+async def visitor_ticket(
+    db: AsyncSession, project_id: int, subscriber_id: str, number: str
+) -> Ticket | None:
+    """A ticket by its number, only if it belongs to this chat."""
+    ticket_id = parse_number(number)
+    if ticket_id is None:
+        return None
+    return await db.scalar(
+        select(Ticket).where(
+            Ticket.id == ticket_id,
+            Ticket.project_id == project_id,
+            Ticket.subscriber_id == subscriber_id,
+        )
+    )
+
+
+def can_reopen(ticket: Ticket, at_ms: int) -> bool:
+    return (
+        ticket.status == RESOLVED
+        and ticket.resolved_at_ms is not None
+        and at_ms - ticket.resolved_at_ms < AUTO_CLOSE_DAYS * DAY_MS
+    )
 
 
 # --- changing ------------------------------------------------------------------------------
@@ -371,14 +414,32 @@ async def on_customer_message(
     if ticket.status == PENDING:
         db.add(_event(ticket, "status", "customer", at_ms, old=PENDING, new=OPEN))
     elif ticket.status == RESOLVED:
-        ticket.reopened_count += 1
-        ticket.resolved_at_ms = None
-        db.add(_event(ticket, "reopened", "customer", at_ms))
+        mark_reopened(db, ticket, "customer", at_ms)
     else:
         return None
     ticket.status = OPEN
     ticket.updated_at_ms = at_ms
     return ticket
+
+
+def mark_reopened(db: AsyncSession, ticket: Ticket, actor: str, at_ms: int) -> None:
+    """A resolved ticket comes back: the 24-hour reply promise starts again."""
+    ticket.reopened_count += 1
+    ticket.resolved_at_ms = None
+    ticket.first_response_at_ms = None
+    ticket.due_at_ms = at_ms + REPLY_WITHIN_HOURS * HOUR_MS
+    db.add(_event(ticket, "reopened", actor, at_ms))
+
+
+async def set_rating(
+    db: AsyncSession, ticket: Ticket, rating: int, comment: str | None, at_ms: int
+) -> None:
+    ticket.rating = rating
+    ticket.rating_comment = (comment or "").strip()[:1000] or None
+    ticket.updated_at_ms = at_ms
+    db.add(_event(ticket, "rated", "customer", at_ms, rating=rating))
+    await db.commit()
+    await publish(ticket)
 
 
 async def on_agent_reply(

@@ -155,6 +155,14 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
     ):
         return
 
+    from app.services.bot.ticket_flow import ticket_status_reply
+
+    # "Where is my ticket?" / "TKT-10042": answered from the database, instantly.
+    status_text = await ticket_status_reply(db, project, lead, text, now_ms)
+    if status_text:
+        await deliver_bot_message(db, project, lead, status_text, now_ms)
+        return
+
     reply = await answer(db, project, await _history(db, project, lead), text)
     if reply is None:
         return
