@@ -77,6 +77,7 @@ def _reply_log(project: Project, lead: Lead, reply: BotReply, now_ms: int) -> Bo
         qa_ids=qa_ids,
         doc_ids=doc_ids,
         channel=lead.channel,
+        subscriber_id=lead.subscriber_id,
         created_at_ms=now_ms,
     )
 

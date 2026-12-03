@@ -301,3 +301,27 @@ async def test_team_api_create_list_resolve_and_isolation(
     admin.headers["X-Project-Id"] = str(other.id)
     assert (await admin.get(f"/api/tickets/{tid}")).status_code == 404
     assert (await admin.get("/api/tickets")).json() == []
+
+
+async def test_solved_answers_feed_the_health_card(
+    db_session: AsyncSession, shop: Project, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    from app.models.knowledge import BotReplyLog
+    from app.services.bot.health import bot_health
+
+    lead = Lead(project_id=shop.id, subscriber_id="web:h", channel="web")
+    db_session.add(lead)
+    await db_session.commit()
+    answer = BotReply("answer", "We deliver in 3 days.", 0.9, "qa")
+    with patch("app.services.bot.respond.answer", new=AsyncMock(return_value=answer)):
+        await run_bot(db_session, shop, lead, "delivery time?", NOW)
+        await ticket_flow.handle_action(db_session, shop, lead, "solved", NOW)
+        await ticket_flow.handle_action(db_session, shop, lead, "not_solved", NOW)  # same answer
+        await run_bot(db_session, shop, lead, "cod available?", NOW)
+        await ticket_flow.handle_action(db_session, shop, lead, "not_solved", NOW)
+        await run_bot(db_session, shop, lead, "returns?", NOW)  # no button pressed
+
+    logs = (await db_session.scalars(select(BotReplyLog).order_by(BotReplyLog.id))).all()
+    assert [log.feedback for log in logs] == ["solved", "not_solved", None]
+    h = await bot_health(db_session, shop, NOW + 1)
+    assert (h["solved"], h["not_solved"], h["solved_rate"]) == (1, 1, 50)

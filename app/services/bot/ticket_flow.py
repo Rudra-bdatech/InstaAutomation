@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import publish_inbox_event
+from app.models.knowledge import BotReplyLog
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -82,6 +83,22 @@ async def last_question(db: AsyncSession, project_id: int, subscriber_id: str) -
     return text or ""
 
 
+async def _record_feedback(db: AsyncSession, project: Project, lead: Lead, action: str) -> None:
+    """Mark the bot's latest answer in this chat as solved / not solved (for the health card)."""
+    log = await db.scalar(
+        select(BotReplyLog)
+        .where(
+            BotReplyLog.project_id == project.id,
+            BotReplyLog.subscriber_id == lead.subscriber_id,
+            BotReplyLog.kind == "answer",
+        )
+        .order_by(BotReplyLog.id.desc())
+        .limit(1)
+    )
+    if log is not None and log.feedback is None:
+        log.feedback = action
+
+
 async def _record_choice(
     db: AsyncSession, project: Project, lead: Lead, action: str, at_ms: int
 ) -> None:
@@ -111,6 +128,8 @@ async def handle_action(
 ) -> None:
     """A button pressed in the widget: solved, not solved, or no ticket thanks."""
     question = await last_question(db, project.id, lead.subscriber_id)
+    if action in ("solved", "not_solved"):
+        await _record_feedback(db, project, lead, action)
     await _record_choice(db, project, lead, action, at_ms)
     if action == "solved":
         await deliver_bot_message(db, project, lead, SOLVED_REPLY, at_ms)

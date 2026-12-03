@@ -30,6 +30,7 @@ async def bot_health(
                 BotReplyLog.source,
                 BotReplyLog.qa_ids,
                 BotReplyLog.doc_ids,
+                BotReplyLog.feedback,
                 BotReplyLog.created_at_ms,
             ).where(
                 BotReplyLog.project_id == project.id,
@@ -40,9 +41,10 @@ async def bot_health(
     ).all()
 
     answered = handed_off = from_qa = from_ai = prev_answered = prev_total = 0
+    solved = not_solved = 0
     qa_uses: Counter[int] = Counter()
     doc_uses: Counter[int] = Counter()
-    for kind, source, qa_ids, doc_ids, at in rows:
+    for kind, source, qa_ids, doc_ids, feedback, at in rows:
         if at < start:
             prev_total += 1
             prev_answered += kind == "answer"
@@ -51,6 +53,8 @@ async def bot_health(
             handed_off += 1
             continue
         answered += 1
+        solved += feedback == "solved"
+        not_solved += feedback == "not_solved"
         if source == "qa":
             from_qa += 1
         else:
@@ -97,6 +101,10 @@ async def bot_health(
         "handed_off": handed_off,
         "answer_rate": _rate(answered, total),
         "previous_answer_rate": _rate(prev_answered, prev_total),
+        # "Did this solve your issue?": share of answered ones where the customer said Yes.
+        "solved": solved,
+        "not_solved": not_solved,
+        "solved_rate": _rate(solved, solved + not_solved),
         "from_qa": from_qa,
         "from_ai": from_ai,
         "top_qas": top_qas,

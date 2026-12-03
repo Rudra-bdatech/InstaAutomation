@@ -11,6 +11,9 @@ interface Health {
   previous_answer_rate: number | null;
   from_qa: number;
   from_ai: number;
+  solved: number;
+  not_solved: number;
+  solved_rate: number | null;
   top_qas: { id: number; question: string; uses: number }[];
   top_docs: { id: number; name: string; uses: number }[];
   qa_count: number;
@@ -141,6 +144,15 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
                 {health.handed_off} handed to team ({100 - (rate ?? 0)}%)
               </span>
             </div>
+            {health.solved_rate != null && (
+              <div
+                className="text-[11px] text-zinc-500"
+                title="Customers who pressed “Yes, that solved it” vs “No, I still need help” after a bot answer"
+              >
+                <span className="text-emerald-300 font-medium">{health.solved_rate}% solved by bot</span> ·{' '}
+                {health.solved} said yes, {health.not_solved} said no
+              </div>
+            )}
             <div className="text-[11px] text-zinc-500">
               {health.from_qa} from your saved answers · {health.from_ai} written by AI from your knowledge
             </div>

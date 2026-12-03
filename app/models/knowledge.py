@@ -103,6 +103,12 @@ class BotReplyLog(Base):
     qa_ids: Mapped[list[int]] = mapped_column(JSONVariant, default=list, nullable=False)
     doc_ids: Mapped[list[int]] = mapped_column(JSONVariant, default=list, nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    # The chat, so a "Did this solve your issue?" answer can be matched to this turn.
+    subscriber_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    feedback: Mapped[str | None] = mapped_column(String(16), nullable=True)  # solved | not_solved
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
-    __table_args__ = (Index("idx_bot_reply_logs_project_time", "project_id", "created_at_ms"),)
+    __table_args__ = (
+        Index("idx_bot_reply_logs_project_time", "project_id", "created_at_ms"),
+        Index("idx_bot_reply_logs_lead", "project_id", "subscriber_id"),
+    )
