@@ -78,6 +78,19 @@ async def handle_comment(
         )
         db.add(lead)
         await db.flush()
+    meta = dict(lead.metadata_json or {})
+    if not meta.get("entry_source"):
+        entry_source: dict[str, object] = {
+            "type": "ig_comment",
+            "label": "IG Reel/Post Comment",
+            "flow_name": matched.name,
+        }
+        if c.media_id:
+            entry_source["media_id"] = c.media_id
+        if matched.keyword:
+            entry_source["keyword"] = matched.keyword
+        meta["entry_source"] = entry_source
+        lead.metadata_json = meta
     if lead.status == "blocked":
         _record("ignored")
         await db.commit()

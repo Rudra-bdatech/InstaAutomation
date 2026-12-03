@@ -38,7 +38,39 @@ import {
   Copy,
   Check,
   Link2,
+  Lock,
+  Hash,
+  FileText,
+  ExternalLink,
+  UserCheck,
 } from 'lucide-react';
+
+interface EntrySource {
+  type: string;
+  label: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  referrer?: string;
+  page?: string;
+  media_id?: string;
+  keyword?: string;
+  flow_name?: string;
+  story_url?: string;
+}
+
+interface InboxTeamMember {
+  username: string;
+  display_name: string;
+  role: 'admin' | 'agent' | string;
+}
+
+interface MessageAttachment {
+  type?: string;
+  url?: string;
+  name?: string;
+  payload?: { url?: string };
+}
 
 interface ThreadItem {
   subscriber_id: string;
@@ -50,6 +82,9 @@ interface ThreadItem {
   snoozed_until?: number | null;
   status: string;
   stage?: string;
+  assigned_to?: string | null;
+  current_user?: string;
+  entry_source?: EntrySource | null;
   window_remaining_ms: number;
   last_message: string;
 }
@@ -59,6 +94,7 @@ interface MessageItem {
   role: string;
   text: string;
   created_at_ms: number;
+  attachments?: MessageAttachment[];
 }
 
 interface LeadNote {
@@ -90,6 +126,9 @@ interface LeadDetails {
   last_reply_at?: number | null;
   status: string;
   stage: string;
+  assigned_to?: string | null;
+  current_user?: string;
+  entry_source?: EntrySource | null;
   window_remaining_ms: number;
   tags: string[];
 }
@@ -100,7 +139,7 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus | 'blocked';
+type InboxFilter = ConversationStatus | 'mine' | 'blocked';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
   return t.conversation_status ?? 'open';
@@ -174,6 +213,25 @@ function formatFullDate(ms: number | null | undefined): string {
   });
 }
 
+function getMessageAttachments(m: MessageItem): { type: string; url: string; name?: string }[] {
+  const out: { type: string; url: string; name?: string }[] = [];
+  if (Array.isArray(m.attachments)) {
+    for (const att of m.attachments) {
+      const url = att?.url || att?.payload?.url;
+      if (url) {
+        const isImg =
+          att.type === 'image' || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url);
+        out.push({
+          type: att.type || (isImg ? 'image' : 'file'),
+          url,
+          name: att.name,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 const STAGE_OPTIONS = ['opener', 'new', 'interested', 'qualified', 'customer'];
 
 const QUICK_REPLIES: { cmd: string; label: string; text: string }[] = [
@@ -208,10 +266,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [addingNote, setAddingNote] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [isInternalNote, setIsInternalNote] = useState(false);
+  const [teamMembers, setTeamMembers] = useState<InboxTeamMember[]>([]);
+  const [currentUser, setCurrentUser] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState({
     actions: false,
     info: true,
     tags: true,
+    attachments: false,
     pages: false,
     notes: true,
     conversations: false,
@@ -227,7 +289,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   const loadThreads = async () => {
     const res = await api('/api/inbox/threads');
-    if (res.ok) setThreads(await res.json());
+    if (res.ok) {
+      const data: ThreadItem[] = await res.json();
+      setThreads(data);
+      const cu = data.find((t) => t.current_user)?.current_user;
+      if (cu) setCurrentUser(cu);
+    }
+  };
+
+  const loadTeam = async () => {
+    const res = await api('/api/inbox/team');
+    if (res.ok) setTeamMembers(await res.json());
   };
 
   const openThread = async (subId: string) => {
@@ -237,11 +309,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       const d = await res.json();
       setMessages(d.messages || []);
       setLeadDetails(d.lead || null);
+      if (d.current_user || d.lead?.current_user) {
+        setCurrentUser(d.current_user || d.lead.current_user);
+      }
     }
   };
 
   useEffect(() => {
     void loadThreads();
+    void loadTeam();
     if (initialSubscriberId) void openThread(initialSubscriberId);
   }, [initialSubscriberId]);
 
@@ -278,7 +354,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeSubId, messages.length]);
+  }, [activeSubId, messages.length, leadDetails?.notes?.length]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -288,6 +364,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   }, [replyText]);
 
   const sendReply = async (attachmentUrl?: string) => {
+    if (isInternalNote && !attachmentUrl) {
+      if (!activeSubId || !replyText.trim() || savingNote) return;
+      setSavingNote(true);
+      try {
+        const res = await api(`/api/inbox/threads/${activeSubId}/notes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: replyText.trim() }),
+        });
+        if (res.ok) {
+          setReplyText('');
+          await openThread(activeSubId);
+        }
+      } finally {
+        setSavingNote(false);
+      }
+      return;
+    }
     if (!activeSubId || (!replyText.trim() && !attachmentUrl) || sending) return;
     setSending(true);
     try {
@@ -383,6 +477,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ stage }),
+    });
+    if (res.ok) {
+      await loadThreads();
+      await openThread(activeSubId);
+    }
+  };
+
+  const saveAssignedTo = async (assignedTo: string) => {
+    if (!activeSubId) return;
+    const res = await api(`/api/inbox/threads/${activeSubId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assigned_to: assignedTo || null }),
     });
     if (res.ok) {
       await loadThreads();
@@ -503,9 +610,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     URL.revokeObjectURL(url);
   };
 
+  const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
+
   const filteredThreads = threads.filter((t) => {
-    if (filter === 'blocked' ? t.status !== 'blocked' : t.status === 'blocked' || statusOf(t) !== filter)
+    if (filter === 'mine') {
+      const owner = t.current_user || effectiveCurrentUser;
+      if (t.status === 'blocked' || !owner || t.assigned_to !== owner) return false;
+    } else if (filter === 'blocked' ? t.status !== 'blocked' : t.status === 'blocked' || statusOf(t) !== filter) {
       return false;
+    }
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -521,8 +634,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   const countIn = (st: ConversationStatus) =>
     threads.filter((t) => t.status !== 'blocked' && statusOf(t) === st).length;
+  const mineCount = threads.filter((t) => {
+    const owner = t.current_user || effectiveCurrentUser;
+    return t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
+  }).length;
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
+    { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
     { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
     { id: 'closed', label: 'Closed', shortLabel: 'Closed', count: countIn('closed') },
     {
@@ -587,7 +705,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         <div className="p-3 border-b border-[#262629] space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-white">
-              {filteredThreads.length} Open
+              {filteredThreads.length} {filterOptions.find((f) => f.id === filter)?.label || 'Open'}
             </span>
             <span className="text-[11px] text-zinc-500">Newest activity</span>
           </div>
@@ -645,6 +763,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       {t.needs_human && (
                         <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
                           Needs reply
+                        </span>
+                      )}
+                      {t.assigned_to && (
+                        <span title={`Assigned to ${t.assigned_to}`} className="shrink-0 px-1.5 py-px rounded bg-white/[0.06] border border-white/[0.08] text-[9px] font-medium text-zinc-300 truncate max-w-[72px]">
+                          @{t.assigned_to}
                         </span>
                       )}
                     </span>
@@ -750,6 +873,32 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </div>
               </div>
               <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
+                {leadDetails && (
+                  <div className="hidden sm:flex items-center gap-1 bg-[#1c1d21] border border-white/[0.08] rounded-lg px-2 py-1 text-xs text-zinc-300">
+                    <UserCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <select
+                      aria-label="Assigned to"
+                      value={leadDetails.assigned_to || ''}
+                      onChange={(e) => void saveAssignedTo(e.target.value)}
+                      className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer max-w-[115px]"
+                    >
+                      <option value="" className="bg-[#16171b] text-zinc-400">
+                        Unassigned
+                      </option>
+                      {leadDetails.assigned_to &&
+                        !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
+                          <option value={leadDetails.assigned_to} className="bg-[#16171b] text-zinc-200">
+                            {leadDetails.assigned_to}
+                          </option>
+                        )}
+                      {teamMembers.map((tm) => (
+                        <option key={tm.username} value={tm.username} className="bg-[#16171b] text-zinc-200">
+                          {tm.display_name || tm.username}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
@@ -821,20 +970,84 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             {/* Message Stream */}
             <div className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto bg-[#0b0c0e]">
               <div className="max-w-3xl mx-auto w-full space-y-4">
-                {messages.length === 0 ? (
-                  <div className="py-16 text-center text-xs text-zinc-500">
-                    No messages in this conversation yet.
-                  </div>
-                ) : (
-                  messages.map((m, idx) => {
-                    const prev = idx > 0 ? messages[idx - 1] : null;
-                    const dayLabel = formatDayLabel(m.created_at_ms);
+                {(() => {
+                  const timelineItems = [
+                    ...messages.map((m) => ({
+                      kind: 'message' as const,
+                      key: `msg-${m.id}`,
+                      created_at_ms: m.created_at_ms,
+                      message: m,
+                    })),
+                    ...(leadDetails?.notes ?? []).map((n) => ({
+                      kind: 'note' as const,
+                      key: `note-${n.id}`,
+                      created_at_ms: n.created_at_ms,
+                      note: n,
+                    })),
+                  ].sort((a, b) => a.created_at_ms - b.created_at_ms);
+
+                  if (timelineItems.length === 0) {
+                    return (
+                      <div className="py-16 text-center text-xs text-zinc-500">
+                        No messages in this conversation yet.
+                      </div>
+                    );
+                  }
+
+                  return timelineItems.map((item, idx) => {
+                    const prev = idx > 0 ? timelineItems[idx - 1] : null;
+                    const dayLabel = formatDayLabel(item.created_at_ms);
                     const prevDayLabel = prev ? formatDayLabel(prev.created_at_ms) : null;
                     const showDay = dayLabel !== prevDayLabel;
+
+                    if (item.kind === 'note') {
+                      const n = item.note;
+                      return (
+                        <div key={item.key} className="space-y-4">
+                          {showDay && (
+                            <div className="flex items-center gap-3 py-1">
+                              <div className="h-px flex-1 bg-white/[0.05]" />
+                              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
+                                {dayLabel}
+                              </span>
+                              <div className="h-px flex-1 bg-white/[0.05]" />
+                            </div>
+                          )}
+                          <div className="flex justify-end">
+                            <div className="max-w-[86%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-amber-950/50 border border-amber-500/35 px-4 py-2.5 shadow-sm space-y-1.5">
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300">
+                                  <Lock className="w-3 h-3 text-amber-400 shrink-0" />
+                                  Internal note · never shown to visitor
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteNote(n.id)}
+                                  title="Delete note"
+                                  className="text-amber-300/60 hover:text-rose-400 transition-colors shrink-0"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <div className="text-[13px] leading-relaxed text-amber-100 whitespace-pre-wrap break-words">
+                                {n.text}
+                              </div>
+                              <div className="text-[10px] text-amber-300/75 flex items-center justify-end gap-1.5">
+                                <span className="font-medium text-amber-200">{n.author}</span>
+                                <span>·</span>
+                                <span>{formatTime(n.created_at_ms)}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const m = item.message;
                     const isLead = m.role === 'lead';
 
                     return (
-                      <div key={m.id} className="space-y-4">
+                      <div key={item.key} className="space-y-4">
                         {showDay && (
                           <div className="flex items-center gap-3 py-1">
                             <div className="h-px flex-1 bg-white/[0.05]" />
@@ -865,6 +1078,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                               ) : (
                                 <FormattedText text={m.text} />
                               )}
+                              {(() => {
+                                const atts = getMessageAttachments(m);
+                                if (atts.length === 0) return null;
+                                return (
+                                  <div className="mt-2 space-y-1.5">
+                                    {atts.map((att, aIdx) =>
+                                      att.type === 'image' ? (
+                                        <a
+                                          key={`${att.url}-${aIdx}`}
+                                          href={att.url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="block rounded-lg overflow-hidden border border-white/[0.08] max-w-[240px]"
+                                        >
+                                          <img
+                                            src={att.url}
+                                            alt={att.name || 'Attachment'}
+                                            className="w-full max-h-48 object-cover"
+                                            loading="lazy"
+                                          />
+                                        </a>
+                                      ) : (
+                                        <a
+                                          key={`${att.url}-${aIdx}`}
+                                          href={att.url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200"
+                                        >
+                                          <Paperclip className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                          <span className="truncate max-w-[180px]">
+                                            {att.name || att.type || 'Attachment'}
+                                          </span>
+                                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
+                                        </a>
+                                      )
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </div>
                             <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
                               {!isLead && (
@@ -878,8 +1131,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         </div>
                       </div>
                     );
-                  })
-                )}
+                  });
+                })()}
                 <div ref={messagesEndRef} />
               </div>
             </div>
@@ -918,7 +1171,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 )}
 
                 {/* Composer Card */}
-                <div className="bg-[#191a1e] border border-white/[0.08] focus-within:border-white/[0.18] rounded-2xl px-3.5 pt-2.5 pb-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors">
+                <div
+                  className={`rounded-2xl px-3.5 pt-2.5 pb-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors ${
+                    isInternalNote
+                      ? 'bg-amber-950/20 border border-amber-500/35 focus-within:border-amber-400/60'
+                      : 'bg-[#191a1e] border border-white/[0.08] focus-within:border-white/[0.18]'
+                  }`}
+                >
+                  {isInternalNote && (
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-amber-500/20 text-[11px] text-amber-300">
+                      <span className="inline-flex items-center gap-1.5 font-medium">
+                        <Lock className="w-3 h-3 text-amber-400" />
+                        Internal note · never shown to visitor
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsInternalNote(false)}
+                        className="text-amber-300/75 hover:text-amber-100 text-[10.5px]"
+                      >
+                        Switch to reply
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     ref={textareaRef}
                     rows={1}
@@ -956,7 +1230,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         void sendReply();
                       }
                     }}
-                    placeholder="Reply to visitor, / for quick replies..."
+                    placeholder={
+                      isInternalNote
+                        ? 'Write an internal note (never shown to visitor)...'
+                        : 'Reply to visitor, / for quick replies...'
+                    }
                     className="w-full bg-transparent text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none min-h-[40px] max-h-[160px]"
                   />
 
@@ -982,6 +1260,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           }}
                         />
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsInternalNote((v) => !v);
+                          requestAnimationFrame(() => textareaRef.current?.focus());
+                        }}
+                        title="Toggle internal note (never shown to visitor)"
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
+                          isInternalNote
+                            ? 'bg-amber-500/20 border border-amber-400/40 text-amber-200'
+                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <Lock className="w-3 h-3 text-amber-400" />
+                        <span>Internal note</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1037,16 +1331,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </span>
                       <button
                         type="button"
-                        disabled={!replyText.trim() || sending}
+                        disabled={!replyText.trim() || sending || savingNote}
                         onClick={() => void sendReply()}
-                        title="Send reply (Enter)"
+                        title={isInternalNote ? 'Save internal note (Enter)' : 'Send reply (Enter)'}
                         className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-                          replyText.trim() && !sending
-                            ? 'bg-white text-zinc-950 hover:bg-zinc-200 shadow-sm active:scale-95'
+                          replyText.trim() && !sending && !savingNote
+                            ? isInternalNote
+                              ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300 shadow-sm active:scale-95'
+                              : 'bg-white text-zinc-950 hover:bg-zinc-200 shadow-sm active:scale-95'
                             : 'bg-white/[0.08] text-zinc-500 cursor-not-allowed'
                         }`}
                       >
-                        {sending ? (
+                        {sending || savingNote ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
                           <ArrowUp className="w-4 h-4 stroke-[2.25]" />
@@ -1236,11 +1532,48 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2 text-zinc-300">
-                          <Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                          <span className={leadDetails.phone ? 'text-zinc-200' : 'text-zinc-500'}>
-                            {leadDetails.phone || 'Not available'}
-                          </span>
+                        <div className="flex items-center justify-between gap-2 text-zinc-300">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <span className={leadDetails.phone ? 'text-zinc-200 truncate' : 'text-zinc-500'}>
+                              {leadDetails.phone || 'Not available'}
+                            </span>
+                          </div>
+                          {leadDetails.phone && (
+                            <button
+                              type="button"
+                              onClick={() => copyValue('phone', leadDetails.phone!)}
+                              title="Copy phone"
+                              className="text-zinc-500 hover:text-zinc-200 shrink-0"
+                            >
+                              {copiedField === 'phone' ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-zinc-300 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Hash className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <span className="text-zinc-400 truncate font-mono text-[11px]" title={leadDetails.subscriber_id}>
+                              {leadDetails.subscriber_id}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyValue('subscriber_id', leadDetails.subscriber_id)}
+                            title="Copy subscriber ID"
+                            className="text-zinc-500 hover:text-zinc-200 shrink-0"
+                          >
+                            {copiedField === 'subscriber_id' ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
                         </div>
 
                         <div className="flex items-center gap-2 text-zinc-300 min-w-0">
@@ -1255,12 +1588,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2 text-zinc-300 min-w-0">
-                          <Smartphone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                          <span className="text-zinc-400 truncate font-mono text-[11px]">
-                            {leadDetails.user_agent || leadDetails.subscriber_id}
-                          </span>
-                        </div>
+                        {leadDetails.user_agent && (
+                          <div className="flex items-center gap-2 text-zinc-300 min-w-0">
+                            <Smartphone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            <span className="text-zinc-400 truncate font-mono text-[11px]">
+                              {leadDetails.user_agent}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </>
                   )}
@@ -1392,6 +1727,51 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           {leadDetails.channel === 'web' ? 'Website' : 'Instagram'}
                         </span>
                       </div>
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-zinc-500 shrink-0">Entry source</span>
+                        <div className="text-right min-w-0">
+                          <div className="text-zinc-200 truncate">
+                            {leadDetails.entry_source?.label ||
+                              (leadDetails.channel === 'web' ? 'Website widget' : 'Instagram DM')}
+                          </div>
+                          {(leadDetails.entry_source?.utm_source ||
+                            leadDetails.entry_source?.keyword ||
+                            leadDetails.entry_source?.referrer) && (
+                            <div className="text-[10.5px] text-zinc-500 truncate">
+                              {[
+                                leadDetails.entry_source.utm_source &&
+                                  `utm: ${leadDetails.entry_source.utm_source}`,
+                                leadDetails.entry_source.keyword &&
+                                  `kw: ${leadDetails.entry_source.keyword}`,
+                                leadDetails.entry_source.referrer &&
+                                  leadDetails.entry_source.referrer.replace(/^https?:\/\//, ''),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-zinc-500">Assigned to</span>
+                        <select
+                          aria-label="Assign conversation"
+                          value={leadDetails.assigned_to || ''}
+                          onChange={(e) => void saveAssignedTo(e.target.value)}
+                          className="bg-[#1a1b20] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-white/25 max-w-[140px]"
+                        >
+                          <option value="">Unassigned</option>
+                          {leadDetails.assigned_to &&
+                            !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
+                              <option value={leadDetails.assigned_to}>{leadDetails.assigned_to}</option>
+                            )}
+                          {teamMembers.map((tm) => (
+                            <option key={tm.username} value={tm.username}>
+                              {tm.display_name || tm.username}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-zinc-500">Stage</span>
                         <select
@@ -1490,6 +1870,101 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     </div>
                   )}
                 </div>
+
+                {/* Accordion 3b: Shared attachments */}
+                {(() => {
+                  const seen = new Set<string>();
+                  const sharedAttachments: { type: string; url: string; name?: string; created_at_ms: number }[] = [];
+                  for (const m of messages) {
+                    for (const att of getMessageAttachments(m)) {
+                      if (!seen.has(att.url)) {
+                        seen.add(att.url);
+                        sharedAttachments.push({ ...att, created_at_ms: m.created_at_ms });
+                      }
+                    }
+                  }
+                  const imageAtts = sharedAttachments.filter((a) => a.type === 'image');
+                  const fileAtts = sharedAttachments.filter((a) => a.type !== 'image');
+
+                  return (
+                    <div className="border-b border-white/[0.07]">
+                      <button
+                        type="button"
+                        onClick={() => toggleSection('attachments')}
+                        className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Paperclip className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Shared attachments</span>
+                          {sharedAttachments.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] text-zinc-300">
+                              {sharedAttachments.length}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-zinc-500 transition-transform ${
+                            openSections.attachments ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {openSections.attachments && (
+                        <div className="px-4 pb-3.5 space-y-2.5">
+                          {sharedAttachments.length === 0 ? (
+                            <div className="py-3 text-center text-xs text-zinc-500">
+                              No shared attachments
+                            </div>
+                          ) : (
+                            <>
+                              {imageAtts.length > 0 && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  {imageAtts.map((att) => (
+                                    <a
+                                      key={att.url}
+                                      href={att.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title={`Shared ${formatFullDate(att.created_at_ms)}`}
+                                      className="group relative aspect-square rounded-lg overflow-hidden border border-white/[0.08] bg-[#18191d]"
+                                    >
+                                      <img
+                                        src={att.url}
+                                        alt={att.name || 'Shared image'}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                        loading="lazy"
+                                      />
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              {fileAtts.length > 0 && (
+                                <div className="space-y-1.5">
+                                  {fileAtts.map((att) => (
+                                    <a
+                                      key={att.url}
+                                      href={att.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#18191d] hover:bg-[#1f2026] border border-white/[0.07] text-xs text-zinc-200 transition-colors"
+                                    >
+                                      <span className="flex items-center gap-2 min-w-0">
+                                        <FileText className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                        <span className="truncate">
+                                          {att.name || att.url.split('/').pop() || att.type}
+                                        </span>
+                                      </span>
+                                      <ExternalLink className="w-3 h-3 text-zinc-500 shrink-0" />
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Accordion 4: Last visited pages */}
                 <div className="border-b border-white/[0.07]">

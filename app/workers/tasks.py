@@ -159,6 +159,28 @@ async def _process_entry(
             lead.last_inbound_at = ev.at_ms
         reopened = ev.kind == "inbound" and reopen_on_message(lead, ev.at_ms)
 
+        if ev.kind == "inbound":
+            meta = dict(lead.metadata_json or {})
+            if not meta.get("entry_source"):
+                if ev.is_story_reply:
+                    entry_src: dict[str, Any] = {
+                        "type": "ig_story_reply",
+                        "label": "IG Story Reply",
+                    }
+                    if ev.story_url:
+                        entry_src["story_url"] = ev.story_url
+                elif ev.is_story_mention:
+                    entry_src = {
+                        "type": "ig_story_mention",
+                        "label": "IG Story Mention",
+                    }
+                    if ev.story_url:
+                        entry_src["story_url"] = ev.story_url
+                else:
+                    entry_src = {"type": "ig_dm", "label": "Instagram DM"}
+                meta["entry_source"] = entry_src
+                lead.metadata_json = meta
+
         role = "bot" if ev.kind == "echo" else "lead"
         db.add(
             Message(
@@ -199,6 +221,32 @@ async def _process_entry(
             is_story_mention=ev.is_story_mention,
         )
         if matched_dm is not None:
+            meta = dict(lead.metadata_json or {})
+            cur_src = meta.get("entry_source") or {}
+            if cur_src.get("type") == "ig_dm":
+                if matched_dm.trigger_type == "dm_keyword":
+                    refined: dict[str, Any] = {
+                        "type": "ig_dm_keyword",
+                        "label": "DM Keyword Trigger",
+                        "flow_name": matched_dm.name,
+                    }
+                    if matched_dm.keyword:
+                        refined["keyword"] = matched_dm.keyword
+                elif matched_dm.trigger_type == "welcome":
+                    refined = {
+                        "type": "ig_welcome",
+                        "label": "IG Welcome Flow",
+                        "flow_name": matched_dm.name,
+                    }
+                else:
+                    refined = {
+                        "type": "ig_dm",
+                        "label": "Instagram DM",
+                        "flow_name": matched_dm.name,
+                    }
+                meta["entry_source"] = refined
+                lead.metadata_json = meta
+                await db.commit()
             await start_flow_for_lead(
                 db=db,
                 flow=matched_dm,

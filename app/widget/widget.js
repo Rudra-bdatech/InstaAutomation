@@ -851,7 +851,12 @@
       fetch(base + '/api/widget/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: state.token, text: text, page: window.location.href }),
+        body: JSON.stringify({
+          token: state.token,
+          text: text,
+          page: window.location.href,
+          referrer: document.referrer || undefined,
+        }),
       })
         .then(function (r) {
           if (r.status === 429) note('You’re sending messages too fast. Please wait a moment.');

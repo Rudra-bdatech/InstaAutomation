@@ -10,13 +10,14 @@ from pydantic import BaseModel
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_inbox_project
+from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
+from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
 from app.core.redis import inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
-from app.models.message import Message
+from app.models.message import MediaCache, Message
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.services.bot.respond import BOT_PAUSE_MS
@@ -64,12 +65,13 @@ class TagRequest(BaseModel):
 
 
 class UpdateLeadRequest(BaseModel):
-    """Update editable contact details and pipeline stage."""
+    """Update editable contact details, pipeline stage, and teammate assignment."""
 
     first_name: str | None = None
     email: str | None = None
     phone: str | None = None
     stage: str | None = None
+    assigned_to: str | None = None
 
 
 class NoteRequest(BaseModel):
@@ -95,6 +97,29 @@ def _bot_paused_until(lead: Lead, now_ms: int) -> int | None:
     return until if until > now_ms else None
 
 
+def _normalize_attachments(
+    attachments: list[dict[str, Any]] | None,
+    cached: MediaCache | None = None,
+) -> list[dict[str, Any]]:
+    """Ensure every attachment has top-level 'type' and 'url' when available."""
+    normalized: list[dict[str, Any]] = []
+    for raw in attachments or []:
+        if not isinstance(raw, dict):
+            continue
+        item = dict(raw)
+        if not item.get("url"):
+            payload = item.get("payload")
+            if isinstance(payload, dict) and payload.get("url"):
+                item["url"] = payload["url"]
+            elif cached and cached.cloudinary_url and item.get("type") != "source":
+                item["url"] = cached.cloudinary_url
+        item.setdefault("type", cached.media_type if cached else "file")
+        normalized.append(item)
+    if not normalized and cached and cached.cloudinary_url:
+        normalized.append({"type": cached.media_type, "url": cached.cloudinary_url})
+    return normalized
+
+
 def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
     if lead.channel != "instagram":
         return WINDOW_24H_MS  # Only Instagram enforces Meta's 24-hour messaging window.
@@ -103,10 +128,44 @@ def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
     return max(0, (lead.last_inbound_at + WINDOW_24H_MS) - now_ms)
 
 
+@router.get("/api/inbox/team")
+async def list_inbox_team(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> list[dict[str, Any]]:
+    """List assignable users (admin + active teammates) for the selected project."""
+    settings = get_settings()
+    members = (
+        await db.scalars(
+            select(TeamUser)
+            .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+            .where(ProjectMember.project_id == project.id, TeamUser.is_active.is_(True))
+            .order_by(TeamUser.display_name)
+        )
+    ).all()
+    users: list[dict[str, Any]] = [
+        {
+            "username": settings.ADMIN_USERNAME,
+            "display_name": "Admin",
+            "role": "admin",
+        }
+    ]
+    for m in members:
+        users.append(
+            {
+                "username": m.username,
+                "display_name": m.display_name,
+                "role": "agent",
+            }
+        )
+    return users
+
+
 @router.get("/api/inbox/threads")
 async def list_threads(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """List the project's contacts ordered by most recent inbound activity."""
     leads = list(
@@ -128,6 +187,7 @@ async def list_threads(
             .order_by(desc(Message.id))
             .limit(1)
         )
+        meta = lead.metadata_json or {}
         threads.append(
             {
                 "subscriber_id": lead.subscriber_id,
@@ -142,6 +202,9 @@ async def list_threads(
                 "needs_human": lead.needs_human,
                 "conversation_status": lead.conversation_status,
                 "snoozed_until": lead.snoozed_until,
+                "entry_source": meta.get("entry_source"),
+                "assigned_to": meta.get("assigned_to"),
+                "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
                 "last_message": last_msg.text if last_msg else "",
                 "last_message_at": last_msg.created_at_ms if last_msg else None,
@@ -155,6 +218,7 @@ async def get_thread(
     subscriber_id: str,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Fetch full message history and tags for a specific contact."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -180,7 +244,13 @@ async def get_thread(
     meta = lead.metadata_json or {}
     reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
     visited_pages = meta.get("visited_pages") or ([meta["page_url"]] if meta.get("page_url") else [])
+    cache_by_mid: dict[str, MediaCache] = {}
+    mids = [m.mid for m in msgs if m.mid]
+    if mids:
+        cached_rows = (await db.scalars(select(MediaCache).where(MediaCache.mid.in_(mids)))).all()
+        cache_by_mid = {c.mid: c for c in cached_rows}
     return {
+        "current_user": user["sub"],
         "lead": {
             "subscriber_id": lead.subscriber_id,
             "username": lead.username,
@@ -193,6 +263,9 @@ async def get_thread(
             "user_agent": meta.get("user_agent"),
             "ip_address": meta.get("ip"),
             "notes": meta.get("notes", []),
+            "entry_source": meta.get("entry_source"),
+            "assigned_to": meta.get("assigned_to"),
+            "current_user": user["sub"],
             "profile_pic_url": lead.profile_pic_url,
             "channel": lead.channel,
             "status": lead.status,
@@ -213,7 +286,9 @@ async def get_thread(
                 "id": m.id,
                 "role": m.role,
                 "text": m.text,
-                "attachments": m.attachments,
+                "attachments": _normalize_attachments(
+                    m.attachments, cache_by_mid.get(m.mid) if m.mid else None
+                ),
                 "created_at_ms": m.created_at_ms,
             }
             for m in msgs
@@ -421,7 +496,7 @@ async def update_lead_details(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
 ) -> dict[str, Any]:
-    """Update editable contact details (name, email, phone) and stage."""
+    """Update editable contact details (name, email, phone), stage, and teammate assignment."""
     lead = await _get_lead(db, project, subscriber_id)
     if body.first_name is not None:
         lead.first_name = body.first_name.strip() or None
@@ -429,22 +504,48 @@ async def update_lead_details(
         lead.email = body.email.strip() or None
     if body.stage is not None and body.stage.strip():
         lead.stage = body.stage.strip()[:64]
+    meta = dict(lead.metadata_json or {})
+    meta_changed = False
     if body.phone is not None:
-        meta = dict(lead.metadata_json or {})
         cleaned = body.phone.strip()
         if cleaned:
             meta["phone"] = cleaned
         else:
             meta.pop("phone", None)
+        meta_changed = True
+    if "assigned_to" in body.model_fields_set:
+        assignee = (body.assigned_to or "").strip()
+        if not assignee:
+            meta.pop("assigned_to", None)
+        else:
+            if assignee != get_settings().ADMIN_USERNAME:
+                member_id = await db.scalar(
+                    select(TeamUser.id)
+                    .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+                    .where(
+                        TeamUser.username == assignee,
+                        TeamUser.is_active.is_(True),
+                        ProjectMember.project_id == project.id,
+                    )
+                )
+                if member_id is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Unknown or unassigned teammate",
+                    )
+            meta["assigned_to"] = assignee
+        meta_changed = True
+    if meta_changed:
         lead.metadata_json = meta
     await db.commit()
+    assigned_to = (lead.metadata_json or {}).get("assigned_to")
     await publish_inbox_event(
         project.id,
         subscriber_id,
         "lead.updated",
-        {"stage": lead.stage},
+        {"stage": lead.stage, "assigned_to": assigned_to},
     )
-    return {"status": "ok", "stage": lead.stage}
+    return {"status": "ok", "stage": lead.stage, "assigned_to": assigned_to}
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/notes")

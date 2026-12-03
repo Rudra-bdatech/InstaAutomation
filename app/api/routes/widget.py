@@ -19,7 +19,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
 from fastapi.responses import FileResponse, HTMLResponse
@@ -84,6 +84,7 @@ class MessageIn(BaseModel):
     token: str
     text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
     page: str | None = Field(default=None, max_length=1000)
+    referrer: str | None = Field(default=None, max_length=1000)
 
 
 class DeleteSessionIn(BaseModel):
@@ -204,6 +205,33 @@ async def _project_by_key(db: AsyncSession, key: str) -> Project:
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown widget")
     return project
+
+
+def _extract_web_entry_source(page: str | None, referrer: str | None) -> dict[str, Any]:
+    """Build structured entry_source metadata from a website visitor's page URL and referrer."""
+    utm: dict[str, str] = {}
+    clean_page = page.strip() if page and page.strip().startswith(("http://", "https://")) else None
+    if clean_page:
+        qs = parse_qs(urlsplit(clean_page).query)
+        for key in ("utm_source", "utm_medium", "utm_campaign"):
+            val = (qs.get(key) or [""])[0].strip()
+            if val:
+                utm[key] = val[:128]
+    clean_ref = (
+        referrer.strip()[:1000]
+        if referrer and referrer.strip().startswith(("http://", "https://"))
+        else None
+    )
+    source: dict[str, Any] = {
+        "type": "web_widget",
+        "label": f"Web · {utm['utm_source']}" if "utm_source" in utm else "Website Chat",
+        **utm,
+    }
+    if clean_ref:
+        source["referrer"] = clean_ref
+    if clean_page:
+        source["page"] = clean_page
+    return source
 
 
 def _subscriber_id(visitor_id: str) -> str:
@@ -417,6 +445,10 @@ async def widget_message(
         pages = [p for p in (meta.get("visited_pages") or []) if p != body.page]
         pages.insert(0, body.page)
         meta["visited_pages"] = pages[:15]
+    if not meta.get("entry_source"):
+        meta["entry_source"] = _extract_web_entry_source(
+            body.page, body.referrer or request.headers.get("referer")
+        )
     lead.metadata_json = meta
     db.add(
         Message(
