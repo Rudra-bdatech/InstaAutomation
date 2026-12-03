@@ -1,5 +1,6 @@
 """Background async tasks executed by the ARQ Redis worker."""
 
+import logging
 import time
 from typing import Any
 
@@ -17,6 +18,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
+from app.services import ticket_ai
 from app.services.alerts import send_alert
 from app.services.bot import ig_buttons, ticket_flow
 from app.services.bot.crawler import sync_url_doc
@@ -45,6 +47,8 @@ from app.services.meta.parser import (
 )
 from app.services.tickets import close_resolved, on_customer_message
 from app.services.tickets import publish as publish_ticket
+
+logger = logging.getLogger(__name__)
 
 
 def _scheduler(ctx: dict[str, Any]) -> ScheduleDelayFn:
@@ -530,3 +534,23 @@ async def suggest_answer_job(ctx: dict[str, Any], project_id: int, question: str
         if project is None:
             return {"status": "error"}
         return await suggest_answer(db, project, question)
+
+
+async def analyze_tickets(ctx: dict[str, Any]) -> None:
+    """Cron: fingerprint and categorise new tickets, refresh AI summaries (Phase C)."""
+    async with AsyncSessionLocal() as db:
+        try:
+            await ticket_ai.analyze_pending(db, int(time.time() * 1000))
+        except RuntimeError as exc:  # e.g. the embedding model isn't in this image
+            logger.warning("analyze_tickets skipped: %s", exc)
+
+
+async def suggest_reply_job(
+    ctx: dict[str, Any], project_id: int, subscriber_id: str
+) -> dict[str, Any]:
+    """Draft a reply for the Inbox from the project's knowledge (Phase C)."""
+    async with AsyncSessionLocal() as db:
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None:
+            return {"status": "error"}
+        return await ticket_ai.suggest_reply(db, project, subscriber_id)

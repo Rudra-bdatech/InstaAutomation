@@ -1,8 +1,12 @@
-"""Tickets API for the team: list, view, create from a chat, change status, assign, notes."""
+"""Tickets API for the team: list, view, create from a chat, change status, assign, notes.
+
+Phase C adds reports, similar / trending tickets, the card's extra info and suggested replies.
+"""
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from arq.jobs import Job
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +18,7 @@ from app.models.lead import Lead
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
+from app.services import ticket_ai
 from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
 
@@ -34,6 +39,13 @@ class TicketUpdate(BaseModel):
 
 class NoteIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+
+
+class SuggestReplyIn(BaseModel):
+    subscriber_id: str = Field(min_length=1, max_length=128)
+
+
+SUGGEST_TIMEOUT_SECONDS = 20
 
 
 def _actor(user: dict[str, Any]) -> str:
@@ -70,6 +82,53 @@ async def presence(project: Project = Depends(get_inbox_project)) -> dict[str, A
         "team_live": await svc.team_live(project, at),
         "within_hours": svc.within_working_hours(project, at),
     }
+
+
+@router.get("/report")
+async def report(
+    days: int = Query(7, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Ticket numbers for the last N days, compared with the N days before."""
+    return await ticket_ai.ticket_report(db, project, svc.now_ms(), days)
+
+
+@router.get("/trending")
+async def trending(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> list[dict[str, Any]]:
+    """Groups of 3+ look-alike tickets from the last 24 hours."""
+    return await ticket_ai.trending(db, project, svc.now_ms())
+
+
+@router.post("/suggest-reply")
+async def suggest_reply(
+    body: SuggestReplyIn,
+    request: Request,
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Draft a reply to the customer's latest question from Knowledge (runs on the worker)."""
+    pool = getattr(request.app.state, "arq", None)
+    job: Job | None = (
+        await pool.enqueue_job("suggest_reply_job", project.id, body.subscriber_id)
+        if pool is not None
+        else None
+    )
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background worker is unavailable; try again shortly.",
+        )
+    try:
+        result: dict[str, Any] = await job.result(timeout=SUGGEST_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="That took too long. Try again in a minute.",
+        ) from exc
+    return result
 
 
 @router.get("")
@@ -132,6 +191,23 @@ async def get_ticket(
             {"kind": e.kind, "actor": e.actor, "data": e.data, "created_at_ms": e.created_at_ms}
             for e in events
         ],
+    }
+
+
+@router.get("/{ticket_id}/insights")
+async def insights(
+    ticket_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """The ticket card's extra info: summary, latest message, similar tickets, bot category."""
+    ticket = await _ticket(db, project, ticket_id)
+    return {
+        "summary": ticket.summary,
+        "analyzed": ticket.analyzed_at_ms is not None,
+        "latest_message": await ticket_ai.latest_from_customer(db, ticket),
+        "category_by_bot": await ticket_ai.category_by_bot(db, ticket),
+        "similar": await ticket_ai.similar_tickets(db, ticket, svc.now_ms()),
     }
 
 

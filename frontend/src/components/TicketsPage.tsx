@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Globe, Instagram, Search, Ticket as TicketIcon } from 'lucide-react';
+import { AlertTriangle, Globe, Instagram, Search, Ticket as TicketIcon } from 'lucide-react';
 import { api } from '../api';
-import { STATUS_LABEL, dueLabel, statusPill, type Ticket } from './tickets';
+import { TicketReportCard } from './TicketReportCard';
+import { STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
@@ -12,10 +13,22 @@ const FILTERS = [
   { id: '', label: 'All' },
 ] as const;
 
-const chip = (active: boolean) =>
-  `text-xs px-3 py-1.5 rounded-lg border whitespace-nowrap ${
-    active ? 'bg-white text-[#0a0a0a] border-white font-semibold' : 'bg-[#1c1c1f] text-zinc-300 border-[#262629] hover:border-zinc-600'
+const toggle = (active: boolean) =>
+  `text-xs px-3 h-8 rounded-lg border whitespace-nowrap transition-colors ${
+    active
+      ? 'bg-white/[0.12] text-white border-white/[0.2] font-medium'
+      : 'bg-[#141416] text-zinc-400 border-[#262629] hover:text-zinc-200'
   }`;
+
+const VIEW_KEY = 'instaflow.tickets.view';
+
+function savedView(): 'list' | 'reports' {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'reports' ? 'reports' : 'list';
+  } catch {
+    return 'list';
+  }
+}
 
 /** All tickets of the project, with filters; clicking one opens its chat in the Inbox. */
 export function TicketsPage({
@@ -31,6 +44,18 @@ export function TicketsPage({
   const [q, setQ] = useState('');
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [teamLive, setTeamLive] = useState<boolean | null>(null);
+  const [trending, setTrending] = useState<TrendingGroup[]>([]);
+  const [openGroup, setOpenGroup] = useState<number | null>(null);
+  const [view, setView] = useState<'list' | 'reports'>(savedView);
+
+  const chooseView = (v: 'list' | 'reports') => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* storage blocked */
+    }
+  };
   const [now, setNow] = useState(Date.now());
 
   const load = useCallback(async () => {
@@ -56,6 +81,10 @@ export function TicketsPage({
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => setTeamLive(d ? Boolean(d.team_live) : null))
         .catch(() => setTeamLive(null));
+      api('/api/tickets/trending')
+        .then((r) => (r.ok ? r.json() : []))
+        .then((d: TrendingGroup[]) => setTrending(Array.isArray(d) ? d : []))
+        .catch(() => setTrending([]));
     };
     refresh();
     const t = setInterval(refresh, 30000);
@@ -64,43 +93,105 @@ export function TicketsPage({
 
   return (
     <div className="max-w-7xl space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-lg md:text-xl font-bold text-white">Tickets</h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            Customer problems raised from the chatbot or by your team. Every ticket promises a reply within 24 hours.
-          </p>
+          <p className="text-xs text-zinc-500 mt-0.5">Customer problems your team follows up on. Every ticket gets a reply within 24 hours.</p>
         </div>
-        {teamLive !== null && (
-          <div className="flex items-center gap-2 text-xs text-zinc-300 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-1.5">
-            <span className={`w-2 h-2 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-            {teamLive ? 'Visitors see your team as online' : 'Visitors see your team as away'}
+        <div className="flex items-center gap-2">
+          {teamLive !== null && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-400"
+              title="What visitors see in the chatbot right now"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+              {teamLive ? 'Team online' : 'Team away'}
+            </span>
+          )}
+          <div className="shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
+            {(['list', 'reports'] as const).map((v) => (
+              <button
+                key={v}
+                role="tab"
+                aria-selected={view === v}
+                onClick={() => chooseView(v)}
+                className={`apple-press px-3.5 py-1.5 rounded-full font-medium transition-colors ${
+                  view === v ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {v === 'list' ? 'Tickets' : 'Reports'}
+              </button>
+            ))}
           </div>
-        )}
+        </div>
       </div>
 
+      {trending.map((g, i) => (
+        <div key={i} className="bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
+          <div className="flex items-center gap-2 text-amber-100">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="flex-1 min-w-0 truncate" title={g.subject}>
+              <span className="font-semibold">{g.count} similar tickets today:</span>{' '}
+              <span className="text-amber-100/80">“{g.subject}”</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === i ? null : i)}
+              className="shrink-0 text-amber-300 hover:text-amber-200 font-medium"
+            >
+              {openGroup === i ? 'Hide' : 'View'}
+            </button>
+          </div>
+          {openGroup === i && (
+            <div className="mt-2 pl-[22px] flex flex-wrap gap-1.5">
+              {g.tickets.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onOpenChat(t.subscriber_id)}
+                  title={t.subject}
+                  className="px-2 py-1 rounded-lg bg-black/20 border border-amber-400/20 text-amber-100 hover:border-amber-300/50"
+                >
+                  #{t.number} · {STATUS_LABEL[t.status]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+
+      {view === 'reports' ? (
+        <TicketReportCard projectId={projectId} />
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1.5 overflow-x-auto max-w-full pb-1">
+        <div className="flex items-center rounded-lg bg-[#141416] border border-[#262629] p-0.5 overflow-x-auto max-w-full no-scrollbar">
           {FILTERS.map((f) => (
-            <button key={f.id || 'all'} onClick={() => setFilter(f.id)} className={chip(filter === f.id)}>
+            <button
+              key={f.id || 'all'}
+              onClick={() => setFilter(f.id)}
+              className={`text-xs px-3 h-7 rounded-md whitespace-nowrap transition-colors ${
+                filter === f.id ? 'bg-white/[0.12] text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
               {f.label}
             </button>
           ))}
         </div>
-        <button onClick={() => setMine((v) => !v)} className={chip(mine)}>
+        <button onClick={() => setMine((v) => !v)} aria-pressed={mine} className={toggle(mine)}>
           Mine
         </button>
-        <button onClick={() => setOverdue((v) => !v)} className={chip(overdue)}>
+        <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={toggle(overdue)}>
           Overdue
         </button>
-        <label className="relative flex-1 min-w-[180px] max-w-xs">
+        <label className="relative flex-1 min-w-[180px] sm:max-w-xs sm:ml-auto">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search #TKT, name, email…"
             aria-label="Search tickets"
-            className="w-full bg-[#141416] border border-[#262629] rounded-lg pl-8 pr-3 py-1.5 text-base md:text-xs text-white placeholder-zinc-600"
+            className="w-full h-8 bg-[#141416] border border-[#262629] rounded-lg pl-8 pr-3 text-base md:text-xs text-white placeholder-zinc-600"
           />
         </label>
       </div>
@@ -164,6 +255,8 @@ export function TicketsPage({
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

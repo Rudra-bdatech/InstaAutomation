@@ -64,3 +64,68 @@ export function dueLabel(t: Ticket, now: number): { text: string; overdue: boole
     ? { text: `Reply due in ${span(left)}`, overdue: false }
     : { text: `Overdue by ${span(-left)}`, overdue: true };
 }
+
+// --- Phase C ---------------------------------------------------------------------------
+
+export interface TicketBrief {
+  id: number;
+  number: string;
+  subject: string;
+  status: TicketStatus;
+  category: string;
+  subscriber_id: string;
+  created_at_ms: number;
+  score?: number;
+}
+
+export interface TicketInsights {
+  summary: string | null;
+  analyzed: boolean;
+  latest_message: { text: string; created_at_ms: number } | null;
+  category_by_bot: boolean;
+  similar: TicketBrief[];
+}
+
+export interface TrendingGroup {
+  count: number;
+  subject: string;
+  tickets: TicketBrief[];
+}
+
+export interface PeriodStats {
+  opened: number;
+  resolved: number;
+  avg_first_reply_ms: number | null;
+  on_time_rate: number | null;
+  avg_resolve_ms: number | null;
+  avg_rating: number | null;
+  ratings: number;
+}
+
+export interface TicketReport extends PeriodStats {
+  days: number;
+  previous: PeriodStats;
+  by_category: Record<string, number>;
+  by_channel: Record<string, number>;
+  open_now: number;
+  overdue_now: number;
+}
+
+/** "2h 15m", "3d 4h", "12m" for report durations. */
+export function duration(ms: number | null): string {
+  if (ms == null) return '—';
+  const mins = Math.max(1, Math.round(ms / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return mins % 60 ? `${hours}h ${mins % 60}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`;
+}
+
+export function ago(ms: number, now: number): string {
+  const mins = Math.max(0, Math.round((now - ms) / 60000));
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+}

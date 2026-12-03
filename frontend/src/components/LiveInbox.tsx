@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { TicketCard } from './TicketCard';
-import { api } from '../api';
+import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -47,6 +47,7 @@ import {
   ExternalLink,
   UserCheck,
   MoreHorizontal,
+  Sparkles,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -258,6 +259,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestNote, setSuggestNote] = useState<string | null>(null);
+  const draftsRef = useRef<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -337,7 +341,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     if (res.ok) setTeamMembers(await res.json());
   };
 
+  const suggestReply = async () => {
+    if (!activeSubId) return;
+    setSuggesting(true);
+    setSuggestNote(null);
+    try {
+      const res = await api('/api/tickets/suggest-reply', {
+        method: 'POST',
+        ...jsonBody({ subscriber_id: activeSubId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        setSuggestNote(typeof data?.detail === 'string' ? data.detail : 'Could not suggest a reply. Try again.');
+      } else if (data.status === 'ok') {
+        setIsInternalNote(false);
+        setReplyText(data.text);
+        setSuggestNote(
+          data.source === 'ai'
+            ? 'Drafted by AI from your Knowledge. Check it before sending.'
+            : `From your Q&A “${data.matched_question}”. Edit it if needed, then send.`,
+        );
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      } else if (data.status === 'no_knowledge') {
+        setSuggestNote('Your Knowledge is empty. Add Q&As on the Knowledge page to get suggestions.');
+      } else if (data.status === 'no_question') {
+        setSuggestNote("The customer hasn't asked anything yet.");
+      } else {
+        setSuggestNote('No answer in your Knowledge for this question. Add one on the Knowledge page.');
+      }
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
   const openThread = async (subId: string) => {
+    if (activeSubId !== subId) {
+      // Each chat keeps its own half-written reply, so a draft never goes to the wrong person.
+      if (activeSubId) draftsRef.current[activeSubId] = replyText;
+      setReplyText(draftsRef.current[subId] ?? '');
+      setSuggestNote(null);
+    }
     setActiveSubId(subId);
     const res = await api(`/api/inbox/threads/${subId}`);
     if (res.ok) {
@@ -1341,6 +1384,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </button>
                     </div>
                   )}
+                  {suggestNote && !isInternalNote && (
+                    <div className="flex items-start justify-between gap-2 pb-1.5 mb-1 border-b border-violet-400/15 text-[11px] text-violet-200">
+                      <span className="inline-flex items-start gap-1.5">
+                        <Sparkles className="w-3 h-3 text-violet-300 shrink-0 mt-0.5" />
+                        {suggestNote}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSuggestNote(null)}
+                        aria-label="Dismiss"
+                        className="text-violet-300/70 hover:text-white shrink-0"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     ref={textareaRef}
                     rows={1}
@@ -1444,6 +1503,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       >
                         <Zap className="w-3 h-3 text-emerald-400/90" />
                         <span>Quick replies</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={suggesting || !activeSubId}
+                        onClick={() => void suggestReply()}
+                        title="Draft a reply to the customer's latest question from your Knowledge"
+                        className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 bg-violet-500/10 hover:bg-violet-500/20 border-violet-400/25 text-violet-100 disabled:opacity-50"
+                      >
+                        {suggesting ? (
+                          <Loader2 className="w-3 h-3 animate-spin text-violet-300" />
+                        ) : (
+                          <Sparkles className="w-3 h-3 text-violet-300" />
+                        )}
+                        <span>Suggest reply</span>
                       </button>
                       {leadDetails && leadDetails.status !== 'blocked' && (
                         <button
@@ -1764,6 +1837,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   subscriberId={leadDetails.subscriber_id}
                   refreshToken={leadDetails}
                   defaultSubject={[...messages].reverse().find((m) => m.role === 'lead')?.text ?? ''}
+                  onOpenChat={(id) => void openThread(id)}
                 />
 
                 {/* Accordion 1: Actions */}

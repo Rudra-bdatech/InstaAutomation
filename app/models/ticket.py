@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Text,
@@ -48,6 +49,10 @@ class Ticket(Base):
     previous_ticket_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Phase C: filled in by the worker within a minute of the ticket opening.
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)  # only with a Gemini key
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # fingerprint
+    analyzed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -57,6 +62,7 @@ class Ticket(Base):
         ),
         Index("idx_tickets_project_status", "project_id", "status"),
         Index("idx_tickets_lead", "project_id", "subscriber_id"),
+        Index("idx_tickets_project_created", "project_id", "created_at_ms"),
     )
 
 

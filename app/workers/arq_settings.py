@@ -8,6 +8,7 @@ from arq.cron import cron
 
 from app.core.config import get_settings
 from app.workers.tasks import (
+    analyze_tickets,
     backfill_missed_comments,
     close_resolved_tickets,
     drain_queued_comments,
@@ -17,6 +18,7 @@ from app.workers.tasks import (
     refresh_meta_tokens,
     run_delayed_flow,
     suggest_answer_job,
+    suggest_reply_job,
     sync_url_doc_job,
     test_bot_answer,
     wake_snoozed_conversations,
@@ -38,6 +40,7 @@ class WorkerSettings:
         embed_knowledge_job,
         test_bot_answer,
         suggest_answer_job,
+        suggest_reply_job,
         widget_bot_reply,
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),
@@ -49,6 +52,7 @@ class WorkerSettings:
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
         cron(wake_snoozed_conversations, minute=set(range(60))),
         cron(close_resolved_tickets, minute={0, 15, 30, 45}),
+        cron(analyze_tickets, minute=set(range(60)), timeout=300),
     ]
     redis_settings: ClassVar[RedisSettings] = get_redis_settings()
     max_jobs: int = 50

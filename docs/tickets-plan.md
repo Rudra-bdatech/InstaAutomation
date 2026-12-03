@@ -198,16 +198,129 @@ Customer writes after Closed ──▶ the bot can raise a new ticket (linked to
 
 ### Phase C: AI help for the team (the "one level more")
 
-- **AI summary and category** when a ticket opens: one Gemini call, with a safe fallback if the free
-  limit is hit.
-- **Similar tickets:** "3 open tickets look like this one", using the local embedding model.
-- **Suggested reply** drafted from the knowledge base. This reuses the "Suggest answer" code.
-- **Ticket reports** next to the bot health card:
-  - opened and resolved
-  - average first-reply and resolution time
-  - share answered within 24 hours
-  - average rating
-  - tickets by category
+**Rule: everything works with no API key.** The heavy lifting uses the local AI model the bot
+already runs in the worker (the one that searches Knowledge: free, no key, no limits). Gemini is
+only an extra: if `GEMINI_API_KEY` is set in Coolify, two things get better by themselves (real
+summaries, written replies). Nothing needs rebuilding when a key is added.
+
+#### C1. Ticket reports (no AI, just counting)
+
+A **Ticket reports** card at the top of the Tickets page, with "Last 7 days / Last 30 days" and a
+comparison with the period before (same style as the bot health card):
+
+| Number | How it's counted |
+|---|---|
+| Opened / Resolved | Tickets created / resolved in the period |
+| Avg first reply | First teammate reply minus ticket opened (`first_response_at_ms - created_at_ms`) |
+| Replied within 24h | Share of tickets whose first reply came before `due_at_ms` |
+| Avg time to resolve | `resolved_at_ms - created_at_ms` |
+| Avg rating | Average ⭐ and how many ratings |
+| By category | Count per category (refund, delivery, …) as small bars |
+| By channel | Chatbot vs Instagram |
+| Still open | Active tickets right now, and how many are overdue |
+
+- API: `GET /api/tickets/report?days=7` (admin and agents).
+- Pure SQL plus Python, so it works in the API without the AI model.
+
+#### C2. Ticket "fingerprint" (the base for C3 and C4)
+
+- Every new ticket gets a meaning fingerprint (an embedding of its subject and first messages) from
+  the local model.
+- **Where it runs:** the API never loads the model (it's about 400 MB), so a worker job does it:
+  - a cron **every minute** picks up tickets without a fingerprint (up to 20 at a time)
+  - this also fills in old tickets once, and retries by itself if something fails
+  - the ticket gets its category and alert within about a minute of being raised
+- Comparing fingerprints later is just numpy maths on the stored numbers, which is fast and fine in
+  the API.
+
+#### C3. Automatic category
+
+The same worker job picks a category:
+1. **Keywords first** (English and Hinglish), for example:
+   - refund: "refund", "money back", "paisa wapas", "return"
+   - delivery: "parcel", "courier", "not delivered", "late", "tracking"
+   - payment: "payment failed", "UPI", "deducted", "charged twice"
+   - product issue: "damaged", "broken", "defective", "wrong item"
+   - account: "login", "password", "OTP", "account"
+2. **If no keyword matches:** compare the fingerprint with a few example sentences per category,
+   and pick the closest only if it's clearly close. Otherwise leave it as "other".
+3. **Teammates always win:**
+   - the job only changes a ticket that is still "other" and that no teammate has re-categorised
+   - the timeline shows "Category set to refund by the bot"
+   - one click in the ticket card changes it
+
+#### C4. Similar tickets alert
+
+- **In the ticket card** (Inbox): "⚠ 3 similar tickets in the last 7 days". It opens a list (number,
+  subject, status), and clicking one opens that chat.
+- **On the Tickets page:** a yellow banner when 3 or more tickets look alike in the last 24 hours,
+  e.g. "4 customers reported something like "payment failed" today". This catches a bigger problem
+  early, such as a payment gateway that's down.
+- **How:**
+  - cosine similarity between fingerprints, over the project's tickets from the last 7 days
+  - the "alike" threshold starts at about 0.88 and gets tuned on real tickets with the real model
+    (the local e5 model scores even unrelated sentences quite high)
+- API:
+  - `GET /api/tickets/{id}/similar`
+  - `GET /api/tickets/trending` (groups from the last 24 hours, for the banner)
+
+#### C5. Suggested reply in the Inbox
+
+- A **"✨ Suggest reply"** button above the reply box, shown when the chat has an active ticket.
+- It fills the reply box with a draft the teammate edits and sends. **It never sends by itself.**
+- How the draft is made:
+  - the customer's question (ticket subject plus their latest message) is searched in Knowledge
+    by the worker
+  - **No key:** the best matching Q&A answer, only if it really matches (same bar as the bot).
+    Shown as "From your Q&A: *How long does delivery take?*"
+  - **With a Gemini key:** a short written reply built from the matching knowledge, reusing the
+    "Suggest answer" code and its "not covered" safety check
+  - **Nothing matches:** "No answer in your Knowledge for this. Add one?", with a link to the
+    Knowledge page
+- API: `POST /api/tickets/{id}/suggest-reply`, which runs on the worker (like the "Test the bot"
+  box) and waits up to 20 seconds.
+
+#### C6. Summary
+
+- **No key:** the ticket card shows **"Customer said first"** and **"Latest from customer"** (their
+  first message on this ticket and their latest one), so a teammate understands it in 5 seconds
+  without scrolling.
+- **With a Gemini key:**
+  - the worker job also writes a 1–2 line summary (e.g. "Parcel arrived damaged; wants a
+    replacement, has photos") and shows it instead
+  - it's refreshed when the customer adds messages to an open ticket
+  - if the free limit is hit, it falls back to first and latest message
+
+#### Database (migration `012_ticket_ai`)
+
+New columns on `tickets`:
+- `summary` (text, null): only filled in when there's an AI key
+- `embedding` (bytes, null): the fingerprint
+- `analyzed_at_ms` (null): when the worker last processed the ticket
+
+No new tables.
+
+#### Screens touched
+
+- **Tickets page:** reports card, trending banner.
+- **Ticket card (Inbox):** first and latest message (or AI summary), the similar tickets alert,
+  and a "bot" tag on an auto-picked category.
+- **Inbox reply box:** "✨ Suggest reply" button.
+
+#### Tests
+
+- Reports maths, with known tickets and times.
+- Keyword categories, plus "teammate's choice is never overwritten".
+- Similar and trending, using a fake embedder with fixed vectors.
+- Suggest reply: Q&A match, no match, and the Gemini path.
+- Summary: fallback with no key, and with a mocked Gemini.
+
+#### Rollout
+
+- One commit and one push.
+- Before pushing: check the threshold locally with the real model, using about 10 sample
+  complaints.
+- After deploy, the cron fingerprints existing tickets within a few minutes. No manual steps.
 
 ### Phase D: Later
 
