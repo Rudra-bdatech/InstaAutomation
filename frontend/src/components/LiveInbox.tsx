@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { TicketCard } from './TicketCard';
 import { api } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
   Inbox,
+  MessageCircle,
   Search,
   Send,
   PauseCircle,
@@ -143,6 +144,7 @@ interface LiveInboxProps {
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
 type InboxFilter = ConversationStatus | 'mine' | 'blocked';
+type ChannelFilter = 'all' | 'web' | 'instagram' | 'whatsapp';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
   return t.conversation_status ?? 'open';
@@ -248,6 +250,7 @@ const QUICK_REPLIES: { cmd: string; label: string; text: string }[] = [
 export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [filter, setFilter] = useState<InboxFilter>('open');
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
@@ -632,13 +635,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
 
-  const filteredThreads = threads.filter((t) => {
+  const inStatusFilter = (t: ThreadItem) => {
     if (filter === 'mine') {
       const owner = t.current_user || effectiveCurrentUser;
-      if (t.status === 'blocked' || !owner || t.assigned_to !== owner) return false;
-    } else if (filter === 'blocked' ? t.status !== 'blocked' : t.status === 'blocked' || statusOf(t) !== filter) {
-      return false;
+      return t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
     }
+    return filter === 'blocked' ? t.status === 'blocked' : t.status !== 'blocked' && statusOf(t) === filter;
+  };
+  const channelOf = (t: { channel?: string }): ChannelFilter =>
+    t.channel === 'web' ? 'web' : t.channel === 'whatsapp' ? 'whatsapp' : 'instagram';
+  const inChannel = (t: ThreadItem) => channelFilter === 'all' || channelOf(t) === channelFilter;
+
+  const filteredThreads = threads.filter((t) => {
+    if (!inStatusFilter(t) || !inChannel(t)) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -653,11 +662,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     : leadDetails?.first_name || activeSubId || 'Conversation';
 
   const countIn = (st: ConversationStatus) =>
-    threads.filter((t) => t.status !== 'blocked' && statusOf(t) === st).length;
+    threads.filter((t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === st).length;
   const mineCount = threads.filter((t) => {
     const owner = t.current_user || effectiveCurrentUser;
-    return t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
+    return inChannel(t) && t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
   }).length;
+  // Channel counts follow the selected status (e.g. "Open" chats from the chatbot).
+  const channelCount = (c: ChannelFilter) =>
+    threads.filter((t) => inStatusFilter(t) && (c === 'all' || channelOf(t) === c)).length;
+  const channelOptions: { id: ChannelFilter; label: string; icon: ReactNode; soon?: boolean }[] = [
+    { id: 'all', label: 'All channels', icon: <Inbox className="w-3.5 h-3.5 text-zinc-400" /> },
+    { id: 'web', label: 'Chatbot', icon: <Globe className="w-3.5 h-3.5 text-sky-400" /> },
+    { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-3.5 h-3.5 text-pink-400" /> },
+    { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />, soon: true },
+  ];
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
@@ -667,7 +685,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       id: 'blocked',
       label: 'Blocked',
       shortLabel: 'Blocked',
-      count: threads.filter((t) => t.status === 'blocked').length,
+      count: threads.filter((t) => inChannel(t) && t.status === 'blocked').length,
     },
   ];
   const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
@@ -713,6 +731,38 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             </button>
           ))}
         </div>
+        <div className="px-1 mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          Channels
+        </div>
+        <div className="space-y-1 text-xs">
+          {channelOptions.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => !c.soon && setChannelFilter(c.id)}
+              disabled={c.soon}
+              title={c.soon ? 'WhatsApp is coming soon' : undefined}
+              className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
+                channelFilter === c.id
+                  ? 'bg-[#262629] text-white font-medium'
+                  : c.soon
+                    ? 'text-zinc-600 cursor-default'
+                    : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                {c.icon}
+                <span className="truncate">{c.label}</span>
+              </span>
+              {c.soon ? (
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#1c1c1f] text-zinc-500">Soon</span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
+                  {channelCount(c.id)}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Pane 2: Resizable Thread List */}
@@ -746,6 +796,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
               </button>
             ))}
           </div>
+          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {channelOptions
+              .filter((c) => !c.soon)
+              .map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setChannelFilter(c.id)}
+                  className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 transition-colors ${
+                    channelFilter === c.id
+                      ? 'bg-[#262629] text-white font-medium'
+                      : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {c.icon}
+                  <span>{c.id === 'all' ? 'All' : c.label}</span>
+                </button>
+              ))}
+          </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-3 md:top-2" />
             <input
@@ -775,11 +843,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span className="font-medium text-xs text-white truncate">{label}</span>
-                      {t.channel === 'web' && (
-                        <span className="shrink-0 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
-                          Website
-                        </span>
-                      )}
+                      <ChannelBadge channel={channelOf(t)} />
                       {t.needs_human && (
                         <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
                           Needs reply
@@ -2282,5 +2346,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         </div>
       )}
     </div>
+  );
+}
+
+/** Where a chat came from: the website chatbot, Instagram, or (soon) WhatsApp. */
+function ChannelBadge({ channel }: { channel: 'all' | 'web' | 'instagram' | 'whatsapp' }) {
+  if (channel === 'web') {
+    return (
+      <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
+        <Globe className="w-2.5 h-2.5" /> Chatbot
+      </span>
+    );
+  }
+  if (channel === 'whatsapp') {
+    return (
+      <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-emerald-950 border border-emerald-900 text-[9px] font-medium text-emerald-300">
+        <MessageCircle className="w-2.5 h-2.5" /> WhatsApp
+      </span>
+    );
+  }
+  return (
+    <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
+      <Instagram className="w-2.5 h-2.5" /> Instagram
+    </span>
   );
 }

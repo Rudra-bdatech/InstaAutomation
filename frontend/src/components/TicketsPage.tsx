@@ -131,7 +131,15 @@ export function TicketsPage({
                   <span className="min-w-0">
                     <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
                     <span className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
-                      {t.channel === 'web' ? <Globe className="w-3 h-3 shrink-0" /> : <Instagram className="w-3 h-3 shrink-0" />}
+                      {t.channel === 'web' ? (
+                        <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
+                          <Globe className="w-2.5 h-2.5" /> Chatbot
+                        </span>
+                      ) : (
+                        <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
+                          <Instagram className="w-2.5 h-2.5" /> Instagram
+                        </span>
+                      )}
                       <span className="truncate">{who}</span>
                       <span>· {t.category}</span>
                     </span>
