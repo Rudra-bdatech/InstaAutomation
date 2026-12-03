@@ -216,9 +216,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     notes: true,
     conversations: false,
   });
-  const [showDetails, setShowDetails] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
-  );
+  const [showDetails, setShowDetails] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
