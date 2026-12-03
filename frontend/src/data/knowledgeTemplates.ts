@@ -388,3 +388,67 @@ export function templateToText(template: KnowledgeTemplate, answers: Record<numb
   );
   return header.join('\n') + '\n' + blocks.join('\n');
 }
+
+/**
+ * A prompt for the person's AI coding agent (Claude Code, Cursor, Copilot, Antigravity...) to
+ * write the knowledge file from their own project, in the Q:/Also:/A: format Bulk paste reads.
+ */
+export function buildKnowledgePrompt(projectName: string, template: KnowledgeTemplate | null): string {
+  const lines = [
+    `Write a customer-support knowledge file for "${projectName}" from this project, for an AI chatbot (InstaFlow).`,
+    '',
+    '## 1. Read the project first',
+    'Look through everything a customer might ask about, for example:',
+    '- help center / FAQ pages, docs, onboarding and "how it works" content',
+    '- pricing, plans, trials, discounts and payment options',
+    '- policies: refunds, cancellation, shipping/delivery, privacy, terms',
+    '- contact details, support hours, locations',
+    '- the main features and what each one does (from UI text, routes and components)',
+    '- transactional email templates (welcome, receipt, reminders)',
+    'Use only what the project actually says. Never invent prices, dates, policies, links or contact details.',
+    '',
+    '## 2. Create the file instaflow-knowledge.md in the project root',
+    'Use exactly this plain-text format (no code fences), one block per question:',
+    '',
+    '---',
+    '# Pricing',
+    'Q: How much does the Pro plan cost?',
+    'Also: pro plan price | pro kitne ka hai | cost of pro | pro plan pricing',
+    'A: The Pro plan is ₹1,499/month, or ₹14,990/year. See https://example.com/pricing',
+    '---',
+    'Q: Is there a free trial?',
+    'Also: free trial | trial milega kya | can I try it free',
+    'A: Yes, 14 days with all Pro features. No card needed.',
+    '',
+    'Rules:',
+    '- Start every block with a line containing only ---.',
+    '- Q: the clearest way a customer would ask it.',
+    '- Also: 3 to 6 other ways people ask it, separated by |. Include short casual versions and Hinglish',
+    '  (Hindi in Latin letters, e.g. "kitne ka hai", "kaise karein") where customers would use it.',
+    '- A: a short, specific, friendly answer (usually under 80 words): exact numbers, steps, and full links.',
+    '  It may continue on the following lines; keep lists as "- item" lines.',
+    '- One topic per block. Split big topics (e.g. one block per plan or per feature).',
+    '- Group related blocks together. Name a group with a comment line placed directly after a --- line',
+    '  and before its Q: line (like "# Pricing" above). Never put comments or headings after an A: answer,',
+    '  because everything after A: until the next --- becomes part of that answer.',
+    '- Write answers as the business speaking to a customer ("we", "you"), not about the code.',
+    '- Skip anything internal (admin-only screens, environment variables, code details).',
+    '- Aim for 20 to 60 blocks, depending on how much the project covers.',
+  ];
+  if (template) {
+    lines.push(
+      '',
+      `## 3. Make sure these common "${template.name}" questions are covered (when the project has the answer)`,
+      ...template.questions.map((q) => `- ${q.question}`),
+    );
+  }
+  lines.push(
+    '',
+    `## ${template ? '4' : '3'}. Finish with a short report (in this chat, not in the file)`,
+    '- how many blocks you wrote and which topics they cover',
+    '- important customer questions you could NOT answer from the project, so I can fill them in myself',
+    '',
+    'Do not change any other files.',
+  );
+  return lines.join('\n');
+}

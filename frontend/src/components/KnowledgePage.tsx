@@ -339,6 +339,10 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
           existingQuestions={qas.map((q) => q.question)}
           onClose={() => setTemplatesOpen(false)}
           onAdded={load}
+          onOpenBulkPaste={() => {
+            setTemplatesOpen(false);
+            openBulk();
+          }}
         />
       )}
       <section className={card}>
