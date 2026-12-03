@@ -46,6 +46,7 @@ import {
   FileText,
   ExternalLink,
   UserCheck,
+  MoreHorizontal,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -296,6 +297,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [showDetails, setShowDetails] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!snoozeOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setSnoozeOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSnoozeOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [snoozeOpen]);
 
   // Resizable panel widths
   const [listWidth, setListWidth] = useState(280);
@@ -843,7 +863,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span className="font-medium text-xs text-white truncate">{label}</span>
-                      <ChannelBadge channel={channelOf(t)} />
+                      {channelFilter === 'all' && <ChannelBadge channel={channelOf(t)} />}
                       {t.needs_human && (
                         <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
                           Needs reply
@@ -953,89 +973,138 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     <span className="truncate">
                       {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : 'Instagram DM')}
                     </span>
+                    {leadDetails?.assigned_to && (
+                      <span className="shrink-0 text-[10px] text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-px rounded-full">
+                        @{leadDetails.assigned_to}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-                {leadDetails && (
-                  <DarkSelect
-                    ariaLabel="Assigned to"
-                    align="right"
-                    className="hidden sm:block min-w-[130px] max-w-[160px]"
-                    icon={<UserCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
-                    value={leadDetails.assigned_to || ''}
-                    onChange={(val) => void saveAssignedTo(val)}
-                    options={[
-                      { value: '', label: 'Unassigned' },
-                      ...(leadDetails.assigned_to &&
-                      !teamMembers.some((tm) => tm.username === leadDetails.assigned_to)
-                        ? [{ value: leadDetails.assigned_to, label: leadDetails.assigned_to }]
-                        : []),
-                      ...teamMembers.map((tm) => ({
-                        value: tm.username,
-                        label: tm.display_name || tm.username,
-                      })),
-                    ]}
-                  />
-                )}
+              <div className="flex items-center gap-1.5 shrink-0">
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
-                    className="flex items-center gap-1.5 min-h-[34px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1d21] hover:bg-[#25262b] border border-white/[0.08] text-zinc-200 transition-colors"
+                    className="apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-white font-medium transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Reopen</span>
                   </button>
                 ) : (
-                  <>
-                    <div className="relative">
-                      <button
-                        onClick={() => setSnoozeOpen((v) => !v)}
-                        aria-haspopup="menu"
-                        aria-expanded={snoozeOpen}
-                        title="Snooze: hide this conversation until later"
-                        className="flex items-center gap-1.5 min-h-[34px] md:min-h-0 text-xs px-2.5 py-1.5 rounded-lg bg-[#1c1d21] hover:bg-[#25262b] border border-white/[0.08] text-zinc-200 transition-colors"
-                      >
-                        <AlarmClock className="w-3.5 h-3.5 text-sky-400" />
-                        <span className="hidden sm:inline">Snooze</span>
-                      </button>
-                      {snoozeOpen && (
-                        <div
-                          role="menu"
-                          className="absolute right-0 mt-1.5 z-20 w-48 rounded-xl border border-white/[0.08] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1"
-                        >
+                  <button
+                    onClick={() => setConversationStatus('closed')}
+                    title="Close: mark this conversation as done"
+                    className="apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Close</span>
+                  </button>
+                )}
+
+                <div ref={headerMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setSnoozeOpen((v) => !v)}
+                    aria-haspopup="menu"
+                    aria-expanded={snoozeOpen}
+                    aria-label="More conversation actions"
+                    title="Assign & Snooze"
+                    className={`apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
+                      snoozeOpen
+                        ? 'bg-white/[0.14] border-white/[0.2] text-white'
+                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
+
+                  {snoozeOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 mt-2 z-30 w-60 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y divide-white/[0.06]"
+                    >
+                      {leadDetails && (
+                        <div className="py-1.5">
+                          <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                            <UserCheck className="w-3 h-3" /> Assign to
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSnoozeOpen(false);
+                              void saveAssignedTo('');
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between"
+                          >
+                            <span>Unassigned</span>
+                            {!leadDetails.assigned_to && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                          </button>
+                          {leadDetails.assigned_to &&
+                            !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => setSnoozeOpen(false)}
+                                className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between"
+                              >
+                                <span className="truncate">{leadDetails.assigned_to}</span>
+                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              </button>
+                            )}
+                          {teamMembers.map((tm) => {
+                            const active = leadDetails.assigned_to === tm.username;
+                            return (
+                              <button
+                                key={tm.username}
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setSnoozeOpen(false);
+                                  void saveAssignedTo(tm.username);
+                                }}
+                                className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between gap-2"
+                              >
+                                <span className="truncate">{tm.display_name || tm.username}</span>
+                                {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeStatus !== 'closed' && (
+                        <div className="py-1.5">
+                          <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                            <AlarmClock className="w-3 h-3 text-sky-400" /> Snooze
+                          </div>
                           {snoozeOptions().map((o) => (
                             <button
                               key={o.label}
+                              type="button"
                               role="menuitem"
                               onClick={() => setConversationStatus('snoozed', o.until)}
-                              className="w-full text-left px-3 py-2 text-xs text-zinc-200 hover:bg-white/[0.06]"
+                              className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between gap-2"
                             >
-                              {o.label}
-                              <span className="block text-[10px] text-zinc-500">{formatWhen(o.until)}</span>
+                              <span>{o.label}</span>
+                              <span className="text-[10px] text-zinc-500">{formatWhen(o.until)}</span>
                             </button>
                           ))}
-                          <div className="px-3 pt-1 pb-1.5 text-[10px] text-zinc-500 border-t border-white/[0.06] mt-1">
-                            Comes back sooner if they reply.
-                          </div>
                         </div>
                       )}
                     </div>
-                    <button
-                      onClick={() => setConversationStatus('closed')}
-                      title="Close: mark this conversation as done"
-                      className="flex items-center gap-1.5 min-h-[34px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white font-medium transition-colors"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Close</span>
-                    </button>
-                  </>
-                )}
+                  )}
+                </div>
+
                 <button
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
                   onClick={() => setShowDetails((v) => !v)}
-                  className="min-w-[34px] min-h-[34px] md:min-w-0 md:min-h-0 p-1.5 rounded-lg bg-[#1c1d21] hover:bg-[#25262b] border border-white/[0.08] text-zinc-300 flex items-center justify-center transition-colors"
+                  className={`apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
+                    showDetails
+                      ? 'bg-white/[0.14] border-white/[0.2] text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300 hover:text-white'
+                  }`}
                 >
                   {showDetails ? (
                     <PanelRightClose className="w-4 h-4" />
@@ -1713,36 +1782,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   </button>
                   {openSections.actions && (
                     <div className="border-t border-white/[0.05] divide-y divide-white/[0.05]">
-                      {leadDetails.status !== 'blocked' && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
-                              method: 'POST',
-                            });
-                            if (res.ok && activeSubId) await openThread(activeSubId);
-                          }}
-                          className="apple-press w-full flex items-center justify-between px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.04]"
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <span className={`w-6 h-6 rounded-lg flex items-center justify-center border ${
-                              leadDetails.status === 'paused'
-                                ? 'bg-emerald-500/15 border-emerald-400/20 text-emerald-400'
-                                : 'bg-amber-500/15 border-amber-400/20 text-amber-400'
-                            }`}>
-                              {leadDetails.status === 'paused' ? (
-                                <PlayCircle className="w-3.5 h-3.5" />
-                              ) : (
-                                <PauseCircle className="w-3.5 h-3.5" />
-                              )}
-                            </span>
-                            <span>Bot &amp; automations</span>
-                          </span>
-                          <span className="text-[11px] font-medium text-zinc-400">
-                            {leadDetails.status === 'paused' ? 'Paused' : 'Active'}
-                          </span>
-                        </button>
-                      )}
                       {leadDetails.status === 'active' && leadDetails.bot_paused_until && (
                         <div className="px-3.5 py-2.5 bg-amber-500/[0.07] text-[11px] text-amber-200 space-y-1">
                           <div className="flex items-start gap-1.5">
