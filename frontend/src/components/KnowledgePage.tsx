@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
+import { BotHealthCard } from './BotHealthCard';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
 import { UnansweredQuestions } from './UnansweredQuestions';
 
@@ -315,6 +316,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
           </button>
         </div>
       )}
+
+      <BotHealthCard projectId={projectId} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="space-y-4">

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
-from app.models.knowledge import KnowledgeDoc
+from app.models.knowledge import BotReplyLog, KnowledgeDoc
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -59,6 +59,26 @@ async def _resolve_sources(db: AsyncSession, reply: BotReply) -> list[dict[str, 
             item["url"] = doc.source_url
         sources.append(item)
     return sources
+
+
+def _reply_log(project: Project, lead: Lead, reply: BotReply, now_ms: int) -> BotReplyLog:
+    qa_ids: list[int] = []
+    doc_ids: list[int] = []
+    for m in reply.used:
+        if m.entry.kind == "qa":
+            if m.entry.item_id not in qa_ids:
+                qa_ids.append(m.entry.item_id)
+        elif m.entry.doc_id is not None and m.entry.doc_id not in doc_ids:
+            doc_ids.append(m.entry.doc_id)
+    return BotReplyLog(
+        project_id=project.id,
+        kind=reply.kind,
+        source=reply.source,
+        qa_ids=qa_ids,
+        doc_ids=doc_ids,
+        channel=lead.channel,
+        created_at_ms=now_ms,
+    )
 
 
 async def deliver_bot_message(
@@ -137,6 +157,9 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
     reply = await answer(db, project, await _history(db, project, lead), text)
     if reply is None:
         return
+    if reply.kind != "greeting":
+        db.add(_reply_log(project, lead, reply, now_ms))
+        await db.commit()
     if reply.kind == "handoff":
         db.add(await new_miss(db, project.id, text, reply.score, lead.channel, now_ms))
         already_handed_off = lead.needs_human

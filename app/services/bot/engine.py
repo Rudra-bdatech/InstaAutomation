@@ -49,6 +49,7 @@ class BotReply:
     score: float
     source: Literal["qa", "ai", "greeting", "handoff"]
     matches: list[Match] = field(default_factory=list)
+    used: list[Match] = field(default_factory=list)  # the knowledge the reply was built from
 
 
 def is_greeting(text: str) -> bool:
@@ -104,7 +105,7 @@ async def answer(
     best_qa = next((m for m in matches if m.entry.kind == "qa" and not m.entry.from_answer), None)
 
     if best_qa and best_qa.score >= threshold + DIRECT_QA_MARGIN:
-        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches)
+        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches, [best_qa])
 
     relevant: list[Match] = []  # one snippet per item, best first
     for m in matches:
@@ -115,10 +116,10 @@ async def answer(
             system_prompt=_grounded_prompt(project, relevant), conversation_history=history
         )
         if reply and not reply.strip().upper().startswith("HANDOFF"):
-            return BotReply("answer", reply, best_score, "ai", matches)
+            return BotReply("answer", reply, best_score, "ai", matches, relevant)
         if reply:  # Gemini read the knowledge and said it doesn't cover this.
             return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)
     if best_qa and best_qa.score >= threshold + FALLBACK_QA_MARGIN:
         # Gemini unavailable (no key, error, or free-tier limit): fall back to the stored answer.
-        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches)
+        return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches, [best_qa])
     return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)

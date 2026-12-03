@@ -87,3 +87,22 @@ class BotMiss(Base):
     best_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class BotReplyLog(Base):
+    """One bot turn (answered or handed off) and the knowledge it used, for the health card."""
+
+    __tablename__ = "bot_reply_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # answer | handoff
+    source: Mapped[str] = mapped_column(String(16), nullable=False)  # qa | ai | handoff
+    qa_ids: Mapped[list[int]] = mapped_column(JSONVariant, default=list, nullable=False)
+    doc_ids: Mapped[list[int]] = mapped_column(JSONVariant, default=list, nullable=False)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (Index("idx_bot_reply_logs_project_time", "project_id", "created_at_ms"),)

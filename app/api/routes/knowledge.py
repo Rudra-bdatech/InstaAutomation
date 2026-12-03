@@ -10,6 +10,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -24,6 +25,7 @@ from app.core.database import get_db
 from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot.crawler import validate_public_url
+from app.services.bot.health import bot_health
 from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
 from app.services.bot.misses import group_misses
 
@@ -440,6 +442,16 @@ async def delete_miss(
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/health")
+async def get_bot_health(
+    days: int = Query(7, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Answer rate and most-used knowledge for the last `days` days."""
+    return await bot_health(db, project, int(time.time() * 1000), days)
 
 
 @router.get("/misses/groups")
