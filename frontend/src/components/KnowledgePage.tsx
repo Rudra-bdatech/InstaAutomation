@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, FileText, Globe, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
+import { KnowledgeTemplates } from './KnowledgeTemplates';
 
 interface QA {
   id: number;
@@ -59,6 +60,7 @@ async function errorText(res: Response): Promise<string> {
 
 export function KnowledgePage({ projectId }: { projectId: number }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [qas, setQas] = useState<QA[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [misses, setMisses] = useState<Miss[]>([]);
@@ -331,11 +333,22 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="space-y-4">
+      {templatesOpen && (
+        <KnowledgeTemplates
+          projectName={project?.name ?? 'your project'}
+          existingQuestions={qas.map((q) => q.question)}
+          onClose={() => setTemplatesOpen(false)}
+          onAdded={load}
+        />
+      )}
       <section className={card}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="text-sm font-medium text-white">Questions &amp; answers ({qas.length})</div>
           {editingId === null && !bulkOpen && (
             <div className="flex items-center gap-2">
+              <button onClick={() => setTemplatesOpen(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+                <LayoutTemplate className="w-3.5 h-3.5" /> Templates
+              </button>
               <button onClick={() => openBulk()} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
                 <ClipboardPaste className="w-3.5 h-3.5" /> Bulk paste
               </button>
@@ -453,8 +466,14 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
               </div>
             </div>
           ))}
-          {qas.length === 0 && editingId === null && (
-            <div className="py-4 text-xs text-zinc-500">No Q&amp;As yet. Add the questions customers ask most.</div>
+          {qas.length === 0 && editingId === null && !templatesOpen && (
+            <div className="py-4 text-xs text-zinc-500">
+              No Q&amp;As yet.{' '}
+              <button onClick={() => setTemplatesOpen(true)} className="text-sky-400 hover:underline">
+                Start from a template
+              </button>{' '}
+              with the questions customers usually ask, or add your own.
+            </div>
           )}
         </div>
       </section>
