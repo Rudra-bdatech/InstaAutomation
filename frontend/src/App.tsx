@@ -19,6 +19,7 @@ import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary 
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
 import { LiveInbox } from './components/LiveInbox';
+import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
 import { TeamPage } from './components/TeamPage';
@@ -505,25 +506,15 @@ export default function App() {
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
           <div key={`${tab}-${projectId}`} className="apple-enter">
           {tab === 'dashboard' && summary && (
-            <div className="space-y-4 md:space-y-6">
-              <h2 className="text-lg md:text-xl font-bold text-white">Overview</h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
-                {[
-                  { label: 'Total Contacts', value: summary.leads },
-                  { label: 'Messages', value: summary.messages },
-                  { label: 'Flow Sends', value: summary.flow_sends },
-                  { label: 'Link CTR', value: `${summary.ctr_percent}%` },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="bg-[#1c1c1f] border border-[#262629] rounded-xl p-3.5 md:p-4"
-                  >
-                    <div className="text-xs text-zinc-400">{stat.label}</div>
-                    <div className="text-xl md:text-2xl font-bold text-white mt-1">{stat.value}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <OverviewDashboard
+              projectId={projectId}
+              summary={summary}
+              onOpenThread={(subId) => {
+                setSelectedContactId(subId);
+                setTab('inbox');
+              }}
+              onNavigate={(nextTab) => setTab(nextTab)}
+            />
           )}
 
           {tab === 'flows' && (
