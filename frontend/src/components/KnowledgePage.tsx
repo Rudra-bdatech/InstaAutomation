@@ -292,7 +292,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   );
 
   return (
-    <div className="max-w-7xl space-y-4">
+    <div className="max-w-7xl mx-auto space-y-4">
       <div>
         <h2 className="text-lg md:text-xl font-bold text-white">
           Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>

@@ -92,7 +92,7 @@ export function TicketsPage({
   }, [load, projectId]);
 
   return (
-    <div className="max-w-7xl space-y-4">
+    <div className="max-w-7xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg md:text-xl font-bold text-white">Tickets</h2>
