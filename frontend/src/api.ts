@@ -29,6 +29,15 @@ export interface ProjectDetail extends ProjectSummary {
     theme?: WidgetTheme;
     identify_mode?: 'anonymous' | 'form' | 'login';
   };
+  ticket_settings: TicketSettings;
+}
+
+export interface TicketSettings {
+  hours_enabled: boolean;
+  days: number[];
+  start: string;
+  end: string;
+  tz_offset_minutes: number;
 }
 
 function readStoredProjectId(): number | null {

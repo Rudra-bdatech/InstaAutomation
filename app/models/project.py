@@ -59,6 +59,11 @@ class Project(Base):
         JSONVariant, default=dict, nullable=False
     )
 
+    # Tickets: working hours etc. (see app.services.tickets.ticket_settings for the defaults).
+    ticket_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONVariant, default=dict, nullable=False
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

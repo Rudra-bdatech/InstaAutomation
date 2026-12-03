@@ -234,6 +234,25 @@
       '.send:active:not(:disabled){transform:scale(.9)}',
       '.send:disabled{opacity:.38;cursor:default}',
       '.contact .send{width:100%;height:auto;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px}',
+      // Chatbot buttons, raise-a-ticket form, ticket banner, team status
+      '.choices{display:flex;flex-wrap:wrap;gap:6px;align-self:flex-start;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.choice{border:1px solid var(--accent-fg);color:var(--accent-fg);background:var(--bg);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s ease}',
+      '.choice:hover{background:var(--hover)}',
+      '.tform{align-self:stretch;border:1px solid var(--them-border);background:var(--surface);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.tform-title{font-weight:600;font-size:14px;color:var(--text)}',
+      '.tform-hint{font-size:12px;color:var(--muted);margin:0}',
+      '.tform-err{font-size:12px;color:#ef4444;min-height:0}',
+      '.tform-row{display:flex;gap:8px;align-items:center}',
+      '.tform .send{flex:1;width:auto;height:auto;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px}',
+      '.tform-cancel{background:transparent;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:8px}',
+      '.tbanner{display:none;align-items:center;gap:8px;padding:8px 14px;font-size:12px;color:var(--sub);background:var(--surface);border-bottom:1px solid var(--line)}',
+      '.tbanner.show{display:flex}',
+      '.tbadge{font-weight:600;color:var(--text)}',
+      '.tpill{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(34,197,94,.14);color:#16a34a}',
+      '.tpill.pending{background:rgba(245,158,11,.16);color:#d97706}',
+      '.dot.away{background:#a1a1aa}',
+      '.home-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}',
+      '.home-status:empty{display:none}',
       '@media (max-width:480px){.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:82px;height:calc(100vh - 98px);transform-origin:bottom center}.expand{display:none}}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
@@ -316,8 +335,10 @@
     homeCta.type = 'button';
     homeCta.innerHTML = 'Start conversation <span aria-hidden="true">→</span>';
     homeCta.addEventListener('click', function () { setView('chat'); });
+    var homeStatus = el('div', 'home-status');
     homeBody.appendChild(homeHero);
     homeBody.appendChild(homeCta);
+    homeBody.appendChild(homeStatus);
     homeView.appendChild(homeBody);
     homeView.appendChild(makeNav('home'));
 
@@ -444,8 +465,6 @@
     var headInfo = el('div', 'head-info');
     headInfo.appendChild(el('div', 'title', config.title));
     var statusRow = el('div', 'status');
-    statusRow.appendChild(el('span', 'dot'));
-    statusRow.appendChild(el('span', null, 'Online'));
     headInfo.appendChild(statusRow);
     headLeft.appendChild(back);
     headLeft.appendChild(headAvatar);
@@ -508,7 +527,9 @@
     newConvBtn.type = 'button';
     closedBar.appendChild(newConvBtn);
 
+    var ticketBanner = el('div', 'tbanner');
     chatView.appendChild(head);
+    chatView.appendChild(ticketBanner);
     chatView.appendChild(log);
     chatView.appendChild(contact);
     chatView.appendChild(closedBar);
@@ -650,10 +671,14 @@
     function scroll() { log.scrollTop = log.scrollHeight; }
     function add(role, text, sources) {
       hideTyping();
+      clearChoices();
       if (role === 'lead') state.hasMessages = true;
       var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'));
       appendFormatted(bubbleEl, text);
-      if (role !== 'lead' && Array.isArray(sources) && sources.length > 0) {
+      var list = Array.isArray(sources) ? sources : [];
+      var buttons = list.filter(function (s) { return s && s.type === 'actions'; });
+      sources = list.filter(function (s) { return s && (s.type === 'source' || !s.type); });
+      if (role !== 'lead' && sources.length > 0) {
         var srcWrap = el('div', 'sources');
         srcWrap.appendChild(el('span', null, 'Sources:'));
         sources.forEach(function (s) {
@@ -672,9 +697,155 @@
         bubbleEl.appendChild(srcWrap);
       }
       log.appendChild(bubbleEl);
+      if (role !== 'lead' && buttons.length) renderChoices(buttons[buttons.length - 1].kind);
       if (state.token && state.hasMessages) upsertThread(state.token, text, state.visitorId);
       scroll();
     }
+
+    // --- Tickets: "Did this solve your issue?", raise-a-ticket form, ticket banner -------
+    var CHOICES = {
+      solved: [['Yes, that solved it', 'solved'], ['No, I still need help', 'not_solved']],
+      raise_ticket: [['Yes, raise a ticket', 'raise'], ['No ticket, thanks', 'no_ticket']],
+    };
+    function clearChoices() {
+      var old = log.querySelectorAll('.choices');
+      for (var i = 0; i < old.length; i++) old[i].remove();
+    }
+    function renderChoices(kind) {
+      var options = CHOICES[kind];
+      if (!options || state.closed) return;
+      var wrap = el('div', 'choices');
+      options.forEach(function (opt) {
+        var b = el('button', 'choice', opt[0]);
+        b.type = 'button';
+        b.addEventListener('click', function () {
+          wrap.remove();
+          if (opt[1] === 'raise') { openTicketForm(); return; }
+          add('lead', opt[0]);
+          sendAction(opt[1]);
+        });
+        wrap.appendChild(b);
+      });
+      log.appendChild(wrap);
+    }
+    function postJson(path, body) {
+      return fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
+          return data;
+        });
+      });
+    }
+    function sendAction(action) {
+      if (!state.token) return;
+      showTyping();
+      postJson('/api/widget/action', { token: state.token, action: action })
+        .catch(function (err) { hideTyping(); note(err.message); });
+    }
+    function formatDue(ms) {
+      try {
+        return new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+      } catch (e) { return ''; }
+    }
+    function setTicket(t) {
+      state.ticket = t && (t.status === 'open' || t.status === 'pending') ? t : null;
+      ticketBanner.textContent = '';
+      ticketBanner.classList.toggle('show', Boolean(state.ticket));
+      if (!state.ticket) return;
+      ticketBanner.appendChild(el('span', 'tbadge', 'Ticket #' + state.ticket.number));
+      var pending = state.ticket.status === 'pending';
+      ticketBanner.appendChild(el('span', 'tpill' + (pending ? ' pending' : ''), pending ? 'Waiting for you' : 'Open'));
+      if (state.ticket.due_at_ms) ticketBanner.appendChild(el('span', null, 'Reply by ' + formatDue(state.ticket.due_at_ms)));
+    }
+    function openTicketForm() {
+      if (state.ticket) { note('You already have ticket #' + state.ticket.number + '. Our team will reply soon.'); return; }
+      var f = el('form', 'tform');
+      f.appendChild(el('div', 'tform-title', 'Raise a ticket'));
+      f.appendChild(el('p', 'tform-hint', 'Our team will reply within 24 hours.'));
+      var emailIn = null;
+      var phoneIn = null;
+      if (!state.knownEmail) {
+        emailIn = el('input', 'field');
+        emailIn.type = 'email';
+        emailIn.placeholder = 'Your email';
+        emailIn.required = true;
+        emailIn.maxLength = 256;
+        emailIn.autocomplete = 'email';
+        emailIn.setAttribute('aria-label', 'Your email');
+        f.appendChild(emailIn);
+      }
+      if (!state.knownPhone) {
+        phoneIn = el('input', 'field');
+        phoneIn.type = 'tel';
+        phoneIn.placeholder = 'Phone number (with country code)';
+        phoneIn.required = true;
+        phoneIn.maxLength = 32;
+        phoneIn.autocomplete = 'tel';
+        phoneIn.inputMode = 'tel';
+        phoneIn.setAttribute('aria-label', 'Your phone number');
+        f.appendChild(phoneIn);
+      }
+      var videoIn = el('input', 'field');
+      videoIn.type = 'url';
+      videoIn.placeholder = 'Screen recording link (optional)';
+      videoIn.maxLength = 1000;
+      videoIn.setAttribute('aria-label', 'Screen recording link (optional)');
+      f.appendChild(videoIn);
+      f.appendChild(el('p', 'tform-hint', 'Recorded your screen? Paste a Loom, Google Drive or YouTube link.'));
+      var err = el('div', 'tform-err');
+      f.appendChild(err);
+      var row = el('div', 'tform-row');
+      var cancel = el('button', 'tform-cancel', 'Cancel');
+      cancel.type = 'button';
+      var submit = el('button', 'send', 'Raise ticket');
+      submit.type = 'submit';
+      row.appendChild(cancel);
+      row.appendChild(submit);
+      f.appendChild(row);
+      cancel.addEventListener('click', function () { f.remove(); renderChoices('raise_ticket'); scroll(); });
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        err.textContent = '';
+        submit.disabled = true;
+        postJson('/api/widget/ticket', {
+          token: state.token,
+          email: emailIn ? emailIn.value : null,
+          phone: phoneIn ? phoneIn.value : null,
+          video_url: videoIn.value.trim() || null,
+        })
+          .then(function (data) {
+            f.remove();
+            if (emailIn) state.knownEmail = true;
+            if (phoneIn) state.knownPhone = true;
+            setTicket(data.ticket);
+            if (data.existing) note('You already have ticket #' + data.ticket.number + '.');
+          })
+          .catch(function (error) { err.textContent = error.message; })
+          .finally(function () { submit.disabled = false; });
+      });
+      log.appendChild(f);
+      scroll();
+      setTimeout(function () { (emailIn || phoneIn || videoIn).focus(); }, 30);
+    }
+    function setTeamLive(live) {
+      state.teamLive = Boolean(live);
+      [statusRow, homeStatus].forEach(function (target) {
+        target.textContent = '';
+        target.appendChild(el('span', 'dot' + (live ? '' : ' away')));
+        target.appendChild(el('span', null, live ? 'Team online · replies in a few minutes' : 'Team away · we reply within 24 hours'));
+      });
+    }
+    function refreshPresence() {
+      fetch(base + '/api/widget/' + encodeURIComponent(key) + '/presence')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) { if (d) setTeamLive(d.team_live); })
+        .catch(function () { /* keep the last known status */ });
+    }
+    setInterval(function () { if (panel.classList.contains('open')) refreshPresence(); }, 30000);
     function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
     function showTyping() {
       hideTyping();
@@ -731,6 +902,7 @@
             else if (m.status === 'open' && state.closed) showClosed(false);
             return;
           }
+          if (m && m.type === 'ticket') { setTicket(m.ticket); return; }
           if (m && m.text) add(m.role, m.text, m.sources);
         } catch (err) { /* ignore malformed frames */ }
       };
@@ -774,6 +946,10 @@
           prevToken
         );
       }
+      state.knownEmail = Boolean(data.known_email);
+      state.knownPhone = Boolean(data.known_phone);
+      setTicket(data.ticket);
+      setTeamLive(data.team_live);
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
       if (changed || !state.socket) { disconnect(); connect(); }
@@ -804,6 +980,7 @@
       bubble.innerHTML = open ? CHEVRON_ICON : CHAT_ICON;
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
       if (open) {
+        refreshPresence();
         if (activeView === 'chat') {
           start();
           setTimeout(function () {

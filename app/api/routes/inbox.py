@@ -1,5 +1,7 @@
 """Live Inbox API routes and real-time Redis Pub/Sub WebSocket."""
 
+import asyncio
+import contextlib
 import json
 import time
 import uuid
@@ -32,6 +34,7 @@ from app.services.conversations import (
 )
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
+from app.services.tickets import mark_offline, mark_online, on_agent_reply
 
 router = APIRouter(tags=["inbox"])
 
@@ -106,6 +109,8 @@ def _normalize_attachments(
     for raw in attachments or []:
         if not isinstance(raw, dict):
             continue
+        if raw.get("type") in ("actions", "ticket"):
+            continue  # chatbot buttons and ticket markers are for the visitor's widget
         item = dict(raw)
         if not item.get("url"):
             payload = item.get("payload")
@@ -349,6 +354,7 @@ async def send_manual_reply(
     lead.needs_human = False
     # Replying to a snoozed or closed conversation brings it back, as in Intercom.
     reopened = reopen_on_message(lead, now_ms)
+    await on_agent_reply(db, project.id, subscriber_id, now_ms)
     await db.commit()
 
     await publish_inbox_event(
@@ -633,4 +639,18 @@ async def inbox_websocket(websocket: WebSocket) -> None:
     async def forward(event: dict[str, Any]) -> None:
         await websocket.send_text(json.dumps(event))
 
-    await relay_channel(websocket, inbox_project_channel(pid), forward)
+    # While a teammate has the Inbox open, website visitors see the team as online.
+    connection_id = uuid.uuid4().hex
+
+    async def heartbeat() -> None:
+        while True:
+            await mark_online(pid, connection_id)
+            await asyncio.sleep(30)
+
+    beat = asyncio.create_task(heartbeat())
+    try:
+        await relay_channel(websocket, inbox_project_channel(pid), forward)
+    finally:
+        beat.cancel()
+        with contextlib.suppress(Exception):
+            await mark_offline(pid, connection_id)

@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   FolderKanban,
   BookOpen,
+  Ticket as TicketIcon,
   UserCog,
 } from 'lucide-react';
 import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
@@ -21,14 +22,25 @@ import { LiveInbox } from './components/LiveInbox';
 import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
 import { TeamPage } from './components/TeamPage';
+import { TicketsPage } from './components/TicketsPage';
 
-type Tab = 'dashboard' | 'flows' | 'inbox' | 'contacts' | 'knowledge' | 'projects' | 'team' | 'settings';
+type Tab =
+  | 'dashboard'
+  | 'flows'
+  | 'inbox'
+  | 'tickets'
+  | 'contacts'
+  | 'knowledge'
+  | 'projects'
+  | 'team'
+  | 'settings';
 type UserRole = 'admin' | 'agent';
 
 const VALID_TABS: readonly Tab[] = [
   'dashboard',
   'flows',
   'inbox',
+  'tickets',
   'contacts',
   'knowledge',
   'projects',
@@ -315,11 +327,15 @@ export default function App() {
 
   const navItems =
     role === 'agent'
-      ? [{ id: 'inbox', label: 'Live Inbox', icon: MessageCircle }]
+      ? [
+          { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
+          { id: 'tickets', label: 'Tickets', icon: TicketIcon },
+        ]
       : [
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
           { id: 'flows', label: 'Automations', icon: Workflow },
           { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
+          { id: 'tickets', label: 'Tickets', icon: TicketIcon },
           { id: 'contacts', label: 'Contacts', icon: Users },
           { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
           { id: 'projects', label: 'Projects', icon: FolderKanban },
@@ -660,6 +676,17 @@ export default function App() {
           )}
 
           {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
+
+          {tab === 'tickets' && (
+            <TicketsPage
+              key={projectId}
+              projectId={projectId}
+              onOpenChat={(subscriberId) => {
+                setSelectedContactId(subscriberId);
+                setTab('inbox');
+              }}
+            />
+          )}
 
           {tab === 'projects' && (
             <ProjectsPage

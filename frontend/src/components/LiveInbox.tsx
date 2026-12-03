@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { TicketCard } from './TicketCard';
 import { api } from '../api';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -1600,6 +1601,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     </>
                   )}
                 </div>
+
+                <TicketCard
+                  subscriberId={leadDetails.subscriber_id}
+                  refreshToken={leadDetails}
+                  defaultSubject={[...messages].reverse().find((m) => m.role === 'lead')?.text ?? ''}
+                />
 
                 {/* Accordion 1: Actions */}
                 <div className="border-b border-white/[0.07]">

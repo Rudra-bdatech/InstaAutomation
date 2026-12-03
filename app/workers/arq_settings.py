@@ -9,6 +9,7 @@ from arq.cron import cron
 from app.core.config import get_settings
 from app.workers.tasks import (
     backfill_missed_comments,
+    close_resolved_tickets,
     drain_queued_comments,
     embed_knowledge_job,
     ingest_document_job,
@@ -47,6 +48,7 @@ class WorkerSettings:
         cron(drain_queued_comments, minute={i for i in range(60)}),
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
         cron(wake_snoozed_conversations, minute=set(range(60))),
+        cron(close_resolved_tickets, minute={0, 15, 30, 45}),
     ]
     redis_settings: ClassVar[RedisSettings] = get_redis_settings()
     max_jobs: int = 50

@@ -2,17 +2,19 @@
 
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
-from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
+from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import MediaCache, Message
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
+from app.models.ticket import Ticket, TicketEvent
 
 __all__ = [
     "AppSetting",
     "BotMiss",
+    "BotReplyLog",
     "CommentEvent",
     "ErrorLog",
     "Flow",
@@ -30,5 +32,7 @@ __all__ = [
     "Project",
     "ProjectMember",
     "TeamUser",
+    "Ticket",
+    "TicketEvent",
     "TrackedLink",
 ]

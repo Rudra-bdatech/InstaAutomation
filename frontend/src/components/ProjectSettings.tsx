@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { WorkingHoursCard } from './WorkingHoursCard';
 import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
 
 const inputCls =
@@ -207,6 +208,8 @@ export function ProjectSettings({
           {saved === 'ai' && <span className="text-xs text-emerald-400">Saved!</span>}
         </div>
       </div>
+
+      <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
 
       <WidgetSettings
         project={project}

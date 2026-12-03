@@ -1,0 +1,233 @@
+"""Tickets API for the team: list, view, create from a chat, change status, assign, notes."""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_inbox_project
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.lead import Lead
+from app.models.project import Project
+from app.models.team import ProjectMember, TeamUser
+from app.models.ticket import Ticket, TicketEvent
+from app.services import tickets as svc
+
+router = APIRouter(prefix="/api/tickets", tags=["tickets"])
+
+
+class TicketCreate(BaseModel):
+    subscriber_id: str = Field(min_length=1, max_length=128)
+    subject: str = Field(min_length=1, max_length=300)
+    category: str = "other"
+
+
+class TicketUpdate(BaseModel):
+    status: str | None = None
+    assignee: str | None = None
+    category: str | None = None
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+def _actor(user: dict[str, Any]) -> str:
+    return f"agent:{user.get('sub', 'team')}"
+
+
+async def _ticket(db: AsyncSession, project: Project, ticket_id: int) -> Ticket:
+    ticket = await db.scalar(
+        select(Ticket).where(Ticket.id == ticket_id, Ticket.project_id == project.id)
+    )
+    if ticket is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
+    return ticket
+
+
+def _contact(lead: Lead | None) -> dict[str, Any]:
+    if lead is None:
+        return {"name": None, "username": None}
+    return {"name": lead.first_name, "username": lead.username}
+
+
+def _exists(exc: svc.TicketExists) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=f"This chat already has an open ticket, #{svc.display_id(exc.ticket)}.",
+    )
+
+
+@router.get("/presence")
+async def presence(project: Project = Depends(get_inbox_project)) -> dict[str, Any]:
+    """Whether visitors currently see the team as online."""
+    at = svc.now_ms()
+    return {
+        "team_live": await svc.team_live(project, at),
+        "within_hours": svc.within_working_hours(project, at),
+    }
+
+
+@router.get("")
+async def list_tickets(
+    status_filter: str | None = Query(None, alias="status"),
+    mine: bool = False,
+    overdue: bool = False,
+    q: str | None = Query(None, max_length=100),
+    subscriber_id: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    stmt = select(Ticket, Lead).outerjoin(
+        Lead,
+        (Lead.project_id == Ticket.project_id) & (Lead.subscriber_id == Ticket.subscriber_id),
+    )
+    stmt = stmt.where(Ticket.project_id == project.id)
+    if status_filter == "active":
+        stmt = stmt.where(Ticket.status.in_(svc.ACTIVE))
+    elif status_filter in svc.STATUSES:
+        stmt = stmt.where(Ticket.status == status_filter)
+    if mine:
+        stmt = stmt.where(Ticket.assignee == user.get("sub"))
+    if overdue:
+        stmt = stmt.where(
+            Ticket.status.in_(svc.ACTIVE),
+            Ticket.first_response_at_ms.is_(None),
+            Ticket.due_at_ms < svc.now_ms(),
+        )
+    if subscriber_id:
+        stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
+    if q and q.strip():
+        term = q.strip().upper().removeprefix("#").removeprefix("TKT-")
+        like = f"%{q.strip()}%"
+        conditions: list[Any] = [Ticket.subject.ilike(like), Lead.first_name.ilike(like)]
+        conditions += [Lead.username.ilike(like), Ticket.contact_email.ilike(like)]
+        if term.isdigit():
+            conditions.append(Ticket.id == int(term))
+        stmt = stmt.where(or_(*conditions))
+    rows = (await db.execute(stmt.order_by(desc(Ticket.id)).limit(200))).all()
+    return [{**svc.serialize(t), "contact": _contact(lead)} for t, lead in rows]
+
+
+@router.get("/{ticket_id}")
+async def get_ticket(
+    ticket_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    ticket = await _ticket(db, project, ticket_id)
+    events = (
+        await db.scalars(
+            select(TicketEvent).where(TicketEvent.ticket_id == ticket.id).order_by(TicketEvent.id)
+        )
+    ).all()
+    return {
+        **svc.serialize(ticket),
+        "events": [
+            {"kind": e.kind, "actor": e.actor, "data": e.data, "created_at_ms": e.created_at_ms}
+            for e in events
+        ],
+    }
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_ticket(
+    body: TicketCreate,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """A teammate opens a ticket for a chat, e.g. after a live chat that needs follow-up."""
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == body.subscriber_id)
+    )
+    if lead is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
+    try:
+        ticket = await svc.create_ticket(
+            db,
+            project,
+            lead,
+            subject=body.subject,
+            category=body.category,
+            source="agent",
+            actor=_actor(user),
+            at_ms=svc.now_ms(),
+        )
+    except svc.TicketExists as exc:
+        raise _exists(exc) from exc
+    return svc.serialize(ticket)
+
+
+async def _check_assignee(db: AsyncSession, project: Project, username: str) -> None:
+    if username == get_settings().ADMIN_USERNAME:
+        return
+    member = await db.scalar(
+        select(TeamUser.id)
+        .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+        .where(
+            TeamUser.username == username,
+            TeamUser.is_active.is_(True),
+            ProjectMember.project_id == project.id,
+        )
+    )
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown or unassigned teammate"
+        )
+
+
+@router.patch("/{ticket_id}")
+async def update_ticket(
+    ticket_id: int,
+    body: TicketUpdate,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Change status (only teammates can resolve), assignee or category."""
+    ticket = await _ticket(db, project, ticket_id)
+    at = svc.now_ms()
+    actor = _actor(user)
+    assignee_set = "assignee" in body.model_fields_set
+    assignee = (body.assignee or "").strip() or None
+    if assignee_set and assignee:
+        await _check_assignee(db, project, assignee)
+    try:
+        if assignee_set or body.category is not None:
+            await svc.update_fields(
+                db,
+                ticket,
+                actor,
+                at,
+                assignee=assignee,
+                assignee_set=assignee_set,
+                category=body.category,
+            )
+        if body.status is not None:
+            await svc.set_status(db, ticket, body.status, actor, at)
+    except svc.TicketExists as exc:
+        raise _exists(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return svc.serialize(ticket)
+
+
+@router.post("/{ticket_id}/notes", status_code=status.HTTP_201_CREATED)
+async def add_note(
+    ticket_id: int,
+    body: NoteIn,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    ticket = await _ticket(db, project, ticket_id)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note is empty")
+    await svc.add_note(db, ticket, _actor(user), text, svc.now_ms())
+    return {"status": "ok"}

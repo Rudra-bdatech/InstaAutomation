@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Clock, Loader2, Mail, Phone, PlayCircle, RotateCcw, Ticket as TicketIcon } from 'lucide-react';
+import { api, jsonBody } from '../api';
+import {
+  CATEGORIES,
+  STATUS_LABEL,
+  dueLabel,
+  type Ticket,
+  type TicketStatus,
+  statusPill,
+} from './tickets';
+
+interface TeamMember {
+  username: string;
+  display_name: string;
+}
+
+const selectCls =
+  'w-full bg-white/[0.04] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-white/20';
+const actionBtn =
+  'inline-flex items-center justify-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md border transition-colors disabled:opacity-40';
+
+/** The chat's ticket in the Inbox details panel: status, countdown, owner, and actions. */
+export function TicketCard({
+  subscriberId,
+  refreshToken,
+  defaultSubject,
+}: {
+  subscriberId: string;
+  refreshToken: unknown;
+  defaultSubject: string;
+}) {
+  const [tickets, setTickets] = useState<Ticket[] | null>(null);
+  const [team, setTeam] = useState<TeamMember[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [subject, setSubject] = useState('');
+  const [now, setNow] = useState(Date.now());
+
+  const load = useCallback(async () => {
+    const res = await api(`/api/tickets?subscriber_id=${encodeURIComponent(subscriberId)}`);
+    if (res.ok) setTickets(await res.json());
+  }, [subscriberId]);
+
+  useEffect(() => {
+    void load();
+  }, [load, refreshToken]);
+
+  useEffect(() => {
+    api('/api/inbox/team')
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setTeam)
+      .catch(() => setTeam([]));
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const active = tickets?.find((t) => t.status === 'open' || t.status === 'pending') ?? null;
+  const past = (tickets ?? []).filter((t) => t.id !== active?.id);
+
+  const patch = async (ticket: Ticket, body: Record<string, unknown>) => {
+    setBusy(true);
+    setError(null);
+    const res = await api(`/api/tickets/${ticket.id}`, { method: 'PATCH', ...jsonBody(body) });
+    setBusy(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(typeof data?.detail === 'string' ? data.detail : 'Could not update the ticket');
+    }
+    await load();
+  };
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const res = await api('/api/tickets', {
+      method: 'POST',
+      ...jsonBody({ subscriber_id: subscriberId, subject: subject.trim() }),
+    });
+    setBusy(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(typeof data?.detail === 'string' ? data.detail : 'Could not create the ticket');
+      return;
+    }
+    setCreating(false);
+    await load();
+  };
+
+  if (tickets === null) return null;
+
+  return (
+    <div className="border-b border-white/[0.07] px-4 py-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+          <TicketIcon className="w-3.5 h-3.5 text-violet-300" /> Ticket
+        </div>
+        {active && (
+          <span className={`text-[10px] font-semibold px-1.5 py-px rounded ${statusPill(active.status)}`}>
+            {STATUS_LABEL[active.status]}
+          </span>
+        )}
+      </div>
+
+      {error && <div className="text-[11px] text-rose-300">{error}</div>}
+
+      {active ? (
+        <div className="space-y-2.5">
+          <div>
+            <div className="text-sm font-semibold text-white">#{active.number}</div>
+            <div className="text-xs text-zinc-400 break-words">{active.subject}</div>
+          </div>
+          {(() => {
+            const due = dueLabel(active, now);
+            return due ? (
+              <div className={`flex items-center gap-1.5 text-[11px] ${due.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
+                <Clock className="w-3.5 h-3.5" /> {due.text}
+              </div>
+            ) : null;
+          })()}
+          {(active.contact_email || active.contact_phone || active.video_url) && (
+            <div className="space-y-1 text-[11px] text-zinc-300">
+              {active.contact_email && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Mail className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <span className="truncate">{active.contact_email}</span>
+                </div>
+              )}
+              {active.contact_phone && (
+                <div className="flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" /> {active.contact_phone}
+                </div>
+              )}
+              {active.video_url && (
+                <a
+                  href={active.video_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 text-violet-300 hover:text-violet-200"
+                >
+                  <PlayCircle className="w-3.5 h-3.5 shrink-0" /> Screen recording
+                </a>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1">
+              <span className="text-[10px] text-zinc-500">Assignee</span>
+              <select
+                value={active.assignee ?? ''}
+                onChange={(e) => void patch(active, { assignee: e.target.value || null })}
+                className={selectCls}
+                aria-label="Ticket assignee"
+              >
+                <option value="">Unassigned</option>
+                {team.map((m) => (
+                  <option key={m.username} value={m.username}>
+                    {m.display_name}
+                  </option>
+                ))}
+                {active.assignee && !team.some((m) => m.username === active.assignee) && (
+                  <option value={active.assignee}>{active.assignee}</option>
+                )}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] text-zinc-500">Category</span>
+              <select
+                value={active.category}
+                onChange={(e) => void patch(active, { category: e.target.value })}
+                className={selectCls}
+                aria-label="Ticket category"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c[0].toUpperCase() + c.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <button
+              disabled={busy}
+              onClick={() => void patch(active, { status: 'resolved' })}
+              className={`${actionBtn} flex-1 bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25`}
+            >
+              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              Mark resolved
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => void patch(active, { status: active.status === 'pending' ? 'open' : 'pending' })}
+              className={`${actionBtn} flex-1 bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]`}
+              title={active.status === 'pending' ? 'Back to open' : 'You asked the customer something and are waiting for them'}
+            >
+              {active.status === 'pending' ? 'Back to open' : 'Waiting on customer'}
+            </button>
+          </div>
+        </div>
+      ) : creating ? (
+        <form onSubmit={create} className="space-y-2">
+          <input
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            maxLength={300}
+            required
+            autoFocus
+            placeholder="What's the problem?"
+            aria-label="Ticket subject"
+            className="w-full bg-white/[0.04] border border-white/[0.08] rounded-md px-2 py-1.5 text-xs text-zinc-200"
+          />
+          <div className="flex gap-2">
+            <button
+              disabled={busy || !subject.trim()}
+              className={`${actionBtn} flex-1 bg-white text-[#0a0a0a] border-white font-semibold hover:bg-zinc-200`}
+            >
+              Create ticket
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreating(false)}
+              className={`${actionBtn} border-transparent text-zinc-400 hover:text-white`}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button
+          onClick={() => {
+            setSubject(defaultSubject.slice(0, 300));
+            setCreating(true);
+          }}
+          className={`${actionBtn} w-full bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.08]`}
+        >
+          <TicketIcon className="w-3.5 h-3.5" /> Create ticket
+        </button>
+      )}
+
+      {past.length > 0 && (
+        <div className="space-y-1 pt-1">
+          <div className="text-[10px] text-zinc-500">Past tickets</div>
+          {past.slice(0, 5).map((t) => (
+            <div key={t.id} className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-zinc-300 truncate" title={t.subject}>
+                #{t.number} · {t.subject}
+              </span>
+              <span className="flex items-center gap-1 shrink-0">
+                <span className={`px-1.5 py-px rounded text-[10px] ${statusPill(t.status)}`}>{STATUS_LABEL[t.status]}</span>
+                {t.status === 'resolved' && (
+                  <button
+                    onClick={() => void patch(t, { status: 'open' as TicketStatus })}
+                    title="Reopen"
+                    aria-label={`Reopen ticket ${t.number}`}
+                    className="p-0.5 text-zinc-500 hover:text-white"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

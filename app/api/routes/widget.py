@@ -18,7 +18,7 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
@@ -40,6 +40,8 @@ from app.core.security import (
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
+from app.services import tickets as ticket_svc
+from app.services.bot import ticket_flow
 from app.services.conversations import (
     delete_conversation,
     publish_status,
@@ -89,6 +91,26 @@ class MessageIn(BaseModel):
 
 class DeleteSessionIn(BaseModel):
     token: str
+
+
+class ActionIn(BaseModel):
+    """A chatbot button: "Did this solve your issue?" Yes/No, or "No ticket, thanks"."""
+
+    token: str
+    action: Literal["solved", "not_solved", "no_ticket"]
+
+
+class TicketIn(BaseModel):
+    """The raise-a-ticket form. Email and phone are required unless we already have them."""
+
+    token: str
+    email: str | None = Field(default=None, max_length=256)
+    phone: str | None = Field(default=None, max_length=32)
+    video_url: str | None = Field(default=None, max_length=1000)
+
+
+# Message attachments the visitor's widget understands (citations, buttons, ticket markers).
+VISITOR_ATTACHMENTS = ("source", "actions", "ticket")
 
 
 def _clean_email(email: str | None) -> str | None:
@@ -355,12 +377,19 @@ async def widget_session(
         if (body.token and current is not None and current == visitor)
         else create_widget_token(visitor)
     )
+    ticket = (
+        await ticket_svc.active_ticket(db, project.id, subscriber_id) if lead is not None else None
+    )
     return {
         "token": token_out,
         "visitor_id": visitor.visitor_id,
         "name": visitor.name,
         "needs_contact": _asks_for_contact(project) and not visitor.email,
         "conversation_status": lead.conversation_status if lead is not None else "open",
+        "team_live": await ticket_svc.team_live(project, int(time.time() * 1000)),
+        "known_email": bool(visitor.email or (lead is not None and lead.email)),
+        "known_phone": bool(lead is not None and ticket_svc.lead_phone(lead)),
+        "ticket": ticket_svc.public_view(ticket) if ticket is not None else None,
         "messages": [
             {
                 "role": m.role,
@@ -369,12 +398,74 @@ async def widget_session(
                 "sources": [
                     a
                     for a in (m.attachments or [])
-                    if isinstance(a, dict) and a.get("type") == "source"
+                    if isinstance(a, dict) and a.get("type") in VISITOR_ATTACHMENTS
                 ],
             }
             for m in reversed(messages)
         ],
     }
+
+
+@router.get("/api/widget/{key}/presence")
+async def widget_presence(
+    key: str, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, bool]:
+    """Is the team online right now? The open widget asks every 30 seconds."""
+    project = await _project_by_key(db, key)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("presence-ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
+    return {"team_live": await ticket_svc.team_live(project, int(time.time() * 1000))}
+
+
+async def _visitor_lead(db: AsyncSession, project: Project, visitor: WidgetVisitor) -> Lead:
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == project.id,
+            Lead.subscriber_id == _subscriber_id(visitor.visitor_id),
+        )
+    )
+    if lead is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Send a message first.")
+    return lead
+
+
+@router.post("/api/widget/action")
+async def widget_action(
+    body: ActionIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """A chatbot button was pressed (solved / not solved / no ticket)."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    lead = await _visitor_lead(db, project, visitor)
+    await ticket_flow.handle_action(db, project, lead, body.action, int(time.time() * 1000))
+    return {"status": "ok"}
+
+
+@router.post("/api/widget/ticket")
+async def widget_ticket(
+    body: TicketIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Raise a ticket from the chatbot's form."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    lead = await _visitor_lead(db, project, visitor)
+    try:
+        ticket = await ticket_flow.raise_ticket(
+            db,
+            project,
+            lead,
+            int(time.time() * 1000),
+            email=body.email,
+            phone=body.phone,
+            video_url=body.video_url,
+        )
+    except ticket_flow.TicketFormError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ticket_svc.TicketExists as exc:
+        return {"ticket": ticket_svc.public_view(exc.ticket), "existing": True}
+    return {"ticket": ticket_svc.public_view(ticket), "existing": False}
 
 
 async def _visitor(db: AsyncSession, token: str) -> tuple[Project, WidgetVisitor]:
@@ -433,6 +524,7 @@ async def widget_message(
     _apply_identity(lead, visitor)
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
+    ticket_changed = await ticket_svc.on_customer_message(db, project.id, subscriber_id, now_ms)
     meta = dict(lead.metadata_json or {})
     ip = _client_ip(request)
     ua = request.headers.get("user-agent")
@@ -469,6 +561,8 @@ async def widget_message(
     )
     if reopened:
         await publish_status(lead)
+    if ticket_changed is not None:
+        await ticket_svc.publish(ticket_changed)
 
     pool = getattr(request.app.state, "arq", None)
     if pool is not None and lead.status == "active":
@@ -500,12 +594,30 @@ async def widget_socket(websocket: WebSocket) -> None:
         if event.get("type") == "conversation.deleted":
             await websocket.send_json({"type": "deleted"})
             return
+        if event.get("type") == "ticket.updated":
+            await websocket.send_json(
+                {
+                    "type": "ticket",
+                    "ticket": {
+                        "number": data.get("number"),
+                        "status": data.get("status"),
+                        "due_at_ms": data.get("due_at_ms"),
+                        "created_at_ms": data.get("created_at_ms"),
+                    },
+                }
+            )
+            return
         if event.get("type") == "message.created" and data.get("role") in ("bot", "agent"):
             await websocket.send_json(
                 {
                     "role": data["role"],
                     "text": data.get("text", ""),
                     "created_at_ms": data.get("created_at_ms"),
+                    "sources": [
+                        s
+                        for s in (data.get("sources") or [])
+                        if isinstance(s, dict) and s.get("type") in VISITOR_ATTACHMENTS
+                    ],
                 }
             )
 

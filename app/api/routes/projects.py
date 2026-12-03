@@ -12,6 +12,7 @@ from app.api.deps import get_current_admin, get_current_user, load_project
 from app.core.database import get_db
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
+from app.services.tickets import clean_settings, ticket_settings
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -31,6 +32,7 @@ class ProjectUpdate(BaseModel):
     handoff_message: str | None = None
     widget_origins: list[str] | None = None
     widget_settings: dict[str, Any] | None = None
+    ticket_settings: dict[str, Any] | None = None
 
 
 def _normalize_origin(value: str) -> str:
@@ -69,6 +71,7 @@ def _detail(p: Project) -> dict[str, Any]:
         "widget_secret": p.widget_secret,
         "widget_origins": p.widget_origins,
         "widget_settings": p.widget_settings,
+        "ticket_settings": ticket_settings(p),
     }
 
 
@@ -141,6 +144,11 @@ async def update_project(
         project.widget_origins = list(dict.fromkeys(o for o in origins if o))
     if "name" in data:
         project.name = data.pop("name").strip()
+    if "ticket_settings" in data:
+        try:
+            project.ticket_settings = clean_settings(data.pop("ticket_settings") or {})
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)
 

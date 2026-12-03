@@ -1,0 +1,403 @@
+"""Support tickets: create, move through statuses, follow customer and teammate activity.
+
+A ticket is one customer problem in a chat, shown everywhere as #TKT-<id>:
+
+    open ──"waiting on customer"──▶ pending ──customer replies──▶ open
+    open ──"mark resolved" (teammates only)──▶ resolved ──3 days, no reply──▶ closed
+    resolved ──customer replies within 3 days──▶ open (reopened)
+
+A chat has at most one active (open or pending) ticket. Every ticket promises a reply within
+24 hours. "Team live" (someone has the Inbox open, inside working hours) decides whether the
+chatbot hands a visitor to live chat or offers to raise a ticket.
+"""
+
+import re
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.redis import get_redis, publish_inbox_event
+from app.models.lead import Lead
+from app.models.project import Project
+from app.models.ticket import Ticket, TicketEvent
+from app.services.conversations import CLOSED, apply_status, publish_status
+
+OPEN = "open"
+PENDING = "pending"
+RESOLVED = "resolved"
+CLOSED_TICKET = "closed"
+STATUSES = (OPEN, PENDING, RESOLVED, CLOSED_TICKET)
+ACTIVE = (OPEN, PENDING)
+CATEGORIES = ("refund", "delivery", "payment", "product issue", "account", "other")
+
+HOUR_MS = 60 * 60 * 1000
+DAY_MS = 24 * HOUR_MS
+REPLY_WITHIN_HOURS = 24
+AUTO_CLOSE_DAYS = 3
+
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+PHONE_RE = re.compile(r"^\+?\d{10,15}$")
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "hours_enabled": False,  # off: the team counts as live whenever someone has the Inbox open
+    "days": [0, 1, 2, 3, 4, 5],  # Monday = 0
+    "start": "10:00",
+    "end": "19:00",
+    "tz_offset_minutes": 330,  # IST
+}
+
+
+def display_id(ticket: Ticket) -> str:
+    return f"TKT-{ticket.id}"
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+# --- settings and "team live" ------------------------------------------------------------
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def ticket_settings(project: Project) -> dict[str, Any]:
+    return {**DEFAULT_SETTINGS, **(project.ticket_settings or {})}
+
+
+def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
+    """Validate ticket settings sent from the dashboard; raises ValueError with a message."""
+    out = dict(DEFAULT_SETTINGS)
+    out["hours_enabled"] = bool(raw.get("hours_enabled", False))
+    days = raw.get("days", DEFAULT_SETTINGS["days"])
+    if not isinstance(days, list) or not all(isinstance(d, int) and 0 <= d <= 6 for d in days):
+        raise ValueError("Working days must be numbers from 0 (Monday) to 6 (Sunday).")
+    out["days"] = sorted(set(days))
+    for key in ("start", "end"):
+        value = str(raw.get(key, DEFAULT_SETTINGS[key]))
+        if not _TIME_RE.match(value):
+            raise ValueError("Working hours must look like 10:00.")
+        out[key] = value
+    if out["start"] >= out["end"]:
+        raise ValueError("Working hours must end after they start.")
+    offset = raw.get("tz_offset_minutes", DEFAULT_SETTINGS["tz_offset_minutes"])
+    if not isinstance(offset, int) or not -720 <= offset <= 840:
+        raise ValueError("Unknown time zone.")
+    out["tz_offset_minutes"] = offset
+    return out
+
+
+def within_working_hours(project: Project, at_ms: int) -> bool:
+    s = ticket_settings(project)
+    if not s["hours_enabled"]:
+        return True
+    local = datetime.fromtimestamp(at_ms / 1000, UTC) + timedelta(minutes=s["tz_offset_minutes"])
+    if local.weekday() not in s["days"]:
+        return False
+    return bool(s["start"] <= local.strftime("%H:%M") < s["end"])
+
+
+def _presence_key(project_id: int) -> str:
+    return f"instaflow:{project_id}:presence"
+
+
+PRESENCE_TTL_S = 90
+
+
+async def mark_online(project_id: int, connection_id: str) -> None:
+    """Called when a teammate's Inbox connects, then every 30s while it stays open."""
+    expires = time.time() + PRESENCE_TTL_S
+    await get_redis().zadd(_presence_key(project_id), {connection_id: expires})
+    await get_redis().expire(_presence_key(project_id), PRESENCE_TTL_S * 2)
+
+
+async def mark_offline(project_id: int, connection_id: str) -> None:
+    await get_redis().zrem(_presence_key(project_id), connection_id)
+
+
+async def team_online(project_id: int) -> bool:
+    r = get_redis()
+    key = _presence_key(project_id)
+    await r.zremrangebyscore(key, 0, time.time())
+    return int(await r.zcard(key)) > 0
+
+
+async def team_live(project: Project, at_ms: int) -> bool:
+    return within_working_hours(project, at_ms) and await team_online(project.id)
+
+
+# --- contact details ------------------------------------------------------------------------
+
+
+def clean_email(value: str | None) -> str | None:
+    value = (value or "").strip().lower()
+    return value if EMAIL_RE.match(value) and len(value) <= 256 else None
+
+
+def clean_phone(value: str | None) -> str | None:
+    value = re.sub(r"[\s\-().]", "", value or "")
+    return value if PHONE_RE.match(value) else None
+
+
+def clean_video_url(value: str | None) -> str | None:
+    value = (value or "").strip()
+    if value.startswith("https://") and len(value) <= 1000 and " " not in value:
+        return value
+    return None
+
+
+def lead_phone(lead: Lead) -> str | None:
+    return (lead.metadata_json or {}).get("phone") or None
+
+
+# --- reading -------------------------------------------------------------------------------
+
+
+async def active_ticket(db: AsyncSession, project_id: int, subscriber_id: str) -> Ticket | None:
+    return await db.scalar(
+        select(Ticket)
+        .where(
+            Ticket.project_id == project_id,
+            Ticket.subscriber_id == subscriber_id,
+            Ticket.status.in_(ACTIVE),
+        )
+        .order_by(Ticket.id.desc())
+        .limit(1)
+    )
+
+
+def serialize(ticket: Ticket) -> dict[str, Any]:
+    return {
+        "id": ticket.id,
+        "number": display_id(ticket),
+        "subscriber_id": ticket.subscriber_id,
+        "subject": ticket.subject,
+        "category": ticket.category,
+        "status": ticket.status,
+        "assignee": ticket.assignee,
+        "source": ticket.source,
+        "channel": ticket.channel,
+        "contact_email": ticket.contact_email,
+        "contact_phone": ticket.contact_phone,
+        "video_url": ticket.video_url,
+        "due_at_ms": ticket.due_at_ms,
+        "first_response_at_ms": ticket.first_response_at_ms,
+        "resolved_at_ms": ticket.resolved_at_ms,
+        "closed_at_ms": ticket.closed_at_ms,
+        "reopened_count": ticket.reopened_count,
+        "previous_ticket_id": ticket.previous_ticket_id,
+        "created_at_ms": ticket.created_at_ms,
+        "updated_at_ms": ticket.updated_at_ms,
+    }
+
+
+def public_view(ticket: Ticket) -> dict[str, Any]:
+    """What the customer may see about their own ticket."""
+    return {
+        "number": display_id(ticket),
+        "status": ticket.status,
+        "due_at_ms": ticket.due_at_ms,
+        "created_at_ms": ticket.created_at_ms,
+    }
+
+
+# --- changing ------------------------------------------------------------------------------
+
+
+def _event(ticket: Ticket, kind: str, actor: str, at_ms: int, **data: Any) -> TicketEvent:
+    return TicketEvent(ticket_id=ticket.id, kind=kind, actor=actor, data=data, created_at_ms=at_ms)
+
+
+async def publish(ticket: Ticket) -> None:
+    await publish_inbox_event(
+        ticket.project_id, ticket.subscriber_id, "ticket.updated", serialize(ticket)
+    )
+
+
+class TicketExists(Exception):
+    def __init__(self, ticket: Ticket) -> None:
+        super().__init__(display_id(ticket))
+        self.ticket = ticket
+
+
+async def create_ticket(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    *,
+    subject: str,
+    source: str,
+    actor: str,
+    at_ms: int,
+    category: str = "other",
+    email: str | None = None,
+    phone: str | None = None,
+    video_url: str | None = None,
+) -> Ticket:
+    """Open a ticket for this chat. Raises TicketExists if it already has an active one."""
+    existing = await active_ticket(db, project.id, lead.subscriber_id)
+    if existing is not None:
+        raise TicketExists(existing)
+    previous = await db.scalar(
+        select(Ticket.id)
+        .where(Ticket.project_id == project.id, Ticket.subscriber_id == lead.subscriber_id)
+        .order_by(Ticket.id.desc())
+        .limit(1)
+    )
+    email = email or lead.email
+    phone = phone or lead_phone(lead)
+    ticket = Ticket(
+        project_id=project.id,
+        subscriber_id=lead.subscriber_id,
+        subject=" ".join(subject.split())[:300] or "Support request",
+        category=category if category in CATEGORIES else "other",
+        status=OPEN,
+        assignee=(lead.metadata_json or {}).get("assigned_to"),
+        source=source,
+        channel=lead.channel,
+        contact_email=email,
+        contact_phone=phone,
+        video_url=video_url,
+        due_at_ms=at_ms + REPLY_WITHIN_HOURS * HOUR_MS,
+        previous_ticket_id=previous,
+        created_at_ms=at_ms,
+        updated_at_ms=at_ms,
+    )
+    db.add(ticket)
+    # Remember the contact details on the contact, so nobody asks again.
+    if email and not lead.email:
+        lead.email = email
+    if phone and not lead_phone(lead):
+        lead.metadata_json = {**(lead.metadata_json or {}), "phone": phone}
+    lead.needs_human = True
+    await db.flush()
+    db.add(_event(ticket, "created", actor, at_ms, source=source))
+    await db.commit()
+    await publish(ticket)
+    return ticket
+
+
+async def set_status(db: AsyncSession, ticket: Ticket, status: str, actor: str, at_ms: int) -> None:
+    """Teammate (or cron) moves a ticket. Resolving closes the conversation too."""
+    if status not in STATUSES:
+        raise ValueError("Unknown status")
+    if status == ticket.status:
+        return
+    if status in ACTIVE and ticket.status not in ACTIVE:
+        other = await active_ticket(db, ticket.project_id, ticket.subscriber_id)
+        if other is not None and other.id != ticket.id:
+            raise TicketExists(other)
+    previous = ticket.status
+    ticket.status = status
+    ticket.updated_at_ms = at_ms
+    if status == RESOLVED:
+        ticket.resolved_at_ms = at_ms
+    elif status == CLOSED_TICKET:
+        ticket.closed_at_ms = at_ms
+    else:
+        ticket.resolved_at_ms = None
+        ticket.closed_at_ms = None
+    db.add(_event(ticket, "status", actor, at_ms, old=previous, new=status))
+
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == ticket.project_id, Lead.subscriber_id == ticket.subscriber_id
+        )
+    )
+    closes_chat = status == RESOLVED and lead is not None and lead.conversation_status != CLOSED
+    if closes_chat and lead is not None:
+        apply_status(lead, CLOSED, at_ms)
+    await db.commit()
+    await publish(ticket)
+    if closes_chat and lead is not None:
+        await publish_status(lead)
+
+
+async def update_fields(
+    db: AsyncSession,
+    ticket: Ticket,
+    actor: str,
+    at_ms: int,
+    *,
+    assignee: str | None = None,
+    assignee_set: bool = False,
+    category: str | None = None,
+) -> None:
+    if assignee_set and assignee != ticket.assignee:
+        db.add(_event(ticket, "assigned", actor, at_ms, old=ticket.assignee, new=assignee))
+        ticket.assignee = assignee
+    if category is not None and category != ticket.category:
+        if category not in CATEGORIES:
+            raise ValueError("Unknown category")
+        db.add(_event(ticket, "category", actor, at_ms, old=ticket.category, new=category))
+        ticket.category = category
+    ticket.updated_at_ms = at_ms
+    await db.commit()
+    await publish(ticket)
+
+
+async def add_note(db: AsyncSession, ticket: Ticket, actor: str, text: str, at_ms: int) -> None:
+    db.add(_event(ticket, "note", actor, at_ms, text=text[:2000]))
+    ticket.updated_at_ms = at_ms
+    await db.commit()
+    await publish(ticket)
+
+
+async def on_customer_message(
+    db: AsyncSession, project_id: int, subscriber_id: str, at_ms: int
+) -> Ticket | None:
+    """A customer wrote: waiting tickets come back to Open, recently resolved ones reopen.
+
+    Changes are left in the session for the caller to commit; returns the changed ticket.
+    """
+    ticket = await db.scalar(
+        select(Ticket)
+        .where(Ticket.project_id == project_id, Ticket.subscriber_id == subscriber_id)
+        .order_by(Ticket.id.desc())
+        .limit(1)
+    )
+    if ticket is None:
+        return None
+    if ticket.status == PENDING:
+        db.add(_event(ticket, "status", "customer", at_ms, old=PENDING, new=OPEN))
+    elif ticket.status == RESOLVED:
+        ticket.reopened_count += 1
+        ticket.resolved_at_ms = None
+        db.add(_event(ticket, "reopened", "customer", at_ms))
+    else:
+        return None
+    ticket.status = OPEN
+    ticket.updated_at_ms = at_ms
+    return ticket
+
+
+async def on_agent_reply(
+    db: AsyncSession, project_id: int, subscriber_id: str, at_ms: int
+) -> Ticket | None:
+    """A teammate replied in the chat: record the ticket's first response (caller commits)."""
+    ticket = await active_ticket(db, project_id, subscriber_id)
+    if ticket is None or ticket.first_response_at_ms is not None:
+        return None
+    ticket.first_response_at_ms = at_ms
+    ticket.updated_at_ms = at_ms
+    return ticket
+
+
+async def close_resolved(db: AsyncSession, at_ms: int) -> int:
+    """Cron: close tickets resolved more than AUTO_CLOSE_DAYS ago. Returns how many."""
+    due = list(
+        (
+            await db.scalars(
+                select(Ticket).where(
+                    Ticket.status == RESOLVED,
+                    Ticket.resolved_at_ms.is_not(None),
+                    Ticket.resolved_at_ms <= at_ms - AUTO_CLOSE_DAYS * DAY_MS,
+                )
+            )
+        ).all()
+    )
+    for ticket in due:
+        await set_status(db, ticket, CLOSED_TICKET, "system", at_ms)
+    return len(due)

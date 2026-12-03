@@ -23,6 +23,7 @@ from app.api.routes import (
     meta,
     projects,
     team,
+    tickets,
     widget,
 )
 from app.core.config import get_settings
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router)
     app.include_router(team.router)
     app.include_router(knowledge.router)
+    app.include_router(tickets.router)
     app.include_router(widget.router)
     app.include_router(legal.router)
 

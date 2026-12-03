@@ -42,6 +42,8 @@ from app.services.meta.parser import (
     parse_messages,
     parse_postbacks,
 )
+from app.services.tickets import close_resolved, on_customer_message
+from app.services.tickets import publish as publish_ticket
 
 
 def _scheduler(ctx: dict[str, Any]) -> ScheduleDelayFn:
@@ -158,6 +160,11 @@ async def _process_entry(
         elif ev.kind == "inbound":
             lead.last_inbound_at = ev.at_ms
         reopened = ev.kind == "inbound" and reopen_on_message(lead, ev.at_ms)
+        ticket_changed = (
+            await on_customer_message(db, project.id, ev.lead_id, ev.at_ms)
+            if ev.kind == "inbound"
+            else None
+        )
 
         if ev.kind == "inbound":
             meta = dict(lead.metadata_json or {})
@@ -203,6 +210,8 @@ async def _process_entry(
         )
         if reopened:
             await publish_status(lead)
+        if ticket_changed is not None:
+            await publish_ticket(ticket_changed)
 
         if ev.kind != "inbound" or not token or not ig_user_id or lead.status != "active":
             continue
@@ -491,6 +500,12 @@ async def widget_bot_reply(
         )
         if project is not None and lead is not None:
             await run_bot(db, project, lead, text, now_ms)
+
+
+async def close_resolved_tickets(ctx: dict[str, Any]) -> None:
+    """Cron: close tickets that stayed resolved for 3 days without a reply."""
+    async with AsyncSessionLocal() as db:
+        await close_resolved(db, int(time.time() * 1000))
 
 
 async def wake_snoozed_conversations(ctx: dict[str, Any]) -> None:

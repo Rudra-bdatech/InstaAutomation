@@ -161,11 +161,20 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         db.add(_reply_log(project, lead, reply, now_ms))
         await db.commit()
     if reply.kind == "handoff":
+        from app.services.bot.ticket_flow import handoff_reply
+
         db.add(await new_miss(db, project.id, text, reply.score, lead.channel, now_ms))
         already_handed_off = lead.needs_human
         lead.needs_human = True
         await db.commit()
-        if already_handed_off:
-            return  # The visitor already got the hand-off message; don't repeat it.
+        # Team live: hand over to live chat. Away (website): offer to raise a ticket.
+        handoff_text, buttons = await handoff_reply(
+            db, project, lead, now_ms, already_handed_off
+        )
+        if handoff_text:
+            await deliver_bot_message(db, project, lead, handoff_text, now_ms, sources=buttons)
+        return
     sources = await _resolve_sources(db, reply)
+    if reply.kind == "answer" and lead.channel == "web":
+        sources = [*sources, {"type": "actions", "kind": "solved"}]  # "Did this solve it?"
     await deliver_bot_message(db, project, lead, reply.text, now_ms, sources=sources)

@@ -593,5 +593,6 @@ async def test_bot_reply_attaches_source_citations(
             "type": "source",
             "label": "funnels.co.in/pricing",
             "url": "https://funnels.co.in/pricing",
-        }
+        },
+        {"type": "actions", "kind": "solved"},  # "Did this solve your issue?" buttons
     ]
