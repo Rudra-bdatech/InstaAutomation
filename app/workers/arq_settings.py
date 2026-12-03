@@ -15,6 +15,7 @@ from app.workers.tasks import (
     process_webhook_payload,
     refresh_meta_tokens,
     run_delayed_flow,
+    suggest_answer_job,
     sync_url_doc_job,
     test_bot_answer,
     wake_snoozed_conversations,
@@ -35,6 +36,7 @@ class WorkerSettings:
         run_delayed_flow,
         embed_knowledge_job,
         test_bot_answer,
+        suggest_answer_job,
         widget_bot_reply,
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),

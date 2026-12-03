@@ -3,6 +3,7 @@ import { ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus,
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
+import { UnansweredQuestions } from './UnansweredQuestions';
 
 interface QA {
   id: number;
@@ -20,14 +21,6 @@ interface Doc {
   chunk_count: number;
   error: string | null;
   last_synced_at_ms: number | null;
-}
-
-interface Miss {
-  id: number;
-  question: string;
-  best_score: number;
-  channel: string;
-  created_at_ms: number;
 }
 
 interface TestResult {
@@ -63,7 +56,6 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [qas, setQas] = useState<QA[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
-  const [misses, setMisses] = useState<Miss[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [editingId, setEditingId] = useState<number | 'new' | null>(null);
@@ -86,16 +78,14 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    const [p, q, d, m] = await Promise.all([
+    const [p, q, d] = await Promise.all([
       api(`/api/projects/${projectId}`).then((r) => r.json()),
       api('/api/knowledge/qa').then((r) => r.json()),
       api('/api/knowledge/docs').then((r) => r.json()),
-      api('/api/knowledge/misses').then((r) => r.json()),
     ]);
     setProject(p);
     setQas(q);
     setDocs(d);
-    setMisses(m);
   }, [projectId]);
 
   useEffect(() => {
@@ -244,11 +234,6 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
     const res = await api(`/api/knowledge/docs/${doc.id}/replace`, { method: 'POST', body: form });
     if (!res.ok) setError(await errorText(res));
     await load();
-  };
-
-  const dismissMiss = async (miss: Miss) => {
-    await api(`/api/knowledge/misses/${miss.id}`, { method: 'DELETE' });
-    setMisses((prev) => prev.filter((m) => m.id !== miss.id));
   };
 
   const runTest = async (e: React.FormEvent) => {
@@ -591,33 +576,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
 
         <div className="space-y-4">
           {testCard}
-      <section className={card}>
-        <div>
-          <div className="text-sm font-medium text-white">Unanswered questions ({misses.length})</div>
-          <div className="text-[11px] text-zinc-500">Questions the bot handed to your team. Turn the common ones into Q&amp;As.</div>
-        </div>
-        <div className="divide-y divide-[#262629]">
-          {misses.map((m) => (
-            <div key={m.id} className="py-2.5 flex items-center gap-3 justify-between">
-              <div className="min-w-0">
-                <div className="text-sm text-white break-words">{m.question}</div>
-                <div className="text-[11px] text-zinc-500">
-                  {m.channel === 'web' ? 'Website' : 'Instagram'} · {new Date(m.created_at_ms).toLocaleString()}
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button onClick={() => openEditor(null, m.question)} className="text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
-                  Add as Q&amp;A
-                </button>
-                <button aria-label="Dismiss" title="Dismiss" onClick={() => dismissMiss(m)} className={iconBtn}>
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-          {misses.length === 0 && <div className="py-4 text-xs text-zinc-500">Nothing yet.</div>}
-        </div>
-      </section>
+      <UnansweredQuestions onAdded={load} />
         </div>
       </div>
     </div>

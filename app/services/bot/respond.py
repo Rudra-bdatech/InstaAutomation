@@ -5,13 +5,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
-from app.models.knowledge import BotMiss, KnowledgeDoc
+from app.models.knowledge import KnowledgeDoc
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
 from app.services.bot.engine import BotReply, answer
+from app.services.bot.misses import new_miss
 from app.services.flow.engine import is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
 
@@ -137,15 +138,7 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
     if reply is None:
         return
     if reply.kind == "handoff":
-        db.add(
-            BotMiss(
-                project_id=project.id,
-                question=text[:2000],
-                best_score=reply.score,
-                channel=lead.channel,
-                created_at_ms=now_ms,
-            )
-        )
+        db.add(await new_miss(db, project.id, text, reply.score, lead.channel, now_ms))
         already_handed_off = lead.needs_human
         lead.needs_human = True
         await db.commit()

@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useState } from 'react';
+import { EyeOff, Loader2, Pencil, Sparkles, X } from 'lucide-react';
+import { api, jsonBody } from '../api';
+
+interface MissGroup {
+  key: string;
+  question: string;
+  phrasings: string[];
+  count: number;
+  channels: string[];
+  last_at_ms: number;
+}
+
+interface Draft {
+  key: string;
+  question: string;
+  alts: string;
+  answer: string;
+  status: 'loading' | 'ready' | 'not_found' | 'no_ai' | 'error' | 'manual';
+}
+
+const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+const field =
+  'w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-600';
+const smallBtn =
+  'inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700';
+const iconBtn = 'p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
+
+const NOTES: Partial<Record<Draft['status'], string>> = {
+  not_found: 'Your knowledge doesn’t cover this yet. Write the answer below and the bot will know it next time.',
+  no_ai: 'Suggestions need a Gemini API key on the server. You can still write the answer below.',
+  error: 'Couldn’t draft an answer right now (the AI may be busy). Try again, or write it below.',
+};
+
+function uniqueAlts(question: string, candidates: string[]): string[] {
+  const seen = new Set([question.trim().toLowerCase()]);
+  const out: string[] = [];
+  for (const c of candidates) {
+    const t = c.trim();
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push(t);
+    }
+  }
+  return out;
+}
+
+export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> }) {
+  const [groups, setGroups] = useState<MissGroup[]>([]);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await api('/api/knowledge/misses/groups');
+    if (res.ok) setGroups(await res.json());
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const groupAction = async (g: MissGroup, action: 'dismiss' | 'ignore') => {
+    await api(`/api/knowledge/misses/groups/${action}`, { method: 'POST', ...jsonBody({ key: g.key }) });
+    if (draft?.key === g.key) setDraft(null);
+    setGroups((prev) => prev.filter((x) => x.key !== g.key));
+  };
+
+  const startDraft = async (g: MissGroup, suggest: boolean) => {
+    setError(null);
+    const base: Draft = {
+      key: g.key,
+      question: g.question,
+      alts: uniqueAlts(g.question, g.phrasings).join('\n'),
+      answer: '',
+      status: suggest ? 'loading' : 'manual',
+    };
+    setDraft(base);
+    if (!suggest) return;
+    const res = await api('/api/knowledge/suggest', { method: 'POST', ...jsonBody({ question: g.question }) });
+    const data = res.ok ? await res.json() : { status: 'error' };
+    setDraft((current) => {
+      if (!current || current.key !== g.key) return current;
+      if (data.status !== 'ok') return { ...current, status: data.status in NOTES ? data.status : 'error' };
+      return {
+        ...current,
+        answer: data.answer,
+        alts: uniqueAlts(current.question, [...current.alts.split('\n'), ...(data.alternates ?? [])]).join('\n'),
+        status: 'ready',
+      };
+    });
+  };
+
+  const saveDraft = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    const res = await api('/api/knowledge/qa', {
+      method: 'POST',
+      ...jsonBody({
+        question: draft.question.trim(),
+        alt_questions: draft.alts.split('\n').map((s) => s.trim()).filter(Boolean),
+        answer: draft.answer.trim(),
+      }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(typeof data?.detail === 'string' ? data.detail : 'Could not add the Q&A');
+      return;
+    }
+    const group = groups.find((g) => g.key === draft.key);
+    setDraft(null);
+    if (group) await groupAction(group, 'dismiss');
+    await onAdded();
+  };
+
+  return (
+    <section className={card}>
+      <div>
+        <div className="text-sm font-medium text-white">Unanswered questions ({groups.length})</div>
+        <div className="text-[11px] text-zinc-500">
+          Questions the bot handed to your team, most-asked first. Answer them once and the bot knows them next time.
+        </div>
+      </div>
+      {error && (
+        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg">{error}</div>
+      )}
+      <div className="divide-y divide-[#262629]">
+        {groups.map((g) => (
+          <div key={g.key} className="py-2.5 space-y-2">
+            <div className="flex items-start gap-3 justify-between">
+              <div className="min-w-0">
+                <div className="text-sm text-white break-words">
+                  {g.question}
+                  {g.count > 1 && (
+                    <span className="ml-2 align-middle text-[10px] font-medium px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-amber-300">
+                      asked {g.count}×
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-zinc-500">
+                  {g.channels.map((c) => (c === 'web' ? 'Website' : 'Instagram')).join(' · ')} · last{' '}
+                  {new Date(g.last_at_ms).toLocaleString()}
+                </div>
+                {g.phrasings.length > 1 && (
+                  <div className="text-[11px] text-zinc-500 truncate" title={g.phrasings.join(' · ')}>
+                    Also asked as: {g.phrasings.slice(1).join(' · ')}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                <button onClick={() => startDraft(g, true)} className={smallBtn}>
+                  <Sparkles className="w-3.5 h-3.5 text-violet-300" /> Suggest answer
+                </button>
+                <button onClick={() => startDraft(g, false)} className={smallBtn}>
+                  <Pencil className="w-3.5 h-3.5" /> Write answer
+                </button>
+                <button
+                  onClick={() => groupAction(g, 'ignore')}
+                  title="Not relevant: hide this question now and if it’s asked again"
+                  aria-label="Mark as not relevant"
+                  className={iconBtn}
+                >
+                  <EyeOff className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => groupAction(g, 'dismiss')}
+                  title="Clear: remove from the list (it comes back if asked again)"
+                  aria-label="Clear"
+                  className={iconBtn}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {draft?.key === g.key && (
+              <form onSubmit={saveDraft} className="space-y-2 border border-[#262629] rounded-lg p-3 bg-[#18181b]">
+                {draft.status === 'loading' ? (
+                  <div className="flex items-center gap-2 text-xs text-zinc-400 py-2">
+                    <Loader2 className="w-4 h-4 animate-spin" /> Drafting an answer from your knowledge…
+                  </div>
+                ) : (
+                  <>
+                    {NOTES[draft.status] && <p className="text-[11px] text-amber-300">{NOTES[draft.status]}</p>}
+                    {draft.status === 'ready' && (
+                      <p className="text-[11px] text-violet-300">Drafted from your knowledge. Check it before adding.</p>
+                    )}
+                    <input
+                      value={draft.question}
+                      onChange={(e) => setDraft({ ...draft, question: e.target.value })}
+                      maxLength={500}
+                      required
+                      aria-label="Question"
+                      className={field}
+                    />
+                    <textarea
+                      value={draft.alts}
+                      onChange={(e) => setDraft({ ...draft, alts: e.target.value })}
+                      rows={3}
+                      placeholder="Other ways people ask it (one per line)"
+                      aria-label="Other ways people ask it"
+                      className={field}
+                    />
+                    <textarea
+                      value={draft.answer}
+                      onChange={(e) => setDraft({ ...draft, answer: e.target.value })}
+                      rows={3}
+                      maxLength={4000}
+                      required
+                      placeholder="Answer"
+                      aria-label="Answer"
+                      className={field}
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        disabled={saving || !draft.answer.trim()}
+                        className="inline-flex items-center gap-2 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-40"
+                      >
+                        {saving && <Loader2 className="w-4 h-4 animate-spin" />} Add as Q&amp;A
+                      </button>
+                      <button type="button" onClick={() => setDraft(null)} className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]">
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                )}
+              </form>
+            )}
+          </div>
+        ))}
+        {groups.length === 0 && <div className="py-4 text-xs text-zinc-500">Nothing to answer. Nice!</div>}
+      </div>
+    </section>
+  );
+}

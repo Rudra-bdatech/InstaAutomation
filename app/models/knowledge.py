@@ -3,6 +3,7 @@
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     Float,
     ForeignKey,
     Index,
@@ -79,6 +80,10 @@ class BotMiss(Base):
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
     )
     question: Mapped[str] = mapped_column(Text, nullable=False)
+    # Normalised question text, so repeats of the same question group together.
+    question_key: Mapped[str] = mapped_column(String(256), default="", nullable=False, index=True)
+    # Marked "not relevant": hidden now, and repeats of the same question stay hidden.
+    ignored: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     best_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)

@@ -21,6 +21,7 @@ from app.services.alerts import send_alert
 from app.services.bot.crawler import sync_url_doc
 from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
+from app.services.bot.misses import suggest_answer
 from app.services.bot.respond import run_bot
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
@@ -448,3 +449,12 @@ async def wake_snoozed_conversations(ctx: dict[str, Any]) -> None:
     """Cron: bring snoozed conversations back to Open when their time is up."""
     async with AsyncSessionLocal() as db:
         await wake_snoozed(db, int(time.time() * 1000))
+
+
+async def suggest_answer_job(ctx: dict[str, Any], project_id: int, question: str) -> dict[str, Any]:
+    """Draft an answer for an unanswered question from the project's knowledge."""
+    async with AsyncSessionLocal() as db:
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None:
+            return {"status": "error"}
+        return await suggest_answer(db, project, question)

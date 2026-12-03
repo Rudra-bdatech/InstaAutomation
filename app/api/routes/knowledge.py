@@ -16,7 +16,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
@@ -25,6 +25,7 @@ from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot.crawler import validate_public_url
 from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
+from app.services.bot.misses import group_misses
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -40,6 +41,14 @@ class QAIn(BaseModel):
 
 class QABulkIn(BaseModel):
     items: list[QAIn] = Field(min_length=1, max_length=200)
+
+
+class MissGroupIn(BaseModel):
+    key: str = Field(min_length=1, max_length=256)
+
+
+class SuggestIn(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
 
 
 class TestIn(BaseModel):
@@ -431,6 +440,76 @@ async def delete_miss(
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/misses/groups")
+async def list_miss_groups(
+    db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
+) -> list[dict[str, Any]]:
+    """Unanswered questions grouped by question, most-asked first; hides "not relevant" ones."""
+    misses = list(
+        (
+            await db.scalars(
+                select(BotMiss)
+                .where(BotMiss.project_id == project.id, BotMiss.ignored.is_(False))
+                .order_by(desc(BotMiss.id))
+                .limit(1000)
+            )
+        ).all()
+    )
+    return group_misses(misses)[:100]
+
+
+@router.post("/misses/groups/dismiss", status_code=status.HTTP_204_NO_CONTENT)
+async def dismiss_miss_group(
+    body: MissGroupIn,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    """Clear a group (e.g. after answering it). The question shows up again if asked again."""
+    await db.execute(
+        delete(BotMiss).where(
+            BotMiss.project_id == project.id,
+            BotMiss.question_key == body.key,
+            BotMiss.ignored.is_(False),
+        )
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/misses/groups/ignore", status_code=status.HTTP_204_NO_CONTENT)
+async def ignore_miss_group(
+    body: MissGroupIn,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    """Mark a question not relevant: hidden now and whenever it's asked again."""
+    await db.execute(
+        update(BotMiss)
+        .where(BotMiss.project_id == project.id, BotMiss.question_key == body.key)
+        .values(ignored=True)
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/suggest")
+async def suggest_answer(
+    body: SuggestIn,
+    request: Request,
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Draft an answer to a question from the project's knowledge (runs on the worker)."""
+    job = await _enqueue(request, "suggest_answer_job", project.id, body.question.strip())
+    try:
+        result: dict[str, Any] = await job.result(timeout=TEST_TIMEOUT_SECONDS)
+    except TimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Drafting took too long. Try again in a minute.",
+        ) from exc
+    return result
 
 
 @router.post("/test")

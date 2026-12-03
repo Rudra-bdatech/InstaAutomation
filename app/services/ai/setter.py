@@ -47,6 +47,7 @@ async def generate_ai_reply(
     *,
     system_prompt: str,
     conversation_history: list[dict[str, str]],
+    temperature: float = 0.4,
 ) -> str | None:
     """Generate a concise reply with Gemini. None if no key, an error, or the free limit is hit."""
     settings = get_settings()
@@ -61,7 +62,7 @@ async def generate_ai_reply(
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 400},
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": 400},
     }
     models = [settings.GEMINI_MODEL]
     if settings.GEMINI_FALLBACK_MODEL and settings.GEMINI_FALLBACK_MODEL != settings.GEMINI_MODEL:
