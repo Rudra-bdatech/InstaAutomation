@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Loader2, Mail, Phone, PlayCircle, RotateCcw, Ticket as TicketIcon } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { DarkSelect } from './DarkSelect';
 import {
   CATEGORIES,
   STATUS_LABEL,
@@ -15,10 +16,8 @@ interface TeamMember {
   display_name: string;
 }
 
-const selectCls =
-  'w-full bg-white/[0.04] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-zinc-200 focus:outline-none focus:border-white/20';
 const actionBtn =
-  'inline-flex items-center justify-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md border transition-colors disabled:opacity-40';
+  'apple-press inline-flex items-center justify-center gap-1.5 text-xs px-2.5 py-2 rounded-xl border transition-colors disabled:opacity-40';
 
 /** The chat's ticket in the Inbox details panel: status, countdown, owner, and actions. */
 export function TicketCard({
@@ -92,13 +91,16 @@ export function TicketCard({
   if (tickets === null) return null;
 
   return (
-    <div className="border-b border-white/[0.07] px-4 py-3 space-y-2.5">
+    <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl p-3 space-y-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-          <TicketIcon className="w-3.5 h-3.5 text-violet-300" /> Ticket
+        <div className="flex items-center gap-2 text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100">
+          <span className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-400/20 flex items-center justify-center">
+            <TicketIcon className="w-3.5 h-3.5 text-violet-300" />
+          </span>
+          <span>Ticket</span>
         </div>
         {active && (
-          <span className={`text-[10px] font-semibold px-1.5 py-px rounded ${statusPill(active.status)}`}>
+          <span className={`text-[10.5px] font-medium px-2 py-0.5 rounded-full ${statusPill(active.status)}`}>
             {STATUS_LABEL[active.status]}
           </span>
         )}
@@ -146,40 +148,34 @@ export function TicketCard({
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="text-[10px] text-zinc-500">Assignee</span>
-              <select
+              <DarkSelect
+                ariaLabel="Ticket assignee"
                 value={active.assignee ?? ''}
-                onChange={(e) => void patch(active, { assignee: e.target.value || null })}
-                className={selectCls}
-                aria-label="Ticket assignee"
-              >
-                <option value="">Unassigned</option>
-                {team.map((m) => (
-                  <option key={m.username} value={m.username}>
-                    {m.display_name}
-                  </option>
-                ))}
-                {active.assignee && !team.some((m) => m.username === active.assignee) && (
-                  <option value={active.assignee}>{active.assignee}</option>
-                )}
-              </select>
-            </label>
-            <label className="space-y-1">
+                onChange={(val) => void patch(active, { assignee: val || null })}
+                options={[
+                  { value: '', label: 'Unassigned' },
+                  ...team.map((m) => ({ value: m.username, label: m.display_name })),
+                  ...(active.assignee && !team.some((m) => m.username === active.assignee)
+                    ? [{ value: active.assignee, label: active.assignee }]
+                    : []),
+                ]}
+              />
+            </div>
+            <div className="space-y-1">
               <span className="text-[10px] text-zinc-500">Category</span>
-              <select
+              <DarkSelect
+                ariaLabel="Ticket category"
+                align="right"
                 value={active.category}
-                onChange={(e) => void patch(active, { category: e.target.value })}
-                className={selectCls}
-                aria-label="Ticket category"
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c[0].toUpperCase() + c.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => void patch(active, { category: val })}
+                options={CATEGORIES.map((c) => ({
+                  value: c,
+                  label: c[0].toUpperCase() + c.slice(1),
+                }))}
+              />
+            </div>
           </div>
           <div className="flex gap-2">
             <button

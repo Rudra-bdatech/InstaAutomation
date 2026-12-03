@@ -23,7 +23,7 @@ from app.core.redis import get_redis, publish_inbox_event
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.ticket import Ticket, TicketEvent
-from app.services.conversations import CLOSED, apply_status, publish_status
+from app.services.conversations import CLOSED, OPEN as CONVO_OPEN, apply_status, publish_status
 
 OPEN = "open"
 PENDING = "pending"
@@ -307,11 +307,19 @@ async def set_status(db: AsyncSession, ticket: Ticket, status: str, actor: str, 
         )
     )
     closes_chat = status == RESOLVED and lead is not None and lead.conversation_status != CLOSED
+    reopens_chat = (
+        status in ACTIVE
+        and previous not in ACTIVE
+        and lead is not None
+        and lead.conversation_status == CLOSED
+    )
     if closes_chat and lead is not None:
         apply_status(lead, CLOSED, at_ms)
+    elif reopens_chat and lead is not None:
+        apply_status(lead, CONVO_OPEN, at_ms)
     await db.commit()
     await publish(ticket)
-    if closes_chat and lead is not None:
+    if (closes_chat or reopens_chat) and lead is not None:
         await publish_status(lead)
 
 

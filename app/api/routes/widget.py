@@ -80,6 +80,7 @@ class SessionIn(BaseModel):
     token: str | None = None
     user: UserIn | None = None
     contact: ContactIn | None = None
+    new_conversation: bool = False
 
 
 class MessageIn(BaseModel):
@@ -127,15 +128,15 @@ def _resolve_visitor(
     project: Project, body: SessionIn, current: WidgetVisitor | None
 ) -> WidgetVisitor:
     """Work out who is chatting from what the website and the visitor sent."""
-    anonymous_id = current.visitor_id if current else uuid.uuid4().hex
+    anonymous_id = uuid.uuid4().hex if body.new_conversation else (current.visitor_id if current else uuid.uuid4().hex)
     user = body.user
     email = _clean_email(user.email) if user else None
     if user and email:
         expected = widget_identity_hash(project.widget_secret, email)
         if user.hash and hmac.compare_digest(expected, user.hash.strip().lower()):
-            # A verified user gets the same conversation on every device and browser.
-            digest = hashlib.sha256(f"{project.id}:{email}".encode()).hexdigest()[:24]
-            return WidgetVisitor(project.id, f"u{digest}", _clean_name(user.name), email, True)
+            # A verified user gets a stable thread unless they explicitly start a new conversation.
+            vid = anonymous_id if body.new_conversation else f"u{hashlib.sha256(f'{project.id}:{email}'.encode()).hexdigest()[:24]}"
+            return WidgetVisitor(project.id, vid, _clean_name(user.name), email, True)
         return WidgetVisitor(project.id, anonymous_id, _clean_name(user.name), email, False)
     if body.contact:
         email = _clean_email(body.contact.email)
@@ -144,6 +145,8 @@ def _resolve_visitor(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid email."
             )
         return WidgetVisitor(project.id, anonymous_id, _clean_name(body.contact.name), email)
+    if body.new_conversation and current is not None:
+        return WidgetVisitor(project.id, anonymous_id, current.name, current.email, current.verified)
     return current or WidgetVisitor(project.id, anonymous_id)
 
 
@@ -354,6 +357,21 @@ async def widget_session(
     if current is not None and current.project_id != project.id:
         current = None
     visitor = _resolve_visitor(project, body, current)
+    if body.new_conversation and current is not None and not visitor.email:
+        prev_lead = await db.scalar(
+            select(Lead).where(
+                Lead.project_id == project.id,
+                Lead.subscriber_id == _subscriber_id(current.visitor_id),
+            )
+        )
+        if prev_lead is not None:
+            visitor = WidgetVisitor(
+                project.id,
+                visitor.visitor_id,
+                visitor.name or prev_lead.first_name,
+                visitor.email or prev_lead.email,
+                visitor.verified or prev_lead.identity_verified,
+            )
     subscriber_id = _subscriber_id(visitor.visitor_id)
 
     # Identity can arrive after the visitor has already chatted (e.g. they logged in).

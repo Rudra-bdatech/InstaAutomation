@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { TicketCard } from './TicketCard';
 import { api } from '../api';
+import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
   Inbox,
@@ -77,6 +78,7 @@ interface ThreadItem {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
+  email?: string | null;
   channel?: string;
   needs_human?: boolean;
   conversation_status?: ConversationStatus;
@@ -270,14 +272,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [teamMembers, setTeamMembers] = useState<InboxTeamMember[]>([]);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
-  const [openSections, setOpenSections] = useState({
-    actions: false,
-    info: true,
-    tags: true,
-    attachments: false,
-    pages: false,
-    notes: true,
-    conversations: false,
+  type SectionKey = 'actions' | 'info' | 'tags' | 'attachments' | 'pages' | 'notes' | 'conversations';
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(() => {
+    const defaults: Record<SectionKey, boolean> = {
+      actions: false,
+      info: false,
+      tags: false,
+      attachments: false,
+      pages: false,
+      notes: false,
+      conversations: false,
+    };
+    try {
+      const saved = localStorage.getItem('instaflow_inbox_sections');
+      return saved ? { ...defaults, ...JSON.parse(saved) } : defaults;
+    } catch {
+      return defaults;
+    }
   });
   const [showDetails, setShowDetails] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -532,8 +543,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     setTimeout(() => setCopiedField((cur) => (cur === key ? null : cur)), 1600);
   };
 
-  const toggleSection = (key: keyof typeof openSections) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  const toggleSection = (key: SectionKey) => {
+    setOpenSections((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem('instaflow_inbox_sections', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
   };
 
   const setConversationStatus = async (next: ConversationStatus, snoozedUntil?: number) => {
@@ -875,30 +894,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
               </div>
               <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                 {leadDetails && (
-                  <div className="hidden sm:flex items-center gap-1 bg-[#1c1d21] border border-white/[0.08] rounded-lg px-2 py-1 text-xs text-zinc-300">
-                    <UserCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                    <select
-                      aria-label="Assigned to"
-                      value={leadDetails.assigned_to || ''}
-                      onChange={(e) => void saveAssignedTo(e.target.value)}
-                      className="bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer max-w-[115px]"
-                    >
-                      <option value="" className="bg-[#16171b] text-zinc-400">
-                        Unassigned
-                      </option>
-                      {leadDetails.assigned_to &&
-                        !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
-                          <option value={leadDetails.assigned_to} className="bg-[#16171b] text-zinc-200">
-                            {leadDetails.assigned_to}
-                          </option>
-                        )}
-                      {teamMembers.map((tm) => (
-                        <option key={tm.username} value={tm.username} className="bg-[#16171b] text-zinc-200">
-                          {tm.display_name || tm.username}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <DarkSelect
+                    ariaLabel="Assigned to"
+                    align="right"
+                    className="hidden sm:block min-w-[130px] max-w-[160px]"
+                    icon={<UserCheck className="w-3.5 h-3.5 text-zinc-400 shrink-0" />}
+                    value={leadDetails.assigned_to || ''}
+                    onChange={(val) => void saveAssignedTo(val)}
+                    options={[
+                      { value: '', label: 'Unassigned' },
+                      ...(leadDetails.assigned_to &&
+                      !teamMembers.some((tm) => tm.username === leadDetails.assigned_to)
+                        ? [{ value: leadDetails.assigned_to, label: leadDetails.assigned_to }]
+                        : []),
+                      ...teamMembers.map((tm) => ({
+                        value: tm.username,
+                        label: tm.display_name || tm.username,
+                      })),
+                    ]}
+                  />
                 )}
                 {activeStatus === 'closed' ? (
                   <button
@@ -1239,16 +1253,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     className="w-full bg-transparent text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none min-h-[40px] max-h-[160px]"
                   />
 
-                  <div className="flex items-center justify-between pt-1.5 gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center justify-between pt-2 gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
                       <label
                         title="Attach image via Cloudinary"
-                        className="w-7 h-7 rounded-full hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 cursor-pointer flex items-center justify-center transition-colors shrink-0"
+                        className="apple-press w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shrink-0"
                       >
                         {uploading ? (
-                          <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
                         ) : (
-                          <Plus className="w-4 h-4" />
+                          <Plus className="w-3.5 h-3.5" />
                         )}
                         <input
                           type="file"
@@ -1268,13 +1282,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           requestAnimationFrame(() => textareaRef.current?.focus());
                         }}
                         title="Toggle internal note (never shown to visitor)"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
+                        className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
                           isInternalNote
-                            ? 'bg-amber-500/20 border border-amber-400/40 text-amber-200'
-                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
+                            ? 'bg-amber-500/20 border-amber-400/35 text-amber-100'
+                            : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
                         }`}
                       >
-                        <Lock className="w-3 h-3 text-amber-400" />
+                        <Lock className={`w-3 h-3 ${isInternalNote ? 'text-amber-300' : 'text-amber-400/90'}`} />
                         <span>Internal note</span>
                       </button>
                       <button
@@ -1289,13 +1303,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           }
                         }}
                         title="Quick replies (/)"
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors shrink-0 ${
+                        className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
                           slashOpen
-                            ? 'bg-white/[0.12] text-white'
-                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.06]'
+                            ? 'bg-white/[0.15] border-white/[0.2] text-white'
+                            : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
                         }`}
                       >
-                        <Zap className="w-3 h-3 text-emerald-400" />
+                        <Zap className="w-3 h-3 text-emerald-400/90" />
                         <span>Quick replies</span>
                       </button>
                       {leadDetails && leadDetails.status !== 'blocked' && (
@@ -1308,7 +1322,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             if (res.ok && activeSubId) await openThread(activeSubId);
                           }}
                           title="Toggle automatic AI bot replies for this conversation"
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-[11px] text-zinc-300 transition-colors shrink-0"
+                          className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
+                            leadDetails.status === 'paused'
+                              ? 'bg-amber-500/15 border-amber-400/30 text-amber-100 hover:bg-amber-500/20'
+                              : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
+                          }`}
                         >
                           <Bot
                             className={`w-3 h-3 ${
@@ -1316,7 +1334,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             }`}
                           />
                           <span>{leadDetails.status === 'paused' ? 'Bot paused' : 'Auto-reply on'}</span>
-                          <ChevronDown className="w-2.5 h-2.5 text-zinc-500" />
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              leadDetails.status === 'paused'
+                                ? 'bg-amber-400'
+                                : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                            }`}
+                          />
                         </button>
                       )}
                       {leadDetails && leadDetails.channel !== 'web' && (
@@ -1326,10 +1350,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="hidden sm:inline text-[10.5px] text-zinc-500">
-                        Shift + Enter for new line
-                      </span>
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={!replyText.trim() || sending || savingNote}
@@ -1388,24 +1409,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             <div
               onClick={(e) => e.stopPropagation()}
               style={{ '--details-w': `${detailsWidth}px` } as CSSProperties}
-              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#121316] border border-white/[0.07] rounded-xl shadow-2xl lg:shadow-none flex flex-col overflow-hidden select-text apple-drawer-right"
+              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#121316]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col overflow-hidden select-text apple-drawer-right"
             >
-              {/* Top Tab Header */}
-              <div className="px-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-5">
-                  <span className="py-3 text-xs font-semibold text-white border-b-2 border-white">
-                    Details
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
+              {/* Apple-style Inspector Header */}
+              <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
+                <span className="text-[13px] font-semibold tracking-[-0.015em] text-white">
+                  Details
+                </span>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     title="Edit contact"
                     onClick={() => (editingContact ? setEditingContact(false) : startEditContact())}
-                    className={`p-1.5 rounded-lg transition-colors ${
+                    className={`apple-press w-7 h-7 rounded-full flex items-center justify-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
                       editingContact
-                        ? 'bg-white/[0.1] text-white'
-                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                        ? 'bg-white/[0.15] border-white/[0.2] text-white'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
                     }`}
                   >
                     <Pencil className="w-3.5 h-3.5" />
@@ -1414,191 +1433,197 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     type="button"
                     aria-label="Close details"
                     onClick={() => setShowDetails(false)}
-                    className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                    className="apple-press w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
                   >
                     <PanelRightClose className="w-3.5 h-3.5 hidden lg:block" />
-                    <X className="w-4 h-4 lg:hidden" />
+                    <X className="w-3.5 h-3.5 lg:hidden" />
                   </button>
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
-                {/* Hero Contact Profile */}
-                <div className="px-4 py-4 border-b border-white/[0.07] space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="relative w-12 h-12 shrink-0 rounded-full bg-gradient-to-br from-emerald-500/35 via-emerald-900/70 to-zinc-900 border border-emerald-500/30 flex items-center justify-center text-sm font-semibold text-emerald-200">
+              <div className="flex-1 overflow-y-auto pb-3">
+                {/* Apple Contacts Hero Profile */}
+                <div className="px-2 pt-3.5 pb-2 space-y-2.5">
+                  <div className="flex items-center gap-3 px-1">
+                    <div className="relative w-12 h-12 shrink-0 rounded-full bg-gradient-to-b from-emerald-400/35 to-emerald-950/90 border border-emerald-400/30 shadow-[0_6px_20px_rgba(16,185,129,0.16)] flex items-center justify-center text-sm font-semibold text-emerald-100">
                       {initialsOf(leadDetails.username || leadDetails.first_name)}
                       <span
                         className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[#121316] ${
-                          activeStatus === 'open' ? 'bg-emerald-400' : 'bg-zinc-500'
+                          activeStatus === 'open'
+                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
+                            : 'bg-zinc-500'
                         }`}
                       />
                     </div>
-                  </div>
-
-                  {editingContact ? (
-                    <form onSubmit={saveContactEdit} className="space-y-2">
-                      <input
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        placeholder="Full name"
-                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
-                      />
-                      <input
-                        type="email"
-                        value={editEmail}
-                        onChange={(e) => setEditEmail(e.target.value)}
-                        placeholder="Email address"
-                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
-                      />
-                      <input
-                        value={editPhone}
-                        onChange={(e) => setEditPhone(e.target.value)}
-                        placeholder="Phone number"
-                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
-                      />
-                      <div className="flex items-center justify-end gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingContact(false)}
-                          className="px-2.5 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-white bg-white/[0.04] hover:bg-white/[0.08]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={savingContact}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-zinc-950 bg-white hover:bg-zinc-200 disabled:opacity-50"
-                        >
-                          {savingContact ? 'Saving…' : 'Save'}
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-sm font-semibold text-white truncate">{displayName}</span>
+                        <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-white truncate">
+                          {displayName}
+                        </span>
                         <button
                           type="button"
                           onClick={() =>
                             copyValue('link', `${window.location.origin}/inbox?sub=${encodeURIComponent(leadDetails.subscriber_id)}`)
                           }
                           title="Copy link to this conversation"
-                          className="text-zinc-500 hover:text-zinc-200 transition-colors shrink-0"
+                          className="apple-press p-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] text-zinc-400 hover:text-white transition-colors shrink-0"
                         >
                           {copiedField === 'link' ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <Check className="w-3 h-3 text-emerald-400" />
                           ) : (
-                            <Link2 className="w-3.5 h-3.5" />
+                            <Link2 className="w-3 h-3" />
                           )}
                         </button>
                       </div>
+                      <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        {leadDetails.channel === 'web' ? 'Website visitor' : 'Instagram DM'}
+                      </div>
+                    </div>
+                  </div>
 
-                      <div className="space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2 text-zinc-300">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Mail className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            {leadDetails.email ? (
-                              <>
-                                {leadDetails.identity_verified ? (
-                                  <span title="Verified by website">
-                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                  </span>
-                                ) : (
-                                  <span title="Unverified email">
-                                    <ShieldQuestion className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                  </span>
-                                )}
-                                <a href={`mailto:${leadDetails.email}`} className="text-zinc-200 hover:underline truncate">
-                                  {leadDetails.email}
-                                </a>
-                              </>
-                            ) : (
-                              <span className="text-zinc-500">Not available</span>
-                            )}
-                          </div>
-                          {leadDetails.email && (
-                            <button
-                              type="button"
-                              onClick={() => copyValue('email', leadDetails.email!)}
-                              title="Copy email"
-                              className="text-zinc-500 hover:text-zinc-200 shrink-0"
-                            >
-                              {copiedField === 'email' ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
+                  {editingContact ? (
+                    <form onSubmit={saveContactEdit} className="bg-white/[0.04] border border-white/[0.07] rounded-2xl p-3 space-y-2">
+                      <input
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="Full name"
+                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
+                      />
+                      <input
+                        type="email"
+                        value={editEmail}
+                        onChange={(e) => setEditEmail(e.target.value)}
+                        placeholder="Email address"
+                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
+                      />
+                      <input
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        placeholder="Phone number"
+                        className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
+                      />
+                      <div className="flex items-center justify-end gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setEditingContact(false)}
+                          className="apple-press px-3 py-1 rounded-full text-[11px] text-zinc-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.1]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingContact}
+                          className="apple-press px-3 py-1 rounded-full text-[11px] font-medium text-zinc-950 bg-white hover:bg-zinc-200 disabled:opacity-50"
+                        >
+                          {savingContact ? 'Saving…' : 'Save'}
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="bg-white/[0.035] border border-white/[0.06] rounded-2xl divide-y divide-white/[0.05] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] text-xs">
+                      <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-zinc-300">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Mail className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          {leadDetails.email ? (
+                            <>
+                              {leadDetails.identity_verified ? (
+                                <span title="Verified by website">
+                                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                </span>
                               ) : (
-                                <Copy className="w-3 h-3" />
+                                <span title="Unverified email">
+                                  <ShieldQuestion className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                </span>
                               )}
-                            </button>
+                              <a href={`mailto:${leadDetails.email}`} className="text-zinc-100 hover:underline truncate">
+                                {leadDetails.email}
+                              </a>
+                            </>
+                          ) : (
+                            <span className="text-zinc-500">Not available</span>
                           )}
                         </div>
-
-                        <div className="flex items-center justify-between gap-2 text-zinc-300">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            <span className={leadDetails.phone ? 'text-zinc-200 truncate' : 'text-zinc-500'}>
-                              {leadDetails.phone || 'Not available'}
-                            </span>
-                          </div>
-                          {leadDetails.phone && (
-                            <button
-                              type="button"
-                              onClick={() => copyValue('phone', leadDetails.phone!)}
-                              title="Copy phone"
-                              className="text-zinc-500 hover:text-zinc-200 shrink-0"
-                            >
-                              {copiedField === 'phone' ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 text-zinc-300 min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Hash className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            <span className="text-zinc-400 truncate font-mono text-[11px]" title={leadDetails.subscriber_id}>
-                              {leadDetails.subscriber_id}
-                            </span>
-                          </div>
+                        {leadDetails.email && (
                           <button
                             type="button"
-                            onClick={() => copyValue('subscriber_id', leadDetails.subscriber_id)}
-                            title="Copy subscriber ID"
-                            className="text-zinc-500 hover:text-zinc-200 shrink-0"
+                            onClick={() => copyValue('email', leadDetails.email!)}
+                            title="Copy email"
+                            className="apple-press p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] shrink-0"
                           >
-                            {copiedField === 'subscriber_id' ? (
+                            {copiedField === 'email' ? (
                               <Check className="w-3 h-3 text-emerald-400" />
                             ) : (
                               <Copy className="w-3 h-3" />
                             )}
                           </button>
-                        </div>
-
-                        <div className="flex items-center gap-2 text-zinc-300 min-w-0">
-                          <Monitor className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                          <span className="text-zinc-300 truncate">
-                            {leadDetails.ip_address ||
-                              (leadDetails.page_url
-                                ? leadDetails.page_url.replace(/^https?:\/\//, '')
-                                : leadDetails.channel === 'web'
-                                  ? 'Website widget'
-                                  : 'Instagram DM')}
-                          </span>
-                        </div>
-
-                        {leadDetails.user_agent && (
-                          <div className="flex items-center gap-2 text-zinc-300 min-w-0">
-                            <Smartphone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            <span className="text-zinc-400 truncate font-mono text-[11px]">
-                              {leadDetails.user_agent}
-                            </span>
-                          </div>
                         )}
                       </div>
-                    </>
+
+                      <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-zinc-300">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Phone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          <span className={leadDetails.phone ? 'text-zinc-100 truncate' : 'text-zinc-500'}>
+                            {leadDetails.phone || 'Not available'}
+                          </span>
+                        </div>
+                        {leadDetails.phone && (
+                          <button
+                            type="button"
+                            onClick={() => copyValue('phone', leadDetails.phone!)}
+                            title="Copy phone"
+                            className="apple-press p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] shrink-0"
+                          >
+                            {copiedField === 'phone' ? (
+                              <Check className="w-3 h-3 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="px-3 py-2.5 flex items-center justify-between gap-2 text-zinc-300 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Hash className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          <span className="text-zinc-400 truncate font-mono text-[11px]" title={leadDetails.subscriber_id}>
+                            {leadDetails.subscriber_id}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => copyValue('subscriber_id', leadDetails.subscriber_id)}
+                          title="Copy subscriber ID"
+                          className="apple-press p-1 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.06] shrink-0"
+                        >
+                          {copiedField === 'subscriber_id' ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="px-3 py-2.5 flex items-center gap-2 text-zinc-300 min-w-0">
+                        <Monitor className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                        <span className="text-zinc-200 truncate">
+                          {leadDetails.ip_address ||
+                            (leadDetails.page_url
+                              ? leadDetails.page_url.replace(/^https?:\/\//, '')
+                              : leadDetails.channel === 'web'
+                                ? 'Website widget'
+                                : 'Instagram DM')}
+                        </span>
+                      </div>
+
+                      {leadDetails.user_agent && (
+                        <div className="px-3 py-2.5 flex items-center gap-2 text-zinc-300 min-w-0">
+                          <Smartphone className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          <span className="text-zinc-400 truncate font-mono text-[11px]">
+                            {leadDetails.user_agent}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
@@ -1609,21 +1634,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 />
 
                 {/* Accordion 1: Actions */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('actions')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
                     <span>Actions</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.actions ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.actions && (
-                    <div className="px-3 pb-3 space-y-1">
+                    <div className="border-t border-white/[0.05] divide-y divide-white/[0.05]">
                       {leadDetails.status !== 'blocked' && (
                         <button
                           type="button"
@@ -1633,23 +1658,29 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             });
                             if (res.ok && activeSubId) await openThread(activeSubId);
                           }}
-                          className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.05]"
+                          className="apple-press w-full flex items-center justify-between px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.04]"
                         >
-                          <span className="flex items-center gap-2">
-                            {leadDetails.status === 'paused' ? (
-                              <PlayCircle className="w-3.5 h-3.5 text-emerald-400" />
-                            ) : (
-                              <PauseCircle className="w-3.5 h-3.5 text-amber-400" />
-                            )}
-                            Bot &amp; automations
+                          <span className="flex items-center gap-2.5">
+                            <span className={`w-6 h-6 rounded-lg flex items-center justify-center border ${
+                              leadDetails.status === 'paused'
+                                ? 'bg-emerald-500/15 border-emerald-400/20 text-emerald-400'
+                                : 'bg-amber-500/15 border-amber-400/20 text-amber-400'
+                            }`}>
+                              {leadDetails.status === 'paused' ? (
+                                <PlayCircle className="w-3.5 h-3.5" />
+                              ) : (
+                                <PauseCircle className="w-3.5 h-3.5" />
+                              )}
+                            </span>
+                            <span>Bot &amp; automations</span>
                           </span>
-                          <span className="text-[11px] text-zinc-400">
+                          <span className="text-[11px] font-medium text-zinc-400">
                             {leadDetails.status === 'paused' ? 'Paused' : 'Active'}
                           </span>
                         </button>
                       )}
                       {leadDetails.status === 'active' && leadDetails.bot_paused_until && (
-                        <div className="mx-2 rounded-lg bg-amber-950/30 border border-amber-900/50 px-2.5 py-2 text-[11px] text-amber-200 space-y-1">
+                        <div className="px-3.5 py-2.5 bg-amber-500/[0.07] text-[11px] text-amber-200 space-y-1">
                           <div className="flex items-start gap-1.5">
                             <Bot className="w-3.5 h-3.5 shrink-0 mt-px" />
                             <span>
@@ -1666,21 +1697,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         onClick={() =>
                           copyValue('action-link', `${window.location.origin}/inbox?sub=${encodeURIComponent(leadDetails.subscriber_id)}`)
                         }
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.05]"
+                        className="apple-press w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.04]"
                       >
-                        {copiedField === 'action-link' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Link2 className="w-3.5 h-3.5 text-zinc-400" />
-                        )}
-                        {copiedField === 'action-link' ? 'Copied conversation link' : 'Copy conversation link'}
+                        <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/20 text-sky-400 flex items-center justify-center">
+                          {copiedField === 'action-link' ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5" />
+                          )}
+                        </span>
+                        <span>{copiedField === 'action-link' ? 'Copied conversation link' : 'Copy conversation link'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={downloadTranscript}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.05]"
+                        className="apple-press w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.04]"
                       >
-                        <Download className="w-3.5 h-3.5 text-zinc-400" /> Download transcript
+                        <span className="w-6 h-6 rounded-lg bg-white/[0.06] border border-white/[0.08] text-zinc-300 flex items-center justify-center">
+                          <Download className="w-3.5 h-3.5" />
+                        </span>
+                        <span>Download transcript</span>
                       </button>
                       <button
                         type="button"
@@ -1691,41 +1727,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             setConfirmAction('block');
                           }
                         }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.05]"
+                        className="apple-press w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-zinc-200 hover:bg-white/[0.04]"
                       >
-                        <Ban className="w-3.5 h-3.5 text-zinc-400" />
-                        {leadDetails.status === 'blocked' ? 'Unblock contact' : 'Block contact (spam)'}
+                        <span className="w-6 h-6 rounded-lg bg-orange-500/15 border border-orange-400/20 text-orange-400 flex items-center justify-center">
+                          <Ban className="w-3.5 h-3.5" />
+                        </span>
+                        <span>{leadDetails.status === 'blocked' ? 'Unblock contact' : 'Block contact (spam)'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmAction('delete')}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-950/40"
+                        className="apple-press w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs text-rose-300 hover:bg-rose-500/10"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete conversation
+                        <span className="w-6 h-6 rounded-lg bg-rose-500/15 border border-rose-400/20 text-rose-400 flex items-center justify-center">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </span>
+                        <span>Delete conversation</span>
                       </button>
                     </div>
                   )}
                 </div>
 
                 {/* Accordion 2: Information */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('info')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
                     <span>Information</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.info ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.info && (
-                    <div className="px-4 pb-3.5 space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Inbox</span>
-                        <span className="inline-flex items-center gap-1.5 text-zinc-200">
+                    <div className="border-t border-white/[0.05] divide-y divide-white/[0.04] px-3.5 text-xs">
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Inbox</span>
+                        <span className="inline-flex items-center gap-1.5 text-zinc-100 font-medium">
                           {leadDetails.channel === 'web' ? (
                             <Globe className="w-3.5 h-3.5 text-sky-400" />
                           ) : (
@@ -1734,10 +1775,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           {leadDetails.channel === 'web' ? 'Website' : 'Instagram'}
                         </span>
                       </div>
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-zinc-500 shrink-0">Entry source</span>
+                      <div className="py-2.5 flex items-start justify-between gap-2">
+                        <span className="text-zinc-400 shrink-0">Entry source</span>
                         <div className="text-right min-w-0">
-                          <div className="text-zinc-200 truncate">
+                          <div className="text-zinc-100 font-medium truncate">
                             {leadDetails.entry_source?.label ||
                               (leadDetails.channel === 'web' ? 'Website widget' : 'Instagram DM')}
                           </div>
@@ -1759,62 +1800,65 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Assigned to</span>
-                        <select
-                          aria-label="Assign conversation"
+                      <div className="py-2 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Assigned to</span>
+                        <DarkSelect
+                          ariaLabel="Assign conversation"
+                          align="right"
+                          className="min-w-[130px] max-w-[160px]"
                           value={leadDetails.assigned_to || ''}
-                          onChange={(e) => void saveAssignedTo(e.target.value)}
-                          className="bg-[#1a1b20] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-white/25 max-w-[140px]"
-                        >
-                          <option value="">Unassigned</option>
-                          {leadDetails.assigned_to &&
-                            !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
-                              <option value={leadDetails.assigned_to}>{leadDetails.assigned_to}</option>
-                            )}
-                          {teamMembers.map((tm) => (
-                            <option key={tm.username} value={tm.username}>
-                              {tm.display_name || tm.username}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => void saveAssignedTo(val)}
+                          options={[
+                            { value: '', label: 'Unassigned' },
+                            ...(leadDetails.assigned_to &&
+                            !teamMembers.some((tm) => tm.username === leadDetails.assigned_to)
+                              ? [{ value: leadDetails.assigned_to, label: leadDetails.assigned_to }]
+                              : []),
+                            ...teamMembers.map((tm) => ({
+                              value: tm.username,
+                              label: tm.display_name || tm.username,
+                            })),
+                          ]}
+                        />
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Stage</span>
-                        <select
+                      <div className="py-2 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Stage</span>
+                        <DarkSelect
+                          ariaLabel="Conversation stage"
+                          align="right"
+                          className="min-w-[120px] max-w-[150px]"
                           value={leadDetails.stage}
-                          onChange={(e) => void saveStage(e.target.value)}
-                          className="bg-[#1a1b20] border border-white/[0.1] rounded-md px-2 py-1 text-[11px] text-zinc-200 focus:outline-none focus:border-white/25 capitalize"
-                        >
-                          {!STAGE_OPTIONS.includes(leadDetails.stage) && (
-                            <option value={leadDetails.stage}>{leadDetails.stage}</option>
-                          )}
-                          {STAGE_OPTIONS.map((st) => (
-                            <option key={st} value={st}>
-                              {st}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => void saveStage(val)}
+                          options={[
+                            ...(!STAGE_OPTIONS.includes(leadDetails.stage)
+                              ? [{ value: leadDetails.stage, label: leadDetails.stage }]
+                              : []),
+                            ...STAGE_OPTIONS.map((st) => ({
+                              value: st,
+                              label: st[0].toUpperCase() + st.slice(1),
+                            })),
+                          ]}
+                        />
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Initiated at</span>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Initiated at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.created_at_ms)}</span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">First reply at</span>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">First reply at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.first_reply_at)}</span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Last reply at</span>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Last reply at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.last_reply_at)}</span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-zinc-500">Resolved at</span>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-zinc-400">Resolved at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.closed_at)}</span>
                       </div>
                       {leadDetails.channel !== 'web' && (
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-zinc-500 flex items-center gap-1">
+                        <div className="py-2.5 flex items-center justify-between gap-2">
+                          <span className="text-zinc-400 flex items-center gap-1">
                             <Clock className="w-3 h-3" /> 24h Window
                           </span>
                           <span className="text-zinc-200">{formatWindow(leadDetails.window_remaining_ms)}</span>
@@ -1825,35 +1869,41 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </div>
 
                 {/* Accordion 3: Tags */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('tags')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
-                    <span className="flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-zinc-400" /> Tags
+                    <span className="flex items-center gap-2">
+                      <Tag className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Tags</span>
+                      {leadDetails.tags.length > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-white/[0.08] text-[10px] text-zinc-300">
+                          {leadDetails.tags.length}
+                        </span>
+                      )}
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.tags ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.tags && (
-                    <div className="px-4 pb-3.5 space-y-2.5">
+                    <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                       <div className="flex flex-wrap gap-1.5">
                         {leadDetails.tags.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex items-center gap-1 text-[11px] pl-2.5 pr-1.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-zinc-200"
+                            className="inline-flex items-center gap-1 text-[11px] pl-2.5 pr-1.5 py-0.5 rounded-full bg-white/[0.07] border border-white/[0.09] text-zinc-100"
                           >
                             {tag}
                             <button
                               type="button"
                               onClick={() => void removeTag(tag)}
                               title={`Remove ${tag}`}
-                              className="text-zinc-500 hover:text-white rounded-full p-0.5"
+                              className="text-zinc-400 hover:text-white rounded-full p-0.5"
                             >
                               <X className="w-2.5 h-2.5" />
                             </button>
@@ -1868,9 +1918,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           value={newTag}
                           onChange={(e) => setNewTag(e.target.value)}
                           placeholder="Add tag..."
-                          className="flex-1 min-w-0 bg-[#1a1b20] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
+                          className="flex-1 min-w-0 bg-[#1a1b20] border border-white/[0.08] rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/25"
                         />
-                        <button className="px-3 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-xs text-white shrink-0">
+                        <button className="apple-press px-3 py-1 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-xs font-medium text-white shrink-0">
                           Add
                         </button>
                       </form>
@@ -1894,31 +1944,31 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   const fileAtts = sharedAttachments.filter((a) => a.type !== 'image');
 
                   return (
-                    <div className="border-b border-white/[0.07]">
+                    <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                       <button
                         type="button"
                         onClick={() => toggleSection('attachments')}
-                        className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                       >
-                        <span className="flex items-center gap-1.5">
+                        <span className="flex items-center gap-2">
                           <Paperclip className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Shared attachments</span>
                           {sharedAttachments.length > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] text-zinc-300">
+                            <span className="px-1.5 py-0.5 rounded-full bg-white/[0.08] text-[10px] text-zinc-300">
                               {sharedAttachments.length}
                             </span>
                           )}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-zinc-500 transition-transform ${
+                          className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                             openSections.attachments ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
                       {openSections.attachments && (
-                        <div className="px-4 pb-3.5 space-y-2.5">
+                        <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                           {sharedAttachments.length === 0 ? (
-                            <div className="py-3 text-center text-xs text-zinc-500">
+                            <div className="py-2 text-center text-xs text-zinc-500">
                               No shared attachments
                             </div>
                           ) : (
@@ -1932,7 +1982,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                       target="_blank"
                                       rel="noreferrer"
                                       title={`Shared ${formatFullDate(att.created_at_ms)}`}
-                                      className="group relative aspect-square rounded-lg overflow-hidden border border-white/[0.08] bg-[#18191d]"
+                                      className="group relative aspect-square rounded-xl overflow-hidden border border-white/[0.08] bg-[#18191d]"
                                     >
                                       <img
                                         src={att.url}
@@ -1952,7 +2002,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                       href={att.url}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#18191d] hover:bg-[#1f2026] border border-white/[0.07] text-xs text-zinc-200 transition-colors"
+                                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-xs text-zinc-200 transition-colors"
                                     >
                                       <span className="flex items-center gap-2 min-w-0">
                                         <FileText className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -1974,21 +2024,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 })()}
 
                 {/* Accordion 4: Last visited pages */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('pages')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
                     <span>Last visited pages</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.pages ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.pages && (
-                    <div className="px-4 pb-3.5">
+                    <div className="border-t border-white/[0.05] px-3.5 py-3">
                       {leadDetails.visited_pages && leadDetails.visited_pages.length > 0 ? (
                         <div className="space-y-1.5">
                           {leadDetails.visited_pages.map((url, idx) => (
@@ -2005,33 +2055,33 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           ))}
                         </div>
                       ) : (
-                        <div className="py-3 text-center text-xs text-zinc-500">No results found</div>
+                        <div className="py-2 text-center text-xs text-zinc-500">No results found</div>
                       )}
                     </div>
                   )}
                 </div>
 
                 {/* Accordion 5: Notes */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('notes')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
                     <span>Notes</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.notes ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.notes && (
-                    <div className="px-4 pb-3.5 space-y-2.5">
+                    <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                       <div className="flex justify-end">
                         <button
                           type="button"
                           onClick={() => setAddingNote((v) => !v)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                          className="apple-press inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[11px] font-medium text-zinc-100 transition-colors"
                         >
                           <Plus className="w-3 h-3" /> New note
                         </button>
@@ -2045,7 +2095,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             value={noteText}
                             onChange={(e) => setNoteText(e.target.value)}
                             placeholder="Write an internal note (visitor never sees this)..."
-                            className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-lg p-2.5 text-xs text-white placeholder-zinc-500 resize-none focus:outline-none focus:border-white/25"
+                            className="w-full bg-[#1a1b20] border border-white/[0.1] rounded-xl p-2.5 text-xs text-white placeholder-zinc-500 resize-none focus:outline-none focus:border-white/25"
                           />
                           <div className="flex justify-end gap-1.5">
                             <button
@@ -2054,14 +2104,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                 setAddingNote(false);
                                 setNoteText('');
                               }}
-                              className="px-2.5 py-1 rounded-lg text-[11px] text-zinc-400 hover:text-white bg-white/[0.04]"
+                              className="apple-press px-3 py-1 rounded-full text-[11px] text-zinc-300 hover:text-white bg-white/[0.05]"
                             >
                               Cancel
                             </button>
                             <button
                               type="submit"
                               disabled={!noteText.trim() || savingNote}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-zinc-950 bg-white hover:bg-zinc-200 disabled:opacity-50"
+                              className="apple-press px-3 py-1 rounded-full text-[11px] font-medium text-zinc-950 bg-white hover:bg-zinc-200 disabled:opacity-50"
                             >
                               {savingNote ? 'Saving…' : 'Save note'}
                             </button>
@@ -2074,7 +2124,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           {leadDetails.notes.map((n) => (
                             <div
                               key={n.id}
-                              className="bg-[#18191d] border border-white/[0.07] rounded-xl p-3 space-y-1.5"
+                              className="bg-white/[0.04] border border-white/[0.07] rounded-xl p-3 space-y-1.5"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-2 min-w-0">
@@ -2102,7 +2152,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         </div>
                       ) : (
                         !addingNote && (
-                          <div className="py-3 text-center text-xs text-zinc-500">No notes yet</div>
+                          <div className="py-2 text-center text-xs text-zinc-500">No notes yet</div>
                         )
                       )}
                     </div>
@@ -2110,26 +2160,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </div>
 
                 {/* Accordion 6: Conversations */}
-                <div className="border-b border-white/[0.07]">
+                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
                   <button
                     type="button"
                     onClick={() => toggleSection('conversations')}
-                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-semibold text-zinc-200 hover:bg-white/[0.02] transition-colors"
+                    className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
                   >
                     <span>Conversations</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
                         openSections.conversations ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {openSections.conversations && (
-                    <div className="px-4 pb-3.5 space-y-2">
+                    <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2">
                       {threads
                         .filter(
                           (t) =>
                             t.subscriber_id === leadDetails.subscriber_id ||
-                            (leadDetails.username && t.username === leadDetails.username)
+                            (leadDetails.username && t.username === leadDetails.username) ||
+                            (leadDetails.email && t.email === leadDetails.email)
                         )
                         .map((t) => (
                           <button

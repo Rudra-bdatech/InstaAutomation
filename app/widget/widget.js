@@ -1011,10 +1011,18 @@
     });
 
     newConvBtn.addEventListener('click', function () {
-      // The next message reopens the conversation for the team.
-      showClosed(false);
-      note('New conversation');
-      input.focus();
+      newConvBtn.disabled = true;
+      postSession({ new_conversation: true })
+        .then(function (data) {
+          applySession(data);
+          input.focus();
+        })
+        .catch(function (err) {
+          note(err.message || 'Could not start a new conversation.');
+        })
+        .finally(function () {
+          newConvBtn.disabled = false;
+        });
     });
 
     form.addEventListener('submit', function (e) {
