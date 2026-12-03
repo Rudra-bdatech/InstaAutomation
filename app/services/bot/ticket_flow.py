@@ -1,10 +1,13 @@
-"""The chatbot side of tickets (website widget).
+"""The chatbot side of tickets (website widget and Instagram DMs).
 
 Bot answers ──▶ "Did this solve your issue?" [Yes] [No]
 No (or the bot can't answer):
     team live ──▶ hand over to live chat
     team away ──▶ "Do you want to raise a ticket?" [Yes] [No]
 Yes, raise a ticket ──▶ form: email + phone (if we don't have them), optional video link
+
+On Instagram the buttons are quick-reply chips, and the "form" is the bot asking for the
+email, phone and video link one message at a time (see the end of this file).
 """
 
 import re
@@ -20,6 +23,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.ticket import Ticket, TicketEvent
 from app.services import tickets as svc
+from app.services.bot import ig_buttons
 from app.services.bot.misses import new_miss
 from app.services.bot.respond import deliver_bot_message
 from app.services.flow.engine import is_within_24h_window
@@ -64,7 +68,7 @@ async def handoff_reply(
     ticket = await svc.active_ticket(db, project.id, lead.subscriber_id)
     if ticket is not None:
         return (None if already_handed_off else active_reply(ticket)), []
-    if lead.channel == "web" and not await svc.team_live(project, at_ms):
+    if not await svc.team_live(project, at_ms):
         return AWAY_REPLY, [RAISE_BUTTONS]
     return (None if already_handed_off else project.handoff_message), []
 
@@ -77,7 +81,7 @@ async def last_question(db: AsyncSession, project_id: int, subscriber_id: str) -
             Message.project_id == project_id,
             Message.subscriber_id == subscriber_id,
             Message.role == "lead",
-            Message.text.not_in(list(CHOICE_LABELS.values())),
+            Message.text.not_in([*CHOICE_LABELS.values(), *ig_buttons.CHIP_TITLES]),
         )
         .order_by(Message.id.desc())
         .limit(1)
@@ -126,13 +130,23 @@ async def _record_choice(
 
 
 async def handle_action(
-    db: AsyncSession, project: Project, lead: Lead, action: str, at_ms: int
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    action: str,
+    at_ms: int,
+    *,
+    record: bool = True,
 ) -> None:
-    """A button pressed in the widget: solved, not solved, or no ticket thanks."""
+    """A button pressed: solved, not solved, or no ticket thanks.
+
+    `record=False` when the tap is already in the chat (an Instagram chip arrives as a DM).
+    """
     question = await last_question(db, project.id, lead.subscriber_id)
     if action in ("solved", "not_solved"):
         await _record_feedback(db, project, lead, action)
-    await _record_choice(db, project, lead, action, at_ms)
+    if record:
+        await _record_choice(db, project, lead, action, at_ms)
     if action == "solved":
         await deliver_bot_message(db, project, lead, SOLVED_REPLY, at_ms)
         return
@@ -162,6 +176,7 @@ async def raise_ticket(
     email: str | None,
     phone: str | None,
     video_url: str | None,
+    subject: str | None = None,
 ) -> Ticket:
     """Create the visitor's ticket from the form. Email and phone are required unless known."""
     clean_email = svc.clean_email(email) if email else None
@@ -178,7 +193,7 @@ async def raise_ticket(
     if video_url and clean_video is None:
         raise TicketFormError("The video link should start with https://")
 
-    subject = await last_question(db, project.id, lead.subscriber_id)
+    subject = subject or await last_question(db, project.id, lead.subscriber_id)
     ticket = await svc.create_ticket(
         db,
         project,
@@ -266,7 +281,7 @@ async def notify_status(
     if lead is None:
         return
     if ticket.status == svc.RESOLVED:
-        buttons = [rate_buttons(ticket)] if lead.channel == "web" else []
+        buttons = [rate_buttons(ticket)]
         await _tell_customer(db, project, lead, ticket, resolved_reply(ticket), at_ms, buttons)
     elif ticket.status in svc.ACTIVE and previous in (svc.RESOLVED, svc.CLOSED_TICKET):
         await _tell_customer(db, project, lead, ticket, reopened_reply(ticket), at_ms)
@@ -302,6 +317,8 @@ async def rate_ticket(
     rating: int,
     comment: str | None,
     at_ms: int,
+    *,
+    record: bool = True,
 ) -> Ticket:
     """The customer rates a resolved ticket (1 to 5 stars, optional comment)."""
     ticket = await svc.visitor_ticket(db, project.id, lead.subscriber_id, number)
@@ -316,7 +333,8 @@ async def rate_ticket(
     said = f"Rated {'⭐' * rating} ({rating}/5)"
     if ticket.rating_comment:
         said += f": {ticket.rating_comment}"
-    await _customer_says(db, project, lead, said, at_ms)
+    if record:
+        await _customer_says(db, project, lead, said, at_ms)
     if first_time:
         thanks = (
             "Thanks for your feedback! 🙏"
@@ -328,7 +346,13 @@ async def rate_ticket(
 
 
 async def reopen_by_customer(
-    db: AsyncSession, project: Project, lead: Lead, number: str, at_ms: int
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    number: str,
+    at_ms: int,
+    *,
+    record: bool = True,
 ) -> Ticket:
     """'Reopen ticket' in the chatbot, within 3 days of it being resolved."""
     ticket = await svc.visitor_ticket(db, project.id, lead.subscriber_id, number)
@@ -341,7 +365,8 @@ async def reopen_by_customer(
         )
     svc.mark_reopened(db, ticket, "customer", at_ms)
     await svc.set_status(db, ticket, svc.OPEN, "customer", at_ms)
-    await _customer_says(db, project, lead, "Reopen ticket", at_ms)
+    if record:
+        await _customer_says(db, project, lead, "Reopen ticket", at_ms)
     await deliver_bot_message(db, project, lead, reopened_reply(ticket), at_ms)
     return ticket
 
@@ -416,3 +441,170 @@ async def visitor_tickets(
         .limit(50)
     )
     return list(rows.all())
+
+
+# --- Instagram: chips and the ticket questions in the DM -----------------------------------
+
+FORM_KEY = "ticket_form"
+FORM_TTL_MS = svc.HOUR_MS  # an unfinished ticket form is forgotten after an hour
+
+CANCEL: dict[str, Any] = {"type": "actions", "kind": "cancel"}
+SKIP: dict[str, Any] = {"type": "actions", "kind": "skip"}
+
+ASK = {
+    "email": ("What's your email? Our team will send updates there.", CANCEL),
+    "phone": ("And your phone number? (with country code, like +91 98765 43210)", CANCEL),
+    "video": (
+        "Do you have a screen recording of the problem? Paste the link "
+        "(Loom, Google Drive, YouTube), or tap Skip.",
+        SKIP,
+    ),
+}
+RETRY = {
+    "email": ("That doesn't look like an email. Please type it like name@gmail.com.", CANCEL),
+    "phone": ("Please type a phone number with 10 to 15 digits.", CANCEL),
+    "video": ("The link should start with https://. Paste it again, or tap Skip.", SKIP),
+}
+CANCELLED_REPLY = "Okay, no ticket raised. Ask me anything else."
+
+_EMAIL_IN_TEXT = re.compile(r"[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}")
+_PHONE_IN_TEXT = re.compile(r"\+?\d[\d\s\-().]{8,}\d")
+_LINK_IN_TEXT = re.compile(r"https://\S+")
+_SKIP_WORDS = {"skip", "no", "nope", "none", "nahi", "na", "no video"}
+_CANCEL_WORDS = {"cancel", "stop"}
+
+
+def _form(lead: Lead) -> dict[str, Any]:
+    return dict((lead.metadata_json or {}).get(FORM_KEY) or {})
+
+
+def _save_form(lead: Lead, form: dict[str, Any] | None) -> None:
+    meta = dict(lead.metadata_json or {})
+    if form:
+        meta[FORM_KEY] = form
+    else:
+        meta.pop(FORM_KEY, None)
+    lead.metadata_json = meta
+
+
+def _next_step(lead: Lead, form: dict[str, Any]) -> str:
+    if not (form.get("email") or lead.email):
+        return "email"
+    if not (form.get("phone") or svc.lead_phone(lead)):
+        return "phone"
+    return "video"
+
+
+async def _say(
+    db: AsyncSession, project: Project, lead: Lead, line: tuple[str, dict[str, Any]], at_ms: int
+) -> None:
+    text, buttons = line
+    await deliver_bot_message(db, project, lead, text, at_ms, sources=[buttons])
+
+
+async def _ask_next(
+    db: AsyncSession, project: Project, lead: Lead, form: dict[str, Any], at_ms: int
+) -> None:
+    form["step"] = _next_step(lead, form)
+    _save_form(lead, form)
+    await db.commit()
+    await _say(db, project, lead, ASK[form["step"]], at_ms)
+
+
+async def start_dm_ticket(db: AsyncSession, project: Project, lead: Lead, at_ms: int) -> None:
+    """'Yes, raise a ticket' on Instagram: ask for what we don't know yet, one by one."""
+    ticket = await svc.active_ticket(db, project.id, lead.subscriber_id)
+    if ticket is not None:
+        await deliver_bot_message(db, project, lead, active_reply(ticket), at_ms)
+        return
+    subject = await last_question(db, project.id, lead.subscriber_id)
+    await _ask_next(db, project, lead, {"subject": subject, "started_at_ms": at_ms}, at_ms)
+
+
+def _pick(step: str, text: str) -> str | None:
+    """The email / phone / link in the customer's answer ('my email is a@b.com' works too)."""
+    if step == "email":
+        found = _EMAIL_IN_TEXT.search(text)
+        return svc.clean_email(found.group(0).rstrip(".,")) if found else None
+    if step == "phone":
+        found = _PHONE_IN_TEXT.search(text)
+        return svc.clean_phone(found.group(0)) if found else None
+    found = _LINK_IN_TEXT.search(text)
+    return svc.clean_video_url(found.group(0)) if found else None
+
+
+async def _finish(
+    db: AsyncSession, project: Project, lead: Lead, form: dict[str, Any], at_ms: int
+) -> None:
+    _save_form(lead, None)
+    await db.commit()
+    try:
+        await raise_ticket(
+            db,
+            project,
+            lead,
+            at_ms,
+            email=form.get("email"),
+            phone=form.get("phone"),
+            video_url=form.get("video_url"),
+            subject=form.get("subject") or None,
+        )
+    except svc.TicketExists as exc:
+        await deliver_bot_message(db, project, lead, active_reply(exc.ticket), at_ms)
+    except TicketFormError as exc:
+        await deliver_bot_message(db, project, lead, str(exc), at_ms)
+
+
+async def form_answer(
+    db: AsyncSession, project: Project, lead: Lead, text: str, at_ms: int
+) -> bool:
+    """The customer's reply while the bot is collecting ticket details. False: no form open."""
+    form = _form(lead)
+    if not form:
+        return False
+    if at_ms - int(form.get("started_at_ms") or 0) > FORM_TTL_MS:
+        _save_form(lead, None)
+        await db.commit()
+        return False
+    answer = " ".join((text or "").split())
+    if answer.lower() in _CANCEL_WORDS:
+        _save_form(lead, None)
+        await db.commit()
+        await deliver_bot_message(db, project, lead, CANCELLED_REPLY, at_ms)
+        return True
+    step = str(form.get("step") or _next_step(lead, form))
+    if step == "video" and answer.lower() in _SKIP_WORDS:
+        await _finish(db, project, lead, form, at_ms)
+        return True
+    value = _pick(step, answer)
+    if value is None:
+        await _say(db, project, lead, RETRY[step], at_ms)
+        return True
+    form["video_url" if step == "video" else step] = value
+    if step == "video":
+        await _finish(db, project, lead, form, at_ms)
+    else:
+        await _ask_next(db, project, lead, form, at_ms)
+    return True
+
+
+async def handle_instagram_tap(
+    db: AsyncSession, project: Project, lead: Lead, parts: list[str], at_ms: int
+) -> None:
+    """A tapped chip ("TKT:..." quick reply). The tap itself is already saved as a DM."""
+    action = parts[0]
+    try:
+        if action in ACTIONS:
+            await handle_action(db, project, lead, action, at_ms, record=False)
+        elif action == "raise":
+            await start_dm_ticket(db, project, lead, at_ms)
+        elif action == "skip":
+            await form_answer(db, project, lead, "skip", at_ms)
+        elif action == "cancel":
+            await form_answer(db, project, lead, "cancel", at_ms)
+        elif action == "rate" and len(parts) == 3 and parts[2].isdigit():
+            await rate_ticket(db, project, lead, parts[1], int(parts[2]), None, at_ms, record=False)
+        elif action == "reopen" and len(parts) == 2:
+            await reopen_by_customer(db, project, lead, parts[1], at_ms, record=False)
+    except TicketFormError as exc:
+        await deliver_bot_message(db, project, lead, str(exc), at_ms)

@@ -18,6 +18,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import send_alert
+from app.services.bot import ig_buttons, ticket_flow
 from app.services.bot.crawler import sync_url_doc
 from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
@@ -160,9 +161,11 @@ async def _process_entry(
         elif ev.kind == "inbound":
             lead.last_inbound_at = ev.at_ms
         reopened = ev.kind == "inbound" and reopen_on_message(lead, ev.at_ms)
+        # A tapped ticket chip (rate, reopen, yes/no) is not a new message about the problem.
+        tap = ig_buttons.parse(ev.quick_reply_payload) if ev.kind == "inbound" else None
         ticket_changed = (
             await on_customer_message(db, project.id, ev.lead_id, ev.at_ms)
-            if ev.kind == "inbound"
+            if ev.kind == "inbound" and tap is None
             else None
         )
 
@@ -215,6 +218,12 @@ async def _process_entry(
 
         if ev.kind != "inbound" or not token or not ig_user_id or lead.status != "active":
             continue
+
+        if tap is not None:
+            await ticket_flow.handle_instagram_tap(db, project, lead, tap, now_ms)
+            continue
+        if await ticket_flow.form_answer(db, project, lead, ev.text, now_ms):
+            continue  # the bot is asking for ticket details (email, phone, video link)
 
         qr_payload = ev.quick_reply_payload or ""
         if qr_payload.startswith("FLOW:") and await _continue_from_button(

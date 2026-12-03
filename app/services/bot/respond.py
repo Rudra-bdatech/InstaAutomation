@@ -1,5 +1,7 @@
 """Run the project's bot on an inbound message and deliver its reply on the lead's channel."""
 
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +14,7 @@ from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
 from app.services.bot.engine import BotReply, answer
+from app.services.bot.ig_buttons import chips_for
 from app.services.bot.misses import new_miss
 from app.services.flow.engine import is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
@@ -88,7 +91,7 @@ async def deliver_bot_message(
     lead: Lead,
     text: str,
     now_ms: int,
-    sources: list[dict[str, str]] | None = None,
+    sources: list[dict[str, Any]] | None = None,
 ) -> bool:
     """Send `text` to the lead (Instagram DM, or the website widget) and log it in the inbox."""
     mid: str | None = None
@@ -98,7 +101,13 @@ async def deliver_bot_message(
         if not await acquire_dm_rate_slot(project.id, get_settings().HOURLY_DM_LIMIT):
             return False
         try:
-            mid = await send_dm(project.ig_token, project.ig_user_id, lead.subscriber_id, text)
+            mid = await send_dm(
+                project.ig_token,
+                project.ig_user_id,
+                lead.subscriber_id,
+                text,
+                quick_replies=chips_for(sources) or None,  # buttons become tappable chips
+            )
         except MetaAPIError as exc:
             db.add(
                 ErrorLog(
@@ -184,6 +193,6 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
             await deliver_bot_message(db, project, lead, handoff_text, now_ms, sources=buttons)
         return
     sources = await _resolve_sources(db, reply)
-    if reply.kind == "answer" and lead.channel == "web":
+    if reply.kind == "answer" and lead.channel in ("web", "instagram"):
         sources = [*sources, {"type": "actions", "kind": "solved"}]  # "Did this solve it?"
     await deliver_bot_message(db, project, lead, reply.text, now_ms, sources=sources)

@@ -18,6 +18,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
+from app.services import tickets
 from app.services.bot import embedder as embedder_mod
 from app.services.bot import ingest, knowledge
 from app.services.bot.embedder import DIM, to_bytes
@@ -228,6 +229,7 @@ async def test_gemini_handoff_and_unrelated_question_hand_off_once(
     project = await _project(db_session, bot_threshold=0.3, handoff_message="A human will reply.")
     await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
     lead = await _lead(db_session, project)
+    await tickets.mark_online(project.id, "agent-1")  # team online: live hand-off, no ticket offer
 
     with (
         patch(GEMINI, new=AsyncMock(return_value="HANDOFF")) as gen,
