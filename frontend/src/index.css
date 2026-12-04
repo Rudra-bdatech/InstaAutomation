@@ -139,11 +139,188 @@
     translate: none;
     transition: opacity 100ms ease-out;
   }
-  @starting-style {
-    .apple-enter,
-    .apple-drawer-right,
-    .apple-sheet-up {
-      translate: none;
+    @starting-style {
+      .apple-enter,
+      .apple-drawer-right,
+      .apple-sheet-up {
+        translate: none;
+      }
     }
-  }
+}
+
+/* Apple Light Mode overrides when user selects Light (or System in light mode) */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="light"] body {
+  background-color: #f3f4f6;
+  color: #18181b;
+}
+:root[data-theme="light"] .bg-\[\#0a0a0a\],
+:root[data-theme="light"] .bg-\[\#0b0c0e\] {
+  background-color: #f3f4f6 !important;
+}
+:root[data-theme="light"] .bg-\[\#0f1012\],
+:root[data-theme="light"] .bg-\[\#111215\],
+:root[data-theme="light"] .bg-\[\#121316\],
+:root[data-theme="light"] .bg-\[\#121316\]\/95,
+:root[data-theme="light"] .bg-\[\#131417\]\/90,
+:root[data-theme="light"] .bg-\[\#141416\],
+:root[data-theme="light"] .bg-\[\#141518\]\/90 {
+  background-color: #ffffff !important;
+}
+:root[data-theme="light"] .bg-\[\#16171b\]\/95,
+:root[data-theme="light"] .bg-\[\#18191d\],
+:root[data-theme="light"] .bg-\[\#191a1e\],
+:root[data-theme="light"] .bg-\[\#1a1b1f\],
+:root[data-theme="light"] .bg-\[\#1a1b20\],
+:root[data-theme="light"] .bg-\[\#1c1c1f\],
+:root[data-theme="light"] .bg-\[\#1c1d21\] {
+  background-color: #f8fafc !important;
+}
+:root[data-theme="light"] .bg-\[\#262629\] {
+  background-color: #e4e4e7 !important;
+}
+:root[data-theme="light"] .bg-\[\#13251f\] {
+  background-color: #ecfdf5 !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+}
+:root[data-theme="light"] [class*="bg-white\/\[0.0"],
+:root[data-theme="light"] [class*="bg-white\/\[0.1"] {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+:root[data-theme="light"] [class*="border-\[\#262629\]"],
+:root[data-theme="light"] [class*="border-white\/\[0."] {
+  border-color: rgba(15, 23, 42, 0.1) !important;
+}
+:root[data-theme="light"] [class*="divide-\[\#262629\]"] > :not([hidden]) ~ :not([hidden]),
+:root[data-theme="light"] [class*="divide-white\/\[0."] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+:root[data-theme="light"] .text-white:not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]),
+:root[data-theme="light"] .text-zinc-100,
+:root[data-theme="light"] .text-zinc-200 {
+  color: #18181b !important;
+}
+:root[data-theme="light"] .text-zinc-300 {
+  color: #3f3f46 !important;
+}
+:root[data-theme="light"] .text-zinc-400 {
+  color: #52525b !important;
+}
+:root[data-theme="light"] .text-zinc-500 {
+  color: #71717a !important;
+}
+:root[data-theme="light"] .bg-white.text-zinc-950 {
+  background-color: #18181b !important;
+  color: #ffffff !important;
+}
+
+/* ---------------------------------------------------------------------------------------
+   Light mode, part 2: colours the overrides above don't reach yet.
+   Dark-only tints (…-950 pills, …-300 text) get their light equivalents.
+   --------------------------------------------------------------------------------------- */
+
+/* More dark greys → light surfaces */
+:root[data-theme="light"] [class*="bg-[#232327]"],
+:root[data-theme="light"] [class*="bg-[#25262b]"],
+:root[data-theme="light"] [class*="bg-[#22232a]"],
+:root[data-theme="light"] [class*="bg-[#1f2026]"],
+:root[data-theme="light"] [class*="bg-[#1c1d22]"],
+:root[data-theme="light"] .bg-\[\#1c1c1f\]\/50,
+:root[data-theme="light"] .bg-\[\#18181b\],
+:root[data-theme="light"] .bg-zinc-900\/90 {
+  background-color: #ffffff !important;
+}
+:root[data-theme="light"] .bg-zinc-700,
+:root[data-theme="light"] .bg-zinc-800 {
+  background-color: #e4e4e7 !important;
+}
+:root[data-theme="light"] .bg-black\/20,
+:root[data-theme="light"] .bg-black\/30 {
+  background-color: rgba(15, 23, 42, 0.04) !important;
+}
+:root[data-theme="light"] [class*="border-[#121316]"],
+:root[data-theme="light"] [class*="border-[#141416]"],
+:root[data-theme="light"] [class*="border-[#16171b]"],
+:root[data-theme="light"] .border-zinc-700,
+:root[data-theme="light"] .border-zinc-600 {
+  border-color: rgba(15, 23, 42, 0.12) !important;
+}
+
+/* List dividers. Tailwind v4 draws them as a bottom border on every row but the last,
+   so the rule above missed the first row (that dark line under it). */
+:root[data-theme="light"] [class*="divide-[#"] > :not(:last-child),
+:root[data-theme="light"] [class*="divide-white/"] > :not(:last-child) {
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+/* Hover and pressed rows: a soft grey instead of a dark block */
+:root[data-theme="light"] [class*="hover:bg-[#"]:hover,
+:root[data-theme="light"] [class*="hover:bg-white/"]:hover,
+:root[data-theme="light"] .hover\:bg-zinc-700:hover {
+  background-color: rgba(15, 23, 42, 0.06) !important;
+}
+:root[data-theme="light"] [class*="active:bg-white/"]:active {
+  background-color: rgba(15, 23, 42, 0.09) !important;
+}
+
+/* White primary buttons ("Ask", "Save", "Create ticket") would vanish on a white page:
+   make them dark, as Apple does in light mode. */
+:root[data-theme="light"] .bg-white[class*="text-[#0a0a0a]"] {
+  background-color: #18181b !important;
+  color: #ffffff !important;
+}
+:root[data-theme="light"] .bg-white[class*="text-[#0a0a0a]"]:hover {
+  background-color: #3f3f46 !important;
+}
+
+/* Tinted pills and banners (Open, Chatbot, Instagram, Needs reply, errors…) */
+:root[data-theme="light"] [class*="bg-sky-950"] { background-color: #e0f2fe !important; }
+:root[data-theme="light"] [class*="bg-amber-950"] { background-color: #fef3c7 !important; }
+:root[data-theme="light"] [class*="bg-pink-950"] { background-color: #fce7f3 !important; }
+:root[data-theme="light"] [class*="bg-emerald-950"],
+:root[data-theme="light"] [class*="bg-emerald-900"] { background-color: #d1fae5 !important; }
+:root[data-theme="light"] [class*="bg-rose-950"],
+:root[data-theme="light"] .bg-rose-900 { background-color: #ffe4e6 !important; }
+:root[data-theme="light"] [class*="bg-violet-950"] { background-color: #ede9fe !important; }
+:root[data-theme="light"] .border-sky-900 { border-color: #bae6fd !important; }
+:root[data-theme="light"] [class*="border-amber-900"] { border-color: #fde68a !important; }
+:root[data-theme="light"] .border-pink-900 { border-color: #fbcfe8 !important; }
+:root[data-theme="light"] [class*="border-emerald-900"] { border-color: #a7f3d0 !important; }
+:root[data-theme="light"] [class*="border-rose-900"] { border-color: #fecdd3 !important; }
+
+/* Text colours made for dark backgrounds → readable shades on white */
+:root[data-theme="light"] [class*="text-amber-100"],
+:root[data-theme="light"] [class*="text-amber-200"],
+:root[data-theme="light"] [class*="text-amber-300"],
+:root[data-theme="light"] [class*="text-amber-400"] { color: #b45309 !important; }
+:root[data-theme="light"] [class*="text-emerald-100"],
+:root[data-theme="light"] [class*="text-emerald-200"],
+:root[data-theme="light"] [class*="text-emerald-300"],
+:root[data-theme="light"] [class*="text-emerald-400"] { color: #047857 !important; }
+:root[data-theme="light"] [class*="text-rose-300"],
+:root[data-theme="light"] [class*="text-rose-400"] { color: #be123c !important; }
+:root[data-theme="light"] [class*="text-violet-100"],
+:root[data-theme="light"] [class*="text-violet-200"],
+:root[data-theme="light"] [class*="text-violet-300"] { color: #6d28d9 !important; }
+:root[data-theme="light"] [class*="text-sky-200"],
+:root[data-theme="light"] [class*="text-sky-300"],
+:root[data-theme="light"] [class*="text-sky-400"] { color: #0369a1 !important; }
+:root[data-theme="light"] [class*="text-pink-200"],
+:root[data-theme="light"] [class*="text-pink-300"],
+:root[data-theme="light"] [class*="text-pink-400"] { color: #be185d !important; }
+:root[data-theme="light"] [class*="text-teal-200"] { color: #0f766e !important; }
+:root[data-theme="light"] .text-purple-400 { color: #7e22ce !important; }
+:root[data-theme="light"] .text-cyan-400 { color: #0e7490 !important; }
+:root[data-theme="light"] .text-orange-400 { color: #c2410c !important; }
+
+/* Flow editor controls (zoom buttons) */
+:root[data-theme="light"] .react-flow__controls button {
+  background-color: #ffffff;
+  border-color: #e4e4e7;
+  color: #18181b;
+}
+:root[data-theme="light"] .react-flow__controls button:hover {
+  background-color: #f4f4f5;
 }

@@ -1,0 +1,173 @@
+import { useState } from 'react';
+import { ChevronRight, Globe, Instagram, Search, Users } from 'lucide-react';
+
+export interface ContactItem {
+  subscriber_id: string;
+  username: string | null;
+  first_name: string | null;
+  email?: string | null;
+  channel?: string;
+  status: string;
+  stage: string;
+  created_at: string;
+}
+
+type ChannelFilter = 'all' | 'web' | 'instagram';
+
+const AVATAR_TINTS = [
+  'bg-violet-500/20 text-violet-200',
+  'bg-sky-500/20 text-sky-200',
+  'bg-emerald-500/20 text-emerald-200',
+  'bg-amber-500/20 text-amber-200',
+  'bg-pink-500/20 text-pink-200',
+  'bg-teal-500/20 text-teal-200',
+];
+
+function displayName(c: ContactItem): string {
+  if (c.first_name) return c.first_name;
+  if (c.username) return `@${c.username}`;
+  return c.channel === 'instagram' ? 'Instagram user' : 'Website visitor';
+}
+
+/** The second line: something a person recognises, never an internal ID. */
+function detail(c: ContactItem): string {
+  if (c.email) return c.email;
+  if (c.username && c.first_name) return `@${c.username}`;
+  return c.channel === 'instagram' ? 'No email yet' : 'Anonymous visitor';
+}
+
+function initials(name: string): string {
+  const words = name.replace(/^@/, '').split(/[\s._-]+/).filter(Boolean);
+  return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
+}
+
+function tint(id: string): string {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return AVATAR_TINTS[h % AVATAR_TINTS.length];
+}
+
+/** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
+export function ContactsPage({
+  contacts,
+  search,
+  onSearch,
+  onOpen,
+}: {
+  contacts: ContactItem[];
+  search: string;
+  onSearch: (q: string) => void;
+  onOpen: (subscriberId: string) => void;
+}) {
+  const [channel, setChannel] = useState<ChannelFilter>('all');
+  const counts = {
+    all: contacts.length,
+    web: contacts.filter((c) => c.channel !== 'instagram').length,
+    instagram: contacts.filter((c) => c.channel === 'instagram').length,
+  };
+  const shown = contacts.filter((c) =>
+    channel === 'all' ? true : channel === 'instagram' ? c.channel === 'instagram' : c.channel !== 'instagram',
+  );
+  const filters: { id: ChannelFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'web', label: 'Chatbot' },
+    { id: 'instagram', label: 'Instagram' },
+  ];
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-5">
+      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
+          <p className="text-[13px] text-zinc-500 mt-0.5">
+            {contacts.length} {contacts.length === 1 ? 'person' : 'people'} who chatted with you
+          </p>
+        </div>
+        <label className="relative w-full sm:w-72">
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder="Search"
+            aria-label="Search name, @username or email"
+            className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
+          />
+        </label>
+      </header>
+
+      <div className="inline-flex rounded-xl bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+        {filters.map((f) => (
+          <button
+            key={f.id}
+            role="tab"
+            aria-selected={channel === f.id}
+            onClick={() => setChannel(f.id)}
+            className={`apple-press whitespace-nowrap px-3.5 py-1.5 rounded-[10px] text-[13px] transition-colors ${
+              channel === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            {f.label}
+            <span className={`ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
+              {counts[f.id]}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-5 py-12 text-center">
+          <Users className="w-6 h-6 text-zinc-600 mx-auto" />
+          <div className="text-sm text-zinc-200 mt-2">{search ? 'No matches' : 'No contacts yet'}</div>
+          <div className="text-xs text-zinc-500 mt-1">
+            {search
+              ? 'Try a different name, @username or email.'
+              : 'People appear here once they chat with your bot or DM you on Instagram.'}
+          </div>
+        </div>
+      ) : (
+        <ul className="rounded-2xl bg-white/[0.03] border border-white/[0.06] overflow-hidden">
+          {shown.map((c) => {
+            const name = displayName(c);
+            const instagram = c.channel === 'instagram';
+            return (
+              <li key={c.subscriber_id} className="border-t border-white/[0.05] first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => onOpen(c.subscriber_id)}
+                  className="group w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors"
+                >
+                  <span
+                    className={`w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 ${tint(c.subscriber_id)}`}
+                  >
+                    {initials(name)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-white truncate">{name}</span>
+                    <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
+                  </span>
+                  {c.status !== 'active' && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 capitalize shrink-0">
+                      {c.status}
+                    </span>
+                  )}
+                  <span className="hidden sm:inline text-xs text-zinc-500 capitalize shrink-0 w-16 text-right">
+                    {c.stage}
+                  </span>
+                  <span
+                    title={instagram ? 'Instagram' : 'Chatbot'}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      instagram ? 'bg-pink-500/10 text-pink-300' : 'bg-sky-500/10 text-sky-300'
+                    }`}
+                  >
+                    {instagram ? <Instagram className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

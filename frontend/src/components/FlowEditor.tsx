@@ -16,6 +16,18 @@ import {
 } from '@xyflow/react';
 import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
 
+/** True while the app is in light mode (App sets <html data-theme="light|dark">). */
+function useLightMode(): boolean {
+  const read = () => document.documentElement.dataset.theme === 'light';
+  const [light, setLight] = useState(read);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setLight(read()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  return light;
+}
+
 interface FlowEditorProps {
   flowId: number;
   onBack: () => void;
@@ -152,6 +164,7 @@ const nodeTypes = {
 };
 
 export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
+  const lightMode = useLightMode();
   const [name, setName] = useState('');
   const [triggerType, setTriggerType] = useState('comment');
   const [keyword, setKeyword] = useState('');
@@ -426,9 +439,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             fitViewOptions={{ padding: 0.2 }}
             minZoom={0.2}
             maxZoom={2}
-            colorMode="dark"
+            colorMode={lightMode ? 'light' : 'dark'}
           >
-            <Background color="#262629" gap={20} />
+            <Background color={lightMode ? '#d4d4d8' : '#262629'} gap={20} />
             <Controls />
           </ReactFlow>
         </div>

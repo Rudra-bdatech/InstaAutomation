@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Workflow,
@@ -14,10 +14,15 @@ import {
   BookOpen,
   Ticket as TicketIcon,
   UserCog,
+  Sun,
+  Moon,
+  Monitor,
 } from 'lucide-react';
 import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
+import { DarkSelect } from './components/DarkSelect';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
+import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings } from './components/ProjectSettings';
@@ -36,6 +41,7 @@ type Tab =
   | 'team'
   | 'settings';
 type UserRole = 'admin' | 'agent';
+type ThemeMode = 'light' | 'dark' | 'system';
 
 const VALID_TABS: readonly Tab[] = [
   'dashboard',
@@ -97,16 +103,6 @@ interface MessageItem {
   created_at_ms: number;
 }
 
-interface ContactItem {
-  subscriber_id: string;
-  username: string | null;
-  first_name: string | null;
-  email?: string | null;
-  status: string;
-  stage: string;
-  created_at: string;
-}
-
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [role, setRole] = useState<UserRole>('admin');
@@ -127,6 +123,52 @@ export default function App() {
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement | null>(null);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('instaflow_theme');
+      return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('instaflow_theme', theme);
+    } catch {
+      /* ignore */
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const resolved = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme;
+      document.documentElement.dataset.theme = resolved;
+    };
+    apply();
+    if (theme === 'system') {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setProfileOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [profileOpen]);
 
   useEffect(() => {
     const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
@@ -355,18 +397,13 @@ export default function App() {
           <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
           <span className="font-bold text-sm text-white whitespace-nowrap">InstaFlow</span>
           <span className="text-zinc-600">/</span>
-          <select
-            aria-label="Project"
-            value={projectId}
-            onChange={(e) => selectProject(Number(e.target.value))}
-            className="min-w-0 max-w-[45vw] truncate bg-transparent text-xs font-medium text-zinc-200 focus:outline-none"
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id} className="bg-[#141416]">
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <DarkSelect
+            ariaLabel="Project"
+            className="min-w-0 max-w-[45vw]"
+            value={String(projectId)}
+            onChange={(val) => selectProject(Number(val))}
+            options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
+          />
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <div
@@ -390,7 +427,7 @@ export default function App() {
       {/* Apple-style Smooth Expand/Collapse Sidebar (Desktop) */}
       <aside
         style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
-        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-hidden ${
+        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-visible relative z-30 ${
           sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
         }`}
       >
@@ -418,18 +455,13 @@ export default function App() {
           </div>
 
           {sidebarOpen ? (
-            <select
-              aria-label="Project"
-              value={projectId}
-              onChange={(e) => selectProject(Number(e.target.value))}
-              className="mb-2 h-9 w-full rounded-lg bg-[#1c1c1f] border border-[#262629] px-2 text-xs font-medium text-white focus:outline-none focus:border-zinc-500"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <DarkSelect
+              ariaLabel="Project"
+              className="mb-2 w-full"
+              value={String(projectId)}
+              onChange={(val) => selectProject(Number(val))}
+              options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
+            />
           ) : (
             <button
               title={`Project: ${currentProject?.name ?? ''} (click to switch)`}
@@ -469,33 +501,91 @@ export default function App() {
           })}
         </div>
 
-        <div className="flex flex-col gap-2 w-full">
-          <button
-            title={sidebarOpen ? undefined : 'Sign Out'}
-            onClick={handleLogout}
-            className={`h-10 rounded-lg flex items-center text-zinc-400 hover:bg-[#1c1c1f] hover:text-white transition-all duration-200 overflow-hidden ${
-              sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
-            }`}
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            {sidebarOpen && <span className="text-xs whitespace-nowrap">Sign Out</span>}
-          </button>
-          <div
-            className={`flex items-center gap-2.5 h-9 overflow-hidden ${
-              sidebarOpen ? 'px-2 justify-start' : 'justify-center'
-            }`}
-          >
+        <div ref={profileRef} className="relative w-full">
+          {profileOpen && (
             <div
-              title={username}
-              className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase"
+              role="menu"
+              className="absolute left-full ml-2.5 bottom-0 z-50 w-56 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y divide-white/[0.07]"
             >
+              <div className="px-3.5 py-2.5 flex items-center gap-2.5">
+                <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
+                  {username.charAt(0)}
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#16171b]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">{username}</div>
+                  <div className="text-[10.5px] text-zinc-400 capitalize">{role}</div>
+                </div>
+              </div>
+
+              <div className="p-2.5 space-y-1.5">
+                <div className="px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Appearance
+                </div>
+                <div className="grid grid-cols-3 gap-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] p-0.5">
+                  {(
+                    [
+                      { id: 'light', label: 'Light', icon: Sun },
+                      { id: 'dark', label: 'Dark', icon: Moon },
+                      { id: 'system', label: 'Auto', icon: Monitor },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = theme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTheme(opt.id)}
+                        className={`apple-press flex items-center justify-center gap-1 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'bg-white/[0.16] text-white shadow-sm'
+                            : 'text-zinc-400 hover:text-zinc-200'
+                        }`}
+                      >
+                        <Icon className="w-3 h-3" />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-1.5">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    void handleLogout();
+                  }}
+                  className="apple-press w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/10 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setProfileOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            title={sidebarOpen ? undefined : `${username} · Account & Theme`}
+            className={`apple-press w-full h-10 rounded-xl flex items-center gap-2.5 transition-colors overflow-hidden ${
+              profileOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
+            } ${sidebarOpen ? 'px-2 justify-start' : 'justify-center'}`}
+          >
+            <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
               {username.charAt(0)}
               <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
             </div>
             {sidebarOpen && (
-              <span className="text-xs font-medium text-zinc-300 truncate">{username}</span>
+              <span className="text-xs font-medium text-zinc-200 truncate">{username}</span>
             )}
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -568,102 +658,15 @@ export default function App() {
           )}
 
           {tab === 'contacts' && (
-            <div className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
-                <h2 className="text-lg md:text-xl font-bold text-white">Contacts CRM</h2>
-                <input
-                  value={contactSearch}
-                  onChange={(e) => setContactSearch(e.target.value)}
-                  placeholder="Search name, @username or email..."
-                  className="w-full sm:w-64 min-h-[44px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
-                />
-              </div>
-              <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl overflow-hidden">
-                {/* Desktop Table */}
-                <div
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Contacts"
-                  className="hidden md:block overflow-x-auto"
-                >
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-[#141416] text-xs uppercase text-zinc-400 border-b border-[#262629]">
-                      <tr>
-                        <th className="px-4 py-3">User</th>
-                        <th className="px-4 py-3">Email / ID</th>
-                        <th className="px-4 py-3">Stage</th>
-                        <th className="px-4 py-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#262629]">
-                      {contacts.map((c) => (
-                        <tr
-                          key={c.subscriber_id}
-                          onClick={() => {
-                            setSelectedContactId(c.subscriber_id);
-                            setTab('inbox');
-                          }}
-                          className="hover:bg-[#262629]/50 cursor-pointer"
-                        >
-                          <td className="px-4 py-3 font-medium text-white">
-                            {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
-                          </td>
-                          <td className="px-4 py-3 text-zinc-400 font-mono text-xs">
-                            {c.email || c.subscriber_id}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-xs">
-                              {c.stage}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-xs text-zinc-300">{c.status}</td>
-                        </tr>
-                      ))}
-                      {contacts.length === 0 && (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-8 text-center text-zinc-500">
-                            No contacts yet. Once someone comments or DMs, they appear here.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Mobile Stacked Card List */}
-                <div className="md:hidden divide-y divide-[#262629]">
-                  {contacts.map((c) => (
-                    <button
-                      type="button"
-                      key={c.subscriber_id}
-                      onClick={() => {
-                        setSelectedContactId(c.subscriber_id);
-                        setTab('inbox');
-                      }}
-                      className="w-full text-left p-3.5 hover:bg-[#262629]/50 active:bg-[#262629] transition-colors space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-medium text-sm text-white truncate">
-                          {c.username ? `@${c.username}` : c.first_name || 'Unknown'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 text-[11px] shrink-0">
-                          {c.stage}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-zinc-400 font-mono truncate">{c.email || c.subscriber_id}</span>
-                        <span className="text-zinc-300 shrink-0">{c.status}</span>
-                      </div>
-                    </button>
-                  ))}
-                  {contacts.length === 0 && (
-                    <div className="px-4 py-8 text-center text-xs text-zinc-500">
-                      No contacts yet. Once someone comments or DMs, they appear here.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <ContactsPage
+              contacts={contacts}
+              search={contactSearch}
+              onSearch={setContactSearch}
+              onOpen={(id) => {
+                setSelectedContactId(id);
+                setTab('inbox');
+              }}
+            />
           )}
 
           {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
