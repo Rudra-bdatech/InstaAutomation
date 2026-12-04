@@ -292,19 +292,20 @@
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--im-gray:#2c2c2e}}',
       '.log{gap:0;padding:14px 12px}',
       '.log>*{margin-top:10px}',
-      '.log>.msg-group+.msg-group.me,.log>.msg-group:not(.me)+.msg-group:not(.me){margin-top:10px}',
-      '.log>.msg-group.me+.msg-group.me,.log>.msg-group:not(.me)+.msg-group:not(.me){margin-top:2px}',
+      '.log>.msg-group.cont{margin-top:2px}',
+      '.time-sep{align-self:center;font-size:11px;font-weight:500;color:var(--muted);margin:14px 0 2px}',
       '.msg{padding:8px 13px;border-radius:19px;font-size:15px;line-height:1.35;border:0!important;box-shadow:none!important}',
       '.msg.them{background:var(--im-gray);color:var(--text);border-bottom-left-radius:6px}',
       '.msg.me{background:' + meBlue + ';color:#fff;border-bottom-right-radius:6px}',
       ':host([data-theme=dark]) .msg.me{background:' + meBlueDark + '}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me{background:' + meBlueDark + '}}',
       // In a run of messages from the same side, only the last bubble has the tail and the time.
-      '.msg-group.me:has(+.msg-group.me) .msg{border-bottom-right-radius:19px}',
-      '.msg-group.me+.msg-group.me .msg{border-top-right-radius:7px}',
-      '.msg-group:not(.me):has(+.msg-group:not(.me)) .msg{border-bottom-left-radius:19px}',
-      '.msg-group:not(.me)+.msg-group:not(.me) .msg{border-top-left-radius:7px}',
-      '.msg-group.me:has(+.msg-group.me) .msg-time,.msg-group:not(.me):has(+.msg-group:not(.me)) .msg-time{display:none}',
+      // In a group (same side, within 2 minutes) only the last bubble has the tail and the time.
+      '.msg-group.me.has-next .msg{border-bottom-right-radius:19px}',
+      '.msg-group.me.cont .msg{border-top-right-radius:7px}',
+      '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:19px}',
+      '.msg-group:not(.me).cont .msg{border-top-left-radius:7px}',
+      '.msg-group.has-next .msg-time{display:none}',
       '.msg-time{font-size:11px;margin-top:4px;padding:0 6px}',
       '.msg .sources{border-top-color:rgba(128,128,128,.25)}',
       '.typing{background:var(--im-gray);border:0;border-radius:19px;border-bottom-left-radius:6px}',
@@ -316,11 +317,26 @@
       '.composer:has(:placeholder-shown) .send{background:var(--im-gray)!important;color:var(--muted)!important}',
       // Images in bubbles
       '.msg-img-link{display:block}',
-      '.msg-img{display:block;max-width:100%;width:220px;max-height:260px;object-fit:cover;border-radius:14px;background:var(--im-gray)}',
+      '.msg-img{display:block;max-width:100%;width:230px;max-height:300px;object-fit:cover;border-radius:18px;background:var(--im-gray)}',
       '.msg-img-link+.msg-img-link{margin-top:6px}',
       '.msg .msg-img-link+*{margin-top:8px}',
-      '.msg.img-only{padding:0!important;background:transparent!important;overflow:hidden;border-radius:16px}',
-      '.msg.img-only .msg-img{border-radius:16px}',
+      '.msg.img-only{padding:0!important;background:transparent!important;overflow:hidden;border-radius:18px}',
+      '.msg.img-only .msg-img{border-radius:18px}',
+      // File cards (PDF, Word, video…)
+      '.msg .msg-file,.msg .msg-file *{text-decoration:none!important;color:inherit}',
+      '.msg-file{display:flex;align-items:center;gap:11px;min-width:220px;max-width:270px;padding:10px 14px 10px 10px;border-radius:18px;background:var(--im-gray);color:var(--text)}',
+      '.msg:not(.img-only) .msg-file{margin:-2px -5px;background:rgba(128,128,128,.16)}',
+      '.msg-file+.msg-file{margin-top:6px}',
+      '.msg .msg-file+*{margin-top:8px}',
+      '.msg-file:hover{filter:brightness(1.08)}',
+      '.msg-file-icon{width:38px;height:38px;border-radius:10px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#ff3b30;color:#fff!important}',
+      '.msg-file-info{min-width:0;display:flex;flex-direction:column;gap:1px}',
+      '.msg-file-name{font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.msg-file-sub{font-size:12px;color:var(--muted)!important}',
+      '.msg.img-only{border-radius:18px}',
+      // The last photo or file of a group gets the same tail corner as text bubbles.
+      '.msg-group:not(.me):not(.has-next) .msg.img-only,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child .msg-img{border-bottom-left-radius:6px}',
+      '.msg-group.me:not(.has-next) .msg.img-only,.msg-group.me:not(.has-next) .msg.img-only>:last-child,.msg-group.me:not(.has-next) .msg.img-only>:last-child .msg-img{border-bottom-right-radius:6px}',
       // iMessage-style conversation list ("Messages" view)
       '.msgs-head{text-align:left;font-size:26px;font-weight:700;letter-spacing:-.02em;padding:18px 20px 8px;border-bottom:0}',
       '.thread-row{position:relative;border-bottom:0}',
@@ -396,6 +412,9 @@
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
     var SPARK_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
+    var FILE_ICON =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
     var TRASH_ICON =
       '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
@@ -832,6 +851,30 @@
       flushList();
     }
 
+    var GROUP_MS = 2 * 60 * 1000; // same side within 2 minutes: one group, one time
+    var GAP_MS = 15 * 60 * 1000; // 15+ minutes apart: a centred time label
+
+    function formatBytes(bytes) {
+      if (!bytes || typeof bytes !== 'number') return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return Math.round(bytes / 1024) + ' KB';
+      return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+
+    function formatSeparator(ms) {
+      try {
+        var d = new Date(ms);
+        var today = new Date();
+        var yesterday = new Date(today.getTime() - 86400000);
+        var clock = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        if (d.toDateString() === today.toDateString()) return 'Today ' + clock;
+        if (d.toDateString() === yesterday.toDateString()) return 'Yesterday ' + clock;
+        return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + clock;
+      } catch (e) {
+        return '';
+      }
+    }
+
     function formatClock(ms) {
       if (!ms) return '';
       try {
@@ -846,11 +889,32 @@
       hideTyping();
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
-      var group = el('div', 'msg-group' + (role === 'lead' ? ' me' : ''));
+      var side = role === 'lead' ? 'me' : 'them';
+      var groups = log.querySelectorAll('.msg-group');
+      var prev = groups.length ? groups[groups.length - 1] : null;
+      var prevAt = prev ? Number(prev.getAttribute('data-at')) || 0 : 0;
+      if (prevAt && createdAtMs && createdAtMs - prevAt >= GAP_MS) {
+        var sepText = formatSeparator(createdAtMs);
+        if (sepText) log.appendChild(el('div', 'time-sep', sepText));
+      }
+      var sameRun =
+        prev &&
+        prev === log.lastElementChild &&
+        prev.getAttribute('data-side') === side &&
+        (!prevAt || !createdAtMs || createdAtMs - prevAt < GROUP_MS);
+      var group = el('div', 'msg-group' + (side === 'me' ? ' me' : '') + (sameRun ? ' cont' : ''));
+      group.setAttribute('data-side', side);
+      if (createdAtMs) group.setAttribute('data-at', String(createdAtMs));
+      if (sameRun) prev.classList.add('has-next');
       var list = Array.isArray(sources) ? sources : [];
       // Images a teammate sent from the Inbox: shown in the bubble, tap to open full size.
-      var images = list.filter(function (s) { return s && s.type === 'image' && safeHref(s.url); });
-      var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them') + (images.length && !text ? ' img-only' : ''));
+      var isDoc = function (s) { return /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip)(\?|$)/i.test(s.url || ''); };
+      var images = list.filter(function (s) { return s && s.type === 'image' && safeHref(s.url) && !isDoc(s); });
+      var files = list.filter(function (s) {
+        return s && safeHref(s.url) && (s.type === 'file' || s.type === 'video' || (s.type === 'image' && isDoc(s)));
+      });
+      var mediaOnly = !text && (images.length || files.length);
+      var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them') + (mediaOnly ? ' img-only' : ''));
       images.forEach(function (im) {
         var link = el('a', 'msg-img-link');
         link.href = safeHref(im.url);
@@ -863,6 +927,27 @@
         img.addEventListener('load', scroll);
         link.appendChild(img);
         bubbleEl.appendChild(link);
+      });
+      // Documents (PDF, Word…) and videos: a file card that opens the file.
+      files.forEach(function (f) {
+        var card = el('a', 'msg-file');
+        card.href = safeHref(f.url);
+        card.target = '_blank';
+        card.rel = 'noopener noreferrer';
+        var tail = f.url.split('?')[0].split('/').pop() || '';
+        try { tail = decodeURIComponent(tail); } catch (e) { /* keep it as is */ }
+        var name = f.name || tail || (f.type === 'video' ? 'Video' : 'File');
+        var ext = (name.split('.').pop() || '').toUpperCase();
+        var icon = el('span', 'msg-file-icon');
+        icon.innerHTML = FILE_ICON;
+        var info = el('span', 'msg-file-info');
+        info.appendChild(el('span', 'msg-file-name', name));
+        var kind = f.type === 'video' ? 'Video' : ext && ext.length <= 5 ? ext : 'File';
+        var size = formatBytes(f.size);
+        info.appendChild(el('span', 'msg-file-sub', kind + (size ? ' · ' + size : '') + ' · Tap to open'));
+        card.appendChild(icon);
+        card.appendChild(info);
+        bubbleEl.appendChild(card);
       });
       if (text) appendFormatted(bubbleEl, text);
       var buttons = list.filter(function (s) { return s && s.type === 'actions'; });
@@ -894,7 +979,7 @@
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
         else renderChoices(lastButtons.kind);
       }
-      if (state.token && state.hasMessages) upsertThread(state.token, text || (images.length ? '📷 Photo' : ''), state.visitorId);
+      if (state.token && state.hasMessages) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : ''), state.visitorId);
       scroll();
     }
 
@@ -1227,7 +1312,7 @@
             setLastTicket(m.ticket);
             return;
           }
-          var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && x.type === 'image'; });
+          var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && (x.type === 'image' || x.type === 'file' || x.type === 'video'); });
           if (m && (m.text || hasImage)) add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now());
         } catch (err) { /* ignore malformed frames */ }
       };

@@ -8,7 +8,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,8 +44,11 @@ MAX_SNOOZE_MS = 90 * 24 * 60 * 60 * 1000
 class ManualReplyRequest(BaseModel):
     """Manual DM reply sent by a human agent from the Web Inbox."""
 
-    text: str
+    text: str = ""
     attachment_url: str | None = None
+    attachment_type: str | None = None  # image | video | file
+    attachment_name: str | None = Field(default=None, max_length=200)
+    attachment_size: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)
 
 
 class StatusRequest(BaseModel):
@@ -312,6 +315,19 @@ async def send_manual_reply(
     lead = await _get_lead(db, project, subscriber_id)
     now_ms = int(time.time() * 1000)
     mid: str | None = None
+    text = body.text.strip()
+    if not text and not body.attachment_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is empty")
+    att_type = body.attachment_type or "image"
+    if att_type not in ("image", "video", "file"):
+        att_type = "image"
+    attachment: dict[str, Any] | None = None
+    if body.attachment_url:
+        attachment = {"type": att_type, "url": body.attachment_url}
+        if body.attachment_name:
+            attachment["name"] = body.attachment_name
+        if body.attachment_size:
+            attachment["size"] = body.attachment_size
 
     if lead.channel == "instagram":
         if not is_within_24h_window(lead, now_ms):
@@ -325,13 +341,25 @@ async def send_manual_reply(
                 detail="Instagram account is not connected yet",
             )
         try:
-            mid = await send_dm(
-                project.ig_token,
-                project.ig_user_id,
-                subscriber_id,
-                body.text,
-                attachment_url=body.attachment_url,
-            )
+            if attachment and att_type == "file":
+                # Instagram DMs don't take documents: send the link instead.
+                label = body.attachment_name or "File"
+                link = f"{label}: {body.attachment_url}"
+                mid = await send_dm(
+                    project.ig_token,
+                    project.ig_user_id,
+                    subscriber_id,
+                    f"{text}\n{link}" if text else link,
+                )
+            else:
+                mid = await send_dm(
+                    project.ig_token,
+                    project.ig_user_id,
+                    subscriber_id,
+                    text,
+                    attachment_url=body.attachment_url,
+                    attachment_type=att_type,
+                )
         except MetaAPIError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     # Website chats need no send call: the visitor's widget receives the inbox event below.
@@ -341,11 +369,9 @@ async def send_manual_reply(
             project_id=project.id,
             subscriber_id=subscriber_id,
             role="agent",
-            text=body.text,
+            text=text,
             mid=mid,
-            attachments=(
-                [{"type": "image", "url": body.attachment_url}] if body.attachment_url else []
-            ),
+            attachments=[attachment] if attachment else [],
             created_at_ms=now_ms,
         )
     )
@@ -363,13 +389,11 @@ async def send_manual_reply(
         "message.created",
         {
             "role": "agent",
-            "text": body.text,
+            "text": text,
             "mid": mid,
             "created_at_ms": now_ms,
-            # The visitor's widget shows the image live (it reads "sources").
-            "sources": (
-                [{"type": "image", "url": body.attachment_url}] if body.attachment_url else []
-            ),
+            # The visitor's widget shows the attachment live (it reads "sources").
+            "sources": [attachment] if attachment else [],
         },
     )
     if reopened:

@@ -37,17 +37,17 @@ async def upload_bytes_to_cloudinary(
     *,
     folder: str = "instaflow",
     resource_type: str = "auto",
+    public_id: str | None = None,
 ) -> str:
     """Upload raw bytes to Cloudinary in a threadpool and return the HTTPS secure_url."""
     if not configure_cloudinary():
         raise RuntimeError("Cloudinary credentials are not configured.")
 
     def _upload() -> dict[str, Any]:
-        res: dict[str, Any] = cloudinary.uploader.upload(
-            file_bytes,
-            folder=folder,
-            resource_type=resource_type,
-        )
+        options: dict[str, Any] = {"folder": folder, "resource_type": resource_type}
+        if public_id:
+            options["public_id"] = public_id
+        res: dict[str, Any] = cloudinary.uploader.upload(file_bytes, **options)
         return res
 
     result = await asyncio.to_thread(_upload)

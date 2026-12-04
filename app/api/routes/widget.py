@@ -131,7 +131,7 @@ class TicketsIn(BaseModel):
 
 # Message attachments the visitor's widget understands (citations, buttons, ticket markers,
 # and images a teammate sends from the Inbox).
-VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image")
+VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image", "video", "file")
 
 
 def _clean_email(email: str | None) -> str | None:

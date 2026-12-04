@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { TicketCard } from './TicketCard';
-import { api, jsonBody } from '../api';
+import { api, getProjectId, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -74,6 +74,7 @@ interface MessageAttachment {
   type?: string;
   url?: string;
   name?: string;
+  size?: number;
   payload?: { url?: string };
 }
 
@@ -184,6 +185,14 @@ function formatWindow(ms: number): string {
   return `${hrs}h ${mins}m`;
 }
 
+const GROUP_MS = 2 * 60 * 1000; // same sender within 2 minutes: one group, one time
+const GAP_MS = 15 * 60 * 1000; // 15+ minutes between messages: a centred time label
+
+function senderOf(m: MessageItem): string {
+  if (m.role === 'lead') return 'lead';
+  return m.role === 'bot' || m.role === 'assistant' ? 'bot' : 'agent';
+}
+
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
@@ -220,18 +229,20 @@ function formatFullDate(ms: number | null | undefined): string {
   });
 }
 
-function getMessageAttachments(m: MessageItem): { type: string; url: string; name?: string }[] {
-  const out: { type: string; url: string; name?: string }[] = [];
+function getMessageAttachments(m: MessageItem): { type: string; url: string; name?: string; size?: number }[] {
+  const out: { type: string; url: string; name?: string; size?: number }[] = [];
   if (Array.isArray(m.attachments)) {
     for (const att of m.attachments) {
       const url = att?.url || att?.payload?.url;
       if (url) {
+        const isDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip)(\?|$)/i.test(url);
         const isImg =
-          att.type === 'image' || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url);
+          !isDoc && (att.type === 'image' || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url));
         out.push({
-          type: att.type || (isImg ? 'image' : 'file'),
+          type: isDoc ? 'file' : att.type || (isImg ? 'image' : 'file'),
           url,
           name: att.name,
+          size: typeof att.size === 'number' ? att.size : undefined,
         });
       }
     }
@@ -249,6 +260,100 @@ const QUICK_REPLIES: { cmd: string; label: string; text: string }[] = [
   { cmd: '/closing', label: 'Wrap up conversation', text: 'Glad I could help! Feel free to reach back out anytime if you need anything else.' },
 ];
 
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const ATTACH_ACCEPT = 'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip';
+
+interface PendingUpload {
+  id: string;
+  subId: string;
+  file: File;
+  name: string;
+  kind: 'image' | 'file';
+  preview?: string;
+  progress: number;
+  error?: string;
+}
+
+interface UploadedFile {
+  url: string;
+  media_type: string;
+  name: string;
+  size: number;
+}
+
+/** Upload with real progress (fetch can't report upload progress). */
+function uploadWithProgress(file: File, onProgress: (percent: number) => void): Promise<UploadedFile> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/media/upload');
+    const pid = getProjectId();
+    if (pid !== null) xhr.setRequestHeader('X-Project-Id', String(pid));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let data: { url?: string; media_type?: string; name?: string; size?: number; detail?: unknown } | null = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && data?.url) {
+        resolve({
+          url: data.url,
+          media_type: data.media_type || 'image',
+          name: data.name || file.name,
+          size: data.size ?? file.size,
+        });
+      } else {
+        reject(new Error(typeof data?.detail === 'string' ? data.detail : 'Upload failed. Try again.'));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Couldn't upload. Check your connection."));
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+}
+
+/** iMessage-style circular progress over an uploading photo. */
+function ProgressRing({ value }: { value: number }) {
+  const r = 18;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="22" fill="rgba(0,0,0,0.45)" />
+      <circle cx="24" cy="24" r={r} fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="3" />
+      <circle
+        cx="24"
+        cy="24"
+        r={r}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={c * (1 - value / 100)}
+        transform="rotate(-90 24 24)"
+        style={{ transition: 'stroke-dashoffset 150ms linear' }}
+      />
+    </svg>
+  );
+}
+
+/** "245 KB", "1.2 MB" */
+function formatBytes(bytes?: number): string {
+  if (!bytes) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileExt(name: string): string {
+  const ext = (name.split('.').pop() || '').toUpperCase();
+  return ext && ext.length <= 5 && ext !== name.toUpperCase() ? ext : 'File';
+}
+
 export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [filter, setFilter] = useState<InboxFilter>('open');
@@ -263,7 +368,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const draftsRef = useRef<Record<string, string>>({});
   const [sending, setSending] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  const activeSubRef = useRef<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
@@ -432,7 +538,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeSubId, messages.length, leadDetails?.notes?.length]);
+  }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -480,19 +586,61 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     }
   };
 
-  const handleUploadAttachment = async (file: File) => {
-    setUploading(true);
+  useEffect(() => {
+    activeSubRef.current = activeSubId;
+  }, [activeSubId]);
+
+  const updateUpload = (id: string, patch: Partial<PendingUpload>) =>
+    setPendingUploads((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
+
+  const removeUpload = (u: PendingUpload) => {
+    if (u.preview) URL.revokeObjectURL(u.preview);
+    setPendingUploads((list) => list.filter((x) => x.id !== u.id));
+  };
+
+  // The file shows in the chat at once with its progress, then becomes the real message.
+  const runUpload = async (u: PendingUpload) => {
+    updateUpload(u.id, { progress: 0, error: undefined });
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await api('/api/media/upload', { method: 'POST', body: form });
-      if (res.ok) {
-        const data = await res.json();
-        await sendReply(data.url);
+      const uploaded = await uploadWithProgress(u.file, (pct) => updateUpload(u.id, { progress: Math.min(pct, 99) }));
+      updateUpload(u.id, { progress: 100 });
+      const res = await api(`/api/inbox/threads/${u.subId}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: '',
+          attachment_url: uploaded.url,
+          attachment_type: uploaded.media_type,
+          attachment_name: uploaded.name,
+          attachment_size: uploaded.size,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(typeof data?.detail === 'string' ? data.detail : "Couldn't send. Try again.");
       }
-    } finally {
-      setUploading(false);
+      if (activeSubRef.current === u.subId) await openThread(u.subId);
+      removeUpload(u);
+    } catch (err) {
+      updateUpload(u.id, { error: err instanceof Error ? err.message : 'Upload failed. Try again.' });
     }
+  };
+
+  const handleUploadAttachment = (file: File) => {
+    if (!activeSubId) return;
+    const isImage = file.type.startsWith('image/');
+    const u: PendingUpload = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      subId: activeSubId,
+      file,
+      name: file.name,
+      kind: isImage ? 'image' : 'file',
+      preview: isImage ? URL.createObjectURL(file) : undefined,
+      progress: 0,
+      error: file.size > MAX_ATTACHMENT_BYTES ? 'This file is bigger than 15 MB.' : undefined,
+    };
+    setPendingUploads((list) => [...list, u]);
+    if (!u.error) void runUpload(u);
   };
 
   const handleAddTag = async (e: React.FormEvent) => {
@@ -1236,9 +1384,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
                     const m = item.message;
                     const isLead = m.role === 'lead';
+                    const sender = senderOf(m);
+                    const next = timelineItems[idx + 1];
+                    // Same sender, close in time, same day: stacked together like iMessage.
+                    const cont =
+                      !showDay &&
+                      prev?.kind === 'message' &&
+                      senderOf(prev.message) === sender &&
+                      item.created_at_ms - prev.created_at_ms < GROUP_MS;
+                    const hasNext =
+                      next?.kind === 'message' &&
+                      senderOf(next.message) === sender &&
+                      next.created_at_ms - item.created_at_ms < GROUP_MS &&
+                      formatDayLabel(next.created_at_ms) === dayLabel;
+                    const showGap = !showDay && prev !== null && item.created_at_ms - prev.created_at_ms >= GAP_MS;
+                    const mediaOnly = !(m.text || '').trim() && getMessageAttachments(m).length > 0;
+                    const bubbleTone = isLead
+                      ? 'bg-[#1a1b20] border border-white/[0.07]'
+                      : 'bg-[#13251f] border border-emerald-500/20';
 
                     return (
-                      <div key={item.key} className="space-y-4">
+                      <div key={item.key} className={`space-y-4 ${cont ? '-mt-3.5' : ''}`}>
                         {showDay && (
                           <div className="flex items-center gap-3 py-1">
                             <div className="h-px flex-1 bg-white/[0.05]" />
@@ -1249,22 +1415,32 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           </div>
                         )}
 
+                        {showGap && (
+                          <div className="flex justify-center pt-1">
+                            <span className="text-[11px] font-medium text-zinc-500">{formatTime(item.created_at_ms)}</span>
+                          </div>
+                        )}
                         <div className={`flex items-end gap-2.5 ${isLead ? 'justify-start' : 'justify-end'}`}>
-                          {isLead && (
-                            <div className="w-6 h-6 rounded-full bg-[#1c1d22] border border-white/[0.08] flex items-center justify-center text-[9px] font-semibold text-zinc-300 shrink-0 mb-4">
-                              {initialsOf(leadDetails?.username || leadDetails?.first_name)}
-                            </div>
-                          )}
+                          {isLead &&
+                            (hasNext ? (
+                              <div className="w-6 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-[#1c1d22] border border-white/[0.08] flex items-center justify-center text-[9px] font-semibold text-zinc-300 shrink-0 mb-4">
+                                {initialsOf(leadDetails?.username || leadDetails?.first_name)}
+                              </div>
+                            ))}
 
                           <div className={`flex flex-col max-w-[82%] sm:max-w-[72%] ${isLead ? 'items-start' : 'items-end'}`}>
                             <div
-                              className={`px-4 py-2.5 text-[13.5px] leading-relaxed break-words shadow-sm ${
-                                isLead
-                                  ? 'bg-[#1a1b20] border border-white/[0.07] text-zinc-100 rounded-2xl rounded-bl-sm'
-                                  : 'bg-[#13251f] border border-emerald-500/20 text-zinc-100 rounded-2xl rounded-br-sm'
-                              }`}
+                              className={
+                                mediaOnly
+                                  ? 'text-[13.5px] break-words'
+                                  : `px-4 py-2.5 text-[13.5px] leading-relaxed break-words shadow-sm ${bubbleTone} text-zinc-100 rounded-2xl ${
+                                      hasNext ? '' : isLead ? 'rounded-bl-sm' : 'rounded-br-sm'
+                                    }`
+                              }
                             >
-                              {isLead ? (
+                              {mediaOnly ? null : isLead ? (
                                 <span className="whitespace-pre-wrap">{m.text}</span>
                               ) : (
                                 <FormattedText text={m.text} />
@@ -1273,7 +1449,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                 const atts = getMessageAttachments(m);
                                 if (atts.length === 0) return null;
                                 return (
-                                  <div className="mt-2 space-y-1.5">
+                                  <div className={`space-y-1.5 ${mediaOnly ? '' : 'mt-2'}`}>
                                     {atts.map((att, aIdx) =>
                                       att.type === 'image' ? (
                                         <a
@@ -1281,12 +1457,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                           href={att.url}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="block rounded-lg overflow-hidden border border-white/[0.08] max-w-[240px]"
+                                          className={`block overflow-hidden max-w-[240px] ${
+                                            mediaOnly ? 'rounded-[18px]' : 'rounded-xl border border-white/[0.08]'
+                                          }`}
                                         >
                                           <img
                                             src={att.url}
                                             alt={att.name || 'Attachment'}
-                                            className="w-full max-h-48 object-cover"
+                                            className={`w-full object-cover ${mediaOnly ? 'max-h-72' : 'max-h-48'}`}
                                             loading="lazy"
                                           />
                                         </a>
@@ -1296,13 +1474,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                           href={att.url}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-200"
+                                          title="Open file"
+                                          className={`flex items-center gap-3 min-w-[200px] max-w-[280px] transition-colors text-zinc-200 ${
+                                            mediaOnly
+                                              ? `px-3 py-2.5 rounded-[18px] ${bubbleTone} hover:brightness-110`
+                                              : 'px-2.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1]'
+                                          }`}
                                         >
-                                          <Paperclip className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                                          <span className="truncate max-w-[180px]">
-                                            {att.name || att.type || 'Attachment'}
+                                          <span className="w-9 h-9 rounded-[10px] bg-rose-500 text-white flex items-center justify-center shrink-0">
+                                            {att.type === 'video' ? <Paperclip className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
                                           </span>
-                                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
+                                          <span className="min-w-0 flex-1">
+                                            <span className="block text-[13px] font-medium truncate">
+                                              {att.name || (att.type === 'video' ? 'Video' : 'File')}
+                                            </span>
+                                            <span className="block text-[11px] text-zinc-400">
+                                              {att.type === 'video' ? 'Video' : fileExt(att.name || '')}
+                                              {att.size ? ` · ${formatBytes(att.size)}` : ''} · Open
+                                            </span>
+                                          </span>
+                                          <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                                         </a>
                                       )
                                     )}
@@ -1310,20 +1501,80 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                 );
                               })()}
                             </div>
-                            <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
-                              {!isLead && (
-                                <span className="text-emerald-400/80 font-medium">
-                                  {m.role === 'assistant' ? 'Bot' : 'You'}
-                                </span>
-                              )}
-                              <span>{formatTime(m.created_at_ms)}</span>
-                            </span>
+                            {!hasNext && (
+                              <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
+                                {!isLead && (
+                                  <span className="text-emerald-400/80 font-medium">{sender === 'bot' ? 'Bot' : 'You'}</span>
+                                )}
+                                <span>{formatTime(m.created_at_ms)}</span>
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
                     );
                   });
                 })()}
+                {pendingUploads
+                  .filter((u) => u.subId === activeSubId)
+                  .map((u) => (
+                    <div key={u.id} className="flex justify-end">
+                      <div className="flex flex-col items-end max-w-[82%] sm:max-w-[72%]">
+                        {u.kind === 'image' && u.preview ? (
+                          <div className="relative rounded-2xl overflow-hidden bg-black/20">
+                            <img
+                              src={u.preview}
+                              alt={u.name}
+                              className={`block max-w-[240px] max-h-60 object-cover transition-opacity ${u.error ? 'opacity-40' : 'opacity-60'}`}
+                            />
+                            {!u.error && (
+                              <div className="absolute inset-0 flex items-center justify-center">
+                                <ProgressRing value={u.progress} />
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-3 min-w-[220px] max-w-[280px] rounded-2xl px-3 py-2.5 bg-[#13251f] border border-emerald-500/20">
+                            <span className="w-9 h-9 rounded-[10px] bg-rose-500 text-white flex items-center justify-center shrink-0">
+                              <FileText className="w-4 h-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[13px] font-medium text-zinc-100 truncate">{u.name}</span>
+                              {u.error ? (
+                                <span className="block text-[11px] text-zinc-400">{fileExt(u.name)}</span>
+                              ) : (
+                                <span className="block h-1 mt-1.5 rounded-full bg-white/[0.1] overflow-hidden">
+                                  <span
+                                    className="block h-full rounded-full bg-emerald-400 transition-[width] duration-150"
+                                    style={{ width: `${u.progress}%` }}
+                                  />
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        )}
+                        <span className="text-[10px] mt-1 px-1 flex items-center gap-1.5">
+                          {u.error ? (
+                            <>
+                              <span className="text-rose-400">{u.error}</span>
+                              {u.file.size <= MAX_ATTACHMENT_BYTES && (
+                                <button type="button" onClick={() => void runUpload(u)} className="font-medium text-zinc-200 hover:text-white">
+                                  Retry
+                                </button>
+                              )}
+                              <button type="button" onClick={() => removeUpload(u)} className="text-zinc-400 hover:text-white">
+                                Remove
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-zinc-500">
+                              {u.progress >= 100 ? 'Sending…' : `Uploading… ${u.progress}%`}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 <div ref={messagesEndRef} />
               </div>
             </div>
@@ -1448,21 +1699,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <div className="flex items-center justify-between pt-2 gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
                       <label
-                        title="Attach image via Cloudinary"
+                        title="Attach a photo, video or file (PDF, Word, Excel…)"
                         className="apple-press w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shrink-0"
                       >
-                        {uploading ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                        ) : (
-                          <Plus className="w-3.5 h-3.5" />
-                        )}
+                        <Plus className="w-3.5 h-3.5" />
                         <input
                           type="file"
-                          disabled={uploading}
+                          multiple
+                          accept={ATTACH_ACCEPT}
                           className="hidden"
                           onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleUploadAttachment(f);
+                            Array.from(e.target.files ?? []).forEach((f) => handleUploadAttachment(f));
                             e.target.value = '';
                           }}
                         />
