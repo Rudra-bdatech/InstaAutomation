@@ -454,6 +454,9 @@
     var MSGS_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    var TICKETS_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>';
     var SPARK_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
     var CLIP_ICON =
@@ -488,6 +491,10 @@
       return box;
     }
 
+    var ticketNavBtns = [];
+    function setTicketsTabVisible(show) {
+      ticketNavBtns.forEach(function (btn) { btn.style.display = show ? '' : 'none'; });
+    }
     function makeNav(activeTab) {
       var nav = el('div', 'nav');
       var hBtn = el('button', 'nav-btn' + (activeTab === 'home' ? ' active' : ''));
@@ -498,8 +505,15 @@
       mBtn.type = 'button';
       mBtn.innerHTML = MSGS_ICON + '<span>Messages</span>';
       mBtn.addEventListener('click', function () { setView('messages'); });
+      var tBtn = el('button', 'nav-btn' + (activeTab === 'tickets' ? ' active' : ''));
+      tBtn.type = 'button';
+      tBtn.innerHTML = TICKETS_ICON + '<span>Tickets</span>';
+      tBtn.style.display = 'none';
+      tBtn.addEventListener('click', function () { setView('tickets'); });
+      ticketNavBtns.push(tBtn);
       nav.appendChild(hBtn);
       nav.appendChild(mBtn);
+      nav.appendChild(tBtn);
       return nav;
     }
 
@@ -708,11 +722,22 @@
     });
     msgsCtaWrap.appendChild(msgsCta);
     var myTickets = el('div', 'my-tickets');
-    msgsBody.appendChild(myTickets);
+    myTickets.style.flex = '1';
+    myTickets.style.minHeight = '0';
+    myTickets.style.overflowY = 'auto';
+    myTickets.style.borderBottom = '0';
     msgsBody.appendChild(threadList);
     msgsBody.appendChild(msgsCtaWrap);
     msgsView.appendChild(msgsBody);
     msgsView.appendChild(makeNav('messages'));
+
+    // 2b. Tickets View (shown in bottom bar only when visitor has 1+ tickets)
+    var ticketsView = el('div', 'view');
+    ticketsView.appendChild(el('div', 'msgs-head', 'Tickets'));
+    var ticketsBody = el('div', 'msgs-body');
+    ticketsBody.appendChild(myTickets);
+    ticketsView.appendChild(ticketsBody);
+    ticketsView.appendChild(makeNav('tickets'));
 
     // 3. Chat View
     var chatView = el('div', 'view');
@@ -865,6 +890,7 @@
     chatView.appendChild(form);
     panel.appendChild(homeView);
     panel.appendChild(msgsView);
+    panel.appendChild(ticketsView);
     panel.appendChild(chatView);
     root.appendChild(panel);
     root.appendChild(bubble);
@@ -876,8 +902,9 @@
       activeView = name;
       homeView.classList.toggle('active', name === 'home');
       msgsView.classList.toggle('active', name === 'messages');
+      ticketsView.classList.toggle('active', name === 'tickets');
       chatView.classList.toggle('active', name === 'chat');
-      if (name === 'messages') loadMyTickets();
+      if (name === 'home' || name === 'messages' || name === 'tickets') loadMyTickets();
       if (name === 'chat') {
         start();
         scroll();
@@ -1307,17 +1334,25 @@
         .finally(function () { reopenBtn.disabled = false; });
     });
 
-    // "Your tickets" in the Messages view, from all of this visitor's chats here.
+    // "Your tickets" in the Tickets tab, shown only when the visitor has 1+ tickets.
     function loadMyTickets() {
       var tokens = threads.map(function (t) { return t.token; });
       if (state.token && tokens.indexOf(state.token) < 0) tokens.unshift(state.token);
-      if (!tokens.length) { myTickets.textContent = ''; return; }
+      if (!tokens.length) {
+        myTickets.textContent = '';
+        setTicketsTabVisible(false);
+        return;
+      }
       postJson('/api/widget/tickets', { tokens: tokens.slice(0, 25) })
         .then(function (data) {
           myTickets.textContent = '';
-          if (!data.tickets || !data.tickets.length) return;
-          myTickets.appendChild(el('div', 'my-tickets-title', 'Your tickets'));
-          data.tickets.slice(0, 5).forEach(function (t) {
+          if (!data.tickets || !data.tickets.length) {
+            setTicketsTabVisible(false);
+            if (activeView === 'tickets') setView('messages');
+            return;
+          }
+          setTicketsTabVisible(true);
+          data.tickets.forEach(function (t) {
             var row = el('button', 'my-ticket');
             row.type = 'button';
             var main = el('div', 'my-ticket-main');
@@ -1343,6 +1378,10 @@
 
     function setTicket(t) {
       state.ticket = t && (t.status === 'open' || t.status === 'pending') ? t : null;
+      if (t) {
+        setTicketsTabVisible(true);
+        loadMyTickets();
+      }
       ticketBanner.textContent = '';
       ticketBanner.classList.toggle('show', Boolean(state.ticket));
       if (!state.ticket) return;
@@ -1528,7 +1567,7 @@
             var typingName = m.name || 'Someone from the team';
             showTyping({ name: typingName, avatar_url: m.avatar_url || null });
             state.humanHandoff = true;
-            if (m.avatar_url || typingName !== 'Someone from the team') {
+            if (!state.assignedAgent && (m.avatar_url || typingName !== 'Someone from the team')) {
               state.assignedAgent = {
                 name: typingName,
                 initials: typingInitials(typingName),
@@ -1560,7 +1599,7 @@
           if (m && (m.text || hasImage)) {
             if (m.role === 'agent') {
               state.humanHandoff = true;
-              if (m.agent) state.assignedAgent = m.agent;
+              if (m.agent && !state.assignedAgent) state.assignedAgent = m.agent;
               renderHeadAvatar();
               syncCurrentThreadHandoff();
             }

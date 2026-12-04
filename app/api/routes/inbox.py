@@ -330,7 +330,7 @@ def _agent_initials(name: str) -> str:
 async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> dict[str, Any]:
     role = str(user.get("role") or "")
     username = str(user.get("sub") or "")
-    name = "Someone from the team"
+    name = "Team"
     avatar_url: str | None = None
     if role == "agent":
         uid = user.get("uid")
@@ -731,11 +731,12 @@ async def notify_agent_typing(
 ) -> dict[str, str]:
     """Broadcast a live human typing indicator to the visitor's widget."""
     profile = await _agent_profile_from_user(db, user)
+    typing_name = "Someone from the team" if profile["name"] == "Team" else profile["name"]
     await publish_inbox_event(
         project.id,
         subscriber_id,
         "agent.typing",
-        {"name": profile["name"], "avatar_url": profile["avatar_url"]},
+        {"name": typing_name, "avatar_url": profile["avatar_url"]},
     )
     return {"status": "ok"}
 
