@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Clock } from 'lucide-react';
 import type { ProjectDetail, TicketSettings } from '../api';
+import { SectionTitle, Switch } from './SettingsUi';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const ZONES = [
@@ -12,8 +14,9 @@ const ZONES = [
   { label: 'US Pacific (UTC−8)', value: -480 },
 ];
 
-const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
-const inputCls = 'bg-[#141416] border border-[#262629] rounded-lg px-2.5 py-1.5 text-base md:text-sm text-white';
+const card = 'bg-white/[0.035] border border-white/[0.06] rounded-2xl p-5 space-y-4';
+const inputCls =
+  'bg-black/20 border border-white/[0.08] rounded-xl px-3 py-1.5 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.2]';
 
 /** Working hours: outside them the chatbot shows "Team away" and offers to raise a ticket. */
 export function WorkingHoursCard({
@@ -37,21 +40,27 @@ export function WorkingHoursCard({
 
   return (
     <>
-      <h2 className="text-lg md:text-xl font-bold text-white pt-4">Team availability</h2>
+      <SectionTitle
+        icon={<Clock className="w-4 h-4 text-emerald-300" />}
+        tint="bg-emerald-500/15"
+        title="Team availability"
+        subtitle="When visitors see your team as online"
+      />
       <div className={card}>
         <p className="text-xs text-zinc-400">
           The chatbot shows <span className="text-emerald-300">“Team online”</span> when someone has the Inbox open. When nobody
           does, it shows “Team away” and offers visitors to raise a ticket (reply within 24 hours).
         </p>
-        <label className="flex items-center gap-2 text-sm text-zinc-200">
-          <input
-            type="checkbox"
-            checked={s.hours_enabled}
-            onChange={(e) => setS({ ...s, hours_enabled: e.target.checked })}
-            className="accent-white"
-          />
-          Only show “Team online” during working hours
-        </label>
+        <div className="flex items-center justify-between gap-4 pt-1 border-t border-white/[0.06]">
+          <span className="text-sm text-zinc-200 pt-3">Only show “Team online” during working hours</span>
+          <span className="pt-3">
+            <Switch
+              checked={s.hours_enabled}
+              onChange={(v) => setS({ ...s, hours_enabled: v })}
+              label="Only show Team online during working hours"
+            />
+          </span>
+        </div>
         {s.hours_enabled && (
           <div className="space-y-3">
             <div className="flex flex-wrap gap-1.5">
@@ -61,8 +70,10 @@ export function WorkingHoursCard({
                   type="button"
                   onClick={() => toggleDay(i)}
                   aria-pressed={s.days.includes(i)}
-                  className={`text-xs px-2.5 py-1 rounded-lg border ${
-                    s.days.includes(i) ? 'bg-white text-[#0a0a0a] border-white font-semibold' : 'text-zinc-400 border-[#262629]'
+                  className={`apple-press w-11 text-xs py-1.5 rounded-full border transition-colors ${
+                    s.days.includes(i)
+                      ? 'bg-white/[0.14] text-white border-white/[0.2] font-medium'
+                      : 'text-zinc-500 border-white/[0.08] hover:text-zinc-300'
                   }`}
                 >
                   {label}
@@ -103,11 +114,11 @@ export function WorkingHoursCard({
         <div className="flex items-center gap-3">
           <button
             onClick={() => void onSave({ ticket_settings: s }, 'hours')}
-            className="bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg"
+            className="apple-press bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full"
           >
-            Save availability
+            Save
           </button>
-          {saved && <span className="text-xs text-emerald-400">Saved!</span>}
+          {saved && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
     </>

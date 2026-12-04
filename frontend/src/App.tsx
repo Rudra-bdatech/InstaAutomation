@@ -371,20 +371,20 @@ export default function App() {
   const navItems =
     role === 'agent'
       ? [
-          { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
-          { id: 'tickets', label: 'Tickets', icon: TicketIcon },
-        ]
+        { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
+        { id: 'tickets', label: 'Tickets', icon: TicketIcon },
+      ]
       : [
-          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-          { id: 'flows', label: 'Automations', icon: Workflow },
-          { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
-          { id: 'tickets', label: 'Tickets', icon: TicketIcon },
-          { id: 'contacts', label: 'Contacts', icon: Users },
-          { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
-          { id: 'projects', label: 'Projects', icon: FolderKanban },
-          { id: 'team', label: 'Team', icon: UserCog },
-          { id: 'settings', label: 'Settings', icon: SettingsIcon },
-        ];
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'flows', label: 'Automations', icon: Workflow },
+        { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
+        { id: 'tickets', label: 'Tickets', icon: TicketIcon },
+        { id: 'contacts', label: 'Contacts', icon: Users },
+        { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+        { id: 'projects', label: 'Projects', icon: FolderKanban },
+        { id: 'team', label: 'Team', icon: UserCog },
+        { id: 'settings', label: 'Settings', icon: SettingsIcon },
+      ];
 
   return (
     <div className="h-dvh w-full flex flex-col md:flex-row bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
@@ -427,16 +427,14 @@ export default function App() {
       {/* Apple-style Smooth Expand/Collapse Sidebar (Desktop) */}
       <aside
         style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
-        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-visible relative z-30 ${
-          sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
-        }`}
+        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-visible relative z-30 ${sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
+          }`}
       >
         <div className="flex flex-col gap-1.5 w-full">
           <div className="flex items-center justify-between mb-2 h-9">
             <div
-              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${
-                sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
-              }`}
+              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
+                }`}
             >
               <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
               <span className="font-bold text-sm text-white whitespace-nowrap">InstaFlow</span>
@@ -480,19 +478,16 @@ export default function App() {
                 key={item.id}
                 title={sidebarOpen ? undefined : item.label}
                 onClick={() => setTab(item.id as Tab)}
-                className={`h-10 rounded-lg flex items-center apple-press overflow-hidden ${
-                  sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
-                } ${
-                  active
+                className={`h-10 rounded-lg flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
+                  } ${active
                     ? 'bg-[#262629] text-white font-medium'
                     : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-white'
-                }`}
+                  }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span
-                  className={`text-xs whitespace-nowrap transition-opacity duration-150 ${
-                    sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
-                  }`}
+                  className={`text-xs whitespace-nowrap transition-opacity duration-150 ${sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
+                    }`}
                 >
                   {item.label}
                 </span>
@@ -537,11 +532,10 @@ export default function App() {
                         key={opt.id}
                         type="button"
                         onClick={() => setTheme(opt.id)}
-                        className={`apple-press flex items-center justify-center gap-1 py-1 rounded-full text-[11px] font-medium transition-colors ${
-                          active
-                            ? 'bg-white/[0.16] text-white shadow-sm'
-                            : 'text-zinc-400 hover:text-zinc-200'
-                        }`}
+                        className={`apple-press flex items-center justify-center gap-1 py-1 rounded-full text-[11px] font-medium transition-colors ${active
+                          ? 'bg-white/[0.16] text-white shadow-sm'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
                       >
                         <Icon className="w-3 h-3" />
                         <span>{opt.label}</span>
@@ -574,9 +568,8 @@ export default function App() {
             aria-haspopup="menu"
             aria-expanded={profileOpen}
             title={sidebarOpen ? undefined : `${username} · Account & Theme`}
-            className={`apple-press w-full h-10 rounded-xl flex items-center gap-2.5 transition-colors overflow-hidden ${
-              profileOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
-            } ${sidebarOpen ? 'px-2 justify-start' : 'justify-center'}`}
+            className={`apple-press w-full h-10 rounded-xl flex items-center gap-2.5 transition-colors overflow-hidden ${profileOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
+              } ${sidebarOpen ? 'px-2 justify-start' : 'justify-center'}`}
           >
             <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
               {username.charAt(0)}
@@ -595,139 +588,138 @@ export default function App() {
       ) : (
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
           <div key={`${tab}-${projectId}`} className="apple-enter">
-          {tab === 'dashboard' && summary && (
-            <OverviewDashboard
-              projectId={projectId}
-              summary={summary}
-              onOpenThread={(subId) => {
-                setSelectedContactId(subId);
-                setTab('inbox');
-              }}
-              onNavigate={(nextTab) => setTab(nextTab)}
-            />
-          )}
+            {tab === 'dashboard' && summary && (
+              <OverviewDashboard
+                projectId={projectId}
+                summary={summary}
+                onOpenThread={(subId) => {
+                  setSelectedContactId(subId);
+                  setTab('inbox');
+                }}
+                onNavigate={(nextTab) => setTab(nextTab)}
+              />
+            )}
 
-          {tab === 'flows' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap justify-between items-center gap-3">
-                <h2 className="text-lg md:text-xl font-bold text-white">Automations</h2>
-                <button
-                  onClick={handleCreateFlow}
-                  className="flex items-center gap-2 min-h-[40px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors"
-                >
-                  <Plus className="w-4 h-4" /> New Automation
-                </button>
-              </div>
-              <div className="grid gap-3">
-                {flows.map((f) => (
-                  <div
-                    key={f.id}
-                    onClick={() => setEditingFlowId(f.id)}
-                    className="bg-[#1c1c1f] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer transition-colors"
+            {tab === 'flows' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                  <h2 className="text-lg md:text-xl font-bold text-white">Automations</h2>
+                  <button
+                    onClick={handleCreateFlow}
+                    className="flex items-center gap-2 min-h-[40px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors"
                   >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-sm text-white truncate">{f.name}</div>
-                      <div className="text-xs text-zinc-400 mt-0.5 break-words">
-                        Trigger: {f.trigger_type} {f.keyword ? `• Keyword: ${f.keyword}` : ''}
+                    <Plus className="w-4 h-4" /> New Automation
+                  </button>
+                </div>
+                <div className="grid gap-3">
+                  {flows.map((f) => (
+                    <div
+                      key={f.id}
+                      onClick={() => setEditingFlowId(f.id)}
+                      className="bg-[#1c1c1f] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-white truncate">{f.name}</div>
+                        <div className="text-xs text-zinc-400 mt-0.5 break-words">
+                          Trigger: {f.trigger_type} {f.keyword ? `• Keyword: ${f.keyword}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between sm:justify-end gap-3 md:gap-4 text-xs shrink-0">
+                        <div className="flex items-center gap-3">
+                          <span className="text-zinc-400">{f.runs} runs</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase text-[11px]">
+                            {f.status}
+                          </span>
+                        </div>
+                        <button
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            await api(`/api/flows/${f.id}`, { method: 'DELETE' });
+                            setFlows((prev) => prev.filter((item) => item.id !== f.id));
+                          }}
+                          aria-label="Delete automation"
+                          title="Delete automation"
+                          className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-3 md:gap-4 text-xs shrink-0">
-                      <div className="flex items-center gap-3">
-                        <span className="text-zinc-400">{f.runs} runs</span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase text-[11px]">
-                          {f.status}
-                        </span>
-                      </div>
-                      <button
-                        onClick={async (e) => {
-                          e.stopPropagation();
-                          await api(`/api/flows/${f.id}`, { method: 'DELETE' });
-                          setFlows((prev) => prev.filter((item) => item.id !== f.id));
-                        }}
-                        aria-label="Delete automation"
-                        title="Delete automation"
-                        className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {tab === 'contacts' && (
-            <ContactsPage
-              contacts={contacts}
-              search={contactSearch}
-              onSearch={setContactSearch}
-              onOpen={(id) => {
-                setSelectedContactId(id);
-                setTab('inbox');
-              }}
-            />
-          )}
+            {tab === 'contacts' && (
+              <ContactsPage
+                contacts={contacts}
+                search={contactSearch}
+                onSearch={setContactSearch}
+                onOpen={(id) => {
+                  setSelectedContactId(id);
+                  setTab('inbox');
+                }}
+              />
+            )}
 
-          {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
+            {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
 
-          {tab === 'tickets' && (
-            <TicketsPage
-              key={projectId}
-              projectId={projectId}
-              onOpenChat={(subscriberId) => {
-                setSelectedContactId(subscriberId);
-                setTab('inbox');
-              }}
-            />
-          )}
+            {tab === 'tickets' && (
+              <TicketsPage
+                key={projectId}
+                projectId={projectId}
+                onOpenChat={(subscriberId) => {
+                  setSelectedContactId(subscriberId);
+                  setTab('inbox');
+                }}
+              />
+            )}
 
-          {tab === 'projects' && (
-            <ProjectsPage
-              projects={projects}
-              currentId={projectId}
-              onSelect={(id) => {
-                selectProject(id);
-                setTab('dashboard');
-              }}
-              onChanged={loadProjects}
-            />
-          )}
+            {tab === 'projects' && (
+              <ProjectsPage
+                projects={projects}
+                currentId={projectId}
+                onSelect={(id) => {
+                  selectProject(id);
+                  setTab('dashboard');
+                }}
+                onChanged={loadProjects}
+              />
+            )}
 
-          {role === 'admin' && tab === 'team' && <TeamPage projects={projects} />}
+            {role === 'admin' && tab === 'team' && <TeamPage projects={projects} />}
 
-          {role === 'admin' && tab === 'settings' && (
-            <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
-          )}
+            {role === 'admin' && tab === 'settings' && (
+              <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
+            )}
           </div>
         </main>
       )}
 
       {/* Mobile Bottom Navigation Bar */}
       {navItems.length > 1 && (
-      <nav
-        aria-label="Primary"
-        style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
-        className="flex md:hidden items-center overflow-x-auto bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setTab(item.id as Tab)}
-              aria-current={active ? 'page' : undefined}
-              className={`shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${
-                active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+        <nav
+          aria-label="Primary"
+          style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
+          className="flex md:hidden items-center overflow-x-auto bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id as Tab)}
+                aria-current={active ? 'page' : undefined}
+                className={`shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
     </div>
   );

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { Globe, Instagram, Sparkles } from 'lucide-react';
+import { SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
 
 const inputCls =
-  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
+  'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 const primaryBtn =
-  'w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-50';
-const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+  'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
+const card = 'bg-white/[0.035] border border-white/[0.06] rounded-2xl p-5 space-y-4';
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   const params = new URLSearchParams(window.location.search);
@@ -85,7 +87,7 @@ export function ProjectSettings({
     <div className="max-w-lg space-y-4">
       {notice && (
         <div
-          className={`text-xs p-2.5 rounded-lg border flex justify-between gap-3 ${
+          className={`text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${
             notice.kind === 'ok'
               ? 'text-emerald-300 bg-emerald-950/40 border-emerald-900/50'
               : 'text-rose-300 bg-rose-950/40 border-rose-900/50'
@@ -98,43 +100,51 @@ export function ProjectSettings({
         </div>
       )}
       {error && (
-        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg">
+        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3 py-2 rounded-xl">
           {error}
         </div>
       )}
 
-      <h2 className="text-lg md:text-xl font-bold text-white">
-        Instagram Connection <span className="text-zinc-500 font-normal">· {project.name}</span>
-      </h2>
+      <header>
+        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-white">Settings</h1>
+        <p className="text-[13px] text-zinc-500 mt-0.5">
+          {project.name} · Instagram, AI replies, team hours and your website chat.
+        </p>
+      </header>
+
+      <SectionTitle
+        icon={<Instagram className="w-4 h-4 text-pink-300" />}
+        tint="bg-pink-500/15"
+        title="Instagram"
+        subtitle="The account this project replies from"
+      />
       <div className={card}>
-        <div className="flex flex-wrap justify-between items-center gap-2">
-          <span className="text-xs text-zinc-400">
-            Status:{' '}
-            <span className={project.ig_connected ? 'text-emerald-400' : 'text-amber-400'}>
-              {project.ig_connected
-                ? `Connected${project.ig_handle ? ` (@${project.ig_handle})` : ''}`
-                : 'Not Connected'}
-            </span>
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <span className="inline-flex items-center gap-2 text-sm text-white">
+            <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+            {project.ig_connected
+              ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
+              : 'Not connected'}
           </span>
           <div className="flex gap-2">
             {project.ig_connected && (
               <button
                 onClick={disconnect}
-                className="inline-flex items-center min-h-[36px] text-xs px-3 py-1.5 rounded-lg text-rose-300 hover:bg-rose-950/40 border border-rose-900/50"
+                className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
               >
                 Disconnect
               </button>
             )}
             <a
               href={`/auth/meta/start?project_id=${projectId}`}
-              className="inline-flex items-center min-h-[36px] text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white font-medium border border-zinc-700"
+              className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
             >
               {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
             </a>
           </div>
         </div>
         <details className="text-xs text-zinc-400">
-          <summary className="cursor-pointer select-none">Enter credentials manually</summary>
+          <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
           <div className="space-y-3 pt-3">
             <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
             <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
@@ -148,31 +158,32 @@ export function ProjectSettings({
               }
               className={primaryBtn}
             >
-              Save Credentials
+              Save details
             </button>
-            {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved!</span>}
+            {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
           </div>
         </details>
       </div>
 
-      <h2 className="text-lg md:text-xl font-bold text-white pt-4">AI Replies (Gemini Free Tier)</h2>
+      <SectionTitle
+        icon={<Sparkles className="w-4 h-4 text-violet-300" />}
+        tint="bg-violet-500/15"
+        title="AI replies"
+        subtitle="Your chatbot, on the free Gemini tier"
+      />
       <div className={card}>
-        <label className="flex items-center justify-between gap-3 cursor-pointer">
+        <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-white">Enable AI Setter</div>
+            <div className="text-sm font-medium text-white">Reply with AI</div>
             <div className="text-xs text-zinc-400">
-              Answers DMs only when no keyword flow matches (pauses 24h on manual reply).
+              Answers messages when no automation matches. Pauses for 24 hours after a teammate replies.
             </div>
           </div>
-          <input
-            type="checkbox"
-            checked={aiEnabled}
-            onChange={(e) => setAiEnabled(e.target.checked)}
-            className="w-5 h-5 md:w-4 md:h-4 shrink-0 accent-white"
-          />
-        </label>
+          <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
+        </div>
+        <div className="border-t border-white/[0.06]" />
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Instructions / System Prompt</label>
+          <label className="block text-xs text-zinc-400 mb-1.5">Instructions for the bot</label>
           <textarea
             rows={4}
             value={aiSystemPrompt}
@@ -182,7 +193,7 @@ export function ProjectSettings({
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Hand-off message</label>
+          <label className="block text-xs text-zinc-400 mb-1.5">Hand-off message</label>
           <textarea
             rows={2}
             value={handoffMessage}
@@ -203,9 +214,9 @@ export function ProjectSettings({
             }
             className={primaryBtn}
           >
-            Save AI Settings
+            Save
           </button>
-          {saved === 'ai' && <span className="text-xs text-emerald-400">Saved!</span>}
+          {saved === 'ai' && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
 
@@ -260,11 +271,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
   return (
     <aside className="hidden lg:block sticky top-0">
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-sm font-semibold text-white">Live preview</h2>
+        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-white">Live preview</h2>
         <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
       </div>
       <div
-        className={`rounded-xl overflow-hidden border border-[#262629] h-[min(640px,calc(100dvh-6rem))] ${
+        className={`rounded-2xl overflow-hidden border border-white/[0.06] h-[min(640px,calc(100dvh-6rem))] ${
           values?.theme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#0a0a0a]'
         }`}
       >
@@ -364,9 +375,9 @@ window.InstaFlowChat.reset();`;
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2.5 pt-4 first:pt-0 border-t border-[#262629] first:border-t-0">
+    <section className="space-y-3 pt-5 first:pt-0 border-t border-white/[0.06] first:border-t-0">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-        <span className="w-5 h-5 shrink-0 rounded-full bg-white text-[#0a0a0a] text-[11px] font-bold flex items-center justify-center">
+        <span className="w-5 h-5 shrink-0 rounded-full bg-white/[0.12] text-zinc-100 text-[11px] font-semibold flex items-center justify-center">
           {n}
         </span>
         {title}
@@ -377,10 +388,12 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 const chipBtn = (active: boolean) =>
-  `text-xs px-3 py-1.5 rounded-lg border ${
-    active ? 'bg-white text-[#0a0a0a] border-white font-medium' : 'text-zinc-300 border-[#262629] hover:bg-[#262629]'
+  `apple-press text-xs px-3.5 py-1.5 rounded-full border transition-colors ${
+    active
+      ? 'bg-white/[0.14] text-white border-white/[0.2] font-medium'
+      : 'text-zinc-400 border-white/[0.08] hover:text-zinc-200 hover:bg-white/[0.05]'
   }`;
-const smallBtn = 'shrink-0 text-xs px-3 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700';
+const smallBtn = 'apple-press shrink-0 text-xs font-medium px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100';
 
 function buildAiPrompt(opts: {
   mode: IdentifyMode;
@@ -636,10 +649,12 @@ function WidgetSettings({
 
   return (
     <>
-      <div className="pt-4">
-        <h2 className="text-lg md:text-xl font-bold text-white">Website Chat Widget</h2>
-        <p className="text-xs text-zinc-400 mt-1">Set it up in four steps, then click Save.</p>
-      </div>
+      <SectionTitle
+        icon={<Globe className="w-4 h-4 text-sky-300" />}
+        tint="bg-sky-500/15"
+        title="Website chat"
+        subtitle="Set it up in four steps, then save"
+      />
       <div className={`${card} !space-y-0`}>
         <Step n={1} title="Where can the chat appear?">
           <textarea
@@ -661,7 +676,7 @@ function WidgetSettings({
             </div>
             <div>
               <label className="block text-xs text-zinc-400 mb-1">Colour</label>
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-[#141416] border border-[#262629] rounded-lg p-1" />
+              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
             </div>
           </div>
           <div>
@@ -675,7 +690,7 @@ function WidgetSettings({
                 <img
                   src={avatarUrl.trim()}
                   alt=""
-                  className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0"
+                  className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
                 />
               )}
               <input
@@ -699,7 +714,7 @@ function WidgetSettings({
                 type="button"
                 disabled={uploadingAvatar}
                 onClick={() => avatarInputRef.current?.click()}
-                className="shrink-0 min-h-[40px] md:min-h-0 px-3 py-2 rounded-lg text-xs font-medium bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 disabled:opacity-50"
+                className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
               >
                 {uploadingAvatar ? 'Uploading…' : 'Upload'}
               </button>
@@ -724,7 +739,7 @@ function WidgetSettings({
                       'widget',
                     );
                   }}
-                  className="shrink-0 px-2.5 py-2 rounded-lg text-xs text-zinc-400 hover:text-white hover:bg-[#262629]"
+                  className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                 >
                   Clear
                 </button>
@@ -755,8 +770,8 @@ function WidgetSettings({
             {MODES.map((m) => (
               <label
                 key={m.id}
-                className={`flex gap-3 items-start rounded-lg border p-3 cursor-pointer ${
-                  mode === m.id ? 'border-white bg-[#232327]' : 'border-[#262629] hover:bg-[#232327]'
+                className={`flex gap-3 items-start rounded-xl border p-3 cursor-pointer transition-colors ${
+                  mode === m.id ? 'border-white/[0.25] bg-white/[0.06]' : 'border-white/[0.07] hover:bg-white/[0.03]'
                 }`}
               >
                 <input type="radio" name="identify-mode" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5 accent-white" />
@@ -771,10 +786,10 @@ function WidgetSettings({
             ))}
           </div>
           {mode === 'login' && (
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input type="checkbox" checked={askLoggedOut} onChange={(e) => setAskLoggedOut(e.target.checked)} className="accent-white" />
-              Also ask visitors who aren’t logged in for their name and email
-            </label>
+            <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+              <span>Also ask visitors who aren’t logged in for their name and email</span>
+              <Switch checked={askLoggedOut} onChange={setAskLoggedOut} label="Also ask logged-out visitors for their details" />
+            </div>
           )}
         </Step>
 
@@ -798,7 +813,7 @@ function WidgetSettings({
                 <div>
                   <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>
                   <div className="flex gap-2">
-                    <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+                    <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
                       INSTAFLOW_WIDGET_SECRET={showSecret ? project.widget_secret : '•'.repeat(24)}
                     </code>
                     <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
@@ -818,11 +833,11 @@ function WidgetSettings({
                   <div className="text-xs font-medium text-white">
                     {mode === 'login' ? 'b) ' : ''}Copy this prompt and paste it into your AI tool, inside your website’s project
                   </div>
-                  <button onClick={() => copy(aiPrompt, 'prompt')} className="shrink-0 text-xs px-3 py-1.5 rounded-lg bg-white text-[#0a0a0a] font-semibold hover:bg-zinc-200">
+                  <button onClick={() => copy(aiPrompt, 'prompt')} className="apple-press shrink-0 text-xs px-3.5 py-1.5 rounded-full bg-white text-[#0a0a0a] font-medium hover:bg-zinc-200">
                     {copied === 'prompt' ? 'Copied!' : 'Copy prompt'}
                   </button>
                 </div>
-                <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
+                <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
                   {aiPrompt}
                 </pre>
               </div>
@@ -844,7 +859,7 @@ function WidgetSettings({
                   <li>Pick your website type and paste the code, using your own “current user”.</li>
                 </ol>
                 <div className="flex gap-2">
-                  <code className="flex-1 min-w-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-[11px] text-zinc-300 break-all">
+                  <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
                     {showSecret ? project.widget_secret : '•'.repeat(32)}
                   </code>
                   <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
@@ -868,10 +883,10 @@ function WidgetSettings({
               </p>
             )}
             <div className="relative">
-              <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
+              <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
                 {code}
               </pre>
-              <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] px-2 py-1 rounded-md bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100">
                 {copied === 'code' ? 'Copied' : 'Copy'}
               </button>
             </div>
@@ -892,11 +907,11 @@ function WidgetSettings({
           </div>
         </Step>
 
-        <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#262629]">
+        <div className="flex flex-wrap items-center gap-3 pt-5 border-t border-white/[0.06]">
           <button onClick={saveAll} className={primaryBtn}>
-            Save Widget Settings
+            Save
           </button>
-          {saved && <span className="text-xs text-emerald-400">Saved!</span>}
+          {saved && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
     </>

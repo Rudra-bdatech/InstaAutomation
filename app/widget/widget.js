@@ -169,10 +169,13 @@
       '.avatar{width:36px;height:36px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent-fg);overflow:hidden}',
       '.avatar-img{width:100%;height:100%;object-fit:cover;display:block}',
       '.thread-info{flex:1;min-width:0}',
-      '.thread-name{font-weight:600;font-size:14px;color:var(--text)}',
+      '.thread-top{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+      '.thread-name{font-weight:600;font-size:14px;color:var(--text);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}',
+      '.thread-meta{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;color:var(--muted)}',
+      '.thread-time{font-size:11.5px;color:var(--muted);line-height:1}',
       '.thread-preview{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}',
-      '.msgs-cta-wrap{padding:18px 24px;display:flex;justify-content:center}',
-      '.msgs-cta-wrap .cta{width:auto;padding:11px 22px}',
+      '.msgs-cta-wrap{padding:12px 16px;border-top:1px solid var(--line);background:var(--bg)}',
+      '.msgs-cta-wrap .cta{width:100%;border-radius:999px;padding:11px 18px}',
       // Bottom tab bar
       '.nav{display:flex;border-top:1px solid var(--line);background:var(--bg);padding:8px 0}',
       '.nav-btn{flex:1;background:transparent;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 8px;font-size:12px;font-weight:500;color:var(--muted)}',
@@ -187,13 +190,17 @@
       '.actions{display:flex;align-items:center;gap:2px;flex-shrink:0}',
       '.icon-btn{background:transparent;border:0;color:var(--sub);cursor:pointer;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease}',
       '.icon-btn:hover{background:var(--hover);color:var(--text)}',
-      '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}',
+      '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--bg);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%)}',
       '.log::-webkit-scrollbar{width:4px}',
       '.log::-webkit-scrollbar-button{display:none;height:0}',
       '.log::-webkit-scrollbar-track{background:transparent}',
       '.log::-webkit-scrollbar-thumb{background:rgba(155,155,155,.26);border-radius:999px}',
       '.subtitle{align-self:center;font-size:13px;color:var(--muted);text-align:center;margin:4px 0 8px}',
       '.msg{max-width:82%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:1.45;word-wrap:break-word;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.msg-group{display:flex;flex-direction:column;align-items:flex-start;max-width:100%}',
+      '.msg-group.me{align-items:flex-end}',
+      '.msg-group .msg{max-width:82%}',
+      '.msg-time{font-size:10.5px;color:var(--muted);margin-top:3px;padding:0 4px;line-height:1.2}',
       '.msg strong{font-weight:600}',
       '.msg.them{align-self:flex-start;background:var(--them);border:1px solid var(--them-border);border-bottom-left-radius:4px;color:var(--text)}',
       '.msg.me{align-self:flex-end;background:' + color + ';border-bottom-right-radius:4px;color:#fff}',
@@ -214,7 +221,9 @@
       '.typing-dot:nth-child(3){animation-delay:.32s}',
       '.form{padding:10px 12px 12px;background:var(--bg)}',
       '.composer{display:flex;align-items:center;gap:8px;border:1px solid var(--field-border);border-radius:24px;padding:5px 5px 5px 16px;min-height:44px;background:var(--field);transition:border-color .18s ease,box-shadow .18s ease}',
-      '.composer:focus-within{border-color:var(--accent-fg);box-shadow:0 0 0 3px rgba(147,197,253,.16)}',
+      '.composer:focus-within{border-color:rgba(128,128,128,.45);box-shadow:0 0 0 3px rgba(128,128,128,.12)}',
+      ':host([data-theme=dark]) .composer:focus-within{border-color:rgba(255,255,255,.26);box-shadow:0 0 0 3px rgba(255,255,255,.07)}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .composer:focus-within{border-color:rgba(255,255,255,.26);box-shadow:0 0 0 3px rgba(255,255,255,.07)}}',
       '.contact{display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}',
       '.contact.show{display:flex}.form.hide{display:none}',
       '.closed-bar{display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
@@ -407,6 +416,29 @@
       }).catch(function () { /* already removed locally */ });
     }
 
+    function plainText(s) {
+      return String(s || '')
+        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/\*([^*]+)\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/^\s*[-*•]\s+/gm, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function shortAge(ts) {
+      if (!ts) return '';
+      var d = Math.max(0, Date.now() - ts);
+      if (d < 60000) return 'now';
+      var m = Math.floor(d / 60000);
+      if (m < 60) return m + 'm';
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + 'h';
+      return Math.floor(h / 24) + 'd';
+    }
+
     function renderThreads() {
       threadList.textContent = '';
       if (threads.length === 0) {
@@ -419,11 +451,16 @@
         btn.type = 'button';
         var av = makeAvatar();
         var info = el('div', 'thread-info');
-        info.appendChild(el('div', 'thread-name', config.title));
-        info.appendChild(el('div', 'thread-preview', t.preview || config.greeting));
+        var top = el('div', 'thread-top');
+        top.appendChild(el('div', 'thread-name', config.title));
+        var meta = el('span', 'thread-meta');
+        if (t.updatedAt) meta.appendChild(el('span', 'thread-time', shortAge(t.updatedAt)));
+        meta.appendChild(el('span', null, '›'));
+        top.appendChild(meta);
+        info.appendChild(top);
+        info.appendChild(el('div', 'thread-preview', plainText(t.preview || config.greeting)));
         btn.appendChild(av);
         btn.appendChild(info);
-        btn.appendChild(el('span', null, '›'));
         btn.addEventListener('click', function () {
           if (state.token !== t.token) {
             state.token = t.token;
@@ -694,11 +731,21 @@
       flushList();
     }
 
+    function formatClock(ms) {
+      if (!ms) return '';
+      try {
+        return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      } catch (e) {
+        return '';
+      }
+    }
+
     function scroll() { log.scrollTop = log.scrollHeight; }
-    function add(role, text, sources) {
+    function add(role, text, sources, createdAtMs) {
       hideTyping();
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
+      var group = el('div', 'msg-group' + (role === 'lead' ? ' me' : ''));
       var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'));
       appendFormatted(bubbleEl, text);
       var list = Array.isArray(sources) ? sources : [];
@@ -722,7 +769,10 @@
         });
         bubbleEl.appendChild(srcWrap);
       }
-      log.appendChild(bubbleEl);
+      group.appendChild(bubbleEl);
+      var timeStr = formatClock(createdAtMs);
+      if (timeStr) group.appendChild(el('span', 'msg-time', timeStr));
+      log.appendChild(group);
       var lastButtons = buttons[buttons.length - 1];
       if (role !== 'lead' && lastButtons) {
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
@@ -1061,7 +1111,7 @@
             setLastTicket(m.ticket);
             return;
           }
-          if (m && m.text) add(m.role, m.text, m.sources);
+          if (m && m.text) add(m.role, m.text, m.sources, m.created_at_ms || Date.now());
         } catch (err) { /* ignore malformed frames */ }
       };
       socket.onclose = function (e) {
@@ -1095,8 +1145,8 @@
       state.hasMessages = Boolean(data.messages && data.messages.length);
       log.textContent = '';
       setLastTicket(data.last_ticket);
-      add('bot', config.greeting);
-      data.messages.forEach(function (m) { add(m.role, m.text, m.sources); });
+      add('bot', config.greeting, null, null);
+      data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms); });
       if (state.hasMessages) {
         upsertThread(
           data.token,
@@ -1192,7 +1242,7 @@
       input.value = '';
       input.style.height = 'auto';
       send.disabled = true;
-      add('lead', text);
+      add('lead', text, null, Date.now());
       fetch(base + '/api/widget/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
