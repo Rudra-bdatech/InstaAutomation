@@ -189,8 +189,15 @@ def _resolve_visitor(
     if user and email:
         expected = widget_identity_hash(project.widget_secret, email)
         if user.hash and hmac.compare_digest(expected, user.hash.strip().lower()):
-            # A verified user gets a stable thread unless they explicitly start a new conversation.
-            vid = anonymous_id if body.new_conversation else f"u{hashlib.sha256(f'{project.id}:{email}'.encode()).hexdigest()[:24]}"
+            # A verified user's first visit (or a new device) opens their usual thread. A new
+            # conversation gets its own thread, and they stay in whichever thread they are in.
+            if body.new_conversation:
+                vid = anonymous_id
+            elif current is not None and current.verified and current.email == email:
+                vid = current.visitor_id
+            else:
+                digest = hashlib.sha256(f"{project.id}:{email}".encode()).hexdigest()[:24]
+                vid = f"u{digest}"
             return WidgetVisitor(project.id, vid, _clean_name(user.name), email, True)
         return WidgetVisitor(project.id, anonymous_id, _clean_name(user.name), email, False)
     if body.contact:

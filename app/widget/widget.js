@@ -689,19 +689,22 @@
     var msgsCta = el('button', 'cta', 'Start conversation');
     msgsCta.type = 'button';
     msgsCta.addEventListener('click', function () {
-      if (state.hasMessages || state.token) {
-        state.token = null;
-        state.visitorId = null;
-        saveToken(null);
-        disconnect();
-        state.started = false;
-        state.hasMessages = false;
-        state.humanHandoff = false;
-        state.assignedAgent = null;
-        renderHeadAvatar();
-        log.textContent = '';
-      }
+      if (!state.token) { setView('chat'); return; }
+      // Ask the server for a new thread (it keeps the visitor's name and email, and a logged-in
+      // visitor would otherwise be sent back to their usual thread).
+      disconnect();
+      state.started = true;
+      state.hasMessages = false;
+      state.humanHandoff = false;
+      state.assignedAgent = null;
+      renderHeadAvatar();
+      log.textContent = '';
+      msgsCta.disabled = true;
       setView('chat');
+      postSession({ new_conversation: true })
+        .then(function (data) { applySession(data); input.focus(); })
+        .catch(function (err) { note(err.message || 'Could not start a new conversation.'); })
+        .finally(function () { msgsCta.disabled = false; });
     });
     msgsCtaWrap.appendChild(msgsCta);
     var myTickets = el('div', 'my-tickets');

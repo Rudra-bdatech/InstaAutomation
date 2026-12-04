@@ -390,3 +390,25 @@ async def test_delete_widget_session_removes_lead_and_messages(
     assert ok.json() == {"status": "deleted"}
     assert await db_session.scalar(select(Lead)) is None
     assert await db_session.scalar(select(Message)) is None
+
+
+async def test_logged_in_user_can_start_and_keep_a_new_conversation(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    good = widget_identity_hash(site_project.widget_secret, "asha@example.com")
+    user = {"name": "Asha", "email": "asha@example.com", "hash": good}
+    first = await _session(api_client, user=user)
+    await _send(api_client, first["token"], "old question")
+
+    fresh = await _session(api_client, first["token"], user=user, new_conversation=True)
+    assert fresh["visitor_id"] != first["visitor_id"] and fresh["messages"] == []
+    await _send(api_client, fresh["token"], "new question")
+
+    # Reloading the page keeps them in the new conversation, not their old one.
+    again = await _session(api_client, fresh["token"], user=user)
+    assert again["visitor_id"] == fresh["visitor_id"]
+    assert [m["text"] for m in again["messages"]] == ["new question"]
