@@ -4,7 +4,7 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,8 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
+from app.services.conversations import schedule_media_cleanup
+from app.services.media.cleanup import forget_cached, project_media
 from app.services.tickets import clean_settings, ticket_settings
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -250,6 +252,7 @@ async def update_project(
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: int,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> None:
@@ -258,8 +261,11 @@ async def delete_project(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="You can't delete the last project"
         )
+    media, mids = await project_media(db, project)
+    await forget_cached(db, mids)
     await db.delete(project)
     await db.commit()
+    await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
 
 
 @router.post("/{project_id}/disconnect-instagram")

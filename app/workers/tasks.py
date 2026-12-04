@@ -35,6 +35,7 @@ from app.services.flow.engine import (
     start_flow_for_lead,
 )
 from app.services.flow.matcher import match_dm_flow
+from app.services.media.cleanup import delete_unused_media
 from app.services.meta.client import (
     MetaAPIError,
     fetch_profile,
@@ -554,3 +555,9 @@ async def suggest_reply_job(
         if project is None:
             return {"status": "error"}
         return await ticket_ai.suggest_reply(db, project, subscriber_id)
+
+
+async def delete_media_job(ctx: dict[str, Any], urls: list[str]) -> int:
+    """Delete a deleted chat's / project's files from Cloudinary, if nothing still uses them."""
+    async with AsyncSessionLocal() as db:
+        return await delete_unused_media(db, urls)

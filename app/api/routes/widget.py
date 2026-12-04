@@ -47,6 +47,7 @@ from app.services.conversations import (
     delete_conversation,
     publish_status,
     reopen_on_message,
+    schedule_media_cleanup,
 )
 
 router = APIRouter(tags=["widget"])
@@ -606,7 +607,8 @@ async def delete_widget_session(
     """Permanently delete a visitor's conversation (Lead + Messages) from the database."""
     project, visitor = await _visitor(db, body.token)
     _check_origin(project, _request_origin(request))
-    await delete_conversation(db, project.id, _subscriber_id(visitor.visitor_id))
+    media = await delete_conversation(db, project.id, _subscriber_id(visitor.visitor_id))
+    await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return {"status": "deleted"}
 
 

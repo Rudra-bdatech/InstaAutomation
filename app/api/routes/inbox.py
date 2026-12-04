@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +31,7 @@ from app.services.conversations import (
     delete_conversation,
     publish_status,
     reopen_on_message,
+    schedule_media_cleanup,
 )
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.meta.client import MetaAPIError, send_dm
@@ -476,12 +477,14 @@ async def block_contact(
 @router.delete("/api/inbox/threads/{subscriber_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_thread(
     subscriber_id: str,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
 ) -> Response:
-    """Permanently delete a conversation (contact, messages, tags)."""
+    """Permanently delete a conversation (contact, messages, tags) and its files."""
     await _get_lead(db, project, subscriber_id)
-    await delete_conversation(db, project.id, subscriber_id)
+    media = await delete_conversation(db, project.id, subscriber_id)
+    await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

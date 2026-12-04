@@ -2665,7 +2665,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
                   {confirmAction === 'delete'
-                    ? 'This will permanently delete this conversation and all its messages. This can’t be undone.'
+                    ? 'This permanently deletes this conversation, its messages, and its photos and files. This can’t be undone.'
                     : 'The bot and flows will stop replying, and their chats will move to Blocked.'}
                 </p>
               </div>

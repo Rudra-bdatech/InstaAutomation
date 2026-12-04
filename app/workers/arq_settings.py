@@ -11,6 +11,7 @@ from app.workers.tasks import (
     analyze_tickets,
     backfill_missed_comments,
     close_resolved_tickets,
+    delete_media_job,
     drain_queued_comments,
     embed_knowledge_job,
     ingest_document_job,
@@ -42,6 +43,7 @@ class WorkerSettings:
         suggest_answer_job,
         suggest_reply_job,
         widget_bot_reply,
+        func(delete_media_job, timeout=300),
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),
         func(sync_url_doc_job, timeout=300),

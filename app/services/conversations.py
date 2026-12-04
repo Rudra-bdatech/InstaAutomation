@@ -4,6 +4,8 @@ Like Intercom: a conversation is Open until someone closes or snoozes it. A new 
 the contact reopens it, and a snooze ends on its own when its time is up.
 """
 
+from typing import Any
+
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,9 +23,7 @@ STATUSES = (OPEN, SNOOZED, CLOSED)
 BLOCKED = "blocked"
 
 
-def apply_status(
-    lead: Lead, status: str, now_ms: int, snoozed_until: int | None = None
-) -> None:
+def apply_status(lead: Lead, status: str, now_ms: int, snoozed_until: int | None = None) -> None:
     """Change a conversation's status in the session (the caller commits)."""
     lead.conversation_status = status
     lead.snoozed_until = snoozed_until if status == SNOOZED else None
@@ -71,8 +71,16 @@ async def wake_snoozed(db: AsyncSession, now_ms: int) -> int:
     return len(due)
 
 
-async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: str) -> None:
-    """Permanently delete a contact's conversation: the contact, messages and tags."""
+async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: str) -> list[str]:
+    """Permanently delete a contact's conversation: the contact, messages and tags.
+
+    Returns the chat's Cloudinary file links: pass them to schedule_media_cleanup, which
+    deletes the ones nothing else uses any more.
+    """
+    from app.services.media.cleanup import conversation_media, forget_cached
+
+    media_urls, mids = await conversation_media(db, project_id, subscriber_id)
+    await forget_cached(db, mids)
     await db.execute(
         delete(Message).where(
             Message.project_id == project_id, Message.subscriber_id == subscriber_id
@@ -89,3 +97,10 @@ async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: 
     await db.commit()
     # Open dashboards drop the thread; the visitor's widget starts a fresh chat.
     await publish_inbox_event(project_id, subscriber_id, "conversation.deleted", {})
+    return media_urls
+
+
+async def schedule_media_cleanup(pool: Any, urls: list[str]) -> None:
+    """Delete unused files from Cloudinary in the background (the worker re-checks usage)."""
+    if pool is not None and urls:
+        await pool.enqueue_job("delete_media_job", urls)
