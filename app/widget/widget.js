@@ -334,6 +334,31 @@
       '.nav-btn.active{color:' + meBlue + '}',
       ':host([data-theme=dark]) .nav-btn.active{color:' + meBlueDark + '}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .nav-btn.active{color:' + meBlueDark + '}}',
+      // iOS-style Home view
+      ':host{--im-card:#f2f2f7}',
+      ':host([data-theme=dark]){--im-card:#232326}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--im-card:#232326}}',
+      '.home-body{padding:28px 18px 18px;gap:22px}',
+      '.home-hero{display:flex;flex-direction:column;padding:0 4px}',
+      '.home-hero .avatar{width:52px;height:52px;margin-bottom:16px}',
+      '.home-hi{margin:0;font-size:17px;font-weight:600;color:var(--muted);line-height:1.3}',
+      '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
+      '.home-card{background:var(--im-card);border-radius:16px;overflow:hidden}',
+      '.home-row{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit;transition:background .15s ease}',
+      '.home-row:hover{background:var(--hover)}',
+      '.home-row:active{background:var(--hover)}',
+      '.home-row+.home-row::before{content:"";position:absolute;top:0;left:58px;right:0;border-top:1px solid var(--line)}',
+      '.home-icon{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#fff;background:' + meBlue + '}',
+      ':host([data-theme=dark]) .home-icon{background:' + meBlueDark + '}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .home-icon{background:' + meBlueDark + '}}',
+      '.home-icon.alt{background:#8e8e93!important}',
+      '.home-icon svg{width:17px;height:17px}',
+      '.home-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
+      '.home-row-title{font-size:15px;font-weight:600;line-height:1.25}',
+      '.home-row-sub,.home-row .home-status{font-size:12.5px;color:var(--muted);line-height:1.3}',
+      '.home-row .home-status{gap:5px}',
+      '.home-row .dot{width:6px;height:6px}',
+      '.home-chev{font-size:22px;line-height:1;color:var(--muted);opacity:.55;flex-shrink:0}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
     root.appendChild(style);
@@ -408,17 +433,35 @@
     // 1. Home View
     var homeView = el('div', 'view active');
     var homeBody = el('div', 'home-body');
-    var homeHero = el('div');
-    homeHero.appendChild(el('p', 'home-hi', 'Hello there'));
+    var homeHero = el('div', 'home-hero');
+    homeHero.appendChild(makeAvatar());
+    homeHero.appendChild(el('p', 'home-hi', 'Hi there 👋'));
     homeHero.appendChild(el('p', 'home-title', 'How can we help?'));
-    var homeCta = el('button', 'cta');
-    homeCta.type = 'button';
-    homeCta.innerHTML = 'Start conversation <span aria-hidden="true">→</span>';
-    homeCta.addEventListener('click', function () { setView('chat'); });
+    // iOS-style grouped card: one row per action, with an icon tile and a chevron.
     var homeStatus = el('div', 'home-status');
+    function homeRow(iconClass, title, sub, onClick) {
+      var row = el('button', 'home-row');
+      row.type = 'button';
+      var icon = el('span', 'home-icon' + (iconClass ? ' ' + iconClass : ''));
+      icon.innerHTML = MSGS_ICON;
+      var main = el('span', 'home-row-main');
+      main.appendChild(el('span', 'home-row-title', title));
+      main.appendChild(sub);
+      row.appendChild(icon);
+      row.appendChild(main);
+      row.appendChild(el('span', 'home-chev', '›'));
+      row.addEventListener('click', onClick);
+      return row;
+    }
+    var homeCard = el('div', 'home-card');
+    homeCard.appendChild(homeRow('', 'Send us a message', homeStatus, function () { setView('chat'); }));
+    homeCard.appendChild(
+      homeRow('alt', 'Your conversations', el('span', 'home-row-sub', 'See your past chats and tickets'), function () {
+        setView('messages');
+      }),
+    );
     homeBody.appendChild(homeHero);
-    homeBody.appendChild(homeCta);
-    homeBody.appendChild(homeStatus);
+    homeBody.appendChild(homeCard);
     homeView.appendChild(homeBody);
     homeView.appendChild(makeNav('home'));
 

@@ -324,3 +324,40 @@
 :root[data-theme="light"] .react-flow__controls button:hover {
   background-color: #f4f4f5;
 }
+
+/* ---------------------------------------------------------------------------------------
+   Light mode, part 3: flat, like Claude's light mode. Cards and lists sit right on the
+   white page (no grey fill, only a faint outline); grey appears on hover, and as a soft
+   pill on whatever is selected. Light mode only.
+   --------------------------------------------------------------------------------------- */
+:root[data-theme="light"] main [class*="rounded"][class*="bg-[#1c1c1f]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-[#1c1d21]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-[#18191d]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-white/[0.02]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-white/[0.03]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-white/[0.035]"],
+:root[data-theme="light"] main [class*="rounded"][class*="bg-white/[0.04]"] {
+  background-color: transparent !important;
+}
+/* Faint outlines keep the structure readable without boxes of grey */
+:root[data-theme="light"] main [class*="border-white/[0."],
+:root[data-theme="light"] main [class*="border-[#262629]"] {
+  border-color: rgba(0, 0, 0, 0.08) !important;
+}
+/* Hover: the grey shows up only under the pointer */
+:root[data-theme="light"] [class*="hover:bg-white/"]:hover,
+:root[data-theme="light"] [class*="hover:bg-[#"]:hover,
+:root[data-theme="light"] .hover\:bg-zinc-700:hover {
+  background-color: rgba(0, 0, 0, 0.045) !important;
+}
+/* Selected: a soft grey pill (open chat, active tab, chosen filter) */
+:root[data-theme="light"] [class*="bg-white/[0.1"],
+:root[data-theme="light"] .bg-\[\#262629\] {
+  background-color: rgba(0, 0, 0, 0.065) !important;
+  box-shadow: none !important;
+}
+/* An element whose only white tint is a hover/pressed one (e.g. "hover:bg-white/[0.04]") must
+   stay clear until hovered. The broad rules above match that text too and painted rows grey. */
+:root[data-theme="light"] [class*=":bg-white/"]:not([class^="bg-"]):not([class*=" bg-"]):not(:hover) {
+  background-color: transparent !important;
+}
