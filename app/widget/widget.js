@@ -121,6 +121,9 @@
       return (0.299 * r + 0.587 * g + 0.114 * b) < 120;
     })(color);
     var darkAccent = isDarkBrand ? '#f4f4f5' : color;
+    // iMessage look: the visitor's bubbles use Apple blue unless the brand colour is a bright one.
+    var meBlue = isDarkBrand ? '#007aff' : color;
+    var meBlueDark = isDarkBrand ? '#0a84ff' : color;
 
     var style = el('style');
     style.textContent = [
@@ -283,6 +286,54 @@
       '.home-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}',
       '.home-status:empty{display:none}',
       '@media (max-width:480px){.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:82px;height:calc(100vh - 98px);transform-origin:bottom center}.expand{display:none}}',
+      // iMessage-style conversation (kept last so it wins over the rules above)
+      ':host{--im-gray:#e9e9eb}',
+      ':host([data-theme=dark]){--im-gray:#2c2c2e}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--im-gray:#2c2c2e}}',
+      '.log{gap:0;padding:14px 12px}',
+      '.log>*{margin-top:10px}',
+      '.log>.msg-group+.msg-group.me,.log>.msg-group:not(.me)+.msg-group:not(.me){margin-top:10px}',
+      '.log>.msg-group.me+.msg-group.me,.log>.msg-group:not(.me)+.msg-group:not(.me){margin-top:2px}',
+      '.msg{padding:8px 13px;border-radius:19px;font-size:15px;line-height:1.35;border:0!important;box-shadow:none!important}',
+      '.msg.them{background:var(--im-gray);color:var(--text);border-bottom-left-radius:6px}',
+      '.msg.me{background:' + meBlue + ';color:#fff;border-bottom-right-radius:6px}',
+      ':host([data-theme=dark]) .msg.me{background:' + meBlueDark + '}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me{background:' + meBlueDark + '}}',
+      // In a run of messages from the same side, only the last bubble has the tail and the time.
+      '.msg-group.me:has(+.msg-group.me) .msg{border-bottom-right-radius:19px}',
+      '.msg-group.me+.msg-group.me .msg{border-top-right-radius:7px}',
+      '.msg-group:not(.me):has(+.msg-group:not(.me)) .msg{border-bottom-left-radius:19px}',
+      '.msg-group:not(.me)+.msg-group:not(.me) .msg{border-top-left-radius:7px}',
+      '.msg-group.me:has(+.msg-group.me) .msg-time,.msg-group:not(.me):has(+.msg-group:not(.me)) .msg-time{display:none}',
+      '.msg-time{font-size:11px;margin-top:4px;padding:0 6px}',
+      '.msg .sources{border-top-color:rgba(128,128,128,.25)}',
+      '.typing{background:var(--im-gray);border:0;border-radius:19px;border-bottom-left-radius:6px}',
+      '.composer{border-radius:20px;min-height:40px;padding:4px 4px 4px 15px;background:var(--bg)}',
+      '.send{width:30px;height:30px;background:' + meBlue + ';color:#fff}',
+      ':host([data-theme=dark]) .send{background:' + meBlueDark + ';color:#fff}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .send{background:' + meBlueDark + ';color:#fff}}',
+      '.send:disabled{opacity:1;background:var(--im-gray);color:var(--muted)}',
+      '.composer:has(:placeholder-shown) .send{background:var(--im-gray)!important;color:var(--muted)!important}',
+      // iMessage-style conversation list ("Messages" view)
+      '.msgs-head{text-align:left;font-size:26px;font-weight:700;letter-spacing:-.02em;padding:18px 20px 8px;border-bottom:0}',
+      '.thread-row{position:relative;border-bottom:0}',
+      '.thread-row+.thread-row::before{content:"";position:absolute;top:0;left:74px;right:0;border-top:1px solid var(--line)}',
+      '.thread{gap:12px;padding:11px 8px 11px 18px}',
+      '.thread .avatar{width:44px;height:44px}',
+      '.thread-name{font-size:15px}',
+      '.thread-preview{font-size:14px;margin-top:3px}',
+      '.thread-del{opacity:0;transition:opacity .15s ease,color .15s ease,background .15s ease}',
+      '.thread-row:hover .thread-del,.thread-del:focus-visible{opacity:1}',
+      '@media (hover:none){.thread-del{opacity:1}}',
+      '.msgs-cta-wrap{border-top:0;padding:10px 16px 14px}',
+      '.cta:not(.ghost){background:' + meBlue + ';color:#fff;box-shadow:none!important}',
+      ':host([data-theme=dark]) .cta:not(.ghost){background:' + meBlueDark + ';color:#fff}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .cta:not(.ghost){background:' + meBlueDark + ';color:#fff}}',
+      '.cta.ghost{color:' + meBlue + ';border-color:' + meBlue + '}',
+      ':host([data-theme=dark]) .cta.ghost{color:' + meBlueDark + ';border-color:' + meBlueDark + '}',
+      '.nav-btn.active{color:' + meBlue + '}',
+      ':host([data-theme=dark]) .nav-btn.active{color:' + meBlueDark + '}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .nav-btn.active{color:' + meBlueDark + '}}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
     root.appendChild(style);
