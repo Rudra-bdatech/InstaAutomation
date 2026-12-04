@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import {
   ReactFlow,
@@ -166,6 +166,8 @@ const nodeTypes = {
 export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const lightMode = useLightMode();
   const [name, setName] = useState('');
+  const savedName = useRef<string | null>(null); // the name as last saved (null until loaded)
+  const [nameState, setNameState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [triggerType, setTriggerType] = useState('comment');
   const [keyword, setKeyword] = useState('');
   const [mediaId, setMediaId] = useState('');
@@ -181,7 +183,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
   const buildSnapshot = useCallback(
     (
-      snapName: string,
+      _snapName: string, // not compared: the name saves by itself
       snapTrigger: string,
       snapKw: string,
       snapMedia: string,
@@ -190,7 +192,6 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       snapEdges: Edge[]
     ) =>
       JSON.stringify({
-        name: snapName,
         triggerType: snapTrigger,
         keyword: snapKw,
         mediaId: snapMedia,
@@ -225,6 +226,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         const loadedEdges: Edge[] = g.edges || [];
 
         setName(loadedName);
+        savedName.current = loadedName;
         setTriggerType(loadedTrigger);
         setKeyword(loadedKw);
         setMediaId(loadedMedia);
@@ -316,6 +318,34 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
     ]);
   };
 
+  // Renaming saves by itself: shortly after typing stops, or at once on Enter / leaving the box.
+  const saveName = useCallback(
+    async (value: string) => {
+      const trimmed = value.trim();
+      if (!trimmed || savedName.current === null || trimmed === savedName.current) return;
+      setNameState('saving');
+      const res = await api(`/api/flows/${flowId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      if (!res.ok) {
+        setNameState('error');
+        return;
+      }
+      savedName.current = trimmed;
+      setNameState('saved');
+      setTimeout(() => setNameState((s) => (s === 'saved' ? 'idle' : s)), 1500);
+    },
+    [flowId],
+  );
+
+  useEffect(() => {
+    if (savedName.current === null) return;
+    const t = setTimeout(() => void saveName(name), 800);
+    return () => clearTimeout(t);
+  }, [name, saveName]);
+
   const handleSave = async () => {
     setSaving(true);
     const publicReplies = publicRepliesText
@@ -371,8 +401,25 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            onBlur={() => {
+              if (!name.trim() && savedName.current) setName(savedName.current); // never leave it empty
+              else void saveName(name);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+            maxLength={256}
+            aria-label="Automation name"
             className="min-w-0 flex-1 md:flex-initial bg-transparent font-semibold text-base md:text-sm text-white border-b border-transparent focus:border-zinc-500 outline-none"
           />
+          {nameState !== 'idle' && (
+            <span
+              className={`shrink-0 text-[11px] ${nameState === 'error' ? 'text-rose-400' : 'text-zinc-500'}`}
+              aria-live="polite"
+            >
+              {nameState === 'saving' ? 'Saving…' : nameState === 'saved' ? 'Saved' : "Couldn't save name"}
+            </span>
+          )}
           <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
             {status}
           </span>

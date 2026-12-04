@@ -6,8 +6,6 @@ import {
   Users,
   Settings as SettingsIcon,
   LogOut,
-  Plus,
-  Trash2,
   PanelLeftOpen,
   PanelLeftClose,
   FolderKanban,
@@ -23,6 +21,7 @@ import { DarkSelect } from './components/DarkSelect';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
+import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings } from './components/ProjectSettings';
@@ -75,16 +74,6 @@ interface Summary {
   link_clicks: number;
   comments_processed: number;
   ctr_percent: number;
-}
-
-interface FlowItem {
-  id: number;
-  name: string;
-  trigger_type: string;
-  keyword: string | null;
-  status: string;
-  runs: number;
-  sends: number;
 }
 
 interface ThreadItem {
@@ -601,53 +590,15 @@ export default function App() {
             )}
 
             {tab === 'flows' && (
-              <div className="space-y-4">
-                <div className="flex flex-wrap justify-between items-center gap-3">
-                  <h2 className="text-lg md:text-xl font-bold text-white">Automations</h2>
-                  <button
-                    onClick={handleCreateFlow}
-                    className="flex items-center gap-2 min-h-[40px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors"
-                  >
-                    <Plus className="w-4 h-4" /> New Automation
-                  </button>
-                </div>
-                <div className="grid gap-3">
-                  {flows.map((f) => (
-                    <div
-                      key={f.id}
-                      onClick={() => setEditingFlowId(f.id)}
-                      className="bg-[#1c1c1f] border border-[#262629] hover:border-zinc-600 rounded-xl p-4 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 cursor-pointer transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm text-white truncate">{f.name}</div>
-                        <div className="text-xs text-zinc-400 mt-0.5 break-words">
-                          Trigger: {f.trigger_type} {f.keyword ? `• Keyword: ${f.keyword}` : ''}
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-3 md:gap-4 text-xs shrink-0">
-                        <div className="flex items-center gap-3">
-                          <span className="text-zinc-400">{f.runs} runs</span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#262629] text-zinc-200 uppercase text-[11px]">
-                            {f.status}
-                          </span>
-                        </div>
-                        <button
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            await api(`/api/flows/${f.id}`, { method: 'DELETE' });
-                            setFlows((prev) => prev.filter((item) => item.id !== f.id));
-                          }}
-                          aria-label="Delete automation"
-                          title="Delete automation"
-                          className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-2 sm:p-1.5 rounded-lg flex items-center justify-center text-zinc-400 hover:text-rose-400 hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <AutomationsPage
+                flows={flows}
+                onCreate={handleCreateFlow}
+                onOpen={(id) => setEditingFlowId(id)}
+                onDelete={async (f) => {
+                  await api(`/api/flows/${f.id}`, { method: 'DELETE' });
+                  setFlows((prev) => prev.filter((item) => item.id !== f.id));
+                }}
+              />
             )}
 
             {tab === 'contacts' && (
