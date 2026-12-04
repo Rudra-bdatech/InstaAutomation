@@ -112,7 +112,7 @@ export function ContactsPage({
       </div>
 
       {shown.length === 0 ? (
-        <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-5 py-12 text-center">
+        <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Users className="w-6 h-6 text-zinc-600 mx-auto" />
           <div className="text-sm text-zinc-200 mt-2">{search ? 'No matches' : 'No contacts yet'}</div>
           <div className="text-xs text-zinc-500 mt-1">
@@ -122,7 +122,7 @@ export function ContactsPage({
           </div>
         </div>
       ) : (
-        <ul className="rounded-2xl bg-white/[0.03] border border-white/[0.06] overflow-hidden">
+        <ul className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {shown.map((c) => {
             const name = displayName(c);
             const instagram = c.channel === 'instagram';

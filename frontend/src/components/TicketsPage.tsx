@@ -195,7 +195,7 @@ export function TicketsPage({
         </label>
       </div>
 
-      <div className="bg-[#1c1c1f] border border-[#262629] rounded-xl overflow-hidden">
+      <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
         {tickets === null ? (
           <div className="p-6 text-xs text-zinc-500">Loading…</div>
         ) : tickets.length === 0 ? (

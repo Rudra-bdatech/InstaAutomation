@@ -32,12 +32,12 @@ interface TestResult {
   matches: { kind: string; question: string | null; text: string; score: number }[];
 }
 
-const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const input =
-  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
+  'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]';
 const primaryBtn =
-  'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-50';
-const iconBtn = 'p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
+  'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
+const iconBtn = 'p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]';
 
 const SOURCE_LABEL: Record<string, string> = {
   qa: 'Answered from a saved Q&A',
@@ -251,7 +251,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
 
   const testCard = (
     <form onSubmit={runTest} className={card}>
-      <div className="text-sm font-medium text-white">Test the bot</div>
+      <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Test the bot</div>
       <div className="flex gap-2">
         <input
           value={testQuestion}
@@ -266,7 +266,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       </div>
       {testResult && (
         <div className="space-y-2">
-          <div className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-sm text-white whitespace-pre-wrap">
+          <div className="bg-[#141416] border border-white/[0.06] rounded-xl p-3 text-sm text-white whitespace-pre-wrap">
             {testResult.text || <span className="text-zinc-500">(no reply)</span>}
           </div>
           <div className="text-[11px] text-zinc-400">
@@ -331,16 +331,16 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       )}
       <section className={card}>
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="text-sm font-medium text-white">Questions &amp; answers ({qas.length})</div>
+          <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Questions &amp; answers ({qas.length})</div>
           {editingId === null && !bulkOpen && (
             <div className="flex items-center gap-2">
-              <button onClick={() => setTemplatesOpen(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              <button onClick={() => setTemplatesOpen(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
                 <LayoutTemplate className="w-3.5 h-3.5" /> Templates
               </button>
-              <button onClick={() => openBulk()} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              <button onClick={() => openBulk()} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
                 <ClipboardPaste className="w-3.5 h-3.5" /> Bulk paste
               </button>
-              <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700">
+              <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
                 <Plus className="w-3.5 h-3.5" /> Add Q&amp;A
               </button>
             </div>
@@ -348,7 +348,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
         </div>
 
         {bulkOpen && (
-          <form onSubmit={saveBulk} className="space-y-3 border border-[#262629] rounded-lg p-3">
+          <form onSubmit={saveBulk} className="space-y-3 border border-white/[0.06] rounded-xl p-3">
             <div className="text-xs text-zinc-400">
               Paste multiple Q&amp;As at once—supports <span className="text-zinc-200">Q: / Also: / A:</span> blocks,
               YAML <span className="text-zinc-200">topics:</span> files, or JSON.
@@ -411,7 +411,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                   setBulkText('');
                   setBulkItems([]);
                 }}
-                className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]"
+                className="text-xs px-3 py-2 rounded-full text-zinc-300 hover:bg-white/[0.07]"
               >
                 Cancel
               </button>
@@ -420,13 +420,13 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
         )}
 
         {editingId !== null && (
-          <form onSubmit={saveQa} className="space-y-2 border border-[#262629] rounded-lg p-3">
+          <form onSubmit={saveQa} className="space-y-2 border border-white/[0.06] rounded-xl p-3">
             <input value={question} onChange={(e) => setQuestion(e.target.value)} onPaste={handleQuestionPaste} placeholder="Question, e.g. What are your opening hours? (or paste multiple Q&As)" maxLength={500} required className={input} />
             <textarea value={alts} onChange={(e) => setAlts(e.target.value)} rows={3} placeholder={'Other ways people ask it (one per line), e.g.\nwhen are you open\naap kab khulte ho'} className={input} />
             <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} placeholder="Answer" maxLength={4000} required className={input} />
             <div className="flex gap-2">
               <button className={primaryBtn}>Save</button>
-              <button type="button" onClick={() => setEditingId(null)} className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]">
+              <button type="button" onClick={() => setEditingId(null)} className="text-xs px-3 py-2 rounded-full text-zinc-300 hover:bg-white/[0.07]">
                 Cancel
               </button>
             </div>
@@ -469,12 +469,12 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       <section className={card}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-medium text-white">Documents &amp; URLs ({docs.length})</div>
+            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Documents &amp; URLs ({docs.length})</div>
             <div className="text-[11px] text-zinc-500">
               Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them.
             </div>
           </div>
-          <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+          <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
             {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Upload
             <input
               ref={fileRef}
@@ -539,7 +539,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                     title="Sync latest changes from URL"
                     disabled={d.status === 'processing'}
                     onClick={() => void syncDocNow(d)}
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-zinc-200 border border-zinc-700 disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 disabled:opacity-40"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
                     Sync now
@@ -547,7 +547,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                 ) : (
                   <label
                     title="Upload a newer version of this file"
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-zinc-200 border border-zinc-700 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     Update file

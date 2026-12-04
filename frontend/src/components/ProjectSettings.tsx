@@ -8,7 +8,7 @@ const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 const primaryBtn =
   'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
-const card = 'bg-white/[0.035] border border-white/[0.06] rounded-2xl p-5 space-y-4';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   const params = new URLSearchParams(window.location.search);

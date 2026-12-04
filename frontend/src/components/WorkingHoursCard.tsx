@@ -14,7 +14,7 @@ const ZONES = [
   { label: 'US Pacific (UTC−8)', value: -480 },
 ];
 
-const card = 'bg-white/[0.035] border border-white/[0.06] rounded-2xl p-5 space-y-4';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const inputCls =
   'bg-black/20 border border-white/[0.08] rounded-xl px-3 py-1.5 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.2]';
 

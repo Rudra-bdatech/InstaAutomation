@@ -10,7 +10,7 @@ interface TeamMember {
   project_ids: number[];
 }
 
-const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
 const primaryBtn =
@@ -209,7 +209,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         </form>
       )}
 
-      <div className="divide-y divide-[#262629] bg-[#1c1c1f] border border-[#262629] rounded-xl">
+      <div className="divide-y divide-white/[0.05] bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
         {members.map((m) => {
           const assigned = projectNames(m.project_ids);
           return (

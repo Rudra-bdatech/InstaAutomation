@@ -82,7 +82,7 @@ export function AutomationsPage({
       </header>
 
       {flows.length === 0 ? (
-        <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-5 py-12 text-center">
+        <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Workflow className="w-6 h-6 text-zinc-600 mx-auto" />
           <div className="text-sm text-zinc-200 mt-2">No automations yet</div>
           <div className="text-xs text-zinc-500 mt-1">
@@ -90,7 +90,7 @@ export function AutomationsPage({
           </div>
         </div>
       ) : (
-        <ul className="rounded-2xl bg-white/[0.03] border border-white/[0.06] overflow-hidden">
+        <ul className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {flows.map((f) => {
             const trigger = TRIGGERS[f.trigger_type] ?? {
               label: f.trigger_type,

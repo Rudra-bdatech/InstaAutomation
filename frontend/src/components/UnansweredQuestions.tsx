@@ -19,12 +19,12 @@ interface Draft {
   status: 'loading' | 'ready' | 'not_found' | 'no_ai' | 'error' | 'manual';
 }
 
-const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const field =
-  'w-full bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-600';
+  'w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-white/[0.2]';
 const smallBtn =
-  'inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-[#262629] hover:bg-zinc-700 text-white border border-zinc-700';
-const iconBtn = 'p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
+  'inline-flex items-center gap-1 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100';
+const iconBtn = 'p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]';
 
 const NOTES: Partial<Record<Draft['status'], string>> = {
   not_found: 'Your knowledge doesn’t cover this yet. Write the answer below and the bot will know it next time.',
@@ -119,7 +119,7 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
   return (
     <section className={card}>
       <div>
-        <div className="text-sm font-medium text-white">Unanswered questions ({groups.length})</div>
+        <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Unanswered questions ({groups.length})</div>
         <div className="text-[11px] text-zinc-500">
           Questions the bot handed to your team, most-asked first. Answer them once and the bot knows them next time.
         </div>
@@ -177,7 +177,7 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
             </div>
 
             {draft?.key === g.key && (
-              <form onSubmit={saveDraft} className="space-y-2 border border-[#262629] rounded-lg p-3 bg-[#18181b]">
+              <form onSubmit={saveDraft} className="space-y-2 border border-white/[0.06] rounded-xl p-3 bg-[#18181b]">
                 {draft.status === 'loading' ? (
                   <div className="flex items-center gap-2 text-xs text-zinc-400 py-2">
                     <Loader2 className="w-4 h-4 animate-spin" /> Drafting an answer from your knowledge…
@@ -217,11 +217,11 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
                     <div className="flex gap-2">
                       <button
                         disabled={saving || !draft.answer.trim()}
-                        className="inline-flex items-center gap-2 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-40"
+                        className="inline-flex items-center gap-2 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-40"
                       >
                         {saving && <Loader2 className="w-4 h-4 animate-spin" />} Add as Q&amp;A
                       </button>
-                      <button type="button" onClick={() => setDraft(null)} className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]">
+                      <button type="button" onClick={() => setDraft(null)} className="text-xs px-3 py-2 rounded-full text-zinc-300 hover:bg-white/[0.07]">
                         Cancel
                       </button>
                     </div>

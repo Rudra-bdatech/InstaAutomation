@@ -41,7 +41,7 @@ function TopList({
 }) {
   const max = Math.max(1, ...rows.map((r) => r.uses));
   return (
-    <div className="min-w-0 bg-white/[0.035] border border-white/[0.06] rounded-2xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] flex flex-col">
+    <div className="min-w-0 bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 flex flex-col">
       <div className="flex items-center gap-1.5 text-[11.5px] font-medium tracking-[-0.01em] text-zinc-300 mb-2.5">
         {icon}
         <span>{title}</span>
@@ -123,13 +123,13 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
       {!health ? (
         <div className="text-xs text-zinc-500">Loading…</div>
       ) : health.total === 0 ? (
-        <div className="bg-white/[0.03] border border-white/[0.05] rounded-2xl p-4 text-xs text-zinc-400">
+        <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 text-xs text-zinc-400">
           No questions for the bot {period} yet. Once people chat, you’ll see how many it answered and
           which knowledge it used.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3">
-          <div className="bg-white/[0.035] border border-white/[0.06] rounded-2xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] flex flex-col justify-between gap-3">
+          <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 flex flex-col justify-between gap-3">
             <div className="space-y-2.5">
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className={`text-3xl font-semibold tracking-[-0.03em] tabular-nums ${rateColor(rate ?? 0)}`}>

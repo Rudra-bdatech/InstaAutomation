@@ -361,3 +361,15 @@
 :root[data-theme="light"] [class*=":bg-white/"]:not([class^="bg-"]):not([class*=" bg-"]):not(:hover) {
   background-color: transparent !important;
 }
+
+/* Light mode for the new card style (rounded-[22px]: Overview, Projects, Knowledge).
+   Dark mode gets its depth from glows; on white those turn into grey smudges, so light mode
+   uses white cards with a very soft shadow, and crisp light shadows on the icon tiles. */
+:root[data-theme="light"] main [class*="rounded-[22px]"] {
+  background-color: #ffffff !important;
+  border-color: rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04) !important;
+}
+:root[data-theme="light"] [class*="shadow-[0_2px_"] {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.04) !important;
+}

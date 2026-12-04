@@ -1,5 +1,6 @@
 """Project (workspace) management: create, rename, settings, Instagram disconnect."""
 
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -10,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, get_current_user, load_project
 from app.core.database import get_db
+from app.models.knowledge import BotReplyLog
+from app.models.lead import Lead
+from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
 from app.services.tickets import clean_settings, ticket_settings
@@ -87,6 +91,93 @@ async def list_projects(
         )
     projects = (await db.scalars(stmt)).all()
     return [_summary(p) for p in projects]
+
+
+OVERVIEW_DAYS = 7
+DAY_MS = 24 * 60 * 60 * 1000
+
+
+@router.get("/overview")
+async def projects_overview(
+    db: AsyncSession = Depends(get_db),
+    _: dict[str, Any] = Depends(get_current_admin),
+) -> list[dict[str, Any]]:
+    """Every project's health at a glance, for the Projects page (one query per number)."""
+    since = int(time.time() * 1000) - OVERVIEW_DAYS * DAY_MS
+    projects = (await db.scalars(select(Project).order_by(Project.id))).all()
+
+    contacts = dict(
+        (await db.execute(select(Lead.project_id, func.count()).group_by(Lead.project_id))).all()
+    )
+    # Same rule as the Overview page: open chats the bot handed to the team.
+    needs_reply = dict(
+        (
+            await db.execute(
+                select(Lead.project_id, func.count())
+                .where(Lead.needs_human.is_(True), Lead.conversation_status == "open")
+                .group_by(Lead.project_id)
+            )
+        ).all()
+    )
+    last_activity = dict(
+        (
+            await db.execute(
+                select(Message.project_id, func.max(Message.created_at_ms)).group_by(
+                    Message.project_id
+                )
+            )
+        ).all()
+    )
+    web_visits = dict(
+        (
+            await db.execute(
+                select(Message.project_id, func.count())
+                .join(
+                    Lead,
+                    (Lead.project_id == Message.project_id)
+                    & (Lead.subscriber_id == Message.subscriber_id),
+                )
+                .where(
+                    Lead.channel == "web",
+                    Message.role == "lead",
+                    Message.created_at_ms >= since,
+                )
+                .group_by(Message.project_id)
+            )
+        ).all()
+    )
+    # Same counting as Bot health: every logged bot turn; "answer" is answered.
+    replies: dict[int, list[int]] = {}
+    for project_id, kind, count in (
+        await db.execute(
+            select(BotReplyLog.project_id, BotReplyLog.kind, func.count())
+            .where(BotReplyLog.created_at_ms >= since)
+            .group_by(BotReplyLog.project_id, BotReplyLog.kind)
+        )
+    ).all():
+        totals = replies.setdefault(project_id, [0, 0])
+        totals[1] += count
+        if kind == "answer":
+            totals[0] += count
+
+    out: list[dict[str, Any]] = []
+    for p in projects:
+        answered, total = replies.get(p.id, [0, 0])
+        settings = p.widget_settings or {}
+        out.append(
+            {
+                **_summary(p),
+                "contacts": int(contacts.get(p.id, 0)),
+                "needs_reply": int(needs_reply.get(p.id, 0)),
+                "answer_rate": round(answered / total * 100) if total else None,
+                "last_activity_ms": last_activity.get(p.id),
+                "website_live": bool(web_visits.get(p.id)),
+                "website_set_up": bool(p.widget_origins),
+                "avatar_url": settings.get("avatar_url") or "",
+                "color": settings.get("color") or "",
+            }
+        )
+    return out
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

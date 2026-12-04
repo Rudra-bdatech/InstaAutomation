@@ -634,6 +634,10 @@ export default function App() {
                   selectProject(id);
                   setTab('dashboard');
                 }}
+                onOpenSettings={(id) => {
+                  selectProject(id);
+                  setTab('settings');
+                }}
                 onChanged={loadProjects}
               />
             )}

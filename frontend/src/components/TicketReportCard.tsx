@@ -6,7 +6,7 @@ import { duration, type TicketReport } from './tickets';
 const PERIODS = [7, 30] as const;
 
 const card =
-  'min-w-0 bg-white/[0.035] border border-white/[0.06] rounded-2xl p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]';
+  'min-w-0 bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5';
 
 /** "▲ from 3" against the period before; hidden when there's nothing to compare with. */
 function Change({
