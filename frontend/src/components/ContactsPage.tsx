@@ -75,13 +75,10 @@ export function ContactsPage({
   ];
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5">
+    <div className="space-y-5">
       <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
-          <p className="text-[13px] text-zinc-500 mt-0.5">
-            {contacts.length} {contacts.length === 1 ? 'person' : 'people'} who chatted with you
-          </p>
         </div>
         <label className="relative w-full sm:w-72">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />

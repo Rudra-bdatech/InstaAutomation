@@ -107,13 +107,10 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
       .filter((n): n is string => Boolean(n));
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-lg md:text-xl font-bold text-white">Team</h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            Teammates log into the same console and only see the Live Inbox for their assigned projects.
-          </p>
         </div>
         {editing === null && (
           <button onClick={openNew} className={primaryBtn}>

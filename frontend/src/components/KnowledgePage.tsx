@@ -292,15 +292,11 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   );
 
   return (
-    <div className="max-w-7xl mx-auto space-y-4">
+    <div className="space-y-4">
       <div>
         <h2 className="text-lg md:text-xl font-bold text-white">
           Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>
         </h2>
-        <p className="text-xs text-zinc-400 mt-1">
-          What the chatbot knows. It answers from these on Instagram and your website, and hands
-          anything else to your team.
-        </p>
       </div>
 
       {project && !project.ai_enabled && (

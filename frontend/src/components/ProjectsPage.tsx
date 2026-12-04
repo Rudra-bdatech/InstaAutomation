@@ -53,12 +53,9 @@ export function ProjectsPage({
   };
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="space-y-4">
       <div>
         <h2 className="text-lg md:text-xl font-bold text-white">Projects</h2>
-        <p className="text-xs text-zinc-400 mt-1">
-          Each project is one brand or client, with its own Instagram account, automations, inbox and chatbot.
-        </p>
       </div>
 
       {error && (

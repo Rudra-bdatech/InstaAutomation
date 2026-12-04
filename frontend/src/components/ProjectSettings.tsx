@@ -107,9 +107,6 @@ export function ProjectSettings({
 
       <header>
         <h1 className="text-2xl font-semibold tracking-[-0.025em] text-white">Settings</h1>
-        <p className="text-[13px] text-zinc-500 mt-0.5">
-          {project.name} · Instagram, AI replies, team hours and your website chat.
-        </p>
       </header>
 
       <SectionTitle
