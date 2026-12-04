@@ -2,12 +2,13 @@
 
 import time
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.project import Project
-from app.models.setting import ErrorLog
+from app.models.setting import AppSetting, ErrorLog
 from app.models.team import TeamUser
 
 router = APIRouter(tags=["auth"])
@@ -79,10 +80,67 @@ async def logout(response: Response) -> dict[str, str]:
     return {"status": "ok"}
 
 
+class AvatarUpdate(BaseModel):
+    avatar_url: str | None = Field(default=None, max_length=1024)
+
+
 @router.get("/api/auth/me")
-async def me(user: dict[str, str] = Depends(get_current_user)) -> dict[str, str]:
+async def me(
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
     """Return currently authenticated user."""
-    return {"username": str(user["sub"]), "role": str(user["role"])}
+    username = str(user["sub"])
+    role = str(user["role"])
+    display_name = str(user.get("name") or username)
+    avatar_url: str | None = None
+    if role == "agent":
+        uid = user.get("uid")
+        member = await db.scalar(
+            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+        )
+        if member is not None:
+            display_name = member.display_name
+            avatar_url = member.avatar_url
+    else:
+        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        if setting is not None and setting.value:
+            avatar_url = setting.value
+    return {
+        "username": username,
+        "role": role,
+        "display_name": display_name,
+        "avatar_url": avatar_url,
+    }
+
+
+@router.patch("/api/auth/me/avatar")
+async def update_my_avatar(
+    body: AvatarUpdate,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Update the current user's profile avatar URL."""
+    username = str(user["sub"])
+    role = str(user["role"])
+    url = (body.avatar_url or "").strip() or None
+    if role == "agent":
+        uid = user.get("uid")
+        member = await db.scalar(
+            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+        )
+        if member is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        member.avatar_url = url
+    else:
+        key = f"user_avatar:{username}"
+        setting = await db.scalar(select(AppSetting).where(AppSetting.key == key))
+        if setting is None:
+            db.add(AppSetting(key=key, value=url or ""))
+        else:
+            setting.value = url or ""
+    await db.commit()
+    return {"avatar_url": url}
 
 
 @router.get("/auth/meta/start")

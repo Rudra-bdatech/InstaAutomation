@@ -21,7 +21,17 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+    status,
+)
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -40,6 +50,8 @@ from app.core.security import (
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
+from app.models.setting import AppSetting
+from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import tickets as ticket_svc
 from app.services.bot import ticket_flow
@@ -49,11 +61,19 @@ from app.services.conversations import (
     reopen_on_message,
     schedule_media_cleanup,
 )
+from app.services.media.attachments import AttachmentError, store_attachment
+from app.services.media.cleanup import asset_of
 
 router = APIRouter(tags=["widget"])
 
 WIDGET_JS = Path(__file__).resolve().parents[2] / "widget" / "widget.js"
 MAX_MESSAGE_CHARS = 1000
+# Visitors can send photos and documents (no video), smaller than the team's limit.
+VISITOR_UPLOAD_BYTES = 10 * 1024 * 1024
+VISITOR_UPLOAD_FOLDER = "instaflow/visitors"
+VISITOR_TYPING_PER_MINUTE = 30
+VISITOR_UPLOADS_PER_MINUTE = 5
+IP_UPLOADS_PER_MINUTE = 10
 HISTORY_LIMIT = 50
 VISITOR_MESSAGES_PER_MINUTE = 15
 IP_MESSAGES_PER_MINUTE = 60
@@ -85,14 +105,28 @@ class SessionIn(BaseModel):
     new_conversation: bool = False
 
 
+class AttachmentIn(BaseModel):
+    """A photo or document the visitor uploaded with /api/widget/upload."""
+
+    url: str = Field(max_length=1000)
+    type: str = Field(pattern="^(image|file)$")
+    name: str | None = Field(default=None, max_length=200)
+    size: int | None = Field(default=None, ge=0, le=VISITOR_UPLOAD_BYTES)
+
+
 class MessageIn(BaseModel):
     token: str
-    text: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
+    text: str = Field(default="", max_length=MAX_MESSAGE_CHARS)
+    attachment: AttachmentIn | None = None
     page: str | None = Field(default=None, max_length=1000)
     referrer: str | None = Field(default=None, max_length=1000)
 
 
 class DeleteSessionIn(BaseModel):
+    token: str
+
+
+class TypingIn(BaseModel):
     token: str
 
 
@@ -348,6 +382,38 @@ async def widget_test_page(
     )
 
 
+async def _author_cards(db: AsyncSession, usernames: set[str]) -> dict[str, dict[str, Any]]:
+    """Name, initials and face of the teammates who replied (for the chat history)."""
+    cards: dict[str, dict[str, Any]] = {}
+    admin = get_settings().ADMIN_USERNAME
+    if admin in usernames:
+        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{admin}"))
+        label = "Team" if admin.lower() == "admin" else admin
+        cards[admin] = {
+            "name": label,
+            "initials": _initials(label),
+            "avatar_url": _clean_avatar_url(setting.value) if setting and setting.value else None,
+        }
+    others = usernames - {admin}
+    if others:
+        for tm in await db.scalars(select(TeamUser).where(TeamUser.username.in_(others))):
+            cards[tm.username] = {
+                "name": tm.display_name,
+                "initials": _initials(tm.display_name),
+                "avatar_url": _clean_avatar_url(tm.avatar_url) or None,
+            }
+    return cards
+
+
+def _initials(name: str) -> str:
+    parts = [p for p in name.strip().split() if p]
+    if not parts:
+        return "T"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
+
+
 @router.get("/api/widget/{key}/config")
 async def widget_config(
     key: str, request: Request, db: AsyncSession = Depends(get_db)
@@ -355,11 +421,55 @@ async def widget_config(
     project = await _project_by_key(db, key)
     _check_origin(project, _request_origin(request))
     ws = project.widget_settings
+    members = (
+        await db.scalars(
+            select(TeamUser)
+            .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+            .where(ProjectMember.project_id == project.id, TeamUser.is_active.is_(True))
+            .order_by(TeamUser.id)
+            .limit(20)
+        )
+    ).all()
+    now_ms = int(time.time() * 1000)
+    online = (
+        await ticket_svc.online_usernames(project.id)
+        if ticket_svc.within_working_hours(project, now_ms)
+        else set()
+    )
+    team_avatars: list[dict[str, Any]] = [
+        {
+            "name": m.display_name,
+            "initials": _initials(m.display_name),
+            "avatar_url": _clean_avatar_url(m.avatar_url),
+            "online": m.username in online,
+        }
+        for m in members
+    ]
+    admin_username = get_settings().ADMIN_USERNAME
+    if len(team_avatars) < 3 or admin_username in online:
+        admin_setting = await db.scalar(
+            select(AppSetting).where(AppSetting.key == f"user_avatar:{admin_username}")
+        )
+        admin_avatar = _clean_avatar_url(admin_setting.value) if admin_setting and admin_setting.value else None
+        if admin_avatar:
+            admin_label = "Team" if admin_username.lower() == "admin" else admin_username
+            team_avatars.append(
+                {
+                    "name": admin_label,
+                    "initials": _initials(admin_label),
+                    "avatar_url": admin_avatar,
+                    "online": admin_username in online,
+                }
+            )
+    # Whoever has the Inbox open right now comes first (otherwise keep the team order).
+    team_avatars.sort(key=lambda t: not t["online"])
     return {
         "title": str(ws.get("title") or project.name),
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
         "avatar_url": _clean_avatar_url(ws.get("avatar_url")),
+        "team_avatars": team_avatars[:3],
+        "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "ask_contact": _asks_for_contact(project),
         "theme": _theme(project),
     }
@@ -419,13 +529,56 @@ async def widget_session(
     ticket = (
         await ticket_svc.active_ticket(db, project.id, subscriber_id) if lead is not None else None
     )
+    now_ms = int(time.time() * 1000)
+    assigned_to = (lead.metadata_json or {}).get("assigned_to") if lead is not None else None
+    assigned_agent: dict[str, Any] | None = None
+    if assigned_to:
+        if assigned_to == get_settings().ADMIN_USERNAME:
+            s = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{assigned_to}"))
+            lbl = "Team" if assigned_to.lower() == "admin" else assigned_to
+            assigned_agent = {
+                "name": lbl,
+                "initials": _initials(lbl),
+                "avatar_url": _clean_avatar_url(s.value) if s and s.value else None,
+            }
+        else:
+            tm = await db.scalar(select(TeamUser).where(TeamUser.username == assigned_to))
+            if tm is not None:
+                assigned_agent = {
+                    "name": tm.display_name,
+                    "initials": _initials(tm.display_name),
+                    "avatar_url": _clean_avatar_url(tm.avatar_url),
+                }
+    from app.services.bot.respond import BOT_PAUSE_MS
+
+    bot_paused = bool(
+        lead is not None
+        and lead.bot_paused_at is not None
+        and (now_ms - lead.bot_paused_at) < BOT_PAUSE_MS
+    )
+    human_handoff = bool(
+        lead is not None
+        and (
+            lead.needs_human
+            or bot_paused
+            or ticket is not None
+            or assigned_agent is not None
+            or any(m.role == "agent" for m in messages)
+        )
+    )
+    authors = await _author_cards(
+        db, {m.author for m in messages if m.role == "agent" and m.author}
+    )
     return {
         "token": token_out,
         "visitor_id": visitor.visitor_id,
         "name": visitor.name,
         "needs_contact": _asks_for_contact(project) and not visitor.email,
         "conversation_status": lead.conversation_status if lead is not None else "open",
-        "team_live": await ticket_svc.team_live(project, int(time.time() * 1000)),
+        "team_live": await ticket_svc.team_live(project, now_ms),
+        "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
+        "human_handoff": human_handoff,
+        "assigned_agent": assigned_agent,
         "known_email": bool(visitor.email or (lead is not None and lead.email)),
         "known_phone": bool(lead is not None and ticket_svc.lead_phone(lead)),
         "ticket": ticket_svc.public_view(ticket) if ticket is not None else None,
@@ -442,6 +595,7 @@ async def widget_session(
                     for a in (m.attachments or [])
                     if isinstance(a, dict) and a.get("type") in VISITOR_ATTACHMENTS
                 ],
+                **({"agent": authors[m.author]} if m.author and m.author in authors else {}),
             }
             for m in reversed(messages)
         ],
@@ -469,12 +623,16 @@ async def _last_ticket_view(
 @router.get("/api/widget/{key}/presence")
 async def widget_presence(
     key: str, request: Request, db: AsyncSession = Depends(get_db)
-) -> dict[str, bool]:
+) -> dict[str, Any]:
     """Is the team online right now? The open widget asks every 30 seconds."""
     project = await _project_by_key(db, key)
     _check_origin(project, _request_origin(request))
     await _rate_limit("presence-ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
-    return {"team_live": await ticket_svc.team_live(project, int(time.time() * 1000))}
+    now_ms = int(time.time() * 1000)
+    return {
+        "team_live": await ticket_svc.team_live(project, now_ms),
+        "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
+    }
 
 
 async def _visitor_lead(db: AsyncSession, project: Project, visitor: WidgetVisitor) -> Lead:
@@ -627,7 +785,8 @@ async def widget_message(
     await _rate_limit("ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
 
     text = body.text.strip()
-    if not text:
+    attachment = _visitor_attachment(body.attachment)
+    if not text and attachment is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty message")
     now_ms = int(time.time() * 1000)
     subscriber_id = _subscriber_id(visitor.visitor_id)
@@ -669,16 +828,23 @@ async def widget_message(
             subscriber_id=subscriber_id,
             role="lead",
             text=text,
-            attachments=[],
+            attachments=[attachment] if attachment else [],
             created_at_ms=now_ms,
         )
     )
+    if attachment is not None and not text:
+        lead.needs_human = True  # the bot can't read photos or files: a person should look
     await db.commit()
     await publish_inbox_event(
         project.id,
         subscriber_id,
         "message.created",
-        {"role": "lead", "text": text, "created_at_ms": now_ms},
+        {
+            "role": "lead",
+            "text": text,
+            "created_at_ms": now_ms,
+            "attachments": [attachment] if attachment else [],
+        },
     )
     if reopened:
         await publish_status(lead)
@@ -686,9 +852,76 @@ async def widget_message(
         await ticket_svc.publish(ticket_changed)
 
     pool = getattr(request.app.state, "arq", None)
-    if pool is not None and lead.status == "active":
+    if pool is not None and lead.status == "active" and text:
         await pool.enqueue_job("widget_bot_reply", project.id, subscriber_id, text, now_ms)
     return {"status": "sent"}
+
+
+def _visitor_attachment(item: AttachmentIn | None) -> dict[str, Any] | None:
+    """Only files uploaded through the widget (our Cloudinary, visitors folder) are accepted."""
+    if item is None:
+        return None
+    asset = asset_of(item.url)
+    if asset is None or not asset[1].startswith(VISITOR_UPLOAD_FOLDER + "/"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid attachment")
+    out: dict[str, Any] = {"type": item.type, "url": item.url}
+    if item.name:
+        out["name"] = item.name
+    if item.size:
+        out["size"] = item.size
+    return out
+
+
+@router.post("/api/widget/typing")
+async def widget_typing(
+    body: TypingIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """The visitor is typing: the Inbox shows "typing..." (never what they type)."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("typing", visitor.visitor_id, VISITOR_TYPING_PER_MINUTE)
+    await publish_inbox_event(
+        project.id, _subscriber_id(visitor.visitor_id), "visitor.typing", {}
+    )
+    return {"status": "ok"}
+
+
+@router.post("/api/widget/upload")
+async def widget_upload(
+    request: Request,
+    token: str = Form(...),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """A visitor uploads a photo or document to send in their chat."""
+    project, visitor = await _visitor(db, token)
+    _check_origin(project, _request_origin(request))
+    if _asks_for_contact(project) and not visitor.email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please share your name and email first.",
+        )
+    await _rate_limit("upload", visitor.visitor_id, VISITOR_UPLOADS_PER_MINUTE)
+    await _rate_limit("upload-ip", _client_ip(request), IP_UPLOADS_PER_MINUTE)
+    content = await file.read(VISITOR_UPLOAD_BYTES + 1)
+    try:
+        stored = await store_attachment(
+            content,
+            file.filename,
+            file.content_type,
+            folder=VISITOR_UPLOAD_FOLDER,
+            max_bytes=VISITOR_UPLOAD_BYTES,
+            allow_video=False,
+        )
+    except AttachmentError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Uploads aren't available right now. Please try again later.",
+        ) from exc
+    stored["type"] = stored.pop("media_type")
+    return stored
 
 
 @router.websocket("/ws/widget")
@@ -731,12 +964,54 @@ async def widget_socket(websocket: WebSocket) -> None:
                 }
             )
             return
+        if event.get("type") == "bot.resumed":
+            await websocket.send_json({"type": "handoff", "human_handoff": False, "agent": None})
+            return
+        if event.get("type") == "lead.updated":
+            raw_agent = data.get("assigned_agent")
+            clean_agent = (
+                {
+                    "name": raw_agent.get("name"),
+                    "initials": raw_agent.get("initials"),
+                    "avatar_url": _clean_avatar_url(raw_agent.get("avatar_url")),
+                }
+                if isinstance(raw_agent, dict)
+                else None
+            )
+            await websocket.send_json(
+                {
+                    "type": "handoff",
+                    "human_handoff": bool(clean_agent),
+                    "agent": clean_agent,
+                }
+            )
+            return
+        if event.get("type") == "agent.typing":
+            await websocket.send_json(
+                {
+                    "type": "typing",
+                    "name": data.get("name") or "Someone from the team",
+                    "avatar_url": _clean_avatar_url(data.get("avatar_url")),
+                }
+            )
+            return
         if event.get("type") == "message.created" and data.get("role") in ("bot", "agent"):
+            raw_agent = data.get("agent") if data.get("role") == "agent" else None
+            clean_agent = (
+                {
+                    "name": raw_agent.get("name"),
+                    "initials": raw_agent.get("initials"),
+                    "avatar_url": _clean_avatar_url(raw_agent.get("avatar_url")),
+                }
+                if isinstance(raw_agent, dict)
+                else None
+            )
             await websocket.send_json(
                 {
                     "role": data["role"],
                     "text": data.get("text", ""),
                     "created_at_ms": data.get("created_at_ms"),
+                    "agent": clean_agent,
                     "sources": [
                         s
                         for s in (data.get("sources") or [])

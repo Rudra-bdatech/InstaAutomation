@@ -21,12 +21,14 @@ class TeamCreate(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     display_name: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=6, max_length=128)
+    avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
 
 
 class TeamUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=128)
     password: str | None = Field(default=None, min_length=6, max_length=128)
+    avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     project_ids: list[int] | None = None
 
@@ -53,6 +55,7 @@ async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
         "id": user.id,
         "username": user.username,
         "display_name": user.display_name,
+        "avatar_url": user.avatar_url,
         "is_active": user.is_active,
         "project_ids": pids,
     }
@@ -73,6 +76,7 @@ async def list_team(
             "id": u.id,
             "username": u.username,
             "display_name": u.display_name,
+            "avatar_url": u.avatar_url,
             "is_active": u.is_active,
             "project_ids": by_user.get(u.id, []),
         }
@@ -101,6 +105,7 @@ async def create_teammate(
     user = TeamUser(
         username=uname,
         display_name=body.display_name.strip(),
+        avatar_url=(body.avatar_url.strip() or None) if body.avatar_url else None,
         password_hash=hash_password(body.password),
         is_active=True,
     )
@@ -125,6 +130,8 @@ async def update_teammate(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teammate not found")
     if body.display_name is not None:
         user.display_name = body.display_name.strip()
+    if body.avatar_url is not None:
+        user.avatar_url = body.avatar_url.strip() or None
     if body.password is not None:
         user.password_hash = hash_password(body.password)
     if body.is_active is not None:

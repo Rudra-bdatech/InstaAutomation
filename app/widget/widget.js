@@ -301,12 +301,21 @@
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me{background:' + meBlueDark + '}}',
       // In a run of messages from the same side, only the last bubble has the tail and the time.
       // In a group (same side, within 2 minutes) only the last bubble has the tail and the time.
-      '.msg-group.me.has-next .msg{border-bottom-right-radius:19px}',
-      '.msg-group.me.cont .msg{border-top-right-radius:7px}',
-      '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:19px}',
-      '.msg-group:not(.me).cont .msg{border-top-left-radius:7px}',
+      '.msg-group.me.has-next .msg{border-bottom-right-radius:6px}',
+      '.msg-group.me.cont .msg{border-top-right-radius:6px}',
+      '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:6px}',
+      '.msg-group:not(.me).cont .msg{border-top-left-radius:6px}',
       '.msg-group.has-next .msg-time{display:none}',
       '.msg-time{font-size:11px;margin-top:4px;padding:0 6px}',
+      // Teammate replies: name above the group, face beside the last bubble
+      '.msg-author{font-size:12px;font-weight:500;color:var(--muted);margin:0 0 3px 38px}',
+      '.msg-row{display:flex;align-items:flex-end;gap:8px;width:100%;max-width:100%}',
+      '.msg-row .msg{max-width:calc(82% - 36px);min-width:0;flex:0 1 auto}',
+      '.msg-av{width:28px;height:28px;border-radius:50%;flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--line);font-size:10.5px;font-weight:700;color:var(--text)}',
+      '.msg-av img{width:100%;height:100%;object-fit:cover;display:block}',
+      '.msg-group.has-next .msg-av{visibility:hidden}',
+      '.msg-group.agent .msg-time{padding-left:42px}',
+      '.sys-note{align-self:center;text-align:center;font-size:11.5px;color:var(--muted);margin:14px 0 2px}',
       '.msg .sources{border-top-color:rgba(128,128,128,.25)}',
       '.typing{background:var(--im-gray);border:0;border-radius:19px;border-bottom-left-radius:6px}',
       '.composer{border-radius:20px;min-height:40px;padding:4px 4px 4px 15px;background:var(--bg)}',
@@ -333,6 +342,24 @@
       '.msg-file-info{min-width:0;display:flex;flex-direction:column;gap:1px}',
       '.msg-file-name{font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.msg-file-sub{font-size:12px;color:var(--muted)!important}',
+      // Attach button and uploads
+      '.composer{padding-left:4px}',
+      '.attach{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;transition:background .15s ease,color .15s ease}',
+      '.attach:hover{background:var(--hover);color:var(--text)}',
+      '.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}',
+      '.up-photo{position:relative;display:block}',
+      '.up-photo .msg-img{opacity:.55}',
+      '.up-ring{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}',
+      '.up-ring .up-arc{transition:stroke-dashoffset .15s linear}',
+      '.up-track{display:block;height:4px;margin-top:6px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden}',
+      '.up-bar{display:block;height:100%;width:0;border-radius:99px;background:#fff;transition:width .15s linear}',
+      '.msg-group.pending .msg-file{opacity:.85}',
+      '.up-err{color:#ef4444}',
+      '.up-link{border:0;background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer;padding:0 0 0 6px}',
+      '.msg.me .msg-file{background:' + meBlue + '!important;color:#fff!important}',
+      ':host([data-theme=dark]) .msg.me .msg-file{background:' + meBlueDark + '!important}',
+      '.msg.me .msg-file-sub{color:rgba(255,255,255,.8)!important}',
+      '.msg.me .msg-file-icon{background:#fff;color:#ff3b30!important}',
       '.msg.img-only{border-radius:18px}',
       // The last photo or file of a group gets the same tail corner as text bubbles.
       '.msg-group:not(.me):not(.has-next) .msg.img-only,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child .msg-img{border-bottom-left-radius:6px}',
@@ -364,6 +391,23 @@
       '.home-body{padding:28px 18px 18px;gap:22px}',
       '.home-hero{display:flex;flex-direction:column;padding:0 4px}',
       '.home-hero .avatar{width:52px;height:52px;margin-bottom:16px}',
+      '.head-avatars{display:flex;align-items:center;flex-shrink:0}',
+      '.head-avatars .team-av{width:30px;height:30px;border-radius:50%;border:2px solid var(--bg);background:var(--surface);color:var(--text);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}',
+      '.head-avatars .team-av+.team-av{margin-left:-10px}',
+      '.head-avatars .team-av img{width:100%;height:100%;object-fit:cover;display:block}',
+      '.home-avatars{display:flex;align-items:center;margin-bottom:16px}',
+      '.home-avatars .team-av{width:46px;height:46px;border-radius:50%;border:2.5px solid var(--bg);background:var(--surface);color:var(--text);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}',
+      '.home-avatars .team-av+.team-av{margin-left:-12px}',
+      '.home-avatars .team-av img{width:100%;height:100%;object-fit:cover;display:block}',
+      // Online teammates: a small green dot (the circle clips the photo, not the dot)
+      '.team-av.online{position:relative;overflow:visible}',
+      '.team-av.online img{border-radius:50%}',
+      ".team-av.online::after{content:'';position:absolute;right:-1px;bottom:-1px;width:26%;height:26%;min-width:7px;min-height:7px;border-radius:50%;background:#34c759;border:2px solid var(--bg)}",
+      '.typing-row{display:flex;align-items:center;gap:8px}',
+      '.typing-av{width:24px;height:24px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:var(--text);overflow:hidden;flex-shrink:0}',
+      '.typing-av img{width:100%;height:100%;object-fit:cover;display:block}',
+      '.typing-col{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:90%;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.typing-label{font-size:11px;color:var(--muted);padding-left:34px;line-height:1.1}',
       '.home-hi{margin:0;font-size:17px;font-weight:600;color:var(--muted);line-height:1.3}',
       '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
       '.home-card{background:var(--im-card);border-radius:16px;overflow:hidden}',
@@ -382,7 +426,7 @@
       '.home-row .home-status{gap:5px}',
       '.home-row .dot{width:6px;height:6px}',
       '.home-chev{font-size:22px;line-height:1;color:var(--muted);opacity:.55;flex-shrink:0}',
-      '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-dot{transition:none!important;animation:none!important}}',
+      '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-row,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
     root.appendChild(style);
 
@@ -412,6 +456,9 @@
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
     var SPARK_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
+    var CLIP_ICON =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
     var FILE_ICON =
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
@@ -460,6 +507,8 @@
     var homeView = el('div', 'view active');
     var homeBody = el('div', 'home-body');
     var homeHero = el('div', 'home-hero');
+    var teamAvatars = Array.isArray(config.team_avatars) ? config.team_avatars.slice(0, 3) : [];
+    state.replyTime = typeof config.reply_time === 'string' ? config.reply_time : null;
     homeHero.appendChild(makeAvatar());
     homeHero.appendChild(el('p', 'home-hi', 'Hi there 👋'));
     homeHero.appendChild(el('p', 'home-title', 'How can we help?'));
@@ -502,18 +551,43 @@
       saveThreads(threads);
     }
 
-    function upsertThread(token, preview, visitorId, prevToken) {
+    function upsertThread(token, preview, visitorId, prevToken, updatedAt) {
       if (!token) return;
       var vid = visitorId || state.visitorId || null;
-      var next = [{ id: vid, token: token, preview: preview || config.greeting, updatedAt: Date.now() }];
+      var ts = updatedAt || Date.now();
+      var next = [{
+        id: vid,
+        token: token,
+        preview: preview || config.greeting,
+        updatedAt: ts,
+        humanHandoff: Boolean(state.humanHandoff),
+        assignedAgent: state.assignedAgent || null,
+      }];
       threads.forEach(function (t) {
         if (t.token === token || (prevToken && t.token === prevToken)) return;
         if (vid && t.id === vid) return;
         next.push(t);
       });
+      next.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
       threads = next.slice(0, 25);
       saveThreads(threads);
       renderThreads();
+    }
+
+    function syncCurrentThreadHandoff() {
+      if (!state.token) return;
+      var changed = false;
+      threads.forEach(function (t) {
+        if (t.token === state.token || (state.visitorId && t.id === state.visitorId)) {
+          t.humanHandoff = Boolean(state.humanHandoff);
+          t.assignedAgent = state.assignedAgent || null;
+          changed = true;
+        }
+      });
+      if (changed) {
+        saveThreads(threads);
+        renderThreads();
+      }
     }
 
     function deleteThread(token) {
@@ -526,6 +600,9 @@
         disconnect();
         state.started = false;
         state.hasMessages = false;
+        state.humanHandoff = false;
+        state.assignedAgent = null;
+        renderHeadAvatar();
         log.textContent = '';
       }
       renderThreads();
@@ -569,7 +646,7 @@
         var row = el('div', 'thread-row');
         var btn = el('button', 'thread');
         btn.type = 'button';
-        var av = makeAvatar();
+        var av = buildAvatarNode(Boolean(t.humanHandoff), t.assignedAgent || null);
         var info = el('div', 'thread-info');
         var top = el('div', 'thread-top');
         top.appendChild(el('div', 'thread-name', config.title));
@@ -619,6 +696,9 @@
         disconnect();
         state.started = false;
         state.hasMessages = false;
+        state.humanHandoff = false;
+        state.assignedAgent = null;
+        renderHeadAvatar();
         log.textContent = '';
       }
       setView('chat');
@@ -640,7 +720,54 @@
     back.setAttribute('aria-label', 'Back to messages');
     back.innerHTML = BACK_ICON;
     back.addEventListener('click', function () { setView('messages'); });
-    var headAvatar = makeAvatar();
+    var headAvatarWrap = el('div', '');
+    headAvatarWrap.style.display = 'flex';
+    headAvatarWrap.style.alignItems = 'center';
+    headAvatarWrap.style.flexShrink = '0';
+    function makeTeamCircle(t) {
+      var item = el('div', 'team-av' + (t && t.online ? ' online' : ''));
+      if (t && t.name) item.title = String(t.name) + (t.online ? ' · online' : '');
+      if (t && t.avatar_url && /^(https?:|\/)/.test(String(t.avatar_url))) {
+        var img = document.createElement('img');
+        img.src = String(t.avatar_url);
+        img.alt = t.name ? String(t.name) : '';
+        item.appendChild(img);
+      } else {
+        item.textContent = (t && t.initials) ? String(t.initials) : 'T';
+      }
+      return item;
+    }
+    function buildAvatarNode(handoff, agent) {
+      if (!handoff) return makeAvatar();
+      if (agent) {
+        var av = el('div', 'avatar');
+        if (agent.name) av.title = String(agent.name);
+        if (agent.avatar_url && /^(https?:|\/)/.test(String(agent.avatar_url))) {
+          var img = document.createElement('img');
+          img.className = 'avatar-img';
+          img.src = String(agent.avatar_url);
+          img.alt = agent.name ? String(agent.name) : '';
+          av.appendChild(img);
+        } else {
+          av.style.fontSize = '12px';
+          av.style.fontWeight = '700';
+          av.textContent = agent.initials ? String(agent.initials) : 'T';
+        }
+        return av;
+      }
+      if (teamAvatars.length > 0) {
+        var stack = el('div', 'head-avatars');
+        teamAvatars.forEach(function (t) { stack.appendChild(makeTeamCircle(t)); });
+        return stack;
+      }
+      return makeAvatar();
+    }
+    function renderHeadAvatar() {
+      headAvatarWrap.textContent = '';
+      headAvatarWrap.appendChild(buildAvatarNode(Boolean(state.humanHandoff), state.assignedAgent || null));
+    }
+    var headAvatar = headAvatarWrap;
+    renderHeadAvatar();
     var headInfo = el('div', 'head-info');
     headInfo.appendChild(el('div', 'title', config.title));
     var statusRow = el('div', 'status');
@@ -695,6 +822,23 @@
     send.type = 'submit';
     send.setAttribute('aria-label', 'Send message');
     send.innerHTML = SEND_ICON;
+    // Attach a photo or document (screenshots of an error, a bill...).
+    var attach = el('label', 'attach');
+    attach.setAttribute('aria-label', 'Attach a photo or file');
+    attach.title = 'Attach a photo or file';
+    attach.innerHTML = CLIP_ICON;
+    var fileInput = el('input');
+    fileInput.type = 'file';
+    fileInput.multiple = true;
+    fileInput.accept = 'image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip';
+    fileInput.className = 'file-input';
+    attach.appendChild(fileInput);
+    fileInput.addEventListener('change', function () {
+      var files = Array.prototype.slice.call(fileInput.files || []);
+      fileInput.value = '';
+      files.forEach(sendFile);
+    });
+    composer.appendChild(attach);
     composer.appendChild(input);
     composer.appendChild(send);
     form.appendChild(composer);
@@ -885,11 +1029,30 @@
     }
 
     function scroll() { log.scrollTop = log.scrollHeight; }
-    function add(role, text, sources, createdAtMs) {
+    function agentAvatar(agent) {
+      var av = el('span', 'msg-av');
+      var src = safeHref(agent.avatar_url || '');
+      if (src) {
+        var img = el('img');
+        img.src = src;
+        img.alt = '';
+        img.onerror = function () { av.textContent = agent.initials || typingInitials(agent.name); };
+        av.appendChild(img);
+      } else {
+        av.textContent = agent.initials || typingInitials(agent.name);
+      }
+      return av;
+    }
+
+    // agent: { name, initials, avatar_url } of the teammate who sent an Inbox reply.
+    function add(role, text, sources, createdAtMs, agent) {
       hideTyping();
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
       var side = role === 'lead' ? 'me' : 'them';
+      var who = role === 'agent' && agent && agent.name ? agent : null;
+      // The bot and each teammate are separate senders: their messages never merge.
+      var sender = role === 'lead' ? 'me' : role === 'agent' ? 'agent:' + (who ? who.name : '') : 'bot';
       var groups = log.querySelectorAll('.msg-group');
       var prev = groups.length ? groups[groups.length - 1] : null;
       var prevAt = prev ? Number(prev.getAttribute('data-at')) || 0 : 0;
@@ -897,13 +1060,24 @@
         var sepText = formatSeparator(createdAtMs);
         if (sepText) log.appendChild(el('div', 'time-sep', sepText));
       }
+      // "Rudra joined the conversation" when a person first replies, or another one takes over.
+      if (who) {
+        var agentGroups = log.querySelectorAll('[data-agent]');
+        var lastAgent = agentGroups.length ? agentGroups[agentGroups.length - 1].getAttribute('data-agent') : null;
+        if (lastAgent !== who.name) log.appendChild(el('div', 'sys-note', who.name + ' joined the conversation'));
+      }
       var sameRun =
         prev &&
         prev === log.lastElementChild &&
-        prev.getAttribute('data-side') === side &&
+        prev.getAttribute('data-sender') === sender &&
         (!prevAt || !createdAtMs || createdAtMs - prevAt < GROUP_MS);
       var group = el('div', 'msg-group' + (side === 'me' ? ' me' : '') + (sameRun ? ' cont' : ''));
       group.setAttribute('data-side', side);
+      group.setAttribute('data-sender', sender);
+      if (who) {
+        group.setAttribute('data-agent', who.name);
+        group.classList.add('agent');
+      }
       if (createdAtMs) group.setAttribute('data-at', String(createdAtMs));
       if (sameRun) prev.classList.add('has-next');
       var list = Array.isArray(sources) ? sources : [];
@@ -970,7 +1144,16 @@
         });
         bubbleEl.appendChild(srcWrap);
       }
-      group.appendChild(bubbleEl);
+      if (who) {
+        // The teammate's name above their first message, their face beside the last one.
+        if (!sameRun) group.appendChild(el('div', 'msg-author', who.name));
+        var row = el('div', 'msg-row');
+        row.appendChild(agentAvatar(who));
+        row.appendChild(bubbleEl);
+        group.appendChild(row);
+      } else {
+        group.appendChild(bubbleEl);
+      }
       var timeStr = formatClock(createdAtMs);
       if (timeStr) group.appendChild(el('span', 'msg-time', timeStr));
       log.appendChild(group);
@@ -979,7 +1162,7 @@
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
         else renderChoices(lastButtons.kind);
       }
-      if (state.token && state.hasMessages) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : ''), state.visitorId);
+      if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : ''), state.visitorId, null, createdAtMs);
       scroll();
     }
 
@@ -1235,29 +1418,60 @@
       scroll();
       setTimeout(function () { (emailIn || phoneIn || videoIn).focus(); }, 30);
     }
-    function setTeamLive(live) {
+    // reply: "replies in under an hour" etc., worked out from real reply times (or null).
+    function setTeamLive(live, reply) {
       state.teamLive = Boolean(live);
+      if (typeof reply === 'string' && reply) state.replyTime = reply;
       [statusRow, homeStatus].forEach(function (target) {
         target.textContent = '';
         target.appendChild(el('span', 'dot' + (live ? '' : ' away')));
-        target.appendChild(el('span', null, live ? 'Team online · replies in a few minutes' : 'Team away · we reply within 24 hours'));
+        target.appendChild(el('span', null, live ? 'Online · ' + (state.replyTime || 'replies in a few minutes') : 'Away · we reply within 24 hours'));
       });
     }
     function refreshPresence() {
       fetch(base + '/api/widget/' + encodeURIComponent(key) + '/presence')
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { if (d) setTeamLive(d.team_live); })
+        .then(function (d) { if (d) setTeamLive(d.team_live, d.reply_time); })
         .catch(function () { /* keep the last known status */ });
     }
     setInterval(function () { if (panel.classList.contains('open')) refreshPresence(); }, 30000);
     function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
-    function showTyping() {
+    function typingInitials(name) {
+      var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return 'T';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    function showTyping(info) {
       hideTyping();
-      typing = el('div', 'typing');
-      typing.setAttribute('aria-label', 'Typing');
-      typing.appendChild(el('span', 'typing-dot'));
-      typing.appendChild(el('span', 'typing-dot'));
-      typing.appendChild(el('span', 'typing-dot'));
+      var bubble = el('div', 'typing');
+      bubble.setAttribute('aria-label', 'Typing');
+      bubble.appendChild(el('span', 'typing-dot'));
+      bubble.appendChild(el('span', 'typing-dot'));
+      bubble.appendChild(el('span', 'typing-dot'));
+      if (info && info.name) {
+        var row = el('div', 'typing-row');
+        var av = el('div', 'typing-av');
+        if (info.avatar_url && /^(https?:|\/)/.test(String(info.avatar_url))) {
+          var img = document.createElement('img');
+          img.src = String(info.avatar_url);
+          img.alt = String(info.name);
+          av.appendChild(img);
+        } else {
+          av.textContent = typingInitials(info.name);
+        }
+        var col = el('div', 'typing-col');
+        row.appendChild(av);
+        row.appendChild(bubble);
+        col.appendChild(row);
+        col.appendChild(el('div', 'typing-label', String(info.name) + ' is typing…'));
+        typing = col;
+        log.appendChild(typing);
+        scroll();
+        state.typingTimer = setTimeout(hideTyping, 4000);
+        return;
+      }
+      typing = bubble;
       log.appendChild(typing);
       scroll();
       state.typingTimer = setTimeout(hideTyping, 25000);
@@ -1307,13 +1521,48 @@
             else if (m.status === 'open' && state.closed) showClosed(false);
             return;
           }
+          if (m && m.type === 'typing') {
+            var typingName = m.name || 'Someone from the team';
+            showTyping({ name: typingName, avatar_url: m.avatar_url || null });
+            state.humanHandoff = true;
+            if (m.avatar_url || typingName !== 'Someone from the team') {
+              state.assignedAgent = {
+                name: typingName,
+                initials: typingInitials(typingName),
+                avatar_url: m.avatar_url || null,
+              };
+            }
+            renderHeadAvatar();
+            syncCurrentThreadHandoff();
+            return;
+          }
           if (m && m.type === 'ticket') {
             setTicket(m.ticket);
             setLastTicket(m.ticket);
+            if (m.ticket) {
+              state.humanHandoff = true;
+              renderHeadAvatar();
+              syncCurrentThreadHandoff();
+            }
+            return;
+          }
+          if (m && m.type === 'handoff') {
+            state.humanHandoff = Boolean(m.human_handoff);
+            state.assignedAgent = m.agent || null;
+            renderHeadAvatar();
+            syncCurrentThreadHandoff();
             return;
           }
           var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && (x.type === 'image' || x.type === 'file' || x.type === 'video'); });
-          if (m && (m.text || hasImage)) add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now());
+          if (m && (m.text || hasImage)) {
+            if (m.role === 'agent') {
+              state.humanHandoff = true;
+              if (m.agent) state.assignedAgent = m.agent;
+              renderHeadAvatar();
+              syncCurrentThreadHandoff();
+            }
+            add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now(), m.agent);
+          }
         } catch (err) { /* ignore malformed frames */ }
       };
       socket.onclose = function (e) {
@@ -1345,22 +1594,30 @@
       state.visitorId = data.visitor_id || state.visitorId || null;
       saveToken(data.token);
       state.hasMessages = Boolean(data.messages && data.messages.length);
+      state.humanHandoff = Boolean(data.human_handoff);
+      state.assignedAgent = data.assigned_agent || null;
+      renderHeadAvatar();
+      syncCurrentThreadHandoff();
       log.textContent = '';
       setLastTicket(data.last_ticket);
+      state.replaying = true;
       add('bot', config.greeting, null, null);
-      data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms); });
+      data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
+      state.replaying = false;
       if (state.hasMessages) {
+        var lastMsg = data.messages[data.messages.length - 1];
         upsertThread(
           data.token,
-          data.messages[data.messages.length - 1].text,
+          lastMsg.text,
           state.visitorId,
-          prevToken
+          prevToken,
+          lastMsg.created_at_ms || Date.now()
         );
       }
       state.knownEmail = Boolean(data.known_email);
       state.knownPhone = Boolean(data.known_phone);
       setTicket(data.ticket);
-      setTeamLive(data.team_live);
+      setTeamLive(data.team_live, data.reply_time);
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
       scroll();  // the closed bar or contact form may have shrunk the message area
@@ -1405,9 +1662,18 @@
     bubble.addEventListener('click', function () { toggle(!panel.classList.contains('open')); });
     expand.addEventListener('click', function () { setExpanded(!panel.classList.contains('expanded')); });
     panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
+    var lastTypingSent = 0;
+    function sendTyping() {
+      if (!state.token || !state.hasMessages || !input.value.trim()) return;
+      var now = Date.now();
+      if (now - lastTypingSent < 3000) return;
+      lastTypingSent = now;
+      postJson('/api/widget/typing', { token: state.token }).catch(function () { /* not important */ });
+    }
     input.addEventListener('input', function () {
       input.style.height = 'auto';
       input.style.height = Math.min(input.scrollHeight, 110) + 'px';
+      sendTyping();
     });
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
@@ -1436,6 +1702,118 @@
           newConvBtn.disabled = false;
         });
     });
+
+    var MAX_UPLOAD = 10 * 1024 * 1024;
+
+    function progressRing() {
+      var wrap = el('span', 'up-ring');
+      wrap.innerHTML =
+        '<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true">' +
+        '<circle cx="23" cy="23" r="21" fill="rgba(0,0,0,.45)"/>' +
+        '<circle cx="23" cy="23" r="16" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="3"/>' +
+        '<circle class="up-arc" cx="23" cy="23" r="16" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" ' +
+        'stroke-dasharray="100.5" stroke-dashoffset="100.5" transform="rotate(-90 23 23)"/></svg>';
+      return wrap;
+    }
+
+    function sendFile(file) {
+      if (!state.token) { note('Please wait a moment and try again.'); return; }
+      var isImage = /^image\//.test(file.type || '');
+      var group = el('div', 'msg-group me pending');
+      var bubble = el('div', 'msg me img-only');
+      var preview = null;
+      var bar = null;
+      var ring = null;
+      if (isImage) {
+        var box = el('span', 'up-photo');
+        preview = el('img', 'msg-img');
+        try { preview.src = URL.createObjectURL(file); } catch (e) { /* no preview */ }
+        preview.alt = file.name;
+        ring = progressRing();
+        box.appendChild(preview);
+        box.appendChild(ring);
+        bubble.appendChild(box);
+      } else {
+        var card = el('span', 'msg-file');
+        var icon = el('span', 'msg-file-icon');
+        icon.innerHTML = FILE_ICON;
+        var info = el('span', 'msg-file-info');
+        info.appendChild(el('span', 'msg-file-name', file.name));
+        var track = el('span', 'up-track');
+        bar = el('span', 'up-bar');
+        track.appendChild(bar);
+        info.appendChild(track);
+        card.appendChild(icon);
+        card.appendChild(info);
+        bubble.appendChild(card);
+      }
+      var status = el('span', 'msg-time', 'Uploading… 0%');
+      group.appendChild(bubble);
+      group.appendChild(status);
+      log.appendChild(group);
+      scroll();
+
+      function setProgress(pct) {
+        status.textContent = pct >= 100 ? 'Sending…' : 'Uploading… ' + pct + '%';
+        if (bar) bar.style.width = pct + '%';
+        if (ring) {
+          var arc = ring.querySelector('.up-arc');
+          if (arc) arc.setAttribute('stroke-dashoffset', String(100.5 * (1 - pct / 100)));
+        }
+      }
+
+      function fail(message) {
+        group.classList.add('failed');
+        if (ring) ring.remove();
+        status.textContent = '';
+        status.appendChild(el('span', 'up-err', message + ' '));
+        var retry = el('button', 'up-link', 'Retry');
+        retry.type = 'button';
+        retry.addEventListener('click', function () { group.remove(); sendFile(file); });
+        var remove = el('button', 'up-link', 'Remove');
+        remove.type = 'button';
+        remove.addEventListener('click', function () { group.remove(); });
+        if (file.size <= MAX_UPLOAD) status.appendChild(retry);
+        status.appendChild(remove);
+      }
+
+      if (file.size > MAX_UPLOAD) { fail('This file is bigger than 10 MB.'); return; }
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', base + '/api/widget/upload');
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable) setProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+      };
+      xhr.onerror = function () { fail('Couldn’t upload. Check your connection.'); };
+      xhr.onload = function () {
+        var data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+        if (xhr.status === 429) { fail('Too many uploads. Wait a moment.'); return; }
+        if (xhr.status < 200 || xhr.status >= 300 || !data || !data.url) {
+          fail((data && typeof data.detail === 'string') ? data.detail : 'Upload failed.');
+          return;
+        }
+        setProgress(100);
+        var att = { type: data.type, url: data.url, name: data.name, size: data.size };
+        postJson('/api/widget/messages', {
+          token: state.token,
+          text: '',
+          attachment: att,
+          page: window.location.href,
+          referrer: document.referrer || undefined,
+        })
+          .then(function () {
+            if (preview && preview.src) { try { URL.revokeObjectURL(preview.src); } catch (e) { /* ignore */ } }
+            group.remove();
+            add('lead', '', [att], Date.now());
+          })
+          .catch(function (err) { fail(err.message); });
+      };
+      var form2 = new FormData();
+      form2.append('token', state.token);
+      form2.append('file', file);
+      xhr.send(form2);
+    }
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1477,6 +1855,9 @@
         saveToken(null);
         disconnect();
         state.started = false;
+        state.humanHandoff = false;
+        state.assignedAgent = null;
+        renderHeadAvatar();
         log.textContent = '';
         if (panel.classList.contains('open')) start();
       },

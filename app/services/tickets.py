@@ -11,7 +11,9 @@ A chat has at most one active (open or pending) ticket. Every ticket promises a 
 chatbot hands a visitor to live chat or offers to raise a ticket.
 """
 
+import json
 import re
+import statistics
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis, publish_inbox_event
 from app.models.lead import Lead
+from app.models.message import Message
 from app.models.project import Project
 from app.models.ticket import Ticket, TicketEvent
 from app.services.conversations import CLOSED, apply_status, publish_status
@@ -127,6 +130,77 @@ async def team_online(project_id: int) -> bool:
 
 async def team_live(project: Project, at_ms: int) -> bool:
     return within_working_hours(project, at_ms) and await team_online(project.id)
+
+
+async def online_usernames(project_id: int) -> set[str]:
+    """Usernames with the Inbox open right now (presence members are "username|connection")."""
+    r = get_redis()
+    key = _presence_key(project_id)
+    await r.zremrangebyscore(key, 0, time.time())
+    names: set[str] = set()
+    for member in await r.zrange(key, 0, -1):
+        text = member.decode() if isinstance(member, bytes) else str(member)
+        if "|" in text:
+            names.add(text.split("|", 1)[0])
+    return names
+
+
+REPLY_TIME_WINDOW_MS = 7 * DAY_MS
+REPLY_TIME_MAX_ROWS = 5000
+REPLY_TIME_MIN_SAMPLES = 3
+REPLY_TIME_CACHE_S = 600
+
+
+def reply_time_label(minutes: float | None) -> str | None:
+    """The "Typically replies in ..." wording for a typical (median) reply time."""
+    if minutes is None:
+        return None
+    if minutes <= 5:
+        return "replies in a few minutes"
+    if minutes <= 60:
+        return "replies in under an hour"
+    if minutes <= 4 * 60:
+        return "replies in a few hours"
+    return "replies within a day"
+
+
+async def typical_reply_minutes(db: AsyncSession, project_id: int, now_ms: int) -> float | None:
+    """Median time from a customer's message to the next teammate reply, over the last 7 days.
+
+    Bot answers don't count: only real people. Cached for 10 minutes per project.
+    """
+    r = get_redis()
+    cache_key = f"instaflow:{project_id}:reply_minutes"
+    cached = await r.get(cache_key)
+    if cached is not None:
+        value = json.loads(cached)
+        return float(value) if value is not None else None
+    rows = (
+        await db.execute(
+            select(Message.subscriber_id, Message.role, Message.created_at_ms)
+            .where(
+                Message.project_id == project_id,
+                Message.role.in_(("lead", "agent")),
+                Message.created_at_ms >= now_ms - REPLY_TIME_WINDOW_MS,
+            )
+            .order_by(Message.subscriber_id, Message.created_at_ms)
+            .limit(REPLY_TIME_MAX_ROWS)
+        )
+    ).all()
+    gaps: list[float] = []
+    waiting_since: dict[str, int] = {}
+    for subscriber_id, role, at_ms in rows:
+        if role == "lead":
+            waiting_since.setdefault(subscriber_id, at_ms)
+        elif subscriber_id in waiting_since:
+            gaps.append((at_ms - waiting_since.pop(subscriber_id)) / 60000)
+    minutes = statistics.median(gaps) if len(gaps) >= REPLY_TIME_MIN_SAMPLES else None
+    await r.set(cache_key, json.dumps(minutes), ex=REPLY_TIME_CACHE_S)
+    return minutes
+
+
+async def reply_time(db: AsyncSession, project_id: int, now_ms: int) -> str | None:
+    return reply_time_label(await typical_reply_minutes(db, project_id, now_ms))
 
 
 # --- contact details ------------------------------------------------------------------------

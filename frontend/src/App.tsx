@@ -16,7 +16,7 @@ import {
   Moon,
   Monitor,
 } from 'lucide-react';
-import { api, getProjectId, setProjectId as storeProjectId, type ProjectSummary } from './api';
+import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
@@ -96,6 +96,9 @@ export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('admin');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
@@ -187,6 +190,7 @@ export default function App() {
         const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
         setRole(nextRole);
         if (data?.username) setUsername(data.username);
+        setAvatarUrl(data?.avatar_url || null);
         if (nextRole === 'agent') setTab('inbox');
         setAuthed(true);
       })
@@ -493,13 +497,69 @@ export default function App() {
             >
               <div className="px-3.5 py-2.5 flex items-center gap-2.5">
                 <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
-                  {username.charAt(0)}
+                  {avatarUrl ? (
+                    <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+                  ) : (
+                    username.charAt(0)
+                  )}
                   <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#16171b]" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-semibold text-white truncate">{username}</div>
                   <div className="text-[10.5px] text-zinc-400 capitalize">{role}</div>
                 </div>
+              </div>
+
+              <div className="px-3.5 py-2 flex items-center gap-2">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setUploadingAvatar(true);
+                    const form = new FormData();
+                    form.append('file', file);
+                    const up = await api('/api/media/upload', { method: 'POST', body: form });
+                    if (avatarInputRef.current) avatarInputRef.current.value = '';
+                    if (up.ok) {
+                      const d = await up.json().catch(() => null);
+                      if (d?.url) {
+                        const saved = await api('/api/auth/me/avatar', {
+                          method: 'PATCH',
+                          ...jsonBody({ avatar_url: d.url }),
+                        });
+                        if (saved.ok) setAvatarUrl(String(d.url));
+                      }
+                    }
+                    setUploadingAvatar(false);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 transition-colors disabled:opacity-50"
+                >
+                  {uploadingAvatar ? 'Uploading…' : avatarUrl ? 'Change photo' : 'Upload photo'}
+                </button>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await api('/api/auth/me/avatar', {
+                        method: 'PATCH',
+                        ...jsonBody({ avatar_url: null }),
+                      });
+                      if (res.ok) setAvatarUrl(null);
+                    }}
+                    className="text-[11px] px-2 py-1 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
 
               <div className="p-2.5 space-y-1.5">
@@ -561,7 +621,11 @@ export default function App() {
               } ${sidebarOpen ? 'px-2 justify-start' : 'justify-center'}`}
           >
             <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
-              {username.charAt(0)}
+              {avatarUrl ? (
+                <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+              ) : (
+                username.charAt(0)
+              )}
               <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
             </div>
             {sidebarOpen && (

@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 
 interface TeamMember {
   id: number;
   username: string;
   display_name: string;
+  avatar_url?: string | null;
   is_active: boolean;
   project_ids: number[];
 }
@@ -25,6 +26,9 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [isActive, setIsActive] = useState(true);
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
 
@@ -43,6 +47,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setUsername('');
     setDisplayName('');
     setPassword('');
+    setAvatarUrl('');
     setIsActive(true);
     setSelectedProjects(projects[0] ? [projects[0].id] : []);
   };
@@ -53,6 +58,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setUsername(m.username);
     setDisplayName(m.display_name);
     setPassword('');
+    setAvatarUrl(m.avatar_url || '');
     setIsActive(m.is_active);
     setSelectedProjects(m.project_ids);
   };
@@ -61,6 +67,23 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setSelectedProjects((prev) =>
       prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid],
     );
+  };
+
+  const uploadAvatar = async (file: File) => {
+    setUploadingAvatar(true);
+    setError(null);
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api('/api/media/upload', { method: 'POST', body: form });
+    setUploadingAvatar(false);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(typeof data?.detail === 'string' ? data.detail : 'Avatar upload failed');
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    if (data?.url) setAvatarUrl(String(data.url));
   };
 
   const save = async (e: React.FormEvent) => {
@@ -74,6 +97,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               username: username.trim(),
               display_name: displayName.trim(),
               password,
+              avatar_url: avatarUrl.trim() || null,
               project_ids: selectedProjects,
             }),
           })
@@ -82,6 +106,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             ...jsonBody({
               display_name: displayName.trim(),
               ...(password ? { password } : {}),
+              avatar_url: avatarUrl.trim(),
               is_active: isActive,
               project_ids: selectedProjects,
             }),
@@ -152,6 +177,49 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             required
             className={inputCls}
           />
+          <div className="flex items-center gap-3">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt="Avatar preview"
+                className="w-11 h-11 rounded-full object-cover border border-[#262629] shrink-0"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-full bg-zinc-800 border border-[#262629] flex items-center justify-center text-xs font-semibold text-zinc-300 uppercase shrink-0">
+                {(displayName || username || '?').charAt(0)}
+              </div>
+            )}
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadAvatar(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#141416] border border-[#262629] text-zinc-200 hover:border-zinc-500 disabled:opacity-50"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {uploadingAvatar ? 'Uploading…' : 'Upload photo'}
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => setAvatarUrl('')}
+                  className="text-xs px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-[#262629]"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
           <input
             type="password"
             value={password}
@@ -214,6 +282,18 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
           const assigned = projectNames(m.project_ids);
           return (
             <div key={m.id} className="p-4 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                {m.avatar_url ? (
+                  <img
+                    src={m.avatar_url}
+                    alt={m.display_name}
+                    className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0 mt-0.5"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-zinc-800 border border-[#262629] flex items-center justify-center text-xs font-semibold text-zinc-300 uppercase shrink-0 mt-0.5">
+                    {m.display_name.charAt(0)}
+                  </div>
+                )}
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium text-white">{m.display_name}</span>
@@ -238,6 +318,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
                     <span className="text-xs text-zinc-500">No projects assigned</span>
                   )}
                 </div>
+              </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button aria-label="Edit" title="Edit" onClick={() => openEdit(m)} className={iconBtn}>

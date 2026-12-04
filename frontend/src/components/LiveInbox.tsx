@@ -369,6 +369,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const draftsRef = useRef<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  // Chats where the website visitor is typing right now (never what they type).
+  const [typingSubs, setTypingSubs] = useState<Record<string, true>>({});
+  const typingTimersRef = useRef<Record<string, number>>({});
   const activeSubRef = useRef<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [newTag, setNewTag] = useState('');
@@ -384,6 +387,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [noteText, setNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [isInternalNote, setIsInternalNote] = useState(false);
+  const lastTypingSentRef = useRef(0);
   const [teamMembers, setTeamMembers] = useState<InboxTeamMember[]>([]);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
   type SectionKey = 'actions' | 'info' | 'tags' | 'attachments' | 'pages' | 'notes' | 'conversations';
@@ -508,12 +512,43 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   useEffect(() => {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox?project_id=${projectId}`);
-    ws.onmessage = () => {
+    const stopTyping = (subId: string) => {
+      window.clearTimeout(typingTimersRef.current[subId]);
+      delete typingTimersRef.current[subId];
+      setTypingSubs((cur) => {
+        if (!cur[subId]) return cur;
+        const next = { ...cur };
+        delete next[subId];
+        return next;
+      });
+    };
+    ws.onmessage = (e: MessageEvent) => {
+      let event: { type?: string; subscriber_id?: string } = {};
+      try {
+        event = JSON.parse(String(e.data));
+      } catch {
+        /* unknown frame: just refresh */
+      }
+      const subId = event.subscriber_id || '';
+      // Typing signals arrive every few seconds: show "typing…" without reloading anything.
+      if (event.type === 'visitor.typing' && subId) {
+        window.clearTimeout(typingTimersRef.current[subId]);
+        typingTimersRef.current[subId] = window.setTimeout(() => stopTyping(subId), 5000);
+        setTypingSubs((cur) => (cur[subId] ? cur : { ...cur, [subId]: true }));
+        return;
+      }
+      if (event.type === 'agent.typing') return;
+      if (event.type === 'message.created' && subId) stopTyping(subId);
       void loadThreads();
       if (activeSubId) void openThread(activeSubId);
     };
     return () => ws.close();
   }, [activeSubId, projectId]);
+
+  useEffect(() => {
+    const timers = typingTimersRef.current;
+    return () => Object.values(timers).forEach((t) => window.clearTimeout(t));
+  }, []);
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -538,7 +573,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length]);
+  }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -1072,7 +1107,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-zinc-400 truncate mt-0.5">{plainPreview(t.last_message)}</div>
+                  {typingSubs[t.subscriber_id] ? (
+                    <div className="text-xs text-emerald-400 truncate mt-0.5">typing…</div>
+                  ) : (
+                    <div className="text-xs text-zinc-400 truncate mt-0.5">{plainPreview(t.last_message)}</div>
+                  )}
                 </div>
               </div>
             );
@@ -1575,6 +1614,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </div>
                     </div>
                   ))}
+                {activeSubId && typingSubs[activeSubId] && (
+                  <div className="flex items-end gap-2" aria-live="polite">
+                    <div className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-[#1a1b20] border border-white/[0.07] px-3.5 py-3">
+                      {[0, 150, 300].map((delay) => (
+                        <span
+                          key={delay}
+                          className="h-1.5 w-1.5 rounded-full bg-zinc-400 animate-bounce"
+                          style={{ animationDelay: `${delay}ms` }}
+                        />
+                      ))}
+                    </div>
+                    <span className="pb-1 text-[11px] text-zinc-500">Visitor is typing…</span>
+                  </div>
+                )}
                 <div ref={messagesEndRef} />
               </div>
             </div>
@@ -1656,8 +1709,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     rows={1}
                     value={replyText}
                     onChange={(e) => {
-                      setReplyText(e.target.value);
+                      const nextVal = e.target.value;
+                      setReplyText(nextVal);
                       setSlashIndex(0);
+                      if (!isInternalNote && activeSubId && nextVal.trim() && !nextVal.startsWith('/')) {
+                        const now = Date.now();
+                        if (now - lastTypingSentRef.current >= 2000) {
+                          lastTypingSentRef.current = now;
+                          void api(`/api/inbox/threads/${encodeURIComponent(activeSubId)}/typing`, {
+                            method: 'POST',
+                          });
+                        }
+                      }
                     }}
                     onKeyDown={(e) => {
                       if (slashOpen && slashMatches.length > 0) {

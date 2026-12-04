@@ -21,6 +21,7 @@ from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
 from app.models.project import Project
+from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.conversations import (
@@ -129,6 +130,18 @@ def _normalize_attachments(
     return normalized
 
 
+def _preview(message: Message) -> str:
+    """The thread list's last-message line: the text, or what was attached."""
+    if (message.text or "").strip():
+        return message.text
+    for item in message.attachments or []:
+        if isinstance(item, dict) and item.get("type") == "image":
+            return "📷 Photo"
+        if isinstance(item, dict) and item.get("type") in ("file", "video"):
+            return f"📄 {item.get('name') or 'File'}"
+    return message.text or ""
+
+
 def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
     if lead.channel != "instagram":
         return WINDOW_24H_MS  # Only Instagram enforces Meta's 24-hour messaging window.
@@ -215,7 +228,7 @@ async def list_threads(
                 "assigned_to": meta.get("assigned_to"),
                 "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
-                "last_message": last_msg.text if last_msg else "",
+                "last_message": _preview(last_msg) if last_msg else "",
                 "last_message_at": last_msg.created_at_ms if last_msg else None,
             }
         )
@@ -305,12 +318,64 @@ async def get_thread(
     }
 
 
+def _agent_initials(name: str) -> str:
+    parts = [p for p in name.strip().split() if p]
+    if not parts:
+        return "T"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[-1][0]).upper()
+
+
+async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> dict[str, Any]:
+    role = str(user.get("role") or "")
+    username = str(user.get("sub") or "")
+    name = "Someone from the team"
+    avatar_url: str | None = None
+    if role == "agent":
+        uid = user.get("uid")
+        member = await db.scalar(
+            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+        )
+        if member is not None:
+            name = member.display_name
+            avatar_url = member.avatar_url
+        elif user.get("name"):
+            name = str(user["name"])
+    else:
+        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        if setting is not None and setting.value:
+            avatar_url = setting.value
+        if username and username.lower() != "admin":
+            name = username
+    return {"name": name, "initials": _agent_initials(name), "avatar_url": avatar_url}
+
+
+async def _agent_profile_by_username(db: AsyncSession, username: str | None) -> dict[str, Any] | None:
+    if not username:
+        return None
+    if username == get_settings().ADMIN_USERNAME:
+        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        avatar_url = setting.value if setting is not None and setting.value else None
+        label = "Team" if username.lower() == "admin" else username
+        return {"name": label, "initials": _agent_initials(label), "avatar_url": avatar_url}
+    member = await db.scalar(select(TeamUser).where(TeamUser.username == username))
+    if member is None:
+        return None
+    return {
+        "name": member.display_name,
+        "initials": _agent_initials(member.display_name),
+        "avatar_url": member.avatar_url,
+    }
+
+
 @router.post("/api/inbox/threads/{subscriber_id}/reply")
 async def send_manual_reply(
     subscriber_id: str,
     body: ManualReplyRequest,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Send a manual reply from the Web Inbox (Instagram enforces Meta's 24h window)."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -373,9 +438,15 @@ async def send_manual_reply(
             text=text,
             mid=mid,
             attachments=[attachment] if attachment else [],
+            author=str(user.get("sub") or "")[:64] or None,
             created_at_ms=now_ms,
         )
     )
+    # Like Intercom: replying to a chat nobody owns makes it yours (an owned chat stays put).
+    sender = str(user.get("sub") or "")[:64]
+    auto_assigned = bool(sender) and not (lead.metadata_json or {}).get("assigned_to")
+    if auto_assigned:
+        lead.metadata_json = {**(lead.metadata_json or {}), "assigned_to": sender}
     # Pause the bot for 24h so a human conversation stays uninterrupted.
     lead.bot_paused_at = now_ms
     lead.needs_human = False
@@ -384,6 +455,19 @@ async def send_manual_reply(
     await on_agent_reply(db, project.id, subscriber_id, now_ms)
     await db.commit()
 
+    agent_profile = await _agent_profile_from_user(db, user)
+    if auto_assigned:
+        # The visitor's header switches to this teammate before their message arrives.
+        await publish_inbox_event(
+            project.id,
+            subscriber_id,
+            "lead.updated",
+            {
+                "stage": lead.stage,
+                "assigned_to": sender,
+                "assigned_agent": await _agent_profile_by_username(db, sender),
+            },
+        )
     await publish_inbox_event(
         project.id,
         subscriber_id,
@@ -393,6 +477,7 @@ async def send_manual_reply(
             "text": text,
             "mid": mid,
             "created_at_ms": now_ms,
+            "agent": agent_profile,
             # The visitor's widget shows the attachment live (it reads "sources").
             "sources": [attachment] if attachment else [],
         },
@@ -453,7 +538,9 @@ async def resume_bot(
     """End the 24-hour bot pause that a teammate's reply started."""
     lead = await _get_lead(db, project, subscriber_id)
     lead.bot_paused_at = None
+    lead.needs_human = False
     await db.commit()
+    await publish_inbox_event(project.id, subscriber_id, "bot.resumed", {})
     return {"status": "resumed"}
 
 
@@ -581,11 +668,12 @@ async def update_lead_details(
         lead.metadata_json = meta
     await db.commit()
     assigned_to = (lead.metadata_json or {}).get("assigned_to")
+    assigned_agent = await _agent_profile_by_username(db, assigned_to)
     await publish_inbox_event(
         project.id,
         subscriber_id,
         "lead.updated",
-        {"stage": lead.stage, "assigned_to": assigned_to},
+        {"stage": lead.stage, "assigned_to": assigned_to, "assigned_agent": assigned_agent},
     )
     return {"status": "ok", "stage": lead.stage, "assigned_to": assigned_to}
 
@@ -634,6 +722,24 @@ async def delete_note(
     return {"status": "ok"}
 
 
+@router.post("/api/inbox/threads/{subscriber_id}/typing")
+async def notify_agent_typing(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    """Broadcast a live human typing indicator to the visitor's widget."""
+    profile = await _agent_profile_from_user(db, user)
+    await publish_inbox_event(
+        project.id,
+        subscriber_id,
+        "agent.typing",
+        {"name": profile["name"], "avatar_url": profile["avatar_url"]},
+    )
+    return {"status": "ok"}
+
+
 @router.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket) -> None:
     """Real-time stream of one project's inbox events, for logged-in admins or assigned agents."""
@@ -676,7 +782,8 @@ async def inbox_websocket(websocket: WebSocket) -> None:
         await websocket.send_text(json.dumps(event))
 
     # While a teammate has the Inbox open, website visitors see the team as online.
-    connection_id = uuid.uuid4().hex
+    # "username|random": the widget can show who is online, one entry per open tab.
+    connection_id = f"{str(payload.get('sub') or '')[:64]}|{uuid.uuid4().hex}"
 
     async def heartbeat() -> None:
         while True:

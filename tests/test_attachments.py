@@ -30,7 +30,7 @@ async def test_upload_keeps_documents_as_files(
     await _login(api_client, project)
 
     fake = AsyncMock(return_value="https://res.cloudinary.com/x/raw/upload/price-list-ab12.pdf")
-    with patch("app.api.routes.media.upload_bytes_to_cloudinary", new=fake):
+    with patch("app.services.media.attachments.upload_bytes_to_cloudinary", new=fake):
         res = await api_client.post(
             "/api/media/upload",
             files={"file": ("Price List.pdf", b"%PDF-1.4 test", "application/pdf")},
@@ -42,7 +42,7 @@ async def test_upload_keeps_documents_as_files(
     assert kwargs["resource_type"] == "raw"  # PDFs as "image" are blocked on free Cloudinary
     assert kwargs["public_id"].startswith("Price-List-") and kwargs["public_id"].endswith(".pdf")
 
-    with patch("app.api.routes.media.upload_bytes_to_cloudinary", new=AsyncMock()):
+    with patch("app.services.media.attachments.upload_bytes_to_cloudinary", new=AsyncMock()):
         photo = await api_client.post(
             "/api/media/upload", files={"file": ("a.png", b"\x89PNG", "image/png")}
         )

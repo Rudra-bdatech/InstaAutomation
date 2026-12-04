@@ -37,6 +37,8 @@ class Message(Base):
         JSONVariant, default=list, nullable=False
     )
     reply_to_mid: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    # The teammate's username for replies sent from the Inbox (shown in the chat widget).
+    author: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
 
     __table_args__ = (
