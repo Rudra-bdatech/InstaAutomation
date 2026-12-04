@@ -129,8 +129,9 @@ class TicketsIn(BaseModel):
     tokens: list[str] = Field(max_length=25)
 
 
-# Message attachments the visitor's widget understands (citations, buttons, ticket markers).
-VISITOR_ATTACHMENTS = ("source", "actions", "ticket")
+# Message attachments the visitor's widget understands (citations, buttons, ticket markers,
+# and images a teammate sends from the Inbox).
+VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image")
 
 
 def _clean_email(email: str | None) -> str | None:

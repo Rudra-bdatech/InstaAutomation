@@ -361,7 +361,16 @@ async def send_manual_reply(
         project.id,
         subscriber_id,
         "message.created",
-        {"role": "agent", "text": body.text, "mid": mid, "created_at_ms": now_ms},
+        {
+            "role": "agent",
+            "text": body.text,
+            "mid": mid,
+            "created_at_ms": now_ms,
+            # The visitor's widget shows the image live (it reads "sources").
+            "sources": (
+                [{"type": "image", "url": body.attachment_url}] if body.attachment_url else []
+            ),
+        },
     )
     if reopened:
         await publish_status(lead)

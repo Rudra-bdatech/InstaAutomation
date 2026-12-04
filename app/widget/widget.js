@@ -314,6 +314,13 @@
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .send{background:' + meBlueDark + ';color:#fff}}',
       '.send:disabled{opacity:1;background:var(--im-gray);color:var(--muted)}',
       '.composer:has(:placeholder-shown) .send{background:var(--im-gray)!important;color:var(--muted)!important}',
+      // Images in bubbles
+      '.msg-img-link{display:block}',
+      '.msg-img{display:block;max-width:100%;width:220px;max-height:260px;object-fit:cover;border-radius:14px;background:var(--im-gray)}',
+      '.msg-img-link+.msg-img-link{margin-top:6px}',
+      '.msg .msg-img-link+*{margin-top:8px}',
+      '.msg.img-only{padding:0!important;background:transparent!important;overflow:hidden;border-radius:16px}',
+      '.msg.img-only .msg-img{border-radius:16px}',
       // iMessage-style conversation list ("Messages" view)
       '.msgs-head{text-align:left;font-size:26px;font-weight:700;letter-spacing:-.02em;padding:18px 20px 8px;border-bottom:0}',
       '.thread-row{position:relative;border-bottom:0}',
@@ -840,9 +847,24 @@
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
       var group = el('div', 'msg-group' + (role === 'lead' ? ' me' : ''));
-      var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them'));
-      appendFormatted(bubbleEl, text);
       var list = Array.isArray(sources) ? sources : [];
+      // Images a teammate sent from the Inbox: shown in the bubble, tap to open full size.
+      var images = list.filter(function (s) { return s && s.type === 'image' && safeHref(s.url); });
+      var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them') + (images.length && !text ? ' img-only' : ''));
+      images.forEach(function (im) {
+        var link = el('a', 'msg-img-link');
+        link.href = safeHref(im.url);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        var img = el('img', 'msg-img');
+        img.src = safeHref(im.url);
+        img.alt = 'Image';
+        img.loading = 'lazy';
+        img.addEventListener('load', scroll);
+        link.appendChild(img);
+        bubbleEl.appendChild(link);
+      });
+      if (text) appendFormatted(bubbleEl, text);
       var buttons = list.filter(function (s) { return s && s.type === 'actions'; });
       sources = list.filter(function (s) { return s && (s.type === 'source' || !s.type); });
       if (role !== 'lead' && sources.length > 0) {
@@ -872,7 +894,7 @@
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
         else renderChoices(lastButtons.kind);
       }
-      if (state.token && state.hasMessages) upsertThread(state.token, text, state.visitorId);
+      if (state.token && state.hasMessages) upsertThread(state.token, text || (images.length ? '📷 Photo' : ''), state.visitorId);
       scroll();
     }
 
@@ -1205,7 +1227,8 @@
             setLastTicket(m.ticket);
             return;
           }
-          if (m && m.text) add(m.role, m.text, m.sources, m.created_at_ms || Date.now());
+          var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && x.type === 'image'; });
+          if (m && (m.text || hasImage)) add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now());
         } catch (err) { /* ignore malformed frames */ }
       };
       socket.onclose = function (e) {
