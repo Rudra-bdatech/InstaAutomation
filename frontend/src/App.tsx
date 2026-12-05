@@ -227,11 +227,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!authed) return;
     const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, '', nextPath);
     }
-  }, [tab, editingFlowId]);
+  }, [authed, tab, editingFlowId]);
 
   useEffect(() => {
     const onPopState = () => {
