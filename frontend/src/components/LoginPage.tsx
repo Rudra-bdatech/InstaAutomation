@@ -240,11 +240,37 @@ export default function LoginPage({ username, setUsername, password, setPassword
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                title={showPassword ? 'Hide password' : 'Show password'}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[12px] font-medium text-zinc-400 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-10 items-center justify-center gap-1 rounded-lg transition-colors hover:brightness-125 focus:outline-none"
+                style={{
+                  background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
+                  border: showPassword
+                    ? '1px solid rgba(52,211,153,0.45)'
+                    : '1px solid rgba(255,255,255,0.08)',
+                  boxShadow: showPassword
+                    ? '0 0 10px -2px rgba(52,211,153,0.4), inset 0 1px 4px rgba(0,0,0,0.6)'
+                    : 'inset 0 1px 4px rgba(0,0,0,0.6)',
+                }}
               >
-                {showPassword ? 'Hide' : 'Show'}
+                {[0, 1].map((i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className="ha-eye block"
+                    style={{
+                      width: 8,
+                      height: showPassword ? 10 : 2.5,
+                      borderRadius: showPassword ? 3 : 999,
+                      background: showPassword ? GREEN : 'rgba(52,211,153,0.55)',
+                      boxShadow: showPassword ? `0 0 8px ${GREEN}` : 'none',
+                      transition: 'height .16s ease, border-radius .16s ease, background .2s, box-shadow .2s',
+                    }}
+                  />
+                ))}
               </button>
             </div>
           </div>

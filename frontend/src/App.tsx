@@ -115,7 +115,7 @@ interface MessageItem {
 export default function App() {
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [role, setRole] = useState<UserRole>('admin');
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
