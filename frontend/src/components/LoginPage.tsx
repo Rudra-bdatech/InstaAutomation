@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState } from 'react';
+
+// The sign-in card is the HelpAssist robot's head: antenna, ears, and a visor with two eyes.
+// The eyes follow the pointer, blink now and then, close while you type your password,
+// and turn red (with a little head shake) when the password is wrong.
+
+type Mood = 'open' | 'shy' | 'error';
+
+const GREEN = '#34d399';
+const RED = '#fb7185';
+
+interface Props {
+  username: string;
+  setUsername: (v: string) => void;
+  password: string;
+  setPassword: (v: string) => void;
+  error: string;
+  onSubmit: (e: React.FormEvent) => void | Promise<void>;
+}
+
+export default function LoginPage({ username, setUsername, password, setPassword, error, onSubmit }: Props) {
+  const visorRef = useRef<HTMLDivElement | null>(null);
+  const [look, setLook] = useState({ x: 0, y: 0 });
+  const [blink, setBlink] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [shake, setShake] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Eyes follow the pointer (at most 6px each way).
+  useEffect(() => {
+    let frame = 0;
+    const onMove = (e: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = visorRef.current?.getBoundingClientRect();
+        if (!box) return;
+        const dx = e.clientX - (box.left + box.width / 2);
+        const dy = e.clientY - (box.top + box.height / 2);
+        const dist = Math.hypot(dx, dy) || 1;
+        const reach = Math.min(1, dist / 260);
+        setLook({ x: (dx / dist) * 6 * reach, y: (dy / dist) * 4 * reach });
+      });
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+    };
+  }, []);
+
+  // A blink every few seconds.
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      timer = window.setTimeout(() => {
+        setBlink(true);
+        window.setTimeout(() => setBlink(false), 140);
+        schedule();
+      }, 2800 + Math.random() * 2600);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Wrong password: shake the head.
+  useEffect(() => {
+    if (!error) return;
+    setShake(true);
+    const t = window.setTimeout(() => setShake(false), 500);
+    return () => window.clearTimeout(t);
+  }, [error]);
+
+  const mood: Mood = error && !passwordFocused ? 'error' : passwordFocused && !showPassword ? 'shy' : 'open';
+  const eyeColor = mood === 'error' ? RED : GREEN;
+  const closed = mood === 'shy' || blink;
+  // Showing the password: the robot politely looks away.
+  const gaze = passwordFocused && showPassword ? { x: -7, y: -3 } : look;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onSubmit(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field =
+    'w-full rounded-xl px-4 py-3 text-[15px] text-white placeholder-zinc-500 outline-none transition-[border-color,box-shadow] duration-200';
+  const fieldStyle: React.CSSProperties = {
+    background: 'rgba(255,255,255,0.04)',
+    border: '1px solid rgba(255,255,255,0.08)',
+  };
+
+  return (
+    <div
+      className="min-h-dvh flex items-center justify-center p-4 overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(60% 50% at 50% 40%, rgba(52,211,153,0.10), transparent 70%), #070708',
+      }}
+    >
+      <style>{`
+        @keyframes ha-shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-10px)} 40%{transform:translateX(9px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(4px)} }
+        @keyframes ha-pulse { 0%,100%{opacity:1; box-shadow:0 0 14px ${GREEN}} 50%{opacity:.55; box-shadow:0 0 6px ${GREEN}} }
+        @keyframes ha-fade { from{opacity:0; letter-spacing:.6em; filter:blur(3px)} to{opacity:1; letter-spacing:.42em; filter:none} }
+        @keyframes ha-line { from{opacity:0; transform:scaleX(.2)} to{opacity:1; transform:none} }
+        @keyframes ha-rise { from{opacity:0; transform:translateY(14px) scale(.98)} to{opacity:1; transform:none} }
+        .ha-field:focus { border-color: rgba(52,211,153,0.55) !important; box-shadow: 0 0 0 4px rgba(52,211,153,0.12); }
+        @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
+      `}</style>
+
+      <div className="relative w-full max-w-[380px] pt-14 ha-anim" style={{ animation: 'ha-rise .5s cubic-bezier(.32,.72,0,1)' }}>
+        {/* Antenna */}
+        <div className="absolute left-1/2 top-0 -translate-x-1/2 flex flex-col items-center" aria-hidden>
+          <div
+            className="h-3.5 w-3.5 rounded-full ha-anim"
+            style={{ background: eyeColor, animation: 'ha-pulse 2.4s ease-in-out infinite', transition: 'background .3s' }}
+          />
+          <div className="h-10 w-[3px] rounded-full" style={{ background: 'rgba(255,255,255,0.14)' }} />
+        </div>
+
+        <form
+          onSubmit={submit}
+          className="relative rounded-[34px] px-7 pb-7 pt-6 ha-anim"
+          style={{
+            background: 'linear-gradient(180deg, #17181b 0%, #111214 100%)',
+            border: '1px solid rgba(255,255,255,0.08)',
+            boxShadow: '0 30px 80px -20px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06)',
+            animation: shake ? 'ha-shake .5s ease' : undefined,
+          }}
+        >
+          {/* Ears */}
+          {[-1, 1].map((side) => (
+            <div
+              key={side}
+              aria-hidden
+              className="absolute top-14 h-14 w-2.5 rounded-full"
+              style={{
+                [side < 0 ? 'left' : 'right']: -7,
+                background: '#1b1c20',
+                border: '1px solid rgba(255,255,255,0.08)',
+              }}
+            />
+          ))}
+
+          {/* Visor with the eyes */}
+          <div
+            ref={visorRef}
+            aria-hidden
+            className="mx-auto flex h-[92px] items-center justify-center gap-7 rounded-[24px]"
+            style={{
+              background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
+              border: '1px solid rgba(255,255,255,0.06)',
+              boxShadow: 'inset 0 2px 10px rgba(0,0,0,0.6)',
+            }}
+          >
+            {[0, 1].map((i) => (
+              <div
+                key={i}
+                className="ha-eye"
+                style={{
+                  width: 30,
+                  height: closed ? 5 : 36,
+                  borderRadius: closed ? 999 : 12,
+                  background: eyeColor,
+                  boxShadow: `0 0 18px ${eyeColor}99, 0 0 4px ${eyeColor}`,
+                  transform: `translate(${gaze.x}px, ${closed ? 6 : gaze.y}px)`,
+                  transition:
+                    'height .14s ease, border-radius .14s ease, transform .18s ease-out, background .3s, box-shadow .3s',
+                }}
+              />
+            ))}
+          </div>
+
+          <div className="mt-6 text-center">
+            {/* Wordmark: thin, widely spaced letters over a fine line with a glowing diamond. */}
+            <h1
+              className="ha-anim text-[24px] text-white"
+              style={{
+                fontWeight: 300,
+                letterSpacing: '0.42em',
+                marginRight: '-0.42em', // letter-spacing adds space after the last letter
+                fontFamily: "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif",
+                animation: 'ha-fade 1.4s cubic-bezier(.22,.61,.36,1) .2s both',
+              }}
+            >
+              HELPASSIST
+            </h1>
+            <svg
+              aria-hidden
+              className="ha-anim mx-auto mt-2.5 block"
+              width="230"
+              height="10"
+              viewBox="0 0 230 10"
+              style={{ animation: 'ha-line 1.2s cubic-bezier(.22,.61,.36,1) .5s both', overflow: 'visible' }}
+            >
+              <defs>
+                <linearGradient id="ha-line-fade" x1="0" x2="1" y1="0" y2="0">
+                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="#fff" stopOpacity="0.9" />
+                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              {/* Tapered line: thickest in the middle, fading to nothing at the ends. */}
+              <path d="M0 5 Q115 3.6 230 5 Q115 6.4 0 5 Z" fill="url(#ha-line-fade)" />
+              <path
+                d="M115 2.2 L118.6 5 L115 7.8 L111.4 5 Z"
+                fill={eyeColor}
+                style={{ filter: `drop-shadow(0 0 4px ${eyeColor})`, transition: 'fill .3s' }}
+              />
+            </svg>
+          </div>
+
+          <div className="mt-6 space-y-3">
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Username"
+              autoComplete="username"
+              aria-label="Username"
+              className={`${field} ha-field`}
+              style={fieldStyle}
+            />
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onFocus={() => setPasswordFocused(true)}
+                onBlur={() => setPasswordFocused(false)}
+                placeholder="Password"
+                autoComplete="current-password"
+                aria-label="Password"
+                className={`${field} ha-field pr-16`}
+                style={fieldStyle}
+              />
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[12px] font-medium text-zinc-400 hover:text-white"
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p className="mt-3 text-center text-[13px]" style={{ color: RED }} role="alert">
+              {error === 'Invalid credentials' ? 'That username or password isn’t right.' : error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="mt-5 w-full min-h-[48px] rounded-xl text-[15px] font-semibold transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70"
+            style={{ background: GREEN, color: '#04140d', boxShadow: '0 8px 24px -8px rgba(52,211,153,0.6)' }}
+          >
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

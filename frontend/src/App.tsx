@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import LoginPage from './components/LoginPage';
 import {
   LayoutDashboard,
   Workflow,
@@ -283,38 +284,14 @@ export default function App() {
 
   if (!authed) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] p-4">
-        <form
-          onSubmit={handleLogin}
-          className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-6 space-y-4 shadow-2xl"
-        >
-          <div>
-            <h1 className="text-xl font-bold text-white">InstaFlow Console</h1>
-            <p className="text-xs text-zinc-400 mt-1">Self-Hosted Instagram Automation (₹0/mo)</p>
-          </div>
-          {loginError && (
-            <div className="text-xs text-rose-400 bg-rose-950/40 border border-rose-900/50 p-2 rounded">
-              {loginError}
-            </div>
-          )}
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Username"
-            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
-          />
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2.5 md:py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-500"
-          />
-          <button className="w-full min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold py-2 rounded-lg text-sm transition-colors">
-            Sign In
-          </button>
-        </form>
-      </div>
+      <LoginPage
+        username={username}
+        setUsername={setUsername}
+        password={password}
+        setPassword={setPassword}
+        error={loginError}
+        onSubmit={handleLogin}
+      />
     );
   }
 
