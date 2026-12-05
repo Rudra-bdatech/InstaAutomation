@@ -311,6 +311,7 @@ async def get_thread(
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
             "agent_seen_at_ms": meta.get("agent_seen_at_ms"),
+            "conversation_rating": meta.get("conversation_rating"),
             "tags": tags,
         },
         "messages": [

@@ -268,6 +268,8 @@
       '.star.on{color:#f59e0b}',
       '.star:hover{transform:scale(1.12)}',
       '.rate .send{width:100%;height:auto;border-radius:10px;padding:9px 14px;font-weight:600;font-size:14px}',
+      '.rate .send:hover:not(:disabled),.contact .send:hover:not(:disabled),.tform .send:hover:not(:disabled){transform:none;opacity:.92}',
+      '.rate .send:active:not(:disabled),.contact .send:active:not(:disabled),.tform .send:active:not(:disabled){transform:scale(.99)}',
       '.cta.ghost{background:transparent;color:var(--accent-fg);border:1px solid var(--accent-fg);box-shadow:none}',
       '.cta.hidden{display:none}',
       '.my-tickets{padding:12px 18px 4px;border-bottom:1px solid var(--line)}',
@@ -1287,10 +1289,16 @@
     }
     var STATUS_TEXT = { open: 'Open', pending: 'Waiting for you', resolved: 'Resolved', closed: 'Closed' };
 
-    // Star rating card, shown under the "resolved" message until the visitor rates.
+    // Star rating card, shown under a resolved ticket or when a normal chat is closed.
     function renderRating(number) {
-      var last = state.lastTicket;
-      if (!number || !last || last.number !== number || last.rating) return;
+      var isChat = number === 'chat';
+      if (isChat) {
+        if (!state.closed || state.chatRated || !state.hasMessages) return;
+        if (state.lastTicket && state.lastTicket.status === 'resolved' && !state.lastTicket.rating) return;
+      } else {
+        var last = state.lastTicket;
+        if (!number || !last || last.number !== number || last.rating) return;
+      }
       var old = log.querySelectorAll('.rate');
       for (var i = 0; i < old.length; i++) old[i].remove();
       var card = el('div', 'rate');
@@ -1339,9 +1347,10 @@
         postJson('/api/widget/rate', { token: state.token, ticket: number, rating: chosen, comment: text || null })
           .then(function (data) {
             card.remove();
-            state.lastTicket = data.ticket;
-            add('lead', 'Rated ' + new Array(chosen + 1).join('⭐') + ' (' + chosen + '/5)' + (text ? ': ' + text : ''));
-            showTyping();
+            if (isChat) state.chatRated = true;
+            else state.lastTicket = data.ticket;
+            add('lead', 'Rated ' + new Array(chosen + 1).join('⭐') + ' (' + chosen + '/5)' + (text ? ': ' + text : ''), null, Date.now());
+            if (!isChat) showTyping();
           })
           .catch(function (error) { err.textContent = error.message; })
           .finally(function () { submit.disabled = false; });
@@ -1570,8 +1579,17 @@
     function showClosed(closed) {
       state.closed = closed;
       closedBar.classList.toggle('show', closed);
-      if (closed) form.classList.add('hide');
-      else if (!contact.classList.contains('show')) form.classList.remove('hide');
+      if (closed) {
+        form.classList.add('hide');
+        renderRating('chat');
+      } else {
+        state.chatRated = false;
+        if (!state.lastTicket || state.lastTicket.status !== 'resolved') {
+          var old = log.querySelectorAll('.rate');
+          for (var i = 0; i < old.length; i++) old[i].remove();
+        }
+        if (!contact.classList.contains('show')) form.classList.remove('hide');
+      }
       scroll();
     }
 
@@ -1686,6 +1704,7 @@
       state.humanHandoff = Boolean(data.human_handoff);
       state.assignedAgent = data.assigned_agent || null;
       state.agentSeenAt = Number(data.agent_seen_at_ms) || 0;
+      state.chatRated = Boolean(data.chat_rated);
       state.sentSeenAt = 0;
       renderHeadAvatar();
       syncCurrentThreadHandoff();

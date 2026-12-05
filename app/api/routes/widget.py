@@ -148,7 +148,7 @@ class TicketIn(BaseModel):
 
 class RateIn(BaseModel):
     token: str
-    ticket: str = Field(max_length=32)
+    ticket: str | None = Field(default=None, max_length=32)
     rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
 
@@ -582,6 +582,12 @@ async def widget_session(
         "name": visitor.name,
         "needs_contact": _asks_for_contact(project) and not visitor.email,
         "conversation_status": lead.conversation_status if lead is not None else "open",
+        "chat_rated": bool(
+            lead is not None
+            and lead.conversation_status == "closed"
+            and isinstance((lead.metadata_json or {}).get("conversation_rating"), dict)
+            and (lead.metadata_json or {})["conversation_rating"].get("closed_at") == lead.closed_at
+        ),
         "team_live": await ticket_svc.team_live(project, now_ms),
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "human_handoff": human_handoff,
@@ -734,14 +740,37 @@ async def widget_ticket(
 async def widget_rate(
     body: RateIn, request: Request, db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
-    """The visitor rates a resolved ticket."""
+    """The visitor rates a resolved ticket or a closed conversation."""
     project, visitor = await _visitor(db, body.token)
     _check_origin(project, _request_origin(request))
     await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
     lead = await _visitor_lead(db, project, visitor)
+    now_ms = int(time.time() * 1000)
+    if not body.ticket or body.ticket == "chat":
+        if lead.conversation_status != "closed":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Conversation is still open"
+            )
+        meta = dict(lead.metadata_json or {})
+        existing = meta.get("conversation_rating")
+        if isinstance(existing, dict) and existing.get("closed_at") == lead.closed_at:
+            return {"conversation_rating": existing}
+        rating_doc = {
+            "rating": body.rating,
+            "comment": (body.comment or "").strip() or None,
+            "rated_at_ms": now_ms,
+            "closed_at": lead.closed_at,
+        }
+        meta["conversation_rating"] = rating_doc
+        lead.metadata_json = meta
+        await db.commit()
+        await publish_inbox_event(
+            project.id, lead.subscriber_id, "conversation.rated", rating_doc
+        )
+        return {"conversation_rating": rating_doc}
     try:
         ticket = await ticket_flow.rate_ticket(
-            db, project, lead, body.ticket, body.rating, body.comment, int(time.time() * 1000)
+            db, project, lead, body.ticket, body.rating, body.comment, now_ms
         )
     except ticket_flow.TicketFormError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

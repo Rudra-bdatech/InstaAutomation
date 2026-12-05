@@ -512,3 +512,59 @@ async def test_seen_receipts_both_ways(
         headers={"X-Project-Id": str(site_project.id)},
     )
     assert thread2.json()["lead"]["visitor_seen_at_ms"] == seen_ms
+
+
+async def test_chat_close_rating(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    sess = await _session(api_client)
+    await _send(api_client, sess["token"], "quick question")
+    sub_id = f"web:{sess['visitor_id']}"
+
+    # Cannot rate a normal chat while it is still open.
+    too_early = await api_client.post(
+        "/api/widget/rate",
+        json={"token": sess["token"], "ticket": "chat", "rating": 5},
+        headers={"Origin": SITE},
+    )
+    assert too_early.status_code == 400
+
+    # Admin closes the conversation -> visitor can rate it once.
+    from app.core.config import get_settings
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    closed = await api_client.post(
+        f"/api/inbox/threads/{sub_id}/status",
+        json={"status": "closed"},
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert closed.status_code == 200
+
+    reloaded1 = await _session(api_client, sess["token"])
+    assert reloaded1["conversation_status"] == "closed"
+    assert reloaded1["chat_rated"] is False
+
+    rated = await api_client.post(
+        "/api/widget/rate",
+        json={"token": sess["token"], "ticket": "chat", "rating": 5, "comment": "Super fast!"},
+        headers={"Origin": SITE},
+    )
+    assert rated.status_code == 200
+    assert rated.json()["conversation_rating"]["rating"] == 5
+    assert rated.json()["conversation_rating"]["comment"] == "Super fast!"
+
+    reloaded2 = await _session(api_client, sess["token"])
+    assert reloaded2["chat_rated"] is True
+
+    thread = await api_client.get(
+        f"/api/inbox/threads/{sub_id}",
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert thread.json()["lead"]["conversation_rating"]["rating"] == 5

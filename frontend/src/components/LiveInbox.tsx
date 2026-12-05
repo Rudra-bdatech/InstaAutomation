@@ -130,6 +130,12 @@ interface LeadDetails {
   bot_paused_until?: number | null;
   visitor_seen_at_ms?: number | null;
   agent_seen_at_ms?: number | null;
+  conversation_rating?: {
+    rating: number;
+    comment?: string | null;
+    rated_at_ms?: number | null;
+    closed_at?: number | null;
+  } | null;
   created_at_ms?: number | null;
   closed_at?: number | null;
   first_reply_at?: number | null;
@@ -567,6 +573,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         return;
       }
       if (event.type === 'agent.typing') return;
+      if (event.type === 'conversation.rated' && subId) {
+        if (subId === activeSubId && event.data) {
+          const rated = event.data as unknown as NonNullable<LeadDetails['conversation_rating']>;
+          setLeadDetails((cur) => (cur ? { ...cur, conversation_rating: rated } : cur));
+        }
+        return;
+      }
       if (event.type === 'visitor.seen' && subId) {
         if (subId === activeSubId) {
           const atMs = Number((event as { data?: { at_ms?: number } }).data?.at_ms || 0);
@@ -1263,6 +1276,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           ? `Snoozed${leadDetails?.snoozed_until ? ` until ${formatWhen(leadDetails.snoozed_until)}` : ''}`
                           : 'Open'}
                     </span>
+                    {leadDetails?.conversation_rating && (
+                      <span
+                        title={
+                          leadDetails.conversation_rating.comment
+                            ? `Rated ${leadDetails.conversation_rating.rating}/5: ${leadDetails.conversation_rating.comment}`
+                            : `Rated ${leadDetails.conversation_rating.rating}/5`
+                        }
+                        className="shrink-0 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium bg-amber-500/15 border border-amber-400/25 text-amber-300"
+                      >
+                        ★ {leadDetails.conversation_rating.rating}/5
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 truncate">
                     {leadDetails?.channel === 'web' ? (
