@@ -227,6 +227,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (authed === false) {
+      if (window.location.pathname !== '/' && !window.location.search) {
+        window.history.replaceState(null, '', '/');
+      }
+      return;
+    }
     if (!authed) return;
     const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
     if (window.location.pathname !== nextPath) {
