@@ -181,23 +181,28 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  useEffect(() => {
-    fetch('/api/auth/me')
-      .then(async (r) => {
-        if (!r.ok) {
-          setAuthed(false);
-          return;
-        }
-        const data = await r.json().catch(() => null);
-        const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
-        setRole(nextRole);
-        if (data?.username) setUsername(data.username);
-        setAvatarUrl(data?.avatar_url || null);
-        if (nextRole === 'agent') setTab('inbox');
-        setAuthed(true);
-      })
-      .catch(() => setAuthed(false));
+  const loadMe = useCallback(async () => {
+    try {
+      const r = await fetch('/api/auth/me');
+      if (!r.ok) {
+        setAuthed(false);
+        return;
+      }
+      const data = await r.json().catch(() => null);
+      const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
+      setRole(nextRole);
+      if (data?.username) setUsername(data.username);
+      setAvatarUrl(data?.avatar_url || null);
+      if (nextRole === 'agent') setTab('inbox');
+      setAuthed(true);
+    } catch {
+      setAuthed(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadMe();
+  }, [loadMe]);
 
   const selectProject = useCallback((id: number) => {
     storeProjectId(id);
@@ -249,11 +254,8 @@ export default function App() {
       body: JSON.stringify({ username, password }),
     });
     if (res.ok) {
-      const data = await res.json().catch(() => null);
-      const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
-      setRole(nextRole);
-      if (nextRole === 'agent') setTab('inbox');
-      setAuthed(true);
+      setAvatarUrl(null);
+      await loadMe();
     } else {
       setLoginError('Invalid credentials');
     }
@@ -312,6 +314,9 @@ export default function App() {
     await fetch('/api/auth/logout', { method: 'POST' });
     setAuthed(false);
     setRole('admin');
+    setAvatarUrl(null);
+    setPassword('');
+    setProfileOpen(false);
   };
 
   if (projectId === null) {
