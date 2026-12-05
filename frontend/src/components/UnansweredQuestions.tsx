@@ -19,7 +19,7 @@ interface Draft {
   status: 'loading' | 'ready' | 'not_found' | 'no_ai' | 'error' | 'manual';
 }
 
-const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 const field =
   'w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-white/[0.2]';
 const smallBtn =
@@ -130,7 +130,7 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
       <div className="divide-y divide-[#262629]">
         {groups.map((g) => (
           <div key={g.key} className="py-2.5 space-y-2">
-            <div className="flex items-start gap-3 justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-3 sm:justify-between">
               <div className="min-w-0">
                 <div className="text-sm text-white break-words">
                   {g.question}
@@ -150,12 +150,16 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
-                <button onClick={() => startDraft(g, true)} className={smallBtn}>
-                  <Sparkles className="w-3.5 h-3.5 text-violet-300" /> Suggest answer
+              <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0 sm:justify-end">
+                <button onClick={() => startDraft(g, true)} title="Suggest answer" className={`${smallBtn} flex-1 sm:flex-initial justify-center`}>
+                  <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                  <span className="sm:hidden">Suggest</span>
+                  <span className="hidden sm:inline">Suggest answer</span>
                 </button>
-                <button onClick={() => startDraft(g, false)} className={smallBtn}>
-                  <Pencil className="w-3.5 h-3.5" /> Write answer
+                <button onClick={() => startDraft(g, false)} title="Write answer" className={`${smallBtn} flex-1 sm:flex-initial justify-center`}>
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span className="sm:hidden">Write</span>
+                  <span className="hidden sm:inline">Write answer</span>
                 </button>
                 <button
                   onClick={() => groupAction(g, 'ignore')}

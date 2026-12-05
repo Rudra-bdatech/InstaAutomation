@@ -344,6 +344,7 @@ async def widget_test_page(
     theme: str = "",
     avatar: str = "",
     embedded: bool = False,
+    host_theme: str = "dark",
 ) -> HTMLResponse:
     """A blank page with the widget on it, for trying a project's widget before embedding it.
 
@@ -375,13 +376,19 @@ async def widget_test_page(
             "<h1 style='font-size:20px'>Widget preview</h1>"
             "<p>This is how the chat looks on a website. Click the bubble in the corner.</p>"
         )
+    if embedded:
+        bg_color = "#f4f4f5" if host_theme == "light" else "#1e1e20"
+        fg_color = "#52525b" if host_theme == "light" else "#a1a1aa"
+    else:
+        bg_color = "#1e1e1e"
+        fg_color = "#a1a1aa"
     return HTMLResponse(
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         "<title>Widget preview</title>"
-        # Comfortable dark charcoal backdrop for the preview page so it doesn't cause eye strain.
-        "<style>body{font-family:system-ui;margin:24px;color:#a1a1aa;background:#1e1e1e}"
-        "h1{color:#f4f4f5}"
+        # Match the host dashboard card when embedded; comfortable charcoal when opened standalone.
+        f"<style>html,body{{font-family:system-ui;margin:0;padding:24px;color:{fg_color};background:{bg_color}}}"
+        "p{margin:0}h1{color:#f4f4f5}"
         "</style></head>"
         f"<body class='{theme if theme in WIDGET_THEMES else 'light'}'>"
         f"{body}<script src='/widget.js' {' '.join(attrs)} async></script></body></html>"

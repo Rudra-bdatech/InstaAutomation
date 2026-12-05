@@ -14,7 +14,7 @@ export function InfoTip({ text }: { text: string }) {
       </button>
       <span
         role="tooltip"
-        className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-1/2 -translate-x-1/2 bottom-full mb-2 z-50 w-72 rounded-xl border border-white/[0.14] bg-[#18191d] px-3.5 py-2.5 text-xs font-normal leading-relaxed text-zinc-100 shadow-2xl"
+        className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 bottom-full mb-2 z-50 w-56 sm:w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-white/[0.14] bg-[#18191d] px-3.5 py-2.5 text-xs font-normal leading-relaxed text-zinc-100 shadow-2xl"
       >
         {text}
       </span>

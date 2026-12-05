@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { MobileBottomSheet } from './MobileBottomSheet';
 
 export interface DarkSelectOption {
   value: string;
@@ -31,7 +32,7 @@ export function DarkSelect({
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || window.innerWidth < 768) return;
     const onDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -72,7 +73,7 @@ export function DarkSelect({
       {open && (
         <div
           role="listbox"
-          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 z-30 min-w-full w-max max-w-[220px] max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1 ${menuClassName}`}
+          className={`hidden md:block absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 z-30 min-w-full w-max max-w-[220px] max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1 ${menuClassName}`}
         >
           {options.map((opt) => {
             const active = opt.value === value;
@@ -99,6 +100,38 @@ export function DarkSelect({
           })}
         </div>
       )}
+
+      <MobileBottomSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={ariaLabel || 'Select'}
+      >
+        <div role="listbox" className="space-y-0.5">
+          {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  setOpen(false);
+                  if (opt.value !== value) onChange(opt.value);
+                }}
+                className={`apple-press w-full text-left px-3.5 min-h-[44px] py-2.5 rounded-xl text-sm flex items-center justify-between gap-3 transition-colors ${
+                  active
+                    ? 'bg-white/[0.1] text-white font-semibold'
+                    : 'text-zinc-200 hover:bg-white/[0.06]'
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {active && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 }

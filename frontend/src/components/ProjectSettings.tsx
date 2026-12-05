@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Globe, Instagram, Sparkles } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Globe, Instagram, Sparkles } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
@@ -8,7 +8,7 @@ const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 const primaryBtn =
   'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
-const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   const params = new URLSearchParams(window.location.search);
@@ -83,8 +83,8 @@ export function ProjectSettings({
   if (!project) return <div className="text-sm text-zinc-500">Loading…</div>;
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
-    <div className="max-w-lg space-y-4">
+    <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
+    <div className="max-w-lg w-full min-w-0 space-y-4">
       {notice && (
         <div
           className={`text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${
@@ -246,13 +246,24 @@ const THEMES: { id: WidgetTheme; label: string }[] = [
 
 function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
   const [src, setSrc] = useState('');
+  const [hostTheme, setHostTheme] = useState<'dark' | 'light'>(() =>
+    document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+  );
   const timer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    const ob = new MutationObserver(() => {
+      setHostTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+    });
+    ob.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => ob.disconnect();
+  }, []);
 
   useEffect(() => {
     // Reload shortly after typing stops, not on every keystroke.
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      const params = new URLSearchParams({ key: widgetKey, embedded: 'true' });
+      const params = new URLSearchParams({ key: widgetKey, embedded: 'true', host_theme: hostTheme });
       if (values?.title) params.set('title', values.title);
       if (values?.color) params.set('color', values.color);
       if (values?.greeting) params.set('greeting', values.greeting);
@@ -261,7 +272,7 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
     return () => clearTimeout(timer.current);
-  }, [widgetKey, values?.title, values?.color, values?.greeting, values?.theme, values?.avatarUrl]);
+  }, [widgetKey, hostTheme, values?.title, values?.color, values?.greeting, values?.theme, values?.avatarUrl]);
 
   return (
     <aside className="hidden lg:block sticky top-0">
@@ -269,11 +280,7 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
         <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-white">Live preview</h2>
         <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
       </div>
-      <div
-        className={`rounded-2xl overflow-hidden border border-white/[0.06] h-[min(640px,calc(100dvh-6rem))] ${
-          values?.theme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#0a0a0a]'
-        }`}
-      >
+      <div className="rounded-[22px] overflow-hidden bg-white/[0.04] border border-white/[0.03] h-[min(640px,calc(100dvh-6rem))]">
         {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
       </div>
     </aside>
@@ -389,7 +396,7 @@ const chipBtn = (active: boolean) =>
       ? 'bg-white/[0.14] text-white border-white/[0.2] font-medium'
       : 'text-zinc-400 border-white/[0.08] hover:text-zinc-200 hover:bg-white/[0.05]'
   }`;
-const smallBtn = 'apple-press shrink-0 text-xs font-medium px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100';
+const smallBtn = 'apple-press shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium min-w-[36px] min-h-[36px] px-2.5 sm:px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100';
 
 function buildAiPrompt(opts: {
   mode: IdentifyMode;
@@ -685,7 +692,7 @@ function WidgetSettings({
           </div>
           <div>
             <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {avatarUrl.trim().startsWith('http') && (
                 <img
                   src={avatarUrl.trim()}
@@ -698,7 +705,7 @@ function WidgetSettings({
                 onChange={(e) => setAvatarUrl(e.target.value)}
                 placeholder="https://yoursite.com/logo.png or upload"
                 maxLength={1000}
-                className={inputCls}
+                className={`${inputCls} flex-1 min-w-[160px]`}
               />
               <input
                 ref={avatarInputRef}
@@ -823,15 +830,33 @@ function WidgetSettings({
               {mode === 'login' && (
                 <div>
                   <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2">
                     <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
                       INSTAFLOW_WIDGET_SECRET={showSecret ? project.widget_secret : '•'.repeat(24)}
                     </code>
-                    <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
-                      {showSecret ? 'Hide' : 'Show'}
+                    <button
+                      type="button"
+                      aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                      title={showSecret ? 'Hide' : 'Show'}
+                      onClick={() => setShowSecret((v) => !v)}
+                      className={smallBtn}
+                    >
+                      {showSecret ? <EyeOff className="w-3.5 h-3.5 sm:hidden" /> : <Eye className="w-3.5 h-3.5 sm:hidden" />}
+                      <span className="hidden sm:inline">{showSecret ? 'Hide' : 'Show'}</span>
                     </button>
-                    <button onClick={() => copy(`INSTAFLOW_WIDGET_SECRET=${project.widget_secret}`, 'envline')} className={smallBtn}>
-                      {copied === 'envline' ? 'Copied' : 'Copy'}
+                    <button
+                      type="button"
+                      aria-label={copied === 'envline' ? 'Copied' : 'Copy secret line'}
+                      title={copied === 'envline' ? 'Copied' : 'Copy'}
+                      onClick={() => copy(`INSTAFLOW_WIDGET_SECRET=${project.widget_secret}`, 'envline')}
+                      className={smallBtn}
+                    >
+                      {copied === 'envline' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 sm:hidden" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 sm:hidden" />
+                      )}
+                      <span className="hidden sm:inline">{copied === 'envline' ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-zinc-500 mt-1">
@@ -869,15 +894,33 @@ function WidgetSettings({
                   </li>
                   <li>Pick your website type and paste the code, using your own “current user”.</li>
                 </ol>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
                     {showSecret ? project.widget_secret : '•'.repeat(32)}
                   </code>
-                  <button onClick={() => setShowSecret((v) => !v)} className={smallBtn}>
-                    {showSecret ? 'Hide' : 'Show'}
+                  <button
+                    type="button"
+                    aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                    title={showSecret ? 'Hide' : 'Show'}
+                    onClick={() => setShowSecret((v) => !v)}
+                    className={smallBtn}
+                  >
+                    {showSecret ? <EyeOff className="w-3.5 h-3.5 sm:hidden" /> : <Eye className="w-3.5 h-3.5 sm:hidden" />}
+                    <span className="hidden sm:inline">{showSecret ? 'Hide' : 'Show'}</span>
                   </button>
-                  <button onClick={() => copy(project.widget_secret, 'secret')} className={smallBtn}>
-                    {copied === 'secret' ? 'Copied' : 'Copy'}
+                  <button
+                    type="button"
+                    aria-label={copied === 'secret' ? 'Copied' : 'Copy secret'}
+                    title={copied === 'secret' ? 'Copied' : 'Copy'}
+                    onClick={() => copy(project.widget_secret, 'secret')}
+                    className={smallBtn}
+                  >
+                    {copied === 'secret' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400 sm:hidden" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 sm:hidden" />
+                    )}
+                    <span className="hidden sm:inline">{copied === 'secret' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
@@ -893,8 +936,8 @@ function WidgetSettings({
                 Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
               </p>
             )}
-            <div className="relative">
-              <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre">
+            <div className="relative min-w-0 max-w-full">
+              <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre max-w-full">
                 {code}
               </pre>
               <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100">

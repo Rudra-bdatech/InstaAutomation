@@ -25,6 +25,7 @@ dependencies = [
     "tokenizers>=0.20.0",
     "pypdf>=5.1.0",
     "python-docx>=1.1.2",
+    "pywebpush>=2.0.0",
 ]
 
 [project.optional-dependencies]

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api';
+import { api, jsonBody } from './api';
 
 // Team notifications for new customer messages, on every dashboard page:
 // a soft sound, a desktop notification (click it to open the chat), and an unread count in
@@ -10,6 +10,124 @@ export const inboxView: { activeSubId: string | null } = { activeSubId: null };
 
 const BASE_TITLE = 'HelpAssist';
 const PROMPT_DISMISSED_KEY = 'ha:notify-prompt-dismissed';
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buf = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buf);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export function webPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  );
+}
+
+export async function registerPushWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (!webPushSupported()) return null;
+  try {
+    return await navigator.serviceWorker.register('/sw.js');
+  } catch {
+    return null;
+  }
+}
+
+export async function getWebPushEnabled(): Promise<boolean> {
+  if (!webPushSupported() || Notification.permission !== 'granted') return false;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    if (!reg) return false;
+    const sub = await reg.pushManager.getSubscription();
+    return Boolean(sub);
+  } catch {
+    return false;
+  }
+}
+
+export async function subscribeWebPush(): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { ok: false, error: 'Notifications not supported in this browser' };
+  }
+  if (!window.isSecureContext) {
+    return { ok: false, error: 'Requires HTTPS (or localhost) for push alerts' };
+  }
+  const perm =
+    Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+  if (perm !== 'granted') {
+    return {
+      ok: false,
+      error: 'Blocked in browser settings (or Incognito mode)',
+    };
+  }
+  if (!webPushSupported()) {
+    return { ok: false, error: 'Add to Home Screen first to enable mobile push' };
+  }
+  try {
+    const reg = (await registerPushWorker()) || (await navigator.serviceWorker.ready);
+    const keyRes = await api('/api/push/vapid-key');
+    if (!keyRes.ok) return { ok: false, error: 'Could not load push key' };
+    const { public_key } = (await keyRes.json()) as { public_key: string };
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
+    }
+    const json = sub.toJSON();
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+      return { ok: false, error: 'Incomplete push subscription' };
+    }
+    const res = await api('/api/push/subscribe', {
+      method: 'POST',
+      ...jsonBody({
+        endpoint: json.endpoint,
+        keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+      }),
+    });
+    return res.ok ? { ok: true } : { ok: false, error: 'Failed to save subscription' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Push subscription failed',
+    };
+  }
+}
+
+export async function unsubscribeWebPush(): Promise<void> {
+  if (!webPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await api('/api/push/unsubscribe', {
+        method: 'POST',
+        ...jsonBody({ endpoint: sub.endpoint }),
+      });
+      await sub.unsubscribe();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function sendTestWebPush(): Promise<boolean> {
+  const res = await api('/api/push/test', { method: 'POST' });
+  if (!res.ok) return false;
+  const data = (await res.json().catch(() => null)) as { sent?: number } | null;
+  return Boolean(data && (data.sent ?? 0) > 0);
+}
 
 interface ThreadLite {
   subscriber_id: string;
@@ -100,6 +218,15 @@ export function useInboxNotifications(opts: {
   }, [tab]);
 
   useEffect(() => {
+    if (!enabled) return;
+    void registerPushWorker().then(() => {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        void subscribeWebPush();
+      }
+    });
+  }, [enabled]);
+
+  useEffect(() => {
     if (!enabled || projectId === null) return;
     const names = new Map<string, ThreadLite>();
     let closed = false;
@@ -183,6 +310,36 @@ export function NotificationPrompt() {
   const [visible, setVisible] = useState(
     () => supported && Notification.permission === 'default' && !localStorage.getItem(PROMPT_DISMISSED_KEY),
   );
+
+  useEffect(() => {
+    if (!visible || !supported) return;
+    const sync = () => {
+      if (Notification.permission !== 'default') {
+        setVisible(false);
+      }
+    };
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    let permStatus: PermissionStatus | null = null;
+    if ('permissions' in navigator && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({ name: 'notifications' })
+        .then((status) => {
+          permStatus = status;
+          sync();
+          status.onchange = sync;
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
+    return () => {
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+      if (permStatus) permStatus.onchange = null;
+    };
+  }, [visible, supported]);
+
   if (!visible) return null;
   const dismiss = () => {
     localStorage.setItem(PROMPT_DISMISSED_KEY, '1');
@@ -192,7 +349,7 @@ export function NotificationPrompt() {
     <div
       role="dialog"
       aria-label="Turn on notifications"
-      className="fixed bottom-5 right-5 z-50 w-[320px] rounded-[22px] border border-white/[0.06] bg-[#17181b] p-4 shadow-2xl"
+      className="fixed bottom-5 right-5 z-50 w-[320px] rounded-[22px] border border-white/[0.08] bg-[#16171b]/95 backdrop-blur-2xl p-4 shadow-2xl"
     >
       <div className="text-[14px] font-semibold text-white">Get notified about new messages</div>
       <p className="mt-1 text-[13px] leading-snug text-zinc-400">
@@ -205,9 +362,9 @@ export function NotificationPrompt() {
         <button
           type="button"
           onClick={() => {
-            void Notification.requestPermission().finally(() => setVisible(false));
+            void subscribeWebPush().finally(() => setVisible(false));
           }}
-          className="rounded-full bg-white px-3.5 py-1.5 text-[13px] font-semibold text-black hover:bg-zinc-200"
+          className="rounded-full bg-emerald-500 px-3.5 py-1.5 text-[13px] font-semibold text-white hover:bg-emerald-400"
         >
           Turn on
         </button>

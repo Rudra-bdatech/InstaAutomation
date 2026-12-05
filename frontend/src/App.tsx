@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginPage from './components/LoginPage';
-import { NotificationPrompt, useInboxNotifications } from './inboxNotify';
+import {
+  NotificationPrompt,
+  getWebPushEnabled,
+  sendTestWebPush,
+  subscribeWebPush,
+  unsubscribeWebPush,
+  useInboxNotifications,
+  webPushSupported,
+} from './inboxNotify';
 import {
   LayoutDashboard,
   Workflow,
@@ -18,9 +26,15 @@ import {
   Moon,
   Monitor,
   BarChart3,
+  Bell,
+  Camera,
+  Download,
+  Trash2,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
+import { MobileBottomSheet } from './components/MobileBottomSheet';
+import { Switch } from './components/SettingsUi';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
@@ -113,7 +127,14 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
-  const [selectedContactId, setSelectedContactId] = useState<string | null>(null);
+  const [selectedContactId, setSelectedContactId] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('sub');
+  });
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNote, setPushNote] = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -123,6 +144,8 @@ export default function App() {
   const [contactSearch, setContactSearch] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
+  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const mobileProfileRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('instaflow_theme');
@@ -151,14 +174,21 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!profileOpen) return;
+    if (!profileOpen && !mobileProfileOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (profileRef.current && !profileRef.current.contains(target)) {
         setProfileOpen(false);
+      }
+      if (mobileProfileRef.current && !mobileProfileRef.current.contains(target)) {
+        setMobileProfileOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setProfileOpen(false);
+      if (e.key === 'Escape') {
+        setProfileOpen(false);
+        setMobileProfileOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -166,7 +196,35 @@ export default function App() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [profileOpen]);
+  }, [profileOpen, mobileProfileOpen]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pid = params.get('project_id');
+    const sub = params.get('sub');
+    if (pid && /^\d+$/.test(pid)) {
+      storeProjectId(Number(pid));
+      setProjectIdState(Number(pid));
+    }
+    if (sub) {
+      setSelectedContactId(sub);
+      setTab('inbox');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    void getWebPushEnabled().then(setPushOn);
+  }, [authed, profileOpen, mobileProfileOpen]);
+
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as unknown as { prompt: () => Promise<void> });
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
 
   useEffect(() => {
     const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
@@ -379,6 +437,230 @@ export default function App() {
         { id: 'settings', label: 'Settings', icon: SettingsIcon },
       ];
 
+  const renderProfileMenu = (posClass: string, inSheet = false) => (
+    <div
+      role="menu"
+      className={
+        inSheet
+          ? 'w-full space-y-3 px-1 pb-1'
+          : `${posClass} z-50 w-[264px] rounded-[22px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden p-3 space-y-3`
+      }
+    >
+      <input
+        ref={avatarInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          setUploadingAvatar(true);
+          const form = new FormData();
+          form.append('file', file);
+          const up = await api('/api/media/upload', { method: 'POST', body: form });
+          if (avatarInputRef.current) avatarInputRef.current.value = '';
+          if (up.ok) {
+            const d = await up.json().catch(() => null);
+            if (d?.url) {
+              const saved = await api('/api/auth/me/avatar', {
+                method: 'PATCH',
+                ...jsonBody({ avatar_url: d.url }),
+              });
+              if (saved.ok) setAvatarUrl(String(d.url));
+            }
+          }
+          setUploadingAvatar(false);
+        }}
+      />
+
+      {/* Profile Header */}
+      <div className="flex items-center gap-3 px-1">
+        <button
+          type="button"
+          disabled={uploadingAvatar}
+          onClick={() => avatarInputRef.current?.click()}
+          title={avatarUrl ? 'Change photo' : 'Upload photo'}
+          className="group relative w-11 h-11 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-sm font-semibold text-emerald-300 uppercase focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:opacity-60"
+        >
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+          ) : (
+            username.charAt(0)
+          )}
+          <span className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+            <Camera className="w-4 h-4 text-white" />
+          </span>
+          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#16171b] border border-white/15 flex items-center justify-center shadow">
+            <Camera className="w-2.5 h-2.5 text-zinc-200" />
+          </span>
+        </button>
+
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-semibold text-white truncate">{username}</div>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-[10px] font-medium text-emerald-300 capitalize">
+              {role}
+            </span>
+            {uploadingAvatar && <span className="text-[10.5px] text-zinc-400">Uploading…</span>}
+          </div>
+        </div>
+
+        {avatarUrl && (
+          <button
+            type="button"
+            title="Remove photo"
+            aria-label="Remove photo"
+            onClick={async () => {
+              const res = await api('/api/auth/me/avatar', {
+                method: 'PATCH',
+                ...jsonBody({ avatar_url: null }),
+              });
+              if (res.ok) setAvatarUrl(null);
+            }}
+            className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Push Alerts Card */}
+      <div className="rounded-2xl bg-white/[0.04] border border-white/[0.06] p-3 space-y-2.5">
+        {webPushSupported() ? (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${pushOn ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.06] text-zinc-400'}`}>
+                  <Bell className="w-3.5 h-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-white leading-tight">Push alerts</div>
+                  <div className="text-[10.5px] text-zinc-400 leading-tight mt-0.5">
+                    {pushBusy ? 'Updating…' : pushOn ? 'Active on this device' : 'Off'}
+                  </div>
+                </div>
+              </div>
+              <Switch
+                checked={pushOn}
+                label="Push alerts"
+                onChange={async (next) => {
+                  if (pushBusy) return;
+                  setPushBusy(true);
+                  setPushNote(null);
+                  if (!next) {
+                    await unsubscribeWebPush();
+                    setPushOn(false);
+                  } else {
+                    const res = await subscribeWebPush();
+                    setPushOn(res.ok);
+                    if (!res.ok) setPushNote(res.error || 'Could not enable push');
+                  }
+                  setPushBusy(false);
+                }}
+              />
+            </div>
+
+            {pushOn && (
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={async () => {
+                  setPushBusy(true);
+                  const ok = await sendTestWebPush();
+                  setPushNote(ok ? 'Test notification sent!' : 'Failed to send test');
+                  setPushBusy(false);
+                  window.setTimeout(() => setPushNote(null), 2500);
+                }}
+                className="w-full py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-[11px] font-medium text-zinc-200 transition-colors disabled:opacity-50"
+              >
+                Send test alert
+              </button>
+            )}
+
+            {pushNote && (
+              <div className={`text-[11px] leading-snug px-0.5 ${pushOn ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {pushNote}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex items-start gap-2.5">
+            <span className="w-7 h-7 rounded-lg bg-white/[0.06] text-zinc-400 flex items-center justify-center shrink-0">
+              <Bell className="w-3.5 h-3.5" />
+            </span>
+            <div className="text-[11px] text-zinc-400 leading-snug">
+              Add HelpAssist to your Home Screen on iOS/Android to enable push alerts.
+            </div>
+          </div>
+        )}
+
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={async () => {
+              await installPrompt.prompt();
+              setInstallPrompt(null);
+            }}
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Install HelpAssist app</span>
+          </button>
+        )}
+      </div>
+
+      {/* Appearance */}
+      <div className="space-y-1.5">
+        <div className="px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          Appearance
+        </div>
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] border border-white/[0.07] p-1">
+          {(
+            [
+              { id: 'light', label: 'Light', icon: Sun },
+              { id: 'dark', label: 'Dark', icon: Moon },
+              { id: 'system', label: 'Auto', icon: Monitor },
+            ] as const
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const active = theme === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTheme(opt.id)}
+                className={`apple-press flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${active
+                  ? 'bg-white/[0.14] text-white shadow-sm'
+                  : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Sign Out */}
+      <div className="pt-1 border-t border-white/[0.07]">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setProfileOpen(false);
+            setMobileProfileOpen(false);
+            void handleLogout();
+          }}
+          className="apple-press w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/[0.06] hover:bg-rose-500/15 transition-colors"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Sign Out</span>
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <div className="h-dvh w-full flex flex-col md:flex-row bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
       {/* Mobile Top Header */}
@@ -398,14 +680,30 @@ export default function App() {
             options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
           />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <div
-            title={username}
-            className="relative w-7 h-7 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300 uppercase"
+        <div ref={mobileProfileRef} className="relative flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileProfileOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={mobileProfileOpen}
+            aria-label="Account & Push Alerts"
+            title={`${username} · Account & Push Alerts`}
+            className={`relative w-8 h-8 rounded-full bg-emerald-900/60 border flex items-center justify-center text-[11px] font-semibold text-emerald-300 uppercase transition-colors ${mobileProfileOpen ? 'border-emerald-400 ring-2 ring-emerald-400/20' : 'border-emerald-700/60'}`}
           >
-            {username.charAt(0)}
+            {avatarUrl ? (
+              <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+            ) : (
+              username.charAt(0)
+            )}
             <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#141416]" />
-          </div>
+          </button>
+          <MobileBottomSheet
+            open={mobileProfileOpen}
+            onClose={() => setMobileProfileOpen(false)}
+            title="Account & Alerts"
+          >
+            {renderProfileMenu('', true)}
+          </MobileBottomSheet>
           <button
             aria-label="Sign Out"
             title="Sign Out"
@@ -490,126 +788,7 @@ export default function App() {
         </div>
 
         <div ref={profileRef} className="relative w-full">
-          {profileOpen && (
-            <div
-              role="menu"
-              className="absolute left-full ml-2.5 bottom-0 z-50 w-56 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y divide-white/[0.07]"
-            >
-              <div className="px-3.5 py-2.5 flex items-center gap-2.5">
-                <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
-                  {avatarUrl ? (
-                    <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
-                  ) : (
-                    username.charAt(0)
-                  )}
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#16171b]" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-white truncate">{username}</div>
-                  <div className="text-[10.5px] text-zinc-400 capitalize">{role}</div>
-                </div>
-              </div>
-
-              <div className="px-3.5 py-2 flex items-center gap-2">
-                <input
-                  ref={avatarInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    setUploadingAvatar(true);
-                    const form = new FormData();
-                    form.append('file', file);
-                    const up = await api('/api/media/upload', { method: 'POST', body: form });
-                    if (avatarInputRef.current) avatarInputRef.current.value = '';
-                    if (up.ok) {
-                      const d = await up.json().catch(() => null);
-                      if (d?.url) {
-                        const saved = await api('/api/auth/me/avatar', {
-                          method: 'PATCH',
-                          ...jsonBody({ avatar_url: d.url }),
-                        });
-                        if (saved.ok) setAvatarUrl(String(d.url));
-                      }
-                    }
-                    setUploadingAvatar(false);
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={uploadingAvatar}
-                  onClick={() => avatarInputRef.current?.click()}
-                  className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 transition-colors disabled:opacity-50"
-                >
-                  {uploadingAvatar ? 'Uploading…' : avatarUrl ? 'Change photo' : 'Upload photo'}
-                </button>
-                {avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await api('/api/auth/me/avatar', {
-                        method: 'PATCH',
-                        ...jsonBody({ avatar_url: null }),
-                      });
-                      if (res.ok) setAvatarUrl(null);
-                    }}
-                    className="text-[11px] px-2 py-1 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-white/[0.06] transition-colors"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-
-              <div className="p-2.5 space-y-1.5">
-                <div className="px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                  Appearance
-                </div>
-                <div className="grid grid-cols-3 gap-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] p-0.5">
-                  {(
-                    [
-                      { id: 'light', label: 'Light', icon: Sun },
-                      { id: 'dark', label: 'Dark', icon: Moon },
-                      { id: 'system', label: 'Auto', icon: Monitor },
-                    ] as const
-                  ).map((opt) => {
-                    const Icon = opt.icon;
-                    const active = theme === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setTheme(opt.id)}
-                        className={`apple-press flex items-center justify-center gap-1 py-1 rounded-full text-[11px] font-medium transition-colors ${active
-                          ? 'bg-white/[0.16] text-white shadow-sm'
-                          : 'text-zinc-400 hover:text-zinc-200'
-                          }`}
-                      >
-                        <Icon className="w-3 h-3" />
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="p-1.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setProfileOpen(false);
-                    void handleLogout();
-                  }}
-                  className="apple-press w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-rose-300 hover:bg-rose-500/10 transition-colors"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </div>
-          )}
+          {profileOpen && renderProfileMenu('absolute left-full ml-2.5 bottom-0')}
 
           <button
             type="button"
@@ -640,7 +819,7 @@ export default function App() {
       {tab === 'inbox' ? (
         <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />
       ) : (
-        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto">
+        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden">
           <div key={`${tab}-${projectId}`} className="apple-enter">
             {tab === 'dashboard' && summary && (
               <OverviewDashboard

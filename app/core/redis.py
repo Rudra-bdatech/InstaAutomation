@@ -1,5 +1,6 @@
 """Async Redis client, Pub/Sub broadcaster, and sliding-window rate limiter."""
 
+import asyncio
 import hashlib
 import json
 import time
@@ -67,6 +68,13 @@ async def publish_inbox_event(
     payload = json.dumps({"type": event_type, "subscriber_id": subscriber_id, "data": data})
     await r.publish(inbox_lead_channel(project_id, subscriber_id), payload)
     await r.publish(inbox_project_channel(project_id), payload)
+    if (event_type == "message.created" and data.get("role") == "lead") or (
+        event_type == "ticket.updated" and data.get("status") == "open"
+    ):
+        from app.services.push import send_project_push
+
+        task = asyncio.create_task(send_project_push(project_id, subscriber_id, event_type, data))
+        task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
 
 
 async def acquire_dm_rate_slot(project_id: int, hourly_limit: int = 250) -> bool:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { ChevronDown, ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
@@ -54,6 +54,7 @@ async function errorText(res: Response): Promise<string> {
 export function KnowledgePage({ projectId }: { projectId: number }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [qasExpanded, setQasExpanded] = useState(false);
   const [qas, setQas] = useState<QA[]>([]);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -327,18 +328,55 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
         />
       )}
       <section className={card}>
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Questions &amp; answers ({qas.length})</div>
+        <div className="flex items-center justify-between gap-2">
+          {qas.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setQasExpanded((v) => !v)}
+              aria-expanded={qasExpanded}
+              className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 text-left group"
+            >
+              <span className="truncate">Questions &amp; answers ({qas.length})</span>
+              <span className="w-6 h-6 rounded-full bg-white/[0.06] group-hover:bg-white/[0.12] flex items-center justify-center shrink-0 transition-colors">
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-zinc-300 transition-transform duration-200 ${qasExpanded ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
+          ) : (
+            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate">Questions &amp; answers ({qas.length})</div>
+          )}
           {editingId === null && !bulkOpen && (
-            <div className="flex items-center gap-2">
-              <button onClick={() => setTemplatesOpen(true)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
-                <LayoutTemplate className="w-3.5 h-3.5" /> Templates
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                aria-label="Templates"
+                title="Templates"
+                onClick={() => setTemplatesOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100"
+              >
+                <LayoutTemplate className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Templates</span>
               </button>
-              <button onClick={() => openBulk()} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
-                <ClipboardPaste className="w-3.5 h-3.5" /> Bulk paste
+              <button
+                type="button"
+                aria-label="Bulk paste"
+                title="Bulk paste"
+                onClick={() => openBulk()}
+                className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Bulk paste</span>
               </button>
-              <button onClick={() => openEditor(null)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100">
-                <Plus className="w-3.5 h-3.5" /> Add Q&amp;A
+              <button
+                type="button"
+                aria-label="Add Q&A"
+                title="Add Q&A"
+                onClick={() => openEditor(null)}
+                className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Add Q&amp;A</span>
               </button>
             </div>
           )}
@@ -430,72 +468,104 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
           </form>
         )}
 
-        <div className="divide-y divide-[#262629]">
-          {qas.map((qa) => (
-            <div key={qa.id} className="py-2.5 flex gap-3 justify-between">
-              <div className="min-w-0">
-                <div className="text-sm text-white">{qa.question}</div>
-                {qa.alt_questions.length > 0 && (
-                  <div className="text-[11px] text-zinc-500 truncate">also: {qa.alt_questions.join(' · ')}</div>
-                )}
-                <div className="text-xs text-zinc-300 mt-1 whitespace-pre-wrap">{qa.answer}</div>
-                {!qa.indexed && <div className="text-[11px] text-amber-400 mt-1">Indexing…</div>}
-              </div>
-              <div className="flex shrink-0 items-start">
-                <button aria-label="Edit" title="Edit" onClick={() => openEditor(qa)} className={iconBtn}>
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button aria-label="Delete" title="Delete" onClick={() => deleteQa(qa)} className={`${iconBtn} hover:text-rose-400`}>
-                  <Trash2 className="w-4 h-4" />
-                </button>
+        {qas.length > 0 && (() => {
+          const isOpen = qasExpanded || typeof editingId === 'number';
+          return (
+            <div
+              aria-hidden={!isOpen}
+              style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+              className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+                isOpen ? 'grid-rows-[1fr] opacity-100 pt-3' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden min-h-0">
+                <div className="divide-y divide-[#262629] max-h-[420px] overflow-y-auto pr-1">
+                  {qas.map((qa) => (
+                    <div key={qa.id} className="py-2.5 flex gap-3 justify-between">
+                      <div className="min-w-0">
+                        <div className="text-sm text-white">{qa.question}</div>
+                        {qa.alt_questions.length > 0 && (
+                          <div className="text-[11px] text-zinc-500 truncate">also: {qa.alt_questions.join(' · ')}</div>
+                        )}
+                        <div className="text-xs text-zinc-300 mt-1 whitespace-pre-wrap">{qa.answer}</div>
+                        {!qa.indexed && <div className="text-[11px] text-amber-400 mt-1">Indexing…</div>}
+                      </div>
+                      <div className="flex shrink-0 items-start">
+                        <button aria-label="Edit" title="Edit" onClick={() => openEditor(qa)} className={iconBtn}>
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button aria-label="Delete" title="Delete" onClick={() => deleteQa(qa)} className={`${iconBtn} hover:text-rose-400`}>
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
-          ))}
-          {qas.length === 0 && editingId === null && !templatesOpen && (
-            <div className="py-4 text-xs text-zinc-500">
-              No Q&amp;As yet.{' '}
-              <button onClick={() => setTemplatesOpen(true)} className="text-sky-400 hover:underline">
-                Start from a template
-              </button>{' '}
-              with the questions customers usually ask, or add your own.
-            </div>
-          )}
-        </div>
+          );
+        })()}
+        {qas.length === 0 && editingId === null && !templatesOpen && (
+          <div className="py-4 text-xs text-zinc-500">
+            No Q&amp;As yet.{' '}
+            <button onClick={() => setTemplatesOpen(true)} className="text-sky-400 hover:underline">
+              Start from a template
+            </button>{' '}
+            with the questions customers usually ask, or add your own.
+          </div>
+        )}
       </section>
 
       <section className={card}>
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Documents &amp; URLs ({docs.length})</div>
-            <div className="text-[11px] text-zinc-500">
-              Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them.
-            </div>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate">Documents &amp; URLs ({docs.length})</div>
+            <label
+              title="Upload file"
+              aria-label="Upload file"
+              className={`inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}
+            >
+              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">Upload</span>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".pdf,.docx,.txt,.md"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void upload(f);
+                }}
+              />
+            </label>
           </div>
-          <label className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
-            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Upload
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".pdf,.docx,.txt,.md"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void upload(f);
-              }}
-            />
-          </label>
+          <div className="text-[11px] text-zinc-500">
+            Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them.
+          </div>
         </div>
         <form onSubmit={addUrl} className="space-y-1.5">
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://yoursite.com/help-knowledge-base.txt or webpage URL"
+              placeholder="https://yoursite.com/help-knowledge-base.txt or URL"
               maxLength={1024}
-              className={input}
+              className={`${input} min-w-0 flex-1`}
             />
-            <button disabled={addingUrl || !urlInput.trim()} className={`${primaryBtn} shrink-0`}>
-              {addingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Add URL'}
+            <button
+              disabled={addingUrl || !urlInput.trim()}
+              aria-label="Add URL"
+              title="Add URL"
+              className={`${primaryBtn} shrink-0 inline-flex items-center justify-center min-w-[40px] px-3 sm:px-5`}
+            >
+              {addingUrl ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <Plus className="w-4 h-4 sm:hidden" />
+                  <span className="hidden sm:inline">Add URL</span>
+                </>
+              )}
             </button>
           </div>
           <p className="text-[11px] text-zinc-500">
@@ -536,18 +606,19 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                     title="Sync latest changes from URL"
                     disabled={d.status === 'processing'}
                     onClick={() => void syncDocNow(d)}
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 disabled:opacity-40"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[34px] min-h-[34px] px-2 sm:px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 disabled:opacity-40"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
-                    Sync now
+                    <span className="hidden sm:inline">Sync now</span>
                   </button>
                 ) : (
                   <label
+                    aria-label={`Update ${d.filename}`}
                     title="Upload a newer version of this file"
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[34px] min-h-[34px] px-2 sm:px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer"
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    Update file
+                    <span className="hidden sm:inline">Update file</span>
                     <input
                       type="file"
                       accept=".pdf,.docx,.txt,.md"

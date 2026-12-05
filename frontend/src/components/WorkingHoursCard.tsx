@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
 import type { ProjectDetail, TicketSettings } from '../api';
+import { DarkSelect } from './DarkSelect';
 import { SectionTitle, Switch } from './SettingsUi';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -14,7 +15,7 @@ const ZONES = [
   { label: 'US Pacific (UTC−8)', value: -480 },
 ];
 
-const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 const inputCls =
   'bg-black/20 border border-white/[0.08] rounded-xl px-3 py-1.5 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.2]';
 
@@ -80,41 +81,38 @@ export function WorkingHoursCard({
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-              <input
-                type="time"
-                value={s.start}
-                onChange={(e) => setS({ ...s, start: e.target.value })}
-                aria-label="Start time"
-                className={inputCls}
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 text-xs text-zinc-400">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:flex items-center gap-2 w-full sm:w-auto">
+                <input
+                  type="time"
+                  value={s.start}
+                  onChange={(e) => setS({ ...s, start: e.target.value })}
+                  aria-label="Start time"
+                  className={`${inputCls} w-full sm:w-auto min-w-0 px-2.5 sm:px-3`}
+                />
+                <span className="text-zinc-400">to</span>
+                <input
+                  type="time"
+                  value={s.end}
+                  onChange={(e) => setS({ ...s, end: e.target.value })}
+                  aria-label="End time"
+                  className={`${inputCls} w-full sm:w-auto min-w-0 px-2.5 sm:px-3`}
+                />
+              </div>
+              <DarkSelect
+                ariaLabel="Time zone"
+                className="w-full sm:w-auto min-w-[180px]"
+                value={String(s.tz_offset_minutes)}
+                onChange={(val) => setS({ ...s, tz_offset_minutes: Number(val) })}
+                options={ZONES.map((z) => ({ value: String(z.value), label: z.label }))}
               />
-              to
-              <input
-                type="time"
-                value={s.end}
-                onChange={(e) => setS({ ...s, end: e.target.value })}
-                aria-label="End time"
-                className={inputCls}
-              />
-              <select
-                value={s.tz_offset_minutes}
-                onChange={(e) => setS({ ...s, tz_offset_minutes: Number(e.target.value) })}
-                aria-label="Time zone"
-                className={inputCls}
-              >
-                {ZONES.map((z) => (
-                  <option key={z.value} value={z.value}>
-                    {z.label}
-                  </option>
-                ))}
-              </select>
             </div>
           </div>
         )}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => void onSave({ ticket_settings: s }, 'hours')}
-            className="apple-press bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full"
+            className="apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full"
           >
             Save
           </button>
