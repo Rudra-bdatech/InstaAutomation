@@ -379,10 +379,9 @@ async def widget_test_page(
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         "<title>Widget preview</title>"
-        # The preview page stands in for a website; its colours follow the chat theme.
-        "<style>body{font-family:system-ui;margin:24px;color:#4b5563;background:#f4f4f5}"
-        "body.dark{color:#a1a1aa;background:#0a0a0a}"
-        "@media (prefers-color-scheme:dark){body.auto{color:#a1a1aa;background:#0a0a0a}}"
+        # Comfortable dark charcoal backdrop for the preview page so it doesn't cause eye strain.
+        "<style>body{font-family:system-ui;margin:24px;color:#a1a1aa;background:#1e1e1e}"
+        "h1{color:#f4f4f5}"
         "</style></head>"
         f"<body class='{theme if theme in WIDGET_THEMES else 'light'}'>"
         f"{body}<script src='/widget.js' {' '.join(attrs)} async></script></body></html>"

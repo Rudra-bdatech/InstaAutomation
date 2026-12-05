@@ -135,6 +135,18 @@
       'background:' + color + ';color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.26);display:flex;align-items:center;justify-content:center;',
       'transition:transform .28s cubic-bezier(.34,1.56,.64,1),box-shadow .2s ease}',
       '.bubble:hover{transform:scale(1.06)}',
+      // Unread replies: a red count on the button and a preview card above it
+      '.unread-badge{position:fixed;right:14px;bottom:58px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#ff3b30;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--bg);pointer-events:none;opacity:0;visibility:hidden;transform:scale(.4);transition:opacity .2s ease,transform .3s cubic-bezier(.34,1.56,.64,1),visibility .2s}',
+      '.unread-badge.show{opacity:1;visibility:visible;transform:none}',
+      '.np{position:fixed;right:20px;bottom:88px;width:300px;max-width:calc(100vw - 40px);display:flex;gap:10px;align-items:flex-start;padding:12px 36px 12px 12px;border-radius:18px;background:var(--bg);color:var(--text);border:1px solid var(--line);box-shadow:0 14px 36px var(--shadow);cursor:pointer;text-align:left;opacity:0;visibility:hidden;transform:translateY(10px) scale(.98);transform-origin:bottom right;transition:opacity .22s ease,transform .32s cubic-bezier(.32,.72,0,1),visibility .22s}',
+      '.np.show{opacity:1;visibility:visible;transform:none}',
+      '.np .avatar,.np .msg-av{width:32px;height:32px;flex-shrink:0}',
+      '.np-body{min-width:0;flex:1}',
+      '.np-name{font-size:12.5px;font-weight:600;color:var(--muted);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.np-text{font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}',
+      '.np-close{position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:18px;line-height:26px;cursor:pointer;padding:0}',
+      '.np-close:hover{background:var(--hover);color:var(--text)}',
+      '@media (prefers-reduced-motion:reduce){.np,.unread-badge{transition:none}}',
       '.bubble:active{transform:scale(.92)}',
       '.bubble svg{transition:transform .28s cubic-bezier(.32,.72,0,1)}',
       '.bubble:focus-visible,.send:focus-visible,.icon-btn:focus-visible,.cta:focus-visible,.nav-btn:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}',
@@ -175,6 +187,8 @@
       '.thread-top{display:flex;align-items:center;justify-content:space-between;gap:8px}',
       '.thread-name{font-weight:600;font-size:14px;color:var(--text);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}',
       '.thread-meta{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;color:var(--muted)}',
+      '.thread-unread{width:8px;height:8px;border-radius:50%;background:#0a84ff;flex-shrink:0}',
+      '.thread-row.is-unread .thread-preview{color:var(--text);font-weight:500}',
       '.thread-time{font-size:11.5px;color:var(--muted);line-height:1}',
       '.thread-preview{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}',
       '.msgs-cta-wrap{padding:12px 16px;border-top:1px solid var(--line);background:var(--bg)}',
@@ -604,6 +618,24 @@
       }
     }
 
+    function setThreadUnread(token, count) {
+      if (!token) return;
+      var changed = false;
+      threads.forEach(function (t) {
+        if (t.token === token || (state.visitorId && t.id === state.visitorId)) {
+          var next = Math.max(0, count || 0);
+          if ((t.unread || 0) !== next) {
+            t.unread = next;
+            changed = true;
+          }
+        }
+      });
+      if (changed) {
+        saveThreads(threads);
+        renderThreads();
+      }
+    }
+
     function deleteThread(token) {
       threads = threads.filter(function (t) { return t.token !== token; });
       saveThreads(threads);
@@ -657,7 +689,7 @@
         return;
       }
       threads.forEach(function (t) {
-        var row = el('div', 'thread-row');
+        var row = el('div', 'thread-row' + (t.unread > 0 ? ' is-unread' : ''));
         var btn = el('button', 'thread');
         btn.type = 'button';
         var av = buildAvatarNode(Boolean(t.humanHandoff), t.assignedAgent || null);
@@ -665,6 +697,11 @@
         var top = el('div', 'thread-top');
         top.appendChild(el('div', 'thread-name', config.title));
         var meta = el('span', 'thread-meta');
+        if (t.unread > 0) {
+          var dot = el('span', 'thread-unread');
+          dot.setAttribute('aria-label', 'Unread');
+          meta.appendChild(dot);
+        }
         if (t.updatedAt) meta.appendChild(el('span', 'thread-time', shortAge(t.updatedAt)));
         meta.appendChild(el('span', null, '›'));
         top.appendChild(meta);
@@ -907,7 +944,9 @@
       if (name === 'home' || name === 'messages' || name === 'tickets') loadMyTickets();
       if (name === 'chat') {
         start();
+        if (state.started && isViewing()) markSeen();
         scroll();
+        if (isViewing()) markSeen();
         if (panel.classList.contains('open')) {
           setTimeout(function () {
             (contact.classList.contains('show') ? nameField : input).focus();
@@ -1605,6 +1644,7 @@
               syncCurrentThreadHandoff();
             }
             add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now(), m.agent);
+            if (m.role !== 'lead') onLiveReply(m);
           }
         } catch (err) { /* ignore malformed frames */ }
       };
@@ -1647,6 +1687,7 @@
       add('bot', config.greeting, null, null);
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
       state.replaying = false;
+      noteMissed(data.messages);
       if (state.hasMessages) {
         var lastMsg = data.messages[data.messages.length - 1];
         upsertThread(
@@ -1691,6 +1732,8 @@
       bubble.classList.toggle('is-open', open);
       bubble.innerHTML = open ? CHEVRON_ICON : CHAT_ICON;
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
+      renderUnread();
+      if (open && activeView === 'chat') markSeen();
       if (open) {
         refreshPresence();
         if (activeView === 'chat') {
@@ -1703,6 +1746,118 @@
     }
 
     bubble.addEventListener('click', function () { toggle(!panel.classList.contains('open')); });
+
+    // --- Unread replies ------------------------------------------------------------------------
+    // A reply that arrives while the visitor isn't looking at the chat (closed, on Home, or on
+    // another tab) shows a red count on the button, a preview card above it, and plays a soft
+    // sound. Replies missed while they were off the site are counted when they come back.
+    var seenKey = storageKey + ':seen';
+    var unread = 0;
+    var unreadBadge = el('span', 'unread-badge');
+    unreadBadge.setAttribute('aria-hidden', 'true');
+    var preview = el('div', 'np');
+    preview.setAttribute('role', 'status');
+    root.appendChild(preview);
+    root.appendChild(unreadBadge);
+    preview.addEventListener('click', function () {
+      toggle(true);
+      setView('chat');
+    });
+
+    function isViewing() {
+      return panel.classList.contains('open') && activeView === 'chat' && document.visibilityState !== 'hidden';
+    }
+    function readSeen() {
+      try {
+        var saved = JSON.parse(window.localStorage.getItem(seenKey) || 'null');
+        return saved && saved.t === state.token ? Number(saved.at) || 0 : null;
+      } catch (e) { return null; }
+    }
+    function writeSeen(at) {
+      try { window.localStorage.setItem(seenKey, JSON.stringify({ t: state.token, at: at })); } catch (e) { /* private mode */ }
+    }
+    function renderUnread() {
+      var open = panel.classList.contains('open');
+      unreadBadge.textContent = unread > 9 ? '9+' : String(unread);
+      unreadBadge.classList.toggle('show', unread > 0 && !open);
+      if (!open) bubble.setAttribute('aria-label', unread ? 'Open chat, ' + unread + ' unread' : 'Open chat');
+      if (open || !unread) preview.classList.remove('show');
+    }
+    function showPreview(m) {
+      if (panel.classList.contains('open')) return;
+      preview.textContent = '';
+      var who = m.role === 'agent' && m.agent && m.agent.name ? m.agent : null;
+      preview.appendChild(who ? agentAvatar(who) : makeAvatar());
+      var body = el('div', 'np-body');
+      body.appendChild(el('div', 'np-name', who ? who.name : config.title));
+      var files = Array.isArray(m.sources) ? m.sources : [];
+      var text = (m.text || '').trim() || (files.some(function (f) { return f && f.type === 'image'; }) ? '📷 Photo' : files.length ? '📄 File' : '');
+      body.appendChild(el('div', 'np-text', text.length > 160 ? text.slice(0, 160) + '…' : text));
+      preview.appendChild(body);
+      var close = el('button', 'np-close', '×');
+      close.type = 'button';
+      close.setAttribute('aria-label', 'Dismiss');
+      close.addEventListener('click', function (e) {
+        e.stopPropagation();
+        preview.classList.remove('show');  // the red count stays until they read it
+      });
+      preview.appendChild(close);
+      preview.classList.add('show');
+    }
+    function markSeen() {
+      if (!state.token) return;
+      writeSeen(Math.max(state.latestAt || 0, readSeen() || 0));
+      unread = 0;
+      setThreadUnread(state.token, 0);
+      renderUnread();
+    }
+    var audioCtx = null;
+    function chime() {
+      // A short, soft two-note sound made in the browser (no sound file to load).
+      try {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        audioCtx = audioCtx || new Ctx();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        var t = audioCtx.currentTime;
+        [[880, 0], [1320, 0.11]].forEach(function (note) {
+          var osc = audioCtx.createOscillator();
+          var gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = note[0];
+          gain.gain.setValueAtTime(0.0001, t + note[1]);
+          gain.gain.exponentialRampToValueAtTime(0.08, t + note[1] + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + note[1] + 0.32);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t + note[1]);
+          osc.stop(t + note[1] + 0.35);
+        });
+      } catch (e) { /* sound is a nice-to-have */ }
+    }
+    // A live reply from the team or the bot.
+    function onLiveReply(m) {
+      if (m.created_at_ms) state.latestAt = Math.max(state.latestAt || 0, m.created_at_ms);
+      if (isViewing()) { markSeen(); return; }
+      unread += 1;
+      setThreadUnread(state.token, unread);
+      renderUnread();
+      showPreview(m);
+      chime();
+    }
+    // The chat history loaded: count replies that arrived since the visitor last looked.
+    function noteMissed(messages) {
+      var replies = (messages || []).filter(function (m) { return m.role !== 'lead'; });
+      state.latestAt = (messages || []).reduce(function (a, m) { return Math.max(a, m.created_at_ms || 0); }, 0);
+      var seen = readSeen();
+      if (seen === null || isViewing()) { markSeen(); return; }  // first visit: nothing is "new"
+      var missed = replies.filter(function (m) { return (m.created_at_ms || 0) > seen; });
+      unread = missed.length;
+      setThreadUnread(state.token, unread);
+      renderUnread();
+      if (missed.length) showPreview(missed[missed.length - 1]);
+    }
+    document.addEventListener('visibilitychange', function () { if (isViewing()) markSeen(); });
     expand.addEventListener('click', function () { setExpanded(!panel.classList.contains('expanded')); });
     panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
     var lastTypingSent = 0;
@@ -1909,6 +2064,7 @@
     };
     window.InstaFlowChat = api;
     queued.forEach(function (call) { api[call[0]].apply(null, call[1]); });
+    if (state.token && !state.started) start();
     if (script.getAttribute('data-open') === '1') {
       // Open without moving keyboard focus (the preview reloads while someone types settings).
       panel.classList.add('open');
