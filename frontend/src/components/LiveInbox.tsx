@@ -128,6 +128,8 @@ interface LeadDetails {
   conversation_status?: ConversationStatus;
   snoozed_until?: number | null;
   bot_paused_until?: number | null;
+  visitor_seen_at_ms?: number | null;
+  agent_seen_at_ms?: number | null;
   created_at_ms?: number | null;
   closed_at?: number | null;
   first_reply_at?: number | null;
@@ -565,10 +567,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         return;
       }
       if (event.type === 'agent.typing') return;
+      if (event.type === 'visitor.seen' && subId) {
+        if (subId === activeSubId) {
+          const atMs = Number((event as { data?: { at_ms?: number } }).data?.at_ms || 0);
+          if (atMs) {
+            setLeadDetails((cur) =>
+              cur ? { ...cur, visitor_seen_at_ms: Math.max(cur.visitor_seen_at_ms || 0, atMs) } : cur,
+            );
+          }
+        }
+        return;
+      }
       if (event.type === 'message.created' && subId) {
         stopTyping(subId);
-        if (event.data?.role === 'lead' && subId !== activeSubId) {
-          markUnread(subId, true);
+        if (event.data?.role === 'lead') {
+          if (subId === activeSubId) {
+            void api(`/api/inbox/threads/${encodeURIComponent(subId)}/seen`, { method: 'POST' });
+          } else {
+            markUnread(subId, true);
+          }
         }
       }
       void loadThreads();
@@ -1425,6 +1442,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     );
                   }
 
+                  const lastOutgoingId = (() => {
+                    for (let i = messages.length - 1; i >= 0; i -= 1) {
+                      if (messages[i].role !== 'lead') return messages[i].id;
+                    }
+                    return null;
+                  })();
                   return timelineItems.map((item, idx) => {
                     const prev = idx > 0 ? timelineItems[idx - 1] : null;
                     const dayLabel = formatDayLabel(item.created_at_ms);
@@ -1599,6 +1622,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                   <span className="text-emerald-400/80 font-medium">{sender === 'bot' ? 'Bot' : 'You'}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
+                                {!isLead &&
+                                  m.id === lastOutgoingId &&
+                                  (leadDetails?.visitor_seen_at_ms || 0) >= m.created_at_ms && (
+                                    <span className="text-sky-400/90 font-medium">· Seen</span>
+                                  )}
                               </span>
                             )}
                           </div>

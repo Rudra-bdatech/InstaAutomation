@@ -457,3 +457,58 @@ async def test_always_ask_ticket_contact(
     )
     assert ok.status_code == 200
     assert ok.json()["ticket"]["number"]
+
+
+async def test_seen_receipts_both_ways(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    sess = await _session(api_client)
+    await _send(api_client, sess["token"], "hello team")
+    sub_id = f"web:{sess['visitor_id']}"
+
+    # Admin opens the thread -> marks agent_seen_at_ms automatically.
+    from app.core.config import get_settings
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    thread = await api_client.get(
+        f"/api/inbox/threads/{sub_id}",
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert thread.status_code == 200
+    agent_seen = thread.json()["lead"]["agent_seen_at_ms"]
+    assert isinstance(agent_seen, int) and agent_seen > 0
+
+    # Reloading widget session returns agent_seen_at_ms.
+    reloaded = await _session(api_client, sess["token"])
+    assert reloaded["agent_seen_at_ms"] == agent_seen
+
+    # Admin replies, then visitor calls /api/widget/seen -> stored on lead.visitor_seen_at_ms.
+    reply = await api_client.post(
+        f"/api/inbox/threads/{sub_id}/reply",
+        json={"text": "We got your message!"},
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert reply.status_code == 200
+    import time
+
+    seen_ms = int(time.time() * 1000)
+    vis = await api_client.post(
+        "/api/widget/seen",
+        json={"token": sess["token"], "at_ms": seen_ms},
+        headers={"Origin": SITE},
+    )
+    assert vis.status_code == 200
+    assert vis.json()["at_ms"] == seen_ms
+
+    thread2 = await api_client.get(
+        f"/api/inbox/threads/{sub_id}",
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert thread2.json()["lead"]["visitor_seen_at_ms"] == seen_ms

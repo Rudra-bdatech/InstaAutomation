@@ -1226,6 +1226,7 @@
       var timeStr = formatClock(createdAtMs);
       if (timeStr) group.appendChild(el('span', 'msg-time', timeStr));
       log.appendChild(group);
+      if (role === 'lead' && !state.replaying) renderAgentSeen();
       var lastButtons = buttons[buttons.length - 1];
       if (role !== 'lead' && lastButtons) {
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
@@ -1628,6 +1629,11 @@
             }
             return;
           }
+          if (m && m.type === 'seen') {
+            state.agentSeenAt = Math.max(state.agentSeenAt || 0, Number(m.at_ms) || 0);
+            renderAgentSeen();
+            return;
+          }
           if (m && m.type === 'handoff') {
             state.humanHandoff = Boolean(m.human_handoff);
             state.assignedAgent = m.agent || null;
@@ -1679,6 +1685,8 @@
       state.hasMessages = Boolean(data.messages && data.messages.length);
       state.humanHandoff = Boolean(data.human_handoff);
       state.assignedAgent = data.assigned_agent || null;
+      state.agentSeenAt = Number(data.agent_seen_at_ms) || 0;
+      state.sentSeenAt = 0;
       renderHeadAvatar();
       syncCurrentThreadHandoff();
       log.textContent = '';
@@ -1687,6 +1695,7 @@
       add('bot', config.greeting, null, null);
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
       state.replaying = false;
+      renderAgentSeen();
       noteMissed(data.messages);
       if (state.hasMessages) {
         var lastMsg = data.messages[data.messages.length - 1];
@@ -1804,12 +1813,30 @@
       preview.appendChild(close);
       preview.classList.add('show');
     }
+    function renderAgentSeen() {
+      var prevTags = log.querySelectorAll('.seen-tag');
+      for (var i = 0; i < prevTags.length; i++) prevTags[i].remove();
+      if (!state.agentSeenAt) return;
+      var mine = log.querySelectorAll('.msg-group.me');
+      if (!mine.length) return;
+      var last = mine[mine.length - 1];
+      var at = Number(last.getAttribute('data-at') || 0);
+      if (!at || state.agentSeenAt < at) return;
+      var timeEl = last.querySelector('.msg-time');
+      if (!timeEl) return;
+      timeEl.appendChild(el('span', 'seen-tag', ' · Seen'));
+    }
     function markSeen() {
       if (!state.token) return;
-      writeSeen(Math.max(state.latestAt || 0, readSeen() || 0));
+      var seenAt = Math.max(state.latestAt || 0, readSeen() || 0);
+      writeSeen(seenAt);
       unread = 0;
       setThreadUnread(state.token, 0);
       renderUnread();
+      if (state.latestAt && state.latestAt > (state.sentSeenAt || 0)) {
+        state.sentSeenAt = state.latestAt;
+        postJson('/api/widget/seen', { token: state.token, at_ms: state.latestAt }).catch(function () {});
+      }
     }
     var audioCtx = null;
     function chime() {

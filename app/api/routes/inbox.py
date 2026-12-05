@@ -263,7 +263,15 @@ async def get_thread(
         ).all()
     )
     now_ms = int(time.time() * 1000)
-    meta = lead.metadata_json or {}
+    meta = dict(lead.metadata_json or {})
+    latest_lead_ms = max((m.created_at_ms for m in msgs if m.role == "lead"), default=0)
+    if latest_lead_ms and latest_lead_ms > int(meta.get("agent_seen_at_ms") or 0):
+        meta["agent_seen_at_ms"] = now_ms
+        lead.metadata_json = meta
+        await db.commit()
+        await publish_inbox_event(
+            project.id, subscriber_id, "agent.seen", {"at_ms": now_ms}
+        )
     reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
     visited_pages = meta.get("visited_pages") or ([meta["page_url"]] if meta.get("page_url") else [])
     cache_by_mid: dict[str, MediaCache] = {}
@@ -301,6 +309,8 @@ async def get_thread(
             "last_reply_at": reply_times[-1] if reply_times else None,
             "bot_paused_until": _bot_paused_until(lead, now_ms),
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
+            "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
+            "agent_seen_at_ms": meta.get("agent_seen_at_ms"),
             "tags": tags,
         },
         "messages": [
@@ -720,6 +730,23 @@ async def delete_note(
     lead.metadata_json = meta
     await db.commit()
     return {"status": "ok"}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/seen")
+async def mark_agent_seen(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Record that a teammate has read the visitor's latest messages."""
+    lead = await _get_lead(db, project, subscriber_id)
+    now_ms = int(time.time() * 1000)
+    meta = dict(lead.metadata_json or {})
+    meta["agent_seen_at_ms"] = now_ms
+    lead.metadata_json = meta
+    await db.commit()
+    await publish_inbox_event(project.id, subscriber_id, "agent.seen", {"at_ms": now_ms})
+    return {"at_ms": now_ms}
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/typing")

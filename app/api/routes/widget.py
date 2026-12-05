@@ -586,6 +586,9 @@ async def widget_session(
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "human_handoff": human_handoff,
         "assigned_agent": assigned_agent,
+        "agent_seen_at_ms": (lead.metadata_json or {}).get("agent_seen_at_ms")
+        if lead is not None
+        else None,
         "known_email": bool(visitor.email or (lead is not None and lead.email)),
         "known_phone": bool(lead is not None and ticket_svc.lead_phone(lead)),
         "ticket": ticket_svc.public_view(ticket) if ticket is not None else None,
@@ -665,6 +668,40 @@ async def widget_action(
     lead = await _visitor_lead(db, project, visitor)
     await ticket_flow.handle_action(db, project, lead, body.action, int(time.time() * 1000))
     return {"status": "ok"}
+
+
+class SeenIn(BaseModel):
+    token: str
+    at_ms: int = Field(ge=0)
+
+
+@router.post("/api/widget/seen")
+async def widget_seen(
+    body: SeenIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Record that the visitor has read replies up to at_ms."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == project.id,
+            Lead.subscriber_id == _subscriber_id(visitor.visitor_id),
+        )
+    )
+    if lead is None:
+        return {"status": "ok"}
+    now_ms = int(time.time() * 1000)
+    clamped = min(body.at_ms, now_ms + 60_000)
+    meta = dict(lead.metadata_json or {})
+    prev = int(meta.get("visitor_seen_at_ms") or 0)
+    if clamped > prev:
+        meta["visitor_seen_at_ms"] = clamped
+        lead.metadata_json = meta
+        await db.commit()
+        await publish_inbox_event(
+            project.id, lead.subscriber_id, "visitor.seen", {"at_ms": clamped}
+        )
+    return {"status": "ok", "at_ms": max(prev, clamped)}
 
 
 @router.post("/api/widget/ticket")
@@ -992,6 +1029,9 @@ async def widget_socket(websocket: WebSocket) -> None:
                     "agent": clean_agent,
                 }
             )
+            return
+        if event.get("type") == "agent.seen":
+            await websocket.send_json({"type": "seen", "at_ms": data.get("at_ms")})
             return
         if event.get("type") == "agent.typing":
             await websocket.send_json(
