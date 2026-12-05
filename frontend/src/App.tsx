@@ -121,6 +121,7 @@ export default function App() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [loginZoomOut, setLoginZoomOut] = useState(false);
 
   const [tab, setTab] = useState<Tab>(() => parsePath().tab);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -323,8 +324,14 @@ export default function App() {
       body: JSON.stringify({ username, password }),
     });
     if (res.ok) {
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setLoginZoomOut(true);
+      if (!reduced) {
+        await new Promise((r) => window.setTimeout(r, 380));
+      }
       setAvatarUrl(null);
       await loadMe();
+      setLoginZoomOut(false);
     } else {
       setLoginError('Invalid credentials');
     }
@@ -374,6 +381,7 @@ export default function App() {
         password={password}
         setPassword={setPassword}
         error={loginError}
+        leaving={loginZoomOut}
         onSubmit={handleLogin}
       />
     );

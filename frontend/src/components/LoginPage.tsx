@@ -15,10 +15,11 @@ interface Props {
   password: string;
   setPassword: (v: string) => void;
   error: string;
+  leaving?: boolean;
   onSubmit: (e: React.FormEvent) => void | Promise<void>;
 }
 
-export default function LoginPage({ username, setUsername, password, setPassword, error, onSubmit }: Props) {
+export default function LoginPage({ username, setUsername, password, setPassword, error, leaving = false, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
@@ -71,7 +72,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
     return () => window.clearTimeout(t);
   }, [error]);
 
-  const mood: Mood = error && !passwordFocused ? 'error' : passwordFocused && !showPassword ? 'shy' : 'open';
+  const mood: Mood = error && !passwordFocused ? 'error' : passwordFocused && !showPassword && !leaving ? 'shy' : 'open';
   const eyeColor = mood === 'error' ? RED : GREEN;
   const closed = mood === 'shy' || blink;
   // Showing the password: the robot politely looks away.
@@ -113,7 +114,16 @@ export default function LoginPage({ username, setUsername, password, setPassword
         @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
       `}</style>
 
-      <div className="relative w-full max-w-[380px] pt-14 ha-anim" style={{ animation: 'ha-rise .5s cubic-bezier(.32,.72,0,1)' }}>
+      <div
+        className="relative w-full max-w-[380px] pt-14 ha-anim"
+        style={{
+          animation: leaving ? undefined : 'ha-rise .5s cubic-bezier(.32,.72,0,1)',
+          transform: leaving ? 'scale(0.84) translateY(-8px)' : 'scale(1) translateY(0)',
+          opacity: leaving ? 0 : 1,
+          filter: leaving ? 'blur(8px)' : 'none',
+          transition: 'transform .4s cubic-bezier(.32,.72,0,1), opacity .36s ease, filter .36s ease',
+        }}
+      >
         {/* Antenna */}
         <div className="absolute left-1/2 top-0 -translate-x-1/2 flex flex-col items-center" aria-hidden>
           <div
