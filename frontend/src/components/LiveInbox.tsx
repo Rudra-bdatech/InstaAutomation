@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { api, getProjectId, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
@@ -544,6 +545,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     };
     return () => ws.close();
   }, [activeSubId, projectId]);
+
+  // Tell the notification listener which chat is open (no alert for the chat you're reading).
+  useEffect(() => {
+    inboxView.activeSubId = activeSubId;
+    return () => {
+      inboxView.activeSubId = null;
+    };
+  }, [activeSubId]);
 
   useEffect(() => {
     const timers = typingTimersRef.current;

@@ -791,10 +791,14 @@ async def inbox_websocket(websocket: WebSocket) -> None:
             await mark_online(pid, connection_id)
             await asyncio.sleep(30)
 
-    beat = asyncio.create_task(heartbeat())
+    # The dashboard's background notification listener passes presence=0: only an open
+    # Inbox makes the team "online" for website visitors.
+    counts_as_online = websocket.query_params.get("presence") != "0"
+    beat = asyncio.create_task(heartbeat()) if counts_as_online else None
     try:
         await relay_channel(websocket, inbox_project_channel(pid), forward)
     finally:
-        beat.cancel()
-        with contextlib.suppress(Exception):
-            await mark_offline(pid, connection_id)
+        if beat is not None:
+            beat.cancel()
+            with contextlib.suppress(Exception):
+                await mark_offline(pid, connection_id)

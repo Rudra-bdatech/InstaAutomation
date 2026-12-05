@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import LoginPage from './components/LoginPage';
+import { NotificationPrompt, useInboxNotifications } from './inboxNotify';
 import {
   LayoutDashboard,
   Workflow,
@@ -273,6 +274,18 @@ export default function App() {
       setEditingFlowId(created.id);
     }
   };
+
+  // Sound, desktop alert and tab-title count for new customer messages, on every page.
+  useInboxNotifications({
+    projectId,
+    enabled: Boolean(authed),
+    tab,
+    openThread: (subId) => {
+      setSelectedContactId(null);
+      window.setTimeout(() => setSelectedContactId(subId), 0); // re-open even if it was the last one
+      setTab('inbox');
+    },
+  });
 
   if (authed === null) {
     return (
@@ -612,6 +625,7 @@ export default function App() {
         </div>
       </aside>
 
+      <NotificationPrompt />
       {/* Main Content Area */}
       {tab === 'inbox' ? (
         <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />
