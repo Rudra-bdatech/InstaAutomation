@@ -1,12 +1,16 @@
 """Dashboard analytics and contacts directory routes, scoped to the selected project."""
 
+import time
+from datetime import UTC, datetime, timedelta
+from statistics import median
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowSend
@@ -14,7 +18,9 @@ from app.models.lead import Lead
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import Message
 from app.models.project import Project
-from app.models.setting import ErrorLog
+from app.models.setting import AppSetting, ErrorLog
+from app.models.team import ProjectMember, TeamUser
+from app.models.ticket import Ticket
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -110,3 +116,275 @@ async def list_contacts(
         }
         for lead in leads
     ]
+
+
+@router.get("/reports")
+async def get_reports(
+    days: int = Query(default=7, ge=1, le=90),
+    tz_offset_min: int = Query(default=0, ge=-720, le=840),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Comprehensive Intercom-style Reports metrics for the selected project and date range."""
+    pid = project.id
+    now_ms = int(time.time() * 1000)
+    since_ms = now_ms - days * 86_400_000
+    offset_td = timedelta(minutes=tz_offset_min)
+
+    leads = list(
+        (
+            await db.scalars(
+                select(Lead).where(Lead.project_id == pid, Lead.is_test.is_(False))
+            )
+        ).all()
+    )
+    lead_by_sub = {ld.subscriber_id: ld for ld in leads}
+
+    msgs = list(
+        (
+            await db.scalars(
+                select(Message)
+                .where(Message.project_id == pid, Message.created_at_ms >= since_ms)
+                .order_by(Message.created_at_ms, Message.id)
+            )
+        ).all()
+    )
+
+    # Pre-build daily buckets in the caller's local timezone.
+    end_day = (datetime.fromtimestamp(now_ms / 1000, UTC) + offset_td).date()
+    start_day = (datetime.fromtimestamp(since_ms / 1000, UTC) + offset_td).date()
+    daily_map: dict[str, dict[str, Any]] = {}
+    day_subs: dict[str, set[str]] = {}
+    cur_day = start_day
+    while cur_day <= end_day:
+        key = cur_day.isoformat()
+        daily_map[key] = {
+            "date": key,
+            "label": cur_day.strftime("%b %d").replace(" 0", " "),
+            "inbound": 0,
+            "bot": 0,
+            "human": 0,
+            "conversations": 0,
+        }
+        day_subs[key] = set()
+        cur_day += timedelta(days=1)
+
+    hourly_counts = [0] * 24
+    per_sub_msgs: dict[str, list[Message]] = {}
+    inbound_count = 0
+    bot_count = 0
+    human_count = 0
+
+    for m in msgs:
+        if m.subscriber_id not in lead_by_sub:
+            continue
+        per_sub_msgs.setdefault(m.subscriber_id, []).append(m)
+        local_dt = datetime.fromtimestamp(m.created_at_ms / 1000, UTC) + offset_td
+        dkey = local_dt.date().isoformat()
+        if dkey in daily_map:
+            day_subs[dkey].add(m.subscriber_id)
+            if m.role == "lead":
+                daily_map[dkey]["inbound"] += 1
+            elif m.role == "bot":
+                daily_map[dkey]["bot"] += 1
+            elif m.role == "agent":
+                daily_map[dkey]["human"] += 1
+        if m.role == "lead":
+            inbound_count += 1
+            hourly_counts[local_dt.hour] += 1
+        elif m.role == "bot":
+            bot_count += 1
+        elif m.role == "agent":
+            human_count += 1
+
+    for dkey, subs in day_subs.items():
+        daily_map[dkey]["conversations"] = len(subs)
+
+    first_reply_diffs: list[int] = []
+    human_reply_diffs: list[int] = []
+    close_diffs: list[int] = []
+    bot_only_threads = 0
+    replied_threads = 0
+
+    # Per-teammate aggregation
+    agent_replies: dict[str, int] = {}
+    agent_subs: dict[str, set[str]] = {}
+    agent_diffs: dict[str, list[int]] = {}
+    agent_closed: dict[str, int] = {}
+
+    admin_uname = get_settings().ADMIN_USERNAME
+    for sub_id, tmsgs in per_sub_msgs.items():
+        first_lead = next((m.created_at_ms for m in tmsgs if m.role == "lead"), None)
+        first_any_reply = next((m.created_at_ms for m in tmsgs if m.role in ("bot", "agent")), None)
+        first_human = next((m for m in tmsgs if m.role == "agent"), None)
+        has_bot = any(m.role == "bot" for m in tmsgs)
+        has_agent = first_human is not None
+
+        if has_bot or has_agent:
+            replied_threads += 1
+            if has_bot and not has_agent:
+                bot_only_threads += 1
+
+        if first_lead is not None and first_any_reply is not None and first_any_reply >= first_lead:
+            first_reply_diffs.append(first_any_reply - first_lead)
+        if first_lead is not None and first_human is not None and first_human.created_at_ms >= first_lead:
+            human_reply_diffs.append(first_human.created_at_ms - first_lead)
+            author_key = first_human.author or admin_uname
+            agent_diffs.setdefault(author_key, []).append(
+                first_human.created_at_ms - first_lead
+            )
+
+        for m in tmsgs:
+            if m.role == "agent":
+                author_key = m.author or admin_uname
+                agent_replies[author_key] = agent_replies.get(author_key, 0) + 1
+                agent_subs.setdefault(author_key, set()).add(sub_id)
+
+        ld = lead_by_sub[sub_id]
+        if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
+            if first_lead is not None and ld.closed_at >= first_lead:
+                close_diffs.append(ld.closed_at - first_lead)
+
+    open_count = sum(1 for ld in leads if ld.conversation_status == "open")
+    closed_in_range = 0
+    for ld in leads:
+        if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
+            closed_in_range += 1
+            owner = (ld.metadata_json or {}).get("assigned_to")
+            if not owner and ld.subscriber_id in per_sub_msgs:
+                last_agent = next(
+                    (m.author for m in reversed(per_sub_msgs[ld.subscriber_id]) if m.role == "agent" and m.author),
+                    None,
+                )
+                owner = last_agent
+            if owner:
+                agent_closed[owner] = agent_closed.get(owner, 0) + 1
+
+    # Resolve team member metadata (TeamUser + admin)
+    team_rows = list(
+        (
+            await db.scalars(
+                select(TeamUser)
+                .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+                .where(ProjectMember.project_id == pid)
+                .order_by(TeamUser.id)
+            )
+        ).all()
+    )
+    team_by_uname = {t.username: t for t in team_rows}
+    admin_uname = get_settings().ADMIN_USERNAME
+    admin_setting = await db.scalar(
+        select(AppSetting).where(AppSetting.key == f"user_avatar:{admin_uname}")
+    )
+    admin_avatar = admin_setting.value if admin_setting and admin_setting.value else None
+
+    seen_unames = list(
+        dict.fromkeys(
+            [t.username for t in team_rows]
+            + list(agent_replies.keys())
+            + list(agent_closed.keys())
+        )
+    )
+    team_out: list[dict[str, Any]] = []
+    for uname in seen_unames:
+        if uname == admin_uname:
+            display = "Team (Admin)" if uname.lower() == "admin" else uname
+            avatar = admin_avatar
+        elif uname in team_by_uname:
+            display = team_by_uname[uname].display_name
+            avatar = team_by_uname[uname].avatar_url
+        else:
+            display = uname
+            avatar = None
+        diffs = agent_diffs.get(uname, [])
+        team_out.append(
+            {
+                "username": uname,
+                "name": display,
+                "avatar_url": avatar,
+                "replies": agent_replies.get(uname, 0),
+                "conversations": len(agent_subs.get(uname, set())),
+                "closed": agent_closed.get(uname, 0),
+                "median_reply_ms": int(median(diffs)) if diffs else None,
+            }
+        )
+    team_out.sort(key=lambda r: (-r["replies"], -r["closed"], r["name"]))
+
+    # Combined CSAT: ticket ratings + closed-chat ratings
+    dist = {"1": 0, "2": 0, "3": 0, "4": 0, "5": 0}
+    rating_values: list[int] = []
+    recent_ratings: list[dict[str, Any]] = []
+
+    tickets = list(
+        (
+            await db.scalars(
+                select(Ticket).where(
+                    Ticket.project_id == pid,
+                    Ticket.rating.is_not(None),
+                )
+            )
+        ).all()
+    )
+    for tk in tickets:
+        at_ms = tk.resolved_at_ms or tk.updated_at_ms or tk.created_at_ms
+        if at_ms >= since_ms and tk.rating is not None and 1 <= tk.rating <= 5:
+            dist[str(tk.rating)] += 1
+            rating_values.append(int(tk.rating))
+            recent_ratings.append(
+                {
+                    "source": "ticket",
+                    "label": f"#TKT-{tk.id}",
+                    "rating": int(tk.rating),
+                    "comment": tk.rating_comment,
+                    "at_ms": at_ms,
+                }
+            )
+
+    for ld in leads:
+        cr = (ld.metadata_json or {}).get("conversation_rating")
+        if isinstance(cr, dict):
+            val = cr.get("rating")
+            at_ms = int(cr.get("rated_at_ms") or 0)
+            if isinstance(val, int) and 1 <= val <= 5 and at_ms >= since_ms:
+                dist[str(val)] += 1
+                rating_values.append(val)
+                recent_ratings.append(
+                    {
+                        "source": "chat",
+                        "label": ld.first_name or (f"@{ld.username}" if ld.username else ld.subscriber_id),
+                        "rating": val,
+                        "comment": cr.get("comment"),
+                        "at_ms": at_ms,
+                    }
+                )
+
+    recent_ratings.sort(key=lambda x: -x["at_ms"])
+
+    return {
+        "days": days,
+        "summary": {
+            "conversations": len(per_sub_msgs),
+            "inbound_messages": inbound_count,
+            "bot_replies": bot_count,
+            "human_replies": human_count,
+            "open_conversations": open_count,
+            "closed_conversations": closed_in_range,
+            "median_first_reply_ms": int(median(first_reply_diffs)) if first_reply_diffs else None,
+            "median_human_reply_ms": int(median(human_reply_diffs)) if human_reply_diffs else None,
+            "median_close_ms": int(median(close_diffs)) if close_diffs else None,
+            "bot_solved_pct": round((bot_only_threads / replied_threads) * 100, 1)
+            if replied_threads > 0
+            else None,
+        },
+        "daily_volume": list(daily_map.values()),
+        "hourly_volume": [
+            {"hour": h, "label": f"{h:02d}", "count": hourly_counts[h]} for h in range(24)
+        ],
+        "team": team_out,
+        "csat": {
+            "average": round(sum(rating_values) / len(rating_values), 2) if rating_values else None,
+            "count": len(rating_values),
+            "distribution": dist,
+            "recent": recent_ratings[:10],
+        },
+    }

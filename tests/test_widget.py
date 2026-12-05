@@ -568,3 +568,109 @@ async def test_chat_close_rating(
         headers={"X-Project-Id": str(site_project.id)},
     )
     assert thread.json()["lead"]["conversation_rating"]["rating"] == 5
+
+
+async def test_reports_endpoint(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    sess = await _session(api_client)
+    await _send(api_client, sess["token"], "hello reports")
+    sub_id = f"web:{sess['visitor_id']}"
+
+    from app.core.config import get_settings
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    await api_client.post(
+        f"/api/inbox/threads/{sub_id}/reply",
+        json={"text": "Hi there!"},
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    await api_client.post(
+        f"/api/inbox/threads/{sub_id}/status",
+        json={"status": "closed"},
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    await api_client.post(
+        "/api/widget/rate",
+        json={"token": sess["token"], "ticket": "chat", "rating": 4, "comment": "Nice"},
+        headers={"Origin": SITE},
+    )
+
+    rep = await api_client.get(
+        "/api/reports?days=7&tz_offset_min=330",
+        headers={"X-Project-Id": str(site_project.id)},
+    )
+    assert rep.status_code == 200
+    data = rep.json()
+    assert data["days"] == 7
+    assert data["summary"]["conversations"] >= 1
+    assert data["summary"]["human_replies"] >= 1
+    assert data["summary"]["closed_conversations"] >= 1
+    assert len(data["hourly_volume"]) == 24
+    assert len(data["daily_volume"]) >= 7
+    assert data["csat"]["count"] >= 1
+    assert data["csat"]["average"] == 4.0
+    assert any(t["replies"] >= 1 for t in data["team"])
+
+
+async def test_inbox_tags_and_bulk_actions(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    s1 = await _session(api_client)
+    s2 = await _session(api_client)
+    await _send(api_client, s1["token"], "first visitor")
+    await _send(api_client, s2["token"], "second visitor")
+    sub1 = f"web:{s1['visitor_id']}"
+    sub2 = f"web:{s2['visitor_id']}"
+
+    from app.core.config import get_settings
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    hdrs = {"X-Project-Id": str(site_project.id)}
+
+    assert (
+        await api_client.post(
+            f"/api/inbox/threads/{sub1}/tags", json={"tag": "vip"}, headers=hdrs
+        )
+    ).status_code == 200
+
+    listed = (await api_client.get("/api/inbox/threads", headers=hdrs)).json()
+    by_sub = {t["subscriber_id"]: t for t in listed}
+    assert by_sub[sub1]["tags"] == ["vip"]
+    assert by_sub[sub2]["tags"] == []
+
+    bulk_assign = await api_client.post(
+        "/api/inbox/threads/bulk",
+        json={"subscriber_ids": [sub1, sub2], "action": "assign", "assigned_to": s.ADMIN_USERNAME},
+        headers=hdrs,
+    )
+    assert bulk_assign.status_code == 200
+    assert bulk_assign.json()["updated"] == 2
+
+    bulk_close = await api_client.post(
+        "/api/inbox/threads/bulk",
+        json={"subscriber_ids": [sub1, sub2], "action": "close"},
+        headers=hdrs,
+    )
+    assert bulk_close.status_code == 200
+    assert bulk_close.json()["updated"] == 2
+
+    listed2 = (await api_client.get("/api/inbox/threads", headers=hdrs)).json()
+    by_sub2 = {t["subscriber_id"]: t for t in listed2}
+    assert by_sub2[sub1]["assigned_to"] == s.ADMIN_USERNAME
+    assert by_sub2[sub1]["conversation_status"] == "closed"
+    assert by_sub2[sub2]["conversation_status"] == "closed"

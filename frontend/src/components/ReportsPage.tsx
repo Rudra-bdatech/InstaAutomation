@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Bot, Clock, MessageSquare, Star, Users } from 'lucide-react';
+import { api } from '../api';
+import { BotHealthCard } from './BotHealthCard';
+
+interface ReportData {
+  days: number;
+  summary: {
+    conversations: number;
+    inbound_messages: number;
+    bot_replies: number;
+    human_replies: number;
+    open_conversations: number;
+    closed_conversations: number;
+    median_first_reply_ms: number | null;
+    median_human_reply_ms: number | null;
+    median_close_ms: number | null;
+    bot_solved_pct: number | null;
+  };
+  daily_volume: {
+    date: string;
+    label: string;
+    inbound: number;
+    bot: number;
+    human: number;
+    conversations: number;
+  }[];
+  hourly_volume: { hour: number; label: string; count: number }[];
+  team: {
+    username: string;
+    name: string;
+    avatar_url: string | null;
+    replies: number;
+    conversations: number;
+    closed: number;
+    median_reply_ms: number | null;
+  }[];
+  csat: {
+    average: number | null;
+    count: number;
+    distribution: Record<string, number>;
+    recent: {
+      source: 'chat' | 'ticket';
+      label: string;
+      rating: number;
+      comment: string | null;
+      at_ms: number;
+    }[];
+  };
+}
+
+const RANGES = [7, 30, 90] as const;
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5';
+
+function formatDuration(ms: number | null): string {
+  if (ms === null || ms < 0) return '—';
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min}m`;
+  const hr = (min / 60).toFixed(1).replace(/\.0$/, '');
+  return `${hr}h`;
+}
+
+export function ReportsPage({ projectId }: { projectId: number }) {
+  const [days, setDays] = useState<number>(7);
+  const [data, setData] = useState<ReportData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const tzOffsetMin = -new Date().getTimezoneOffset();
+    const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}`);
+    if (res.ok) {
+      setData(await res.json());
+    }
+    setLoading(false);
+  }, [days, projectId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const s = data?.summary;
+  const maxDaily = Math.max(
+    1,
+    ...(data?.daily_volume.map((d) => d.inbound + d.bot + d.human) ?? [1]),
+  );
+  const maxHourly = Math.max(1, ...(data?.hourly_volume.map((h) => h.count) ?? [1]));
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
+          <p className="text-xs text-zinc-400">
+            Volume, speed, team performance, customer satisfaction, and bot health.
+          </p>
+        </div>
+        <div className="inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
+          {RANGES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setDays(r)}
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                days === r ? 'bg-white text-[#0a0a0a]' : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              {r} days
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Top KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>Conversations</span>
+            <MessageSquare className="w-4 h-4 text-sky-400" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-white tabular-nums">
+            {loading && !s ? '—' : s?.conversations ?? 0}
+          </div>
+          <div className="mt-1 text-[11px] text-zinc-500">
+            {s ? `${s.open_conversations} open · ${s.closed_conversations} closed` : 'Loading…'}
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>Solved by bot</span>
+            <Bot className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-white tabular-nums">
+            {s?.bot_solved_pct !== null && s?.bot_solved_pct !== undefined
+              ? `${s.bot_solved_pct}%`
+              : '—'}
+          </div>
+          <div className="mt-1 text-[11px] text-zinc-500">
+            {s ? `${s.bot_replies} bot · ${s.human_replies} team replies` : 'Loading…'}
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>Median team reply</span>
+            <Clock className="w-4 h-4 text-violet-400" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-white tabular-nums">
+            {formatDuration(s?.median_human_reply_ms ?? null)}
+          </div>
+          <div className="mt-1 text-[11px] text-zinc-500">
+            {s ? `Time to close: ${formatDuration(s.median_close_ms)}` : 'Loading…'}
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center justify-between text-xs text-zinc-400">
+            <span>Customer rating</span>
+            <Star className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-white tabular-nums">
+            {data?.csat.average !== null && data?.csat.average !== undefined
+              ? `${data.csat.average} / 5`
+              : '—'}
+          </div>
+          <div className="mt-1 text-[11px] text-zinc-500">
+            {data ? `${data.csat.count} rating${data.csat.count === 1 ? '' : 's'}` : 'Loading…'}
+          </div>
+        </div>
+      </div>
+
+      {/* Volume & Peak Hours */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className={card}>
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <BarChart3 className="w-4 h-4 text-sky-400" />
+              <span>Message volume</span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-sky-400" /> Visitor
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" /> Bot
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-violet-400" /> Team
+              </span>
+            </div>
+          </div>
+          <div className="h-36 flex items-end gap-1">
+            {(data?.daily_volume ?? []).slice(-30).map((d) => {
+              const total = d.inbound + d.bot + d.human;
+              const hPct = total > 0 ? Math.max(6, Math.round((total / maxDaily) * 100)) : 2;
+              const inPct = total > 0 ? (d.inbound / total) * 100 : 0;
+              const botPct = total > 0 ? (d.bot / total) * 100 : 0;
+              const humPct = total > 0 ? (d.human / total) * 100 : 0;
+              return (
+                <div
+                  key={d.date}
+                  title={`${d.label}: ${d.inbound} visitor, ${d.bot} bot, ${d.human} team (${d.conversations} chats)`}
+                  className="flex-1 min-w-0 h-full flex flex-col justify-end group"
+                >
+                  <div
+                    style={{ height: `${hPct}%` }}
+                    className={`w-full rounded-t overflow-hidden flex flex-col justify-end ${
+                      total === 0 ? 'bg-white/[0.05]' : ''
+                    }`}
+                  >
+                    {total > 0 && (
+                      <>
+                        <div style={{ height: `${humPct}%` }} className="bg-violet-400/90" />
+                        <div style={{ height: `${botPct}%` }} className="bg-emerald-400/90" />
+                        <div style={{ height: `${inPct}%` }} className="bg-sky-400/90" />
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-between text-[10px] text-zinc-500 mt-2">
+            <span>{data?.daily_volume.slice(-30)[0]?.label ?? ''}</span>
+            <span>{data?.daily_volume[data.daily_volume.length - 1]?.label ?? ''}</span>
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Clock className="w-4 h-4 text-amber-400" />
+              <span>Busiest hours (visitor messages)</span>
+            </div>
+          </div>
+          <div className="h-36 flex items-end gap-1">
+            {(data?.hourly_volume ?? []).map((h) => {
+              const pct = h.count > 0 ? Math.max(8, Math.round((h.count / maxHourly) * 100)) : 3;
+              return (
+                <div
+                  key={h.hour}
+                  title={`${h.label}:00 — ${h.count} message${h.count === 1 ? '' : 's'}`}
+                  className="flex-1 min-w-0 h-full flex flex-col justify-end"
+                >
+                  <div
+                    style={{ height: `${pct}%` }}
+                    className={`w-full rounded-t ${
+                      h.count > 0 ? 'bg-amber-400/80' : 'bg-white/[0.05]'
+                    }`}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex justify-between text-[10px] text-zinc-500 mt-2">
+            <span>00:00</span>
+            <span>06:00</span>
+            <span>12:00</span>
+            <span>18:00</span>
+            <span>23:00</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Team Leaderboard & CSAT */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className={card}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
+            <Users className="w-4 h-4 text-emerald-400" />
+            <span>Team performance</span>
+          </div>
+          {!data || data.team.length === 0 ? (
+            <p className="text-xs text-zinc-500 py-6 text-center">No teammate activity in this period.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="text-[11px] text-zinc-500 border-b border-white/[0.06]">
+                    <th className="pb-2 font-medium">Teammate</th>
+                    <th className="pb-2 font-medium text-right">Replies</th>
+                    <th className="pb-2 font-medium text-right">Chats</th>
+                    <th className="pb-2 font-medium text-right">Closed</th>
+                    <th className="pb-2 font-medium text-right">Reply speed</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.05]">
+                  {data.team.map((m) => (
+                    <tr key={m.username}>
+                      <td className="py-2.5 pr-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {m.avatar_url ? (
+                            <img
+                              src={m.avatar_url}
+                              alt=""
+                              className="w-6 h-6 rounded-full object-cover shrink-0 border border-white/[0.1]"
+                            />
+                          ) : (
+                            <span className="w-6 h-6 rounded-full bg-zinc-800 border border-white/[0.08] flex items-center justify-center text-[10px] font-semibold text-zinc-300 uppercase shrink-0">
+                              {m.name.charAt(0)}
+                            </span>
+                          )}
+                          <span className="text-zinc-100 font-medium truncate">{m.name}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-right tabular-nums text-zinc-200">{m.replies}</td>
+                      <td className="py-2.5 text-right tabular-nums text-zinc-300">{m.conversations}</td>
+                      <td className="py-2.5 text-right tabular-nums text-zinc-300">{m.closed}</td>
+                      <td className="py-2.5 text-right tabular-nums text-zinc-400">
+                        {formatDuration(m.median_reply_ms)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
+            <Star className="w-4 h-4 text-amber-400" />
+            <span>Customer satisfaction (CSAT)</span>
+          </div>
+          <div className="space-y-2 mb-4">
+            {[5, 4, 3, 2, 1].map((star) => {
+              const cnt = data?.csat.distribution[String(star)] ?? 0;
+              const pct =
+                data && data.csat.count > 0 ? Math.round((cnt / data.csat.count) * 100) : 0;
+              return (
+                <div key={star} className="flex items-center gap-2.5 text-xs">
+                  <span className="w-8 text-zinc-300 tabular-nums">{star} ★</span>
+                  <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      style={{ width: `${pct}%` }}
+                      className="h-full bg-amber-400/90 rounded-full"
+                    />
+                  </div>
+                  <span className="w-8 text-right text-zinc-400 tabular-nums">{cnt}</span>
+                </div>
+              );
+            })}
+          </div>
+          {data && data.csat.recent.length > 0 && (
+            <div className="border-t border-white/[0.06] pt-3 space-y-2 max-h-36 overflow-y-auto">
+              {data.csat.recent.map((r, i) => (
+                <div key={i} className="flex items-start justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-zinc-200 font-medium">{r.label}</span>
+                    {r.comment && (
+                      <p className="text-[11px] text-zinc-400 truncate">{r.comment}</p>
+                    )}
+                  </div>
+                  <span className="shrink-0 text-amber-300 font-medium tabular-nums">
+                    ★ {r.rating}/5
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bot & Knowledge Health (moved from Knowledge page) */}
+      <BotHealthCard projectId={projectId} />
+    </div>
+  );
+}

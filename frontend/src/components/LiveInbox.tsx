@@ -91,6 +91,7 @@ interface ThreadItem {
   status: string;
   stage?: string;
   assigned_to?: string | null;
+  tags?: string[];
   current_user?: string;
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
@@ -155,7 +156,7 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus | 'mine' | 'blocked';
+type InboxFilter = ConversationStatus | 'mine' | 'unassigned' | 'blocked';
 type ChannelFilter = 'all' | 'web' | 'instagram' | 'whatsapp';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
@@ -369,6 +370,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
@@ -957,14 +962,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       const owner = t.current_user || effectiveCurrentUser;
       return t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
     }
+    if (filter === 'unassigned') {
+      return t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to;
+    }
     return filter === 'blocked' ? t.status === 'blocked' : t.status !== 'blocked' && statusOf(t) === filter;
   };
   const channelOf = (t: { channel?: string }): ChannelFilter =>
     t.channel === 'web' ? 'web' : t.channel === 'whatsapp' ? 'whatsapp' : 'instagram';
   const inChannel = (t: ThreadItem) => channelFilter === 'all' || channelOf(t) === channelFilter;
 
+  const allTags = Array.from(
+    new Set(threads.flatMap((t) => t.tags ?? [])),
+  ).sort((a, b) => a.localeCompare(b));
+
   const filteredThreads = threads.filter((t) => {
     if (!inStatusFilter(t) || !inChannel(t)) return false;
+    if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -973,6 +986,37 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       t.subscriber_id.toLowerCase().includes(q)
     );
   });
+
+  const toggleSelectSub = (subId: string) => {
+    setSelectedSubs((cur) =>
+      cur.includes(subId) ? cur.filter((id) => id !== subId) : [...cur, subId],
+    );
+  };
+
+  const runBulk = async (action: 'close' | 'open' | 'assign' | 'unassign', assignedTo?: string) => {
+    if (selectedSubs.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const res = await api('/api/inbox/threads/bulk', {
+        method: 'POST',
+        ...jsonBody({
+          subscriber_ids: selectedSubs,
+          action,
+          ...(assignedTo ? { assigned_to: assignedTo } : {}),
+        }),
+      });
+      if (res.ok) {
+        setSelectedSubs([]);
+        setSelectMode(false);
+        await loadThreads();
+        if (activeSubId && selectedSubs.includes(activeSubId)) {
+          await openThread(activeSubId);
+        }
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const displayName = leadDetails?.username
     ? `@${leadDetails.username}`
@@ -984,6 +1028,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     const owner = t.current_user || effectiveCurrentUser;
     return inChannel(t) && t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
   }).length;
+  const unassignedCount = threads.filter(
+    (t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to,
+  ).length;
   // Channel counts follow the selected status (e.g. "Open" chats from the chatbot).
   const channelCount = (c: ChannelFilter) =>
     threads.filter((t) => inStatusFilter(t) && (c === 'all' || channelOf(t) === c)).length;
@@ -996,6 +1043,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
+    { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: unassignedCount },
     { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
     { id: 'closed', label: 'Closed', shortLabel: 'Closed', count: countIn('closed') },
     {
@@ -1080,6 +1128,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             </button>
           ))}
         </div>
+        {allTags.length > 0 && (
+          <div className="mt-5 pt-3 border-t border-[#262629] space-y-1 text-xs overflow-y-auto">
+            <div className="flex items-center justify-between px-2.5 pb-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                Tags
+              </span>
+              {tagFilter && (
+                <button
+                  type="button"
+                  onClick={() => setTagFilter(null)}
+                  className="text-[10px] text-sky-400 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {allTags.map((tg) => {
+              const cnt = threads.filter(
+                (t) => inStatusFilter(t) && inChannel(t) && (t.tags ?? []).includes(tg),
+              ).length;
+              return (
+                <button
+                  key={tg}
+                  type="button"
+                  onClick={() => setTagFilter((cur) => (cur === tg ? null : tg))}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors ${
+                    tagFilter === tg
+                      ? 'bg-[#262629] text-white font-medium'
+                      : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+                  }`}
+                >
+                  <span className="truncate">#{tg}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
+                    {cnt}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Pane 2: Resizable Thread List */}
@@ -1090,12 +1178,77 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         } w-full md:w-[var(--list-w)] shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden`}
       >
         <div className="p-3 border-b border-[#262629] space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-white">
               {filteredThreads.length} {filterOptions.find((f) => f.id === filter)?.label || 'Open'}
+              {tagFilter ? ` · #${tagFilter}` : ''}
             </span>
-            <span className="text-[11px] text-zinc-500">Newest activity</span>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedSubs([]);
+              }}
+              className="text-[11px] text-zinc-400 hover:text-white transition-colors"
+            >
+              {selectMode ? 'Done' : 'Select'}
+            </button>
           </div>
+          {selectMode && (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#1c1c1f] border border-[#262629] px-2 py-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedSubs(
+                    selectedSubs.length === filteredThreads.length
+                      ? []
+                      : filteredThreads.map((t) => t.subscriber_id),
+                  )
+                }
+                className="text-sky-400 hover:underline"
+              >
+                {selectedSubs.length === filteredThreads.length && filteredThreads.length > 0
+                  ? 'Clear all'
+                  : 'Select all'}
+              </button>
+              <span className="text-zinc-500">· {selectedSubs.length}</span>
+              <div className="ml-auto flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={selectedSubs.length === 0 || bulkBusy}
+                  onClick={() => void runBulk('close')}
+                  className="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 disabled:opacity-40"
+                >
+                  Close
+                </button>
+                <select
+                  aria-label="Bulk assign"
+                  disabled={selectedSubs.length === 0 || bulkBusy}
+                  value=""
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) return;
+                    if (val === '__unassign__') void runBulk('unassign');
+                    else void runBulk('assign', val);
+                  }}
+                  className="bg-[#141416] border border-[#262629] rounded px-1.5 py-0.5 text-[11px] text-zinc-200 disabled:opacity-40"
+                >
+                  <option value="">Assign…</option>
+                  <option value="__unassign__">Unassign</option>
+                  {effectiveCurrentUser && (
+                    <option value={effectiveCurrentUser}>{effectiveCurrentUser}</option>
+                  )}
+                  {teamMembers
+                    .filter((m) => m.username !== effectiveCurrentUser)
+                    .map((m) => (
+                      <option key={m.username} value={m.username}>
+                        {m.display_name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
           {/* Compact Filter Pills (Mobile & Tablet < lg) */}
           <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
             {filterOptions.map((f) => (
@@ -1149,11 +1302,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             return (
               <div
                 key={t.subscriber_id}
-                onClick={() => openThread(t.subscriber_id)}
+                onClick={() =>
+                  selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
+                }
                 className={`p-3 cursor-pointer flex gap-2.5 items-start transition-colors ${
                   activeSubId === t.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/50'
                 }`}
               >
+                {selectMode && (
+                  <input
+                    type="checkbox"
+                    checked={selectedSubs.includes(t.subscriber_id)}
+                    onChange={() => toggleSelectSub(t.subscriber_id)}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`Select ${label}`}
+                    className="mt-2 accent-sky-400 shrink-0"
+                  />
+                )}
                 <div className="w-8 h-8 shrink-0 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
                   {initials}
                 </div>

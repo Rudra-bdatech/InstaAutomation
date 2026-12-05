@@ -17,6 +17,7 @@ import {
   Sun,
   Moon,
   Monitor,
+  BarChart3,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
@@ -28,11 +29,13 @@ import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
+import { ReportsPage } from './components/ReportsPage';
 import { TeamPage } from './components/TeamPage';
 import { TicketsPage } from './components/TicketsPage';
 
 type Tab =
   | 'dashboard'
+  | 'reports'
   | 'flows'
   | 'inbox'
   | 'tickets'
@@ -46,6 +49,7 @@ type ThemeMode = 'light' | 'dark' | 'system';
 
 const VALID_TABS: readonly Tab[] = [
   'dashboard',
+  'reports',
   'flows',
   'inbox',
   'tickets',
@@ -367,6 +371,7 @@ export default function App() {
         { id: 'flows', label: 'Automations', icon: Workflow },
         { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
         { id: 'tickets', label: 'Tickets', icon: TicketIcon },
+        { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'contacts', label: 'Contacts', icon: Users },
         { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
         { id: 'projects', label: 'Projects', icon: FolderKanban },
@@ -674,6 +679,8 @@ export default function App() {
             )}
 
             {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
+
+            {role === 'admin' && tab === 'reports' && <ReportsPage projectId={projectId} />}
 
             {tab === 'tickets' && (
               <TicketsPage

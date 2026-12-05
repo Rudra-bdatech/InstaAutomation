@@ -5,7 +5,7 @@ import contextlib
 import json
 import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
@@ -201,6 +201,14 @@ async def list_threads(
         ).all()
     )
     now_ms = int(time.time() * 1000)
+    tag_rows = (
+        await db.execute(
+            select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
+        )
+    ).all()
+    tags_by_sub: dict[str, list[str]] = {}
+    for sid, tg in tag_rows:
+        tags_by_sub.setdefault(sid, []).append(tg)
     threads: list[dict[str, Any]] = []
     for lead in leads:
         last_msg = await db.scalar(
@@ -226,6 +234,7 @@ async def list_threads(
                 "snoozed_until": lead.snoozed_until,
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
+                "tags": tags_by_sub.get(lead.subscriber_id, []),
                 "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
                 "last_message": _preview(last_msg) if last_msg else "",
@@ -496,6 +505,83 @@ async def send_manual_reply(
     if reopened:
         await publish_status(lead)
     return {"status": "sent", "mid": mid}
+
+
+class BulkThreadRequest(BaseModel):
+    subscriber_ids: list[str] = Field(min_length=1, max_length=100)
+    action: Literal["close", "open", "assign", "unassign"]
+    assigned_to: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/api/inbox/threads/bulk")
+async def bulk_update_threads(
+    body: BulkThreadRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, int]:
+    """Bulk close, reopen, assign, or unassign selected conversations."""
+    now_ms = int(time.time() * 1000)
+    assignee: str | None = None
+    assigned_agent: dict[str, Any] | None = None
+    if body.action == "assign":
+        assignee = (body.assigned_to or "").strip() or None
+        if not assignee:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Assignee is required"
+            )
+        if assignee != get_settings().ADMIN_USERNAME:
+            member_id = await db.scalar(
+                select(TeamUser.id)
+                .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+                .where(
+                    TeamUser.username == assignee,
+                    TeamUser.is_active.is_(True),
+                    ProjectMember.project_id == project.id,
+                )
+            )
+            if member_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Unknown or unassigned teammate",
+                )
+        assigned_agent = await _agent_profile_by_username(db, assignee)
+
+    leads = list(
+        (
+            await db.scalars(
+                select(Lead).where(
+                    Lead.project_id == project.id,
+                    Lead.subscriber_id.in_(body.subscriber_ids),
+                )
+            )
+        ).all()
+    )
+    status_events: list[Lead] = []
+    assign_events: list[str] = []
+    for lead in leads:
+        if body.action == "close":
+            apply_status(lead, "closed", now_ms)
+            status_events.append(lead)
+        elif body.action == "open":
+            apply_status(lead, "open", now_ms)
+            status_events.append(lead)
+        elif body.action in ("assign", "unassign"):
+            meta = dict(lead.metadata_json or {})
+            meta["assigned_to"] = assignee if body.action == "assign" else None
+            lead.metadata_json = meta
+            assign_events.append(lead.subscriber_id)
+
+    await db.commit()
+    for lead in status_events:
+        await publish_status(lead)
+    for sid in assign_events:
+        await publish_inbox_event(
+            project.id,
+            sid,
+            "lead.updated",
+            {"assigned_to": assignee, "assigned_agent": assigned_agent},
+        )
+    return {"updated": len(leads)}
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/status")
