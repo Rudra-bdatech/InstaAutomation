@@ -1397,7 +1397,8 @@
       f.appendChild(el('p', 'tform-hint', 'Our team will reply within 24 hours.'));
       var emailIn = null;
       var phoneIn = null;
-      if (!state.knownEmail) {
+      var alwaysAsk = Boolean(config.always_ask_ticket_contact);
+      if (!state.knownEmail || alwaysAsk) {
         emailIn = el('input', 'field');
         emailIn.type = 'email';
         emailIn.placeholder = 'Your email';
@@ -1407,7 +1408,7 @@
         emailIn.setAttribute('aria-label', 'Your email');
         f.appendChild(emailIn);
       }
-      if (!state.knownPhone) {
+      if (!state.knownPhone || alwaysAsk) {
         phoneIn = el('input', 'field');
         phoneIn.type = 'tel';
         phoneIn.placeholder = 'Phone number (with country code)';

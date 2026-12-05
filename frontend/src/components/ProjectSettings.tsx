@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Globe, Instagram, Sparkles } from 'lucide-react';
-import { SectionTitle, Switch } from './SettingsUi';
+import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
 
@@ -113,7 +113,7 @@ export function ProjectSettings({
         icon={<Instagram className="w-4 h-4 text-pink-300" />}
         tint="bg-pink-500/15"
         title="Instagram"
-        subtitle="The account this project replies from"
+        info="The account this project replies from"
       />
       <div className={card}>
         <div className="flex flex-wrap justify-between items-center gap-3">
@@ -166,15 +166,13 @@ export function ProjectSettings({
         icon={<Sparkles className="w-4 h-4 text-violet-300" />}
         tint="bg-violet-500/15"
         title="AI replies"
-        subtitle="Your chatbot, on the free Gemini tier"
+        info="Your chatbot, on the free Gemini tier"
       />
       <div className={card}>
         <div className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="text-sm font-medium text-white">Reply with AI</div>
-            <div className="text-xs text-zinc-400">
-              Answers messages when no automation matches. Pauses for 24 hours after a teammate replies.
-            </div>
+          <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
+            <span>Reply with AI</span>
+            <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
           </div>
           <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
         </div>
@@ -190,16 +188,16 @@ export function ProjectSettings({
           />
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1.5">Hand-off message</label>
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
+            <span>Hand-off message</span>
+            <InfoTip text="Sent when the bot can't answer and passes the chat to your team." />
+          </label>
           <textarea
             rows={2}
             value={handoffMessage}
             onChange={(e) => setHandoffMessage(e.target.value)}
             className={inputCls}
           />
-          <p className="text-[11px] text-zinc-500 mt-1">
-            Sent when the bot can't answer and passes the chat to your team.
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -370,14 +368,15 @@ window.InstaFlowChat.reset();`;
   }
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Step({ n, title, info, children }: { n: number; title: string; info?: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3 pt-5 first:pt-0 border-t border-white/[0.06] first:border-t-0">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
         <span className="w-5 h-5 shrink-0 rounded-full bg-white/[0.12] text-zinc-100 text-[11px] font-semibold flex items-center justify-center">
           {n}
         </span>
-        {title}
+        <span>{title}</span>
+        {info && <InfoTip text={info} />}
       </h3>
       {children}
     </section>
@@ -532,6 +531,9 @@ function WidgetSettings({
   const [askLoggedOut, setAskLoggedOut] = useState(
     initialMode(project) === 'login' && Boolean(project.widget_settings.ask_contact),
   );
+  const [alwaysAskTicketContact, setAlwaysAskTicketContact] = useState(
+    Boolean(project.widget_settings.always_ask_ticket_contact),
+  );
   const [stack, setStack] = useState<Stack>('nextjs');
   const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
   const [showSecret, setShowSecret] = useState(false);
@@ -567,6 +569,7 @@ function WidgetSettings({
             theme,
             identify_mode: mode,
             ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+            always_ask_ticket_contact: alwaysAskTicketContact,
           },
         },
         'widget',
@@ -632,6 +635,7 @@ function WidgetSettings({
           theme,
           identify_mode: mode,
           ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+          always_ask_ticket_contact: alwaysAskTicketContact,
         },
       },
       'widget',
@@ -650,10 +654,10 @@ function WidgetSettings({
         icon={<Globe className="w-4 h-4 text-sky-300" />}
         tint="bg-sky-500/15"
         title="Website chat"
-        subtitle="Set it up in four steps, then save"
+        info="Set it up in four steps, then save"
       />
       <div className={`${card} !space-y-0`}>
-        <Step n={1} title="Where can the chat appear?">
+        <Step n={1} title="Where can the chat appear?" info="One website per line. The chat won’t load anywhere else.">
           <textarea
             rows={2}
             value={origins}
@@ -662,7 +666,6 @@ function WidgetSettings({
             aria-label="Websites allowed to show the chat"
             className={inputCls}
           />
-          <p className="text-[11px] text-zinc-500">One website per line. The chat won’t load anywhere else.</p>
         </Step>
 
         <Step n={2} title="How does it look?">
@@ -731,6 +734,7 @@ function WidgetSettings({
                           theme,
                           identify_mode: mode,
                           ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
+                          always_ask_ticket_contact: alwaysAskTicketContact,
                         },
                       },
                       'widget',
@@ -745,7 +749,10 @@ function WidgetSettings({
             {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
           </div>
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">Theme</label>
+            <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+              <span>Theme</span>
+              <InfoTip text="Light or dark to match each visitor’s phone or computer. The preview follows your own device." />
+            </label>
             <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
               {THEMES.map((t) => (
                 <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
@@ -753,16 +760,10 @@ function WidgetSettings({
                 </button>
               ))}
             </div>
-            {theme === 'auto' && (
-              <p className="text-[11px] text-zinc-500 mt-1">
-                Light or dark to match each visitor’s phone or computer. The preview follows your own device.
-              </p>
-            )}
           </div>
         </Step>
 
-        <Step n={3} title="Who is chatting?">
-          <p className="text-[11px] text-zinc-400">Choose how names and emails reach your Inbox.</p>
+        <Step n={3} title="Who is chatting?" info="Choose how names and emails reach your Inbox.">
           <div className="grid gap-2" role="radiogroup" aria-label="How visitors are identified">
             {MODES.map((m) => (
               <label
@@ -784,28 +785,41 @@ function WidgetSettings({
           </div>
           {mode === 'login' && (
             <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-              <span>Also ask visitors who aren’t logged in for their name and email</span>
+              <span className="flex items-center gap-1.5">
+                <span>Also ask visitors who aren’t logged in for their name and email</span>
+                <InfoTip text="Visitors who aren’t signed in on your site will fill a short name & email form before chatting." />
+              </span>
               <Switch checked={askLoggedOut} onChange={setAskLoggedOut} label="Also ask logged-out visitors for their details" />
             </div>
           )}
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-1">
+            <span className="flex items-center gap-1.5">
+              <span>Always ask for email and phone before raising a ticket</span>
+              <InfoTip text="When off, visitors aren’t asked again if their email or phone is already saved." />
+            </span>
+            <Switch
+              checked={alwaysAskTicketContact}
+              onChange={setAlwaysAskTicketContact}
+              label="Always ask for email and phone before raising a ticket"
+            />
+          </div>
         </Step>
 
         <Step n={4} title="Add it to your website">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="How to install">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="How to install">
             <button role="tab" aria-selected={installWith === 'ai'} onClick={() => setInstallWith('ai')} className={chipBtn(installWith === 'ai')}>
               ✨ Ask your AI <span className="opacity-70">(easiest)</span>
             </button>
             <button role="tab" aria-selected={installWith === 'manual'} onClick={() => setInstallWith('manual')} className={chipBtn(installWith === 'manual')}>
               Do it myself
             </button>
+            {installWith === 'ai' && (
+              <InfoTip text="Your AI coding tool (Claude Code, Cursor, Copilot, Antigravity…) can add the chat for you. It finds the right files in your project by itself." />
+            )}
           </div>
 
           {installWith === 'ai' ? (
             <div className="space-y-3">
-              <p className="text-xs text-zinc-300">
-                Your AI coding tool (Claude Code, Cursor, Copilot, Antigravity…) can add the chat for you. It finds the
-                right files in your project by itself.
-              </p>
               {mode === 'login' && (
                 <div>
                   <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>

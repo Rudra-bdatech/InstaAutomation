@@ -44,7 +44,7 @@ export function WorkingHoursCard({
         icon={<Clock className="w-4 h-4 text-emerald-300" />}
         tint="bg-emerald-500/15"
         title="Team availability"
-        subtitle="When visitors see your team as online"
+        info="When visitors see your team as online"
       />
       <div className={card}>
         <p className="text-xs text-zinc-400">

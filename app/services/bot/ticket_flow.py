@@ -185,10 +185,17 @@ async def raise_ticket(
         raise TicketFormError("Please enter a valid email.")
     if phone and clean_phone is None:
         raise TicketFormError("Please enter a valid phone number (10 to 15 digits).")
-    if not (clean_email or lead.email):
-        raise TicketFormError("Please enter your email.")
-    if not (clean_phone or svc.lead_phone(lead)):
-        raise TicketFormError("Please enter your phone number.")
+    always_ask = bool((project.widget_settings or {}).get("always_ask_ticket_contact"))
+    if always_ask:
+        if not clean_email:
+            raise TicketFormError("Please enter your email.")
+        if not clean_phone:
+            raise TicketFormError("Please enter your phone number.")
+    else:
+        if not (clean_email or lead.email):
+            raise TicketFormError("Please enter your email.")
+        if not (clean_phone or svc.lead_phone(lead)):
+            raise TicketFormError("Please enter your phone number.")
     clean_video = svc.clean_video_url(video_url) if video_url else None
     if video_url and clean_video is None:
         raise TicketFormError("The video link should start with https://")

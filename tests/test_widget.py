@@ -62,6 +62,7 @@ async def test_config_only_for_allowed_websites(
         "team_avatars": [],
         "reply_time": None,
         "ask_contact": False,
+        "always_ask_ticket_contact": False,
         "theme": "light",
     }
     evil = await api_client.get(
@@ -412,3 +413,47 @@ async def test_logged_in_user_can_start_and_keep_a_new_conversation(
     again = await _session(api_client, fresh["token"], user=user)
     assert again["visitor_id"] == fresh["visitor_id"]
     assert [m["text"] for m in again["messages"]] == ["new question"]
+
+
+async def test_always_ask_ticket_contact(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    site_project.widget_settings = {
+        **site_project.widget_settings,
+        "always_ask_ticket_contact": True,
+    }
+    await db_session.commit()
+
+    cfg = await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})
+    assert cfg.status_code == 200
+    assert cfg.json()["always_ask_ticket_contact"] is True
+
+    good = widget_identity_hash(site_project.widget_secret, "asha@example.com")
+    sess = await _session(
+        api_client, user={"name": "Asha", "email": "asha@example.com", "hash": good}
+    )
+    await _send(api_client, sess["token"], "need help")
+
+    # Even though Asha's email is already on the Lead, always_ask requires both email & phone.
+    missing_email = await api_client.post(
+        "/api/widget/ticket",
+        json={"token": sess["token"], "phone": "+15551234567"},
+        headers={"Origin": SITE},
+    )
+    assert missing_email.status_code == 400
+
+    ok = await api_client.post(
+        "/api/widget/ticket",
+        json={
+            "token": sess["token"],
+            "email": "asha@example.com",
+            "phone": "+15551234567",
+        },
+        headers={"Origin": SITE},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["ticket"]["number"]

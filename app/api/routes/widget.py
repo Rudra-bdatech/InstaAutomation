@@ -478,6 +478,7 @@ async def widget_config(
         "team_avatars": team_avatars[:3],
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "ask_contact": _asks_for_contact(project),
+        "always_ask_ticket_contact": bool(ws.get("always_ask_ticket_contact")),
         "theme": _theme(project),
     }
 
