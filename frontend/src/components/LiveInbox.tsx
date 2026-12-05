@@ -373,6 +373,30 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   // Chats where the website visitor is typing right now (never what they type).
   const [typingSubs, setTypingSubs] = useState<Record<string, true>>({});
   const typingTimersRef = useRef<Record<string, number>>({});
+  const unreadStorageKey = `instaflow:inbox_unread:${projectId}`;
+  const [unreadSubs, setUnreadSubs] = useState<Record<string, true>>(() => {
+    try {
+      const raw = window.localStorage.getItem(`instaflow:inbox_unread:${projectId}`);
+      return raw ? (JSON.parse(raw) as Record<string, true>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const markUnread = (subId: string, isUnread: boolean) => {
+    setUnreadSubs((cur) => {
+      if (isUnread && cur[subId]) return cur;
+      if (!isUnread && !cur[subId]) return cur;
+      const next = { ...cur };
+      if (isUnread) next[subId] = true;
+      else delete next[subId];
+      try {
+        window.localStorage.setItem(unreadStorageKey, JSON.stringify(next));
+      } catch {
+        /* ignore storage errors */
+      }
+      return next;
+    });
+  };
   const activeSubRef = useRef<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
   const [newTag, setNewTag] = useState('');
@@ -411,6 +435,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   });
   const [showDetails, setShowDetails] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -493,6 +518,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       setSuggestNote(null);
     }
     setActiveSubId(subId);
+    markUnread(subId, false);
     const res = await api(`/api/inbox/threads/${subId}`);
     if (res.ok) {
       const d = await res.json();
@@ -524,7 +550,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       });
     };
     ws.onmessage = (e: MessageEvent) => {
-      let event: { type?: string; subscriber_id?: string } = {};
+      let event: { type?: string; subscriber_id?: string; data?: { role?: string } } = {};
       try {
         event = JSON.parse(String(e.data));
       } catch {
@@ -539,7 +565,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         return;
       }
       if (event.type === 'agent.typing') return;
-      if (event.type === 'message.created' && subId) stopTyping(subId);
+      if (event.type === 'message.created' && subId) {
+        stopTyping(subId);
+        if (event.data?.role === 'lead' && subId !== activeSubId) {
+          markUnread(subId, true);
+        }
+      }
       void loadThreads();
       if (activeSubId) void openThread(activeSubId);
     };
@@ -581,7 +612,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   }, []);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const box = messagesBoxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
@@ -1083,6 +1115,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
           {filteredThreads.map((t) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
+            const isUnread = Boolean(unreadSubs[t.subscriber_id]);
             return (
               <div
                 key={t.subscriber_id}
@@ -1097,7 +1130,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-medium text-xs text-white truncate">{label}</span>
+                      <span className={`text-xs text-white truncate ${isUnread ? 'font-semibold' : 'font-medium'}`}>{label}</span>
                       {channelFilter === 'all' && <ChannelBadge channel={channelOf(t)} />}
                       {t.needs_human && (
                         <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
@@ -1110,16 +1143,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         </span>
                       )}
                     </span>
-                    {t.channel !== 'web' && (
-                      <span className="text-[10px] text-zinc-500 shrink-0">
-                        {formatWindow(t.window_remaining_ms)}
-                      </span>
-                    )}
+                    <span className="flex items-center gap-1.5 shrink-0">
+                      {isUnread && (
+                        <span
+                          aria-label="Unread message"
+                          title="Unread message"
+                          className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0"
+                        />
+                      )}
+                      {t.channel !== 'web' && (
+                        <span className="text-[10px] text-zinc-500">
+                          {formatWindow(t.window_remaining_ms)}
+                        </span>
+                      )}
+                    </span>
                   </div>
                   {typingSubs[t.subscriber_id] ? (
                     <div className="text-xs text-emerald-400 truncate mt-0.5">typing…</div>
                   ) : (
-                    <div className="text-xs text-zinc-400 truncate mt-0.5">{plainPreview(t.last_message)}</div>
+                    <div className={`text-xs truncate mt-0.5 ${isUnread ? 'text-zinc-100 font-medium' : 'text-zinc-400'}`}>
+                      {plainPreview(t.last_message)}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1153,7 +1197,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       <div
         key={activeSubId ?? 'empty'}
         className={`${
-          activeSubId ? 'flex apple-enter' : 'hidden md:flex'
+          activeSubId ? 'flex' : 'hidden md:flex'
         } flex-1 min-w-0 md:min-w-[280px] bg-[#0f1012] border border-white/[0.07] rounded-xl flex-col overflow-hidden select-text`}
       >
         {activeSubId ? (
@@ -1355,7 +1399,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             </div>
 
             {/* Message Stream */}
-            <div className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto bg-[#0b0c0e]">
+            <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto bg-[#0b0c0e]">
               <div className="max-w-3xl mx-auto w-full space-y-4">
                 {(() => {
                   const timelineItems = [
