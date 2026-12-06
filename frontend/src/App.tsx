@@ -28,7 +28,11 @@ import {
   BarChart3,
   Bell,
   Camera,
+  ChevronDown,
+  ChevronRight,
   Download,
+  MessageSquare,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
@@ -41,7 +45,7 @@ import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
-import { ProjectSettings } from './components/ProjectSettings';
+import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
 import { ReportsPage } from './components/ReportsPage';
 import { TeamPage } from './components/TeamPage';
@@ -75,16 +79,18 @@ const VALID_TABS: readonly Tab[] = [
   'settings',
 ];
 
-function parsePath(): { tab: Tab; flowId: number | null } {
+function parsePath(): { tab: Tab; flowId: number | null; settingsSection: SettingsSection } {
   const raw = window.location.pathname.replace(/^\/+|\/+$/g, '');
   const [segment, idStr] = raw.split('/');
   if (segment === 'flows' && idStr && /^\d+$/.test(idStr)) {
-    return { tab: 'flows', flowId: Number(idStr) };
+    return { tab: 'flows', flowId: Number(idStr), settingsSection: 'general' };
   }
   const tab = (VALID_TABS as readonly string[]).includes(segment)
     ? (segment as Tab)
     : 'dashboard';
-  return { tab, flowId: null };
+  const settingsSection: SettingsSection =
+    tab === 'settings' && idStr === 'chat-editor' ? 'chat-editor' : 'general';
+  return { tab, flowId: null, settingsSection };
 }
 
 interface Summary {
@@ -125,6 +131,8 @@ export default function App() {
   const [loginZoomOut, setLoginZoomOut] = useState(false);
 
   const [tab, setTab] = useState<Tab>(() => parsePath().tab);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => parsePath().settingsSection);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState<boolean>(() => parsePath().tab === 'settings');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
@@ -236,17 +244,23 @@ export default function App() {
       return;
     }
     if (!authed) return;
-    const nextPath = editingFlowId !== null ? `/flows/${editingFlowId}` : `/${tab}`;
+    const nextPath =
+      editingFlowId !== null
+        ? `/flows/${editingFlowId}`
+        : tab === 'settings'
+          ? `/settings/${settingsSection}`
+          : `/${tab}`;
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, '', nextPath);
     }
-  }, [authed, tab, editingFlowId]);
+  }, [authed, tab, editingFlowId, settingsSection]);
 
   useEffect(() => {
     const onPopState = () => {
       const parsed = parsePath();
       setTab(parsed.tab);
       setEditingFlowId(parsed.flowId);
+      setSettingsSection(parsed.settingsSection);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -781,20 +795,103 @@ export default function App() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
+            if (item.id === 'settings') {
+              return (
+                <div key={item.id} className="space-y-1">
+                  <button
+                    title={sidebarOpen ? undefined : item.label}
+                    onClick={() => {
+                      if (!sidebarOpen) {
+                        setSidebarOpen(true);
+                        setSettingsMenuOpen(true);
+                        setTab('settings');
+                        return;
+                      }
+                      if (tab !== 'settings') {
+                        setTab('settings');
+                        setSettingsMenuOpen(true);
+                      } else {
+                        setSettingsMenuOpen((v) => !v);
+                      }
+                    }}
+                    aria-expanded={sidebarOpen ? settingsMenuOpen : undefined}
+                    className={`w-full h-10 rounded-xl flex items-center apple-press overflow-hidden ${
+                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                    } ${
+                      active
+                        ? 'bg-white/[0.08] text-white font-medium'
+                        : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span
+                      className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
+                        sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                    {sidebarOpen && (
+                      <span className="ml-auto text-zinc-400">
+                        {settingsMenuOpen ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </span>
+                    )}
+                  </button>
+                  {sidebarOpen && settingsMenuOpen && (
+                    <div className="pl-2 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('settings');
+                          setSettingsSection('general');
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && settingsSection === 'general'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">General & Setup</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('settings');
+                          setSettingsSection('chat-editor');
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && settingsSection === 'chat-editor'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <MessageSquare className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Chat Editor</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             return (
               <button
                 key={item.id}
                 title={sidebarOpen ? undefined : item.label}
                 onClick={() => setTab(item.id as Tab)}
-                className={`h-10 rounded-lg flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-3 justify-start' : 'w-10 justify-center'
+                className={`h-10 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
                   } ${active
-                    ? 'bg-[#262629] text-white font-medium'
-                    : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-white'
+                    ? 'bg-white/[0.08] text-white font-medium'
+                    : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                   }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span
-                  className={`text-xs whitespace-nowrap transition-opacity duration-150 ${sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
+                  className={`text-sm whitespace-nowrap transition-opacity duration-150 ${sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
                     }`}
                 >
                   {item.label}
@@ -916,7 +1013,12 @@ export default function App() {
             )}
 
             {role === 'admin' && tab === 'settings' && (
-              <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
+              <ProjectSettings
+                projectId={projectId}
+                section={settingsSection}
+                onSectionChange={setSettingsSection}
+                onProjectChanged={loadProjects}
+              />
             )}
           </div>
         </main>

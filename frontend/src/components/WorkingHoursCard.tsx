@@ -39,6 +39,13 @@ export function WorkingHoursCard({
       days: cur.days.includes(d) ? cur.days.filter((x) => x !== d) : [...cur.days, d].sort(),
     }));
 
+  const dirty =
+    s.hours_enabled !== project.ticket_settings.hours_enabled ||
+    s.start !== project.ticket_settings.start ||
+    s.end !== project.ticket_settings.end ||
+    s.tz_offset_minutes !== project.ticket_settings.tz_offset_minutes ||
+    [...s.days].sort().join(',') !== [...project.ticket_settings.days].sort().join(',');
+
   return (
     <>
       <SectionTitle
@@ -111,8 +118,9 @@ export function WorkingHoursCard({
         )}
         <div className="flex flex-wrap items-center gap-3">
           <button
+            disabled={!dirty}
             onClick={() => void onSave({ ticket_settings: s }, 'hours')}
-            className="apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full"
+            className="apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full transition-colors disabled:bg-white/[0.08] disabled:text-zinc-500 disabled:hover:bg-white/[0.08] disabled:cursor-not-allowed"
           >
             Save
           </button>

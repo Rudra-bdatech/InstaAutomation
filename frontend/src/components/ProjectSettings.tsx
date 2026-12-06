@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Eye, EyeOff, Globe, Instagram, Sparkles } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Globe,
+  Instagram,
+  MessageSquare,
+  Palette,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
@@ -7,7 +18,7 @@ import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 const primaryBtn =
-  'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
+  'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full transition-colors disabled:bg-white/[0.08] disabled:text-zinc-500 disabled:hover:bg-white/[0.08] disabled:cursor-not-allowed';
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
@@ -17,11 +28,17 @@ function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   return err ? { kind: 'error', text: err } : null;
 }
 
+export type SettingsSection = 'general' | 'chat-editor';
+
 export function ProjectSettings({
   projectId,
+  section,
+  onSectionChange,
   onProjectChanged,
 }: {
   projectId: number;
+  section: SettingsSection;
+  onSectionChange: (s: SettingsSection) => void;
   onProjectChanged: () => void;
 }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
@@ -63,6 +80,7 @@ export function ProjectSettings({
       return;
     }
     setProject(await res.json());
+    if (label === 'credentials') setIgToken('');
     onProjectChanged();
     setSaved(label);
     setTimeout(() => setSaved(null), 2000);
@@ -82,150 +100,220 @@ export function ProjectSettings({
 
   if (!project) return <div className="text-sm text-zinc-500">Loading…</div>;
 
+  const isGeneral = section === 'general';
+  const isChatEditor = section === 'chat-editor';
+  const igDirty =
+    igHandle !== project.ig_handle || igUserId !== project.ig_user_id || igToken !== '';
+  const aiDirty =
+    aiEnabled !== project.ai_enabled ||
+    aiSystemPrompt !== project.ai_system_prompt ||
+    handoffMessage !== project.handoff_message;
+
   return (
-    <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
-    <div className="max-w-lg w-full min-w-0 space-y-4">
-      {notice && (
-        <div
-          className={`text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${
-            notice.kind === 'ok'
-              ? 'text-emerald-300 bg-emerald-950/40 border-emerald-900/50'
-              : 'text-rose-300 bg-rose-950/40 border-rose-900/50'
+    <div className="min-w-0 space-y-4">
+      {/* Mobile / small-screen 2-page switcher */}
+      <div className="flex md:hidden items-center gap-2 border-b border-white/[0.06] pb-3">
+        <button
+          type="button"
+          onClick={() => onSectionChange('general')}
+          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
+            isGeneral
+              ? 'bg-white text-[#0a0a0a]'
+              : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
           }`}
         >
-          <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)} className="text-zinc-400 hover:text-white">
-            ✕
-          </button>
-        </div>
-      )}
-      {error && (
-        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3 py-2 rounded-xl">
-          {error}
-        </div>
-      )}
-
-      <header>
-        <h1 className="text-2xl font-semibold tracking-[-0.025em] text-white">Settings</h1>
-      </header>
-
-      <SectionTitle
-        icon={<Instagram className="w-4 h-4 text-pink-300" />}
-        tint="bg-pink-500/15"
-        title="Instagram"
-        info="The account this project replies from"
-      />
-      <div className={card}>
-        <div className="flex flex-wrap justify-between items-center gap-3">
-          <span className="inline-flex items-center gap-2 text-sm text-white">
-            <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-            {project.ig_connected
-              ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
-              : 'Not connected'}
-          </span>
-          <div className="flex gap-2">
-            {project.ig_connected && (
-              <button
-                onClick={disconnect}
-                className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
-              >
-                Disconnect
-              </button>
-            )}
-            <a
-              href={`/auth/meta/start?project_id=${projectId}`}
-              className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
-            >
-              {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
-            </a>
-          </div>
-        </div>
-        <details className="text-xs text-zinc-400">
-          <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
-          <div className="space-y-3 pt-3">
-            <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
-            <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
-            <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" className={inputCls} />
-            <button
-              onClick={() =>
-                save(
-                  { ig_handle: igHandle, ig_user_id: igUserId, ...(igToken ? { ig_token: igToken } : {}) },
-                  'credentials',
-                )
-              }
-              className={primaryBtn}
-            >
-              Save details
-            </button>
-            {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
-          </div>
-        </details>
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>General & Setup</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onSectionChange('chat-editor')}
+          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
+            isChatEditor
+              ? 'bg-white text-[#0a0a0a]'
+              : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          <span>Chat Editor</span>
+        </button>
       </div>
 
-      <SectionTitle
-        icon={<Sparkles className="w-4 h-4 text-violet-300" />}
-        tint="bg-violet-500/15"
-        title="AI replies"
-        info="Your chatbot, on the free Gemini tier"
-      />
-      <div className={card}>
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
-            <span>Reply with AI</span>
-            <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
-          </div>
-          <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
-        </div>
-        <div className="border-t border-white/[0.06]" />
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1.5">Instructions for the bot</label>
-          <textarea
-            rows={4}
-            value={aiSystemPrompt}
-            onChange={(e) => setAiSystemPrompt(e.target.value)}
-            placeholder="You answer questions about our brand. Be warm, helpful, and brief."
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
-            <span>Hand-off message</span>
-            <InfoTip text="Sent when the bot can't answer and passes the chat to your team." />
-          </label>
-          <textarea
-            rows={2}
-            value={handoffMessage}
-            onChange={(e) => setHandoffMessage(e.target.value)}
-            className={inputCls}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            onClick={() =>
-              save(
-                { ai_enabled: aiEnabled, ai_system_prompt: aiSystemPrompt, handoff_message: handoffMessage },
-                'ai',
-              )
-            }
-            className={primaryBtn}
+      {/* Main Settings Content */}
+      <div className="min-w-0">
+        {notice && (
+          <div
+            className={`max-w-lg mb-4 text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${
+              notice.kind === 'ok'
+                ? 'text-emerald-300 bg-emerald-950/40 border-emerald-900/50'
+                : 'text-rose-300 bg-rose-950/40 border-rose-900/50'
+            }`}
           >
-            Save
-          </button>
-          {saved === 'ai' && <span className="text-xs text-emerald-400">Saved</span>}
-        </div>
+            <span>{notice.text}</span>
+            <button onClick={() => setNotice(null)} className="text-zinc-400 hover:text-white">
+              ✕
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="max-w-lg mb-4 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3 py-2 rounded-xl">
+            {error}
+          </div>
+        )}
+
+        {isGeneral ? (
+          <div className="w-full min-w-0 space-y-4">
+            <header>
+              <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
+              <p className="text-xs text-zinc-500 mt-1">
+                Instagram connection, AI replies, team availability, and website chat setup.
+              </p>
+            </header>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <div className="min-w-0 space-y-4">
+
+            <SectionTitle
+              icon={<Instagram className="w-4 h-4 text-pink-300" />}
+              tint="bg-pink-500/15"
+              title="Instagram"
+              info="The account this project replies from"
+            />
+            <div className={card}>
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <span className="inline-flex items-center gap-2 text-sm text-white">
+                  <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+                  {project.ig_connected
+                    ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
+                    : 'Not connected'}
+                </span>
+                <div className="flex gap-2">
+                  {project.ig_connected && (
+                    <button
+                      onClick={disconnect}
+                      className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
+                    >
+                      Disconnect
+                    </button>
+                  )}
+                  <a
+                    href={`/auth/meta/start?project_id=${projectId}`}
+                    className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
+                  >
+                    {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
+                  </a>
+                </div>
+              </div>
+              <details className="text-xs text-zinc-400">
+                <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
+                <div className="space-y-3 pt-3">
+                  <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
+                  <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
+                  <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" className={inputCls} />
+                  <button
+                    disabled={!igDirty}
+                    onClick={() =>
+                      save(
+                        { ig_handle: igHandle, ig_user_id: igUserId, ...(igToken ? { ig_token: igToken } : {}) },
+                        'credentials',
+                      )
+                    }
+                    className={primaryBtn}
+                  >
+                    Save details
+                  </button>
+                  {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
+                </div>
+              </details>
+            </div>
+
+            <SectionTitle
+              icon={<Sparkles className="w-4 h-4 text-violet-300" />}
+              tint="bg-violet-500/15"
+              title="AI replies"
+              info="Your chatbot, on the free Gemini tier"
+            />
+            <div className={card}>
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
+                  <span>Reply with AI</span>
+                  <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
+                </div>
+                <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
+              </div>
+              <div className="border-t border-white/[0.06]" />
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1.5">Instructions for the bot</label>
+                <textarea
+                  rows={4}
+                  value={aiSystemPrompt}
+                  onChange={(e) => setAiSystemPrompt(e.target.value)}
+                  placeholder="You answer questions about our brand. Be warm, helpful, and brief."
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
+                  <span>Hand-off message</span>
+                  <InfoTip text="Sent when the bot can't answer and passes the chat to your team." />
+                </label>
+                <textarea
+                  rows={2}
+                  value={handoffMessage}
+                  onChange={(e) => setHandoffMessage(e.target.value)}
+                  className={inputCls}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  disabled={!aiDirty}
+                  onClick={() =>
+                    save(
+                      { ai_enabled: aiEnabled, ai_system_prompt: aiSystemPrompt, handoff_message: handoffMessage },
+                      'ai',
+                    )
+                  }
+                  className={primaryBtn}
+                >
+                  Save
+                </button>
+                {saved === 'ai' && <span className="text-xs text-emerald-400">Saved</span>}
+              </div>
+            </div>
+
+            <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+              </div>
+
+              <div className="min-w-0 space-y-4">
+                <WebsiteChatSetup
+                  project={project}
+                  onSave={save}
+                  onProjectUpdated={setProject}
+                  saved={saved === 'widget-setup'}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
+            <div className="max-w-lg w-full min-w-0 space-y-4">
+              <header>
+                <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Chat Editor</h2>
+                <p className="text-xs text-zinc-500 mt-1">
+                  Customize how your website chat widget looks and preview changes live.
+                </p>
+              </header>
+              <ChatEditorSettings
+                project={project}
+                onSave={save}
+                saved={saved === 'chat-editor'}
+                onPreviewChange={setPreview}
+              />
+            </div>
+            <LivePreview widgetKey={project.widget_key} values={preview} />
+          </div>
+        )}
       </div>
-
-      <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
-
-      <WidgetSettings
-        project={project}
-        onSave={save}
-        onProjectUpdated={setProject}
-        saved={saved === 'widget'}
-        onPreviewChange={setPreview}
-      />
-    </div>
-    <LivePreview widgetKey={project.widget_key} values={preview} />
     </div>
   );
 }
@@ -275,7 +363,7 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
   }, [widgetKey, hostTheme, values?.title, values?.color, values?.greeting, values?.theme, values?.avatarUrl]);
 
   return (
-    <aside className="hidden lg:block sticky top-0">
+    <aside className="hidden lg:block sticky top-4">
       <div className="flex items-center justify-between mb-2">
         <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-white">Live preview</h2>
         <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
@@ -514,40 +602,36 @@ function buildAiPrompt(opts: {
   return lines.join('\n');
 }
 
-function WidgetSettings({
+/** Visual appearance settings for the website chat widget (Chat Editor page). */
+function ChatEditorSettings({
   project,
   onSave,
-  onProjectUpdated,
   saved,
   onPreviewChange,
 }: {
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
-  onProjectUpdated: (p: ProjectDetail) => void;
   saved: boolean;
   onPreviewChange: (values: PreviewValues) => void;
 }) {
-  const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
   const [title, setTitle] = useState(project.widget_settings.title ?? '');
   const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
   const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
   const [avatarUrl, setAvatarUrl] = useState(project.widget_settings.avatar_url ?? '');
   const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
-  const [mode, setMode] = useState<IdentifyMode>(() => initialMode(project));
-  // With logins, visitors who aren't logged in can still be asked for their details.
-  const [askLoggedOut, setAskLoggedOut] = useState(
-    initialMode(project) === 'login' && Boolean(project.widget_settings.ask_contact),
-  );
-  const [alwaysAskTicketContact, setAlwaysAskTicketContact] = useState(
-    Boolean(project.widget_settings.always_ask_ticket_contact),
-  );
-  const [stack, setStack] = useState<Stack>('nextjs');
-  const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
-  const [showSecret, setShowSecret] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    onPreviewChange({
+      title: title.trim(),
+      color,
+      greeting: greeting.trim(),
+      theme,
+      avatarUrl: avatarUrl.trim(),
+    });
+  }, [title, color, greeting, theme, avatarUrl, onPreviewChange]);
 
   const uploadAvatar = async (file: File) => {
     setAvatarError(null);
@@ -574,29 +658,173 @@ function WidgetSettings({
             greeting: greeting.trim(),
             avatar_url: data.url,
             theme,
-            identify_mode: mode,
-            ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
-            always_ask_ticket_contact: alwaysAskTicketContact,
           },
         },
-        'widget',
+        'chat-editor',
       );
     }
   };
 
+  const editorDirty =
+    title !== (project.widget_settings.title ?? '') ||
+    color !== (project.widget_settings.color ?? '#111827') ||
+    greeting !== (project.widget_settings.greeting ?? '') ||
+    avatarUrl !== (project.widget_settings.avatar_url ?? '') ||
+    theme !== (project.widget_settings.theme ?? 'light');
+
+  const saveAppearance = () =>
+    onSave(
+      {
+        widget_settings: {
+          ...project.widget_settings,
+          title: title.trim(),
+          color,
+          greeting: greeting.trim(),
+          avatar_url: avatarUrl.trim(),
+          theme,
+        },
+      },
+      'chat-editor',
+    );
+
+  return (
+    <>
+      <SectionTitle
+        icon={<Palette className="w-4 h-4 text-sky-300" />}
+        tint="bg-sky-500/15"
+        title="How does it look?"
+        info="Customize the widget title, colour, greeting, avatar, and theme"
+      />
+      <div className={card}>
+        <div className="grid grid-cols-[1fr_auto] gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Colour</label>
+            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
+          <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
+          <div className="flex flex-wrap items-center gap-2">
+            {avatarUrl.trim().startsWith('http') && (
+              <img
+                src={avatarUrl.trim()}
+                alt=""
+                className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
+              />
+            )}
+            <input
+              value={avatarUrl}
+              onChange={(e) => setAvatarUrl(e.target.value)}
+              placeholder="https://yoursite.com/logo.png or upload"
+              maxLength={1000}
+              className={`${inputCls} flex-1 min-w-[160px]`}
+            />
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void uploadAvatar(file);
+              }}
+            />
+            <button
+              type="button"
+              disabled={uploadingAvatar}
+              onClick={() => avatarInputRef.current?.click()}
+              className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
+            >
+              {uploadingAvatar ? 'Uploading…' : 'Upload'}
+            </button>
+            {avatarUrl.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarUrl('');
+                  void onSave(
+                    {
+                      widget_settings: {
+                        ...project.widget_settings,
+                        title: title.trim(),
+                        color,
+                        greeting: greeting.trim(),
+                        avatar_url: '',
+                        theme,
+                      },
+                    },
+                    'chat-editor',
+                  );
+                }}
+                className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
+        </div>
+        <div>
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+            <span>Theme</span>
+            <InfoTip text="Light or dark to match each visitor’s phone or computer. The preview follows your own device." />
+          </label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
+            {THEMES.map((t) => (
+              <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <button disabled={!editorDirty} onClick={saveAppearance} className={primaryBtn}>
+            Save
+          </button>
+          {saved && <span className="text-xs text-emerald-400">Saved</span>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Website chat domain allowlist, visitor identification, and install code (General page). */
+function WebsiteChatSetup({
+  project,
+  onSave,
+  onProjectUpdated,
+  saved,
+}: {
+  project: ProjectDetail;
+  onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
+  onProjectUpdated: (p: ProjectDetail) => void;
+  saved: boolean;
+}) {
+  const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
+  const [mode, setMode] = useState<IdentifyMode>(() => initialMode(project));
+  // With logins, visitors who aren't logged in can still be asked for their details.
+  const [askLoggedOut, setAskLoggedOut] = useState(
+    initialMode(project) === 'login' && Boolean(project.widget_settings.ask_contact),
+  );
+  const [alwaysAskTicketContact, setAlwaysAskTicketContact] = useState(
+    Boolean(project.widget_settings.always_ask_ticket_contact),
+  );
+  const [stack, setStack] = useState<Stack>('nextjs');
+  const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
+  const [showSecret, setShowSecret] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+
   useEffect(() => {
     setOrigins(project.widget_origins.join('\n'));
   }, [project.widget_origins]);
-
-  useEffect(() => {
-    onPreviewChange({
-      title: title.trim(),
-      color,
-      greeting: greeting.trim(),
-      theme,
-      avatarUrl: avatarUrl.trim(),
-    });
-  }, [title, color, greeting, theme, avatarUrl, onPreviewChange]);
 
   const origin = window.location.origin;
   const code = installCode(mode === 'login' ? stack : 'html', origin, project.widget_key);
@@ -630,22 +858,25 @@ function WidgetSettings({
     if (res.ok) onProjectUpdated(await res.json());
   };
 
-  const saveAll = () =>
+  const savedMode = initialMode(project);
+  const setupDirty =
+    origins !== project.widget_origins.join('\n') ||
+    mode !== savedMode ||
+    (mode === 'login' && askLoggedOut !== Boolean(project.widget_settings.ask_contact)) ||
+    alwaysAskTicketContact !== Boolean(project.widget_settings.always_ask_ticket_contact);
+
+  const saveSetup = () =>
     onSave(
       {
         widget_origins: origins.split('\n').map((s) => s.trim()).filter(Boolean),
         widget_settings: {
-          title: title.trim(),
-          color,
-          greeting: greeting.trim(),
-          avatar_url: avatarUrl.trim(),
-          theme,
+          ...project.widget_settings,
           identify_mode: mode,
           ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
           always_ask_ticket_contact: alwaysAskTicketContact,
         },
       },
-      'widget',
+      'widget-setup',
     );
 
   const stacks: { id: Stack; label: string }[] = [
@@ -661,7 +892,7 @@ function WidgetSettings({
         icon={<Globe className="w-4 h-4 text-sky-300" />}
         tint="bg-sky-500/15"
         title="Website chat"
-        info="Set it up in four steps, then save"
+        info="Set it up in three steps, then save"
       />
       <div className={`${card} !space-y-0`}>
         <Step n={1} title="Where can the chat appear?" info="One website per line. The chat won’t load anywhere else.">
@@ -675,102 +906,7 @@ function WidgetSettings({
           />
         </Step>
 
-        <Step n={2} title="How does it look?">
-          <div className="grid grid-cols-[1fr_auto] gap-3">
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Colour</label>
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
-            <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
-            <div className="flex flex-wrap items-center gap-2">
-              {avatarUrl.trim().startsWith('http') && (
-                <img
-                  src={avatarUrl.trim()}
-                  alt=""
-                  className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
-                />
-              )}
-              <input
-                value={avatarUrl}
-                onChange={(e) => setAvatarUrl(e.target.value)}
-                placeholder="https://yoursite.com/logo.png or upload"
-                maxLength={1000}
-                className={`${inputCls} flex-1 min-w-[160px]`}
-              />
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void uploadAvatar(file);
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploadingAvatar}
-                onClick={() => avatarInputRef.current?.click()}
-                className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
-              >
-                {uploadingAvatar ? 'Uploading…' : 'Upload'}
-              </button>
-              {avatarUrl.trim() && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAvatarUrl('');
-                    void onSave(
-                      {
-                        widget_settings: {
-                          ...project.widget_settings,
-                          title: title.trim(),
-                          color,
-                          greeting: greeting.trim(),
-                          avatar_url: '',
-                          theme,
-                          identify_mode: mode,
-                          ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
-                          always_ask_ticket_contact: alwaysAskTicketContact,
-                        },
-                      },
-                      'widget',
-                    );
-                  }}
-                  className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
-          </div>
-          <div>
-            <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
-              <span>Theme</span>
-              <InfoTip text="Light or dark to match each visitor’s phone or computer. The preview follows your own device." />
-            </label>
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
-              {THEMES.map((t) => (
-                <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </Step>
-
-        <Step n={3} title="Who is chatting?" info="Choose how names and emails reach your Inbox.">
+        <Step n={2} title="Who is chatting?" info="Choose how names and emails reach your Inbox.">
           <div className="grid gap-2" role="radiogroup" aria-label="How visitors are identified">
             {MODES.map((m) => (
               <label
@@ -812,7 +948,7 @@ function WidgetSettings({
           </div>
         </Step>
 
-        <Step n={4} title="Add it to your website">
+        <Step n={3} title="Add it to your website">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="How to install">
             <button role="tab" aria-selected={installWith === 'ai'} onClick={() => setInstallWith('ai')} className={chipBtn(installWith === 'ai')}>
               ✨ Ask your AI <span className="opacity-70">(easiest)</span>
@@ -962,7 +1098,7 @@ function WidgetSettings({
         </Step>
 
         <div className="flex flex-wrap items-center gap-3 pt-5 border-t border-white/[0.06]">
-          <button onClick={saveAll} className={primaryBtn}>
+          <button disabled={!setupDirty} onClick={saveSetup} className={primaryBtn}>
             Save
           </button>
           {saved && <span className="text-xs text-emerald-400">Saved</span>}
