@@ -335,6 +335,23 @@ async def widget_script() -> FileResponse:
     )
 
 
+def _clamp_int(raw: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, val))
+
+
+def _clamp_offset(raw: Any, default: int = 20) -> int:
+    return _clamp_int(raw, default, 0, 120)
+
+
+def _clean_hex(raw: Any, default: str = "") -> str:
+    s = str(raw or "").strip()
+    return s if re.fullmatch(r"#[0-9a-fA-F]{3,8}", s) else default
+
+
 @router.get("/widget/test", include_in_schema=False)
 async def widget_test_page(
     key: str = "",
@@ -343,7 +360,34 @@ async def widget_test_page(
     greeting: str = "",
     theme: str = "",
     avatar: str = "",
+    position: str = "",
+    side_offset: str = "",
+    bottom_offset: str = "",
+    launcher_style: str = "",
+    launcher_label: str = "",
+    launcher_icon: str = "",
+    launcher_logo: str = "",
+    header_style: str = "",
+    header_color: str = "",
+    header_color_2: str = "",
+    header_gradient_type: str = "",
+    header_gradient_angle: str = "",
+    input_placeholder: str = "",
+    show_attachments: str = "",
+    show_emoji: str = "",
+    show_voice: str = "",
+    sound_enabled: str = "",
+    proactive_enabled: str = "",
+    proactive_message: str = "",
+    proactive_delay_seconds: str = "",
+    home_headline: str = "",
+    home_subtitle: str = "",
+    home_logo_position: str = "",
+    starter_prompts: str = "",
+    response_time_text: str = "",
     embedded: bool = False,
+    open: bool = True,
+    view: str = "chat",
     host_theme: str = "dark",
 ) -> HTMLResponse:
     """A blank page with the widget on it, for trying a project's widget before embedding it.
@@ -365,8 +409,63 @@ async def widget_test_page(
     clean_avatar = _clean_avatar_url(avatar)
     if clean_avatar:
         attrs.append(f"data-avatar='{html.escape(clean_avatar, quote=True)}'")
+    if position in {"left", "right"}:
+        attrs.append(f"data-position='{position}'")
+    if side_offset.strip():
+        attrs.append(f"data-side-offset='{_clamp_offset(side_offset)}'")
+    if bottom_offset.strip():
+        attrs.append(f"data-bottom-offset='{_clamp_offset(bottom_offset)}'")
+    if launcher_style in {"circle", "pill"}:
+        attrs.append(f"data-launcher-style='{launcher_style}'")
+    if launcher_label.strip():
+        attrs.append(f"data-launcher-label='{html.escape(launcher_label.strip()[:30], quote=True)}'")
+    if launcher_icon in {"robot", "chat", "sparkles", "logo"}:
+        attrs.append(f"data-launcher-icon='{launcher_icon}'")
+    clean_launcher_logo = _clean_avatar_url(launcher_logo)
+    if clean_launcher_logo:
+        attrs.append(f"data-launcher-logo='{html.escape(clean_launcher_logo, quote=True)}'")
+    if header_style in {"default", "solid", "gradient"}:
+        attrs.append(f"data-header-style='{header_style}'")
+    clean_hcolor = _clean_hex(header_color)
+    if clean_hcolor:
+        attrs.append(f"data-header-color='{clean_hcolor}'")
+    clean_hcolor2 = _clean_hex(header_color_2)
+    if clean_hcolor2:
+        attrs.append(f"data-header-color-2='{clean_hcolor2}'")
+    if header_gradient_type in {"diagonal", "vertical", "horizontal", "glow", "custom"}:
+        attrs.append(f"data-header-gradient-type='{header_gradient_type}'")
+    if header_gradient_angle.strip():
+        attrs.append(f"data-header-gradient-angle='{_clamp_int(header_gradient_angle, 135, 0, 360)}'")
+    if input_placeholder.strip():
+        attrs.append(f"data-input-placeholder='{html.escape(input_placeholder.strip()[:80], quote=True)}'")
+    for attr_name, raw_val in (
+        ("show-attachments", show_attachments),
+        ("show-emoji", show_emoji),
+        ("show-voice", show_voice),
+        ("sound-enabled", sound_enabled),
+        ("proactive-enabled", proactive_enabled),
+    ):
+        if raw_val in {"true", "false"}:
+            attrs.append(f"data-{attr_name}='{raw_val}'")
+    if proactive_message.strip():
+        attrs.append(f"data-proactive-message='{html.escape(proactive_message.strip()[:160], quote=True)}'")
+    if proactive_delay_seconds.strip():
+        attrs.append(f"data-proactive-delay-seconds='{_clamp_offset(proactive_delay_seconds, 5)}'")
+    if home_headline.strip():
+        attrs.append(f"data-home-headline='{html.escape(home_headline.strip()[:60], quote=True)}'")
+    if home_subtitle.strip():
+        attrs.append(f"data-home-subtitle='{html.escape(home_subtitle.strip()[:100], quote=True)}'")
+    if home_logo_position in {"left", "center"}:
+        attrs.append(f"data-home-logo-position='{home_logo_position}'")
+    if starter_prompts.strip():
+        attrs.append(f"data-starter-prompts='{html.escape(starter_prompts.strip()[:500], quote=True)}'")
+    if response_time_text.strip():
+        attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
     if embedded:
-        attrs.append("data-open='1'")
+        if open:
+            attrs.append("data-open='1'")
+            if view in {"home", "chat"}:
+                attrs.append(f"data-view='{view}'")
         body = (
             "<p style='font-size:13px;color:#6b7280'>Live preview. Chats you send here are "
             "real and appear in your Inbox.</p>"
@@ -486,6 +585,35 @@ async def widget_config(
         "ask_contact": _asks_for_contact(project),
         "always_ask_ticket_contact": bool(ws.get("always_ask_ticket_contact")),
         "theme": _theme(project),
+        "position": "left" if ws.get("position") == "left" else "right",
+        "side_offset": _clamp_offset(ws.get("side_offset"), 20),
+        "bottom_offset": _clamp_offset(ws.get("bottom_offset"), 20),
+        "launcher_style": "pill" if ws.get("launcher_style") == "pill" else "circle",
+        "launcher_label": str(ws.get("launcher_label") or "Chat with us")[:30],
+        "launcher_icon": ws.get("launcher_icon") if ws.get("launcher_icon") in {"robot", "chat", "sparkles", "logo"} else "robot",
+        "launcher_logo_url": _clean_avatar_url(ws.get("launcher_logo_url")),
+        "header_style": ws.get("header_style") if ws.get("header_style") in {"default", "solid", "gradient"} else "default",
+        "header_color": _clean_hex(ws.get("header_color")),
+        "header_color_2": _clean_hex(ws.get("header_color_2")),
+        "header_gradient_type": ws.get("header_gradient_type")
+        if ws.get("header_gradient_type") in {"diagonal", "vertical", "horizontal", "glow", "custom"}
+        else "glow",
+        "header_gradient_angle": _clamp_int(ws.get("header_gradient_angle"), 135, 0, 360),
+        "input_placeholder": str(ws.get("input_placeholder") or "Ask a question…")[:80],
+        "show_attachments": True if ws.get("show_attachments") is None else bool(ws.get("show_attachments")),
+        "show_emoji": True if ws.get("show_emoji") is None else bool(ws.get("show_emoji")),
+        "show_voice": True if ws.get("show_voice") is None else bool(ws.get("show_voice")),
+        "sound_enabled": True if ws.get("sound_enabled") is None else bool(ws.get("sound_enabled")),
+        "proactive_enabled": bool(ws.get("proactive_enabled")),
+        "proactive_message": str(ws.get("proactive_message") or "Need help? Ask us anything!")[:160],
+        "proactive_delay_seconds": _clamp_offset(ws.get("proactive_delay_seconds"), 5),
+        "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],
+        "home_subtitle": str(ws.get("home_subtitle") or "How can we help?")[:100],
+        "home_logo_position": "center" if ws.get("home_logo_position") == "center" else "left",
+        "starter_prompts": [
+            str(p).strip()[:60] for p in (ws.get("starter_prompts") or []) if str(p).strip()
+        ][:4],
+        "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
     }
 
 

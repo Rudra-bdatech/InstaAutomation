@@ -22,6 +22,45 @@ from app.services.tickets import clean_settings, ticket_settings
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
+_CHAT_EDITOR_KEYS = frozenset(
+    {
+        "title",
+        "color",
+        "header_style",
+        "header_color",
+        "header_color_2",
+        "header_gradient_type",
+        "header_gradient_angle",
+        "greeting",
+        "avatar_url",
+        "theme",
+        "position",
+        "side_offset",
+        "bottom_offset",
+        "launcher_style",
+        "launcher_label",
+        "launcher_icon",
+        "launcher_logo_url",
+        "input_placeholder",
+        "show_attachments",
+        "show_emoji",
+        "show_voice",
+        "sound_enabled",
+        "proactive_enabled",
+        "proactive_message",
+        "proactive_delay_seconds",
+        "home_headline",
+        "home_subtitle",
+        "home_logo_position",
+        "starter_prompts",
+        "response_time_text",
+    }
+)
+
+
+class ChatEditorUpdate(BaseModel):
+    widget_settings: dict[str, Any]
+
 
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
@@ -92,7 +131,13 @@ async def list_projects(
             ProjectMember.user_id == user["uid"]
         )
     projects = (await db.scalars(stmt)).all()
-    return [_summary(p) for p in projects]
+    return [
+        {
+            **_summary(p),
+            "team_chat_editor": bool((p.widget_settings or {}).get("team_chat_editor")),
+        }
+        for p in projects
+    ]
 
 
 OVERVIEW_DAYS = 7
@@ -202,6 +247,69 @@ async def get_project_detail(
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     return _detail(await load_project(db, project_id))
+
+
+async def _load_chat_editor_project(
+    db: AsyncSession, project_id: int, user: dict[str, Any]
+) -> Project:
+    project = await load_project(db, project_id)
+    if user.get("role") == "agent":
+        assigned = await db.scalar(
+            select(ProjectMember.project_id).where(
+                ProjectMember.user_id == user["uid"],
+                ProjectMember.project_id == project.id,
+            )
+        )
+        if assigned is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not assigned to this project",
+            )
+        if not bool((project.widget_settings or {}).get("team_chat_editor")):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chat Editor access is restricted to admins",
+            )
+    return project
+
+
+def _chat_editor_detail(p: Project) -> dict[str, Any]:
+    ws = p.widget_settings or {}
+    return {
+        **_summary(p),
+        "widget_key": p.widget_key,
+        "widget_settings": {
+            k: v for k, v in ws.items() if k in _CHAT_EDITOR_KEYS or k == "team_chat_editor"
+        },
+    }
+
+
+@router.get("/{project_id}/chat-editor")
+async def get_chat_editor(
+    project_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    return _chat_editor_detail(await _load_chat_editor_project(db, project_id, user))
+
+
+@router.patch("/{project_id}/chat-editor")
+async def update_chat_editor(
+    project_id: int,
+    body: ChatEditorUpdate,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    project = await _load_chat_editor_project(db, project_id, user)
+    merged = dict(project.widget_settings or {})
+    for k, v in (body.widget_settings or {}).items():
+        if k in _CHAT_EDITOR_KEYS:
+            merged[k] = v
+        elif k == "team_chat_editor" and user.get("role") == "admin":
+            merged["team_chat_editor"] = bool(v)
+    project.widget_settings = merged
+    await db.commit()
+    return _chat_editor_detail(project)
 
 
 @router.patch("/{project_id}")

@@ -5,15 +5,34 @@ import {
   Eye,
   EyeOff,
   Globe,
+  Home,
   Instagram,
   MessageSquare,
+  Monitor,
+  Moon,
+  MousePointerClick,
   Palette,
+  ShieldCheck,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
+  Sun,
+  Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
-import { api, jsonBody, type ProjectDetail, type WidgetTheme } from '../api';
+import {
+  api,
+  jsonBody,
+  type HeaderGradientType,
+  type HeaderStyle,
+  type HomeLogoPosition,
+  type LauncherIcon,
+  type LauncherStyle,
+  type ProjectDetail,
+  type WidgetPosition,
+  type WidgetTheme,
+} from '../api';
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
@@ -32,11 +51,13 @@ export type SettingsSection = 'general' | 'chat-editor';
 
 export function ProjectSettings({
   projectId,
+  role = 'admin',
   section,
   onSectionChange,
   onProjectChanged,
 }: {
   projectId: number;
+  role?: 'admin' | 'agent';
   section: SettingsSection;
   onSectionChange: (s: SettingsSection) => void;
   onProjectChanged: () => void;
@@ -59,22 +80,25 @@ export function ProjectSettings({
 
   useEffect(() => {
     setProject(null);
-    api(`/api/projects/${projectId}`)
-      .then((r) => r.json())
+    const url = role === 'agent' ? `/api/projects/${projectId}/chat-editor` : `/api/projects/${projectId}`;
+    api(url)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Forbidden'))))
       .then((d: ProjectDetail) => {
         setProject(d);
-        setIgUserId(d.ig_user_id);
-        setIgHandle(d.ig_handle);
+        setIgUserId(d.ig_user_id ?? '');
+        setIgHandle(d.ig_handle ?? '');
         setIgToken('');
-        setAiEnabled(d.ai_enabled);
-        setAiSystemPrompt(d.ai_system_prompt);
-        setHandoffMessage(d.handoff_message);
-      });
-  }, [projectId]);
+        setAiEnabled(Boolean(d.ai_enabled));
+        setAiSystemPrompt(d.ai_system_prompt ?? '');
+        setHandoffMessage(d.handoff_message ?? '');
+      })
+      .catch(() => setError('Could not load Chat Editor settings'));
+  }, [projectId, role]);
 
   const save = async (data: Record<string, unknown>, label: string) => {
     setError(null);
-    const res = await api(`/api/projects/${projectId}`, { method: 'PATCH', ...jsonBody(data) });
+    const url = role === 'agent' ? `/api/projects/${projectId}/chat-editor` : `/api/projects/${projectId}`;
+    const res = await api(url, { method: 'PATCH', ...jsonBody(data) });
     if (!res.ok) {
       setError((await res.json().catch(() => null))?.detail ?? 'Could not save');
       return;
@@ -98,10 +122,17 @@ export function ProjectSettings({
     }
   };
 
-  if (!project) return <div className="text-sm text-zinc-500">Loading…</div>;
+  if (!project) {
+    return (
+      <div className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-6 text-sm text-zinc-500">
+        Loading…
+      </div>
+    );
+  }
 
-  const isGeneral = section === 'general';
-  const isChatEditor = section === 'chat-editor';
+  const isGeneral = role === 'admin' && section === 'general';
+  const isChatEditor = role === 'agent' || section === 'chat-editor';
+  const teamChatEditor = Boolean(project.widget_settings?.team_chat_editor);
   const igDirty =
     igHandle !== project.ig_handle || igUserId !== project.ig_user_id || igToken !== '';
   const aiDirty =
@@ -109,59 +140,147 @@ export function ProjectSettings({
     aiSystemPrompt !== project.ai_system_prompt ||
     handoffMessage !== project.handoff_message;
 
+  const mobileSwitcher = role === 'admin' && (
+    <div className="flex md:hidden items-center gap-2 border-b border-white/[0.06] pb-3">
+      <button
+        type="button"
+        onClick={() => onSectionChange('general')}
+        className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${isGeneral
+          ? 'bg-white text-[#0a0a0a]'
+          : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+          }`}
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+        <span>General & Setup</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onSectionChange('chat-editor')}
+        className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${isChatEditor
+          ? 'bg-white text-[#0a0a0a]'
+          : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+          }`}
+      >
+        <MessageSquare className="w-3.5 h-3.5" />
+        <span>Chat Editor</span>
+      </button>
+    </div>
+  );
+
+  const banners = (
+    <>
+      {notice && (
+        <div
+          className={`max-w-lg mb-4 text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${notice.kind === 'ok'
+            ? 'text-emerald-300 bg-emerald-950/40 border-emerald-900/50'
+            : 'text-rose-300 bg-rose-950/40 border-rose-900/50'
+            }`}
+        >
+          <span>{notice.text}</span>
+          <button onClick={() => setNotice(null)} className="text-zinc-400 hover:text-white">
+            ✕
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="max-w-lg mb-4 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3 py-2 rounded-xl">
+          {error}
+        </div>
+      )}
+    </>
+  );
+
+  if (isChatEditor) {
+    return (
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row gap-1.5 apple-enter">
+        {/* Left Card: Chat Editor Controls */}
+        <section className="w-full lg:w-[34rem] shrink-0 flex-1 lg:flex-initial min-h-0 flex flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
+          <header className="shrink-0 px-5 py-3 md:py-0 md:h-[60px] border-b border-[#262629] flex flex-col justify-center gap-3">
+            {mobileSwitcher}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Chat Editor</h2>
+              {role === 'admin' && (
+                <div className="flex items-center gap-2">
+                  {saved === 'team-access' && <span className="text-xs text-emerald-400">Saved</span>}
+                  <div
+                    className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] border border-white/[0.08] p-1"
+                    role="group"
+                    aria-label="Chat Editor access"
+                  >
+                    <span
+                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white/[0.14] text-white text-xs font-medium select-none"
+                      title="Admins always have access to Chat Editor"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Admin</span>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={teamChatEditor}
+                      onClick={() =>
+                        void save(
+                          {
+                            widget_settings: {
+                              ...project.widget_settings,
+                              team_chat_editor: !teamChatEditor,
+                            },
+                          },
+                          'team-access',
+                        )
+                      }
+                      className={`inline-flex items-center gap-2 h-8 pl-3.5 pr-1.5 rounded-full text-xs font-medium transition-colors duration-200 select-none ${teamChatEditor
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border border-transparent'
+                        }`}
+                      title={
+                        teamChatEditor
+                          ? 'Team members can access Chat Editor (click to restrict to Admin only)'
+                          : 'Only Admins can access Chat Editor (click to allow Team members)'
+                      }
+                    >
+                      <Users className="w-3.5 h-3.5 shrink-0" />
+                      <span>Team</span>
+                      <span
+                        className={`w-8 text-center text-[10px] font-semibold py-0.5 rounded-full transition-colors duration-200 ${teamChatEditor
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-white/[0.08] text-zinc-400'
+                          }`}
+                      >
+                        {teamChatEditor ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </header>
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-5 space-y-4">
+            {banners}
+            <ChatEditorSettings
+              project={project}
+              onSave={save}
+              saved={saved}
+              onPreviewChange={setPreview}
+            />
+          </div>
+        </section>
+
+        {/* Right Card: Live Preview */}
+        <LivePreview widgetKey={project.widget_key} values={preview} />
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 space-y-4">
-      {/* Mobile / small-screen 2-page switcher */}
-      <div className="flex md:hidden items-center gap-2 border-b border-white/[0.06] pb-3">
-        <button
-          type="button"
-          onClick={() => onSectionChange('general')}
-          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
-            isGeneral
-              ? 'bg-white text-[#0a0a0a]'
-              : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>General & Setup</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onSectionChange('chat-editor')}
-          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
-            isChatEditor
-              ? 'bg-white text-[#0a0a0a]'
-              : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
-          }`}
-        >
-          <MessageSquare className="w-3.5 h-3.5" />
-          <span>Chat Editor</span>
-        </button>
-      </div>
+      {mobileSwitcher}
 
       {/* Main Settings Content */}
       <div className="min-w-0">
-        {notice && (
-          <div
-            className={`max-w-lg mb-4 text-xs px-3 py-2 rounded-xl border flex justify-between gap-3 ${
-              notice.kind === 'ok'
-                ? 'text-emerald-300 bg-emerald-950/40 border-emerald-900/50'
-                : 'text-rose-300 bg-rose-950/40 border-rose-900/50'
-            }`}
-          >
-            <span>{notice.text}</span>
-            <button onClick={() => setNotice(null)} className="text-zinc-400 hover:text-white">
-              ✕
-            </button>
-          </div>
-        )}
-        {error && (
-          <div className="max-w-lg mb-4 text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3 py-2 rounded-xl">
-            {error}
-          </div>
-        )}
+        {banners}
 
-        {isGeneral ? (
+        {isGeneral && (
           <div className="w-full min-w-0 space-y-4">
             <header>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
@@ -173,115 +292,115 @@ export function ProjectSettings({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               <div className="min-w-0 space-y-4">
 
-            <SectionTitle
-              icon={<Instagram className="w-4 h-4 text-pink-300" />}
-              tint="bg-pink-500/15"
-              title="Instagram"
-              info="The account this project replies from"
-            />
-            <div className={card}>
-              <div className="flex flex-wrap justify-between items-center gap-3">
-                <span className="inline-flex items-center gap-2 text-sm text-white">
-                  <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-                  {project.ig_connected
-                    ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
-                    : 'Not connected'}
-                </span>
-                <div className="flex gap-2">
-                  {project.ig_connected && (
+                <SectionTitle
+                  icon={<Instagram className="w-4 h-4 text-pink-300" />}
+                  tint="bg-pink-500/15"
+                  title="Instagram"
+                  info="The account this project replies from"
+                />
+                <div className={card}>
+                  <div className="flex flex-wrap justify-between items-center gap-3">
+                    <span className="inline-flex items-center gap-2 text-sm text-white">
+                      <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+                      {project.ig_connected
+                        ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
+                        : 'Not connected'}
+                    </span>
+                    <div className="flex gap-2">
+                      {project.ig_connected && (
+                        <button
+                          onClick={disconnect}
+                          className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
+                        >
+                          Disconnect
+                        </button>
+                      )}
+                      <a
+                        href={`/auth/meta/start?project_id=${projectId}`}
+                        className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
+                      >
+                        {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
+                      </a>
+                    </div>
+                  </div>
+                  <details className="text-xs text-zinc-400">
+                    <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
+                    <div className="space-y-3 pt-3">
+                      <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
+                      <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
+                      <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" className={inputCls} />
+                      <button
+                        disabled={!igDirty}
+                        onClick={() =>
+                          save(
+                            { ig_handle: igHandle, ig_user_id: igUserId, ...(igToken ? { ig_token: igToken } : {}) },
+                            'credentials',
+                          )
+                        }
+                        className={primaryBtn}
+                      >
+                        Save details
+                      </button>
+                      {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
+                    </div>
+                  </details>
+                </div>
+
+                <SectionTitle
+                  icon={<Sparkles className="w-4 h-4 text-violet-300" />}
+                  tint="bg-violet-500/15"
+                  title="AI replies"
+                  info="Your chatbot, on the free Gemini tier"
+                />
+                <div className={card}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
+                      <span>Reply with AI</span>
+                      <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
+                    </div>
+                    <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
+                  </div>
+                  <div className="border-t border-white/[0.06]" />
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1.5">Instructions for the bot</label>
+                    <textarea
+                      rows={4}
+                      value={aiSystemPrompt}
+                      onChange={(e) => setAiSystemPrompt(e.target.value)}
+                      placeholder="You answer questions about our brand. Be warm, helpful, and brief."
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
+                      <span>Hand-off message</span>
+                      <InfoTip text="Sent when the bot can't answer and passes the chat to your team." />
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={handoffMessage}
+                      onChange={(e) => setHandoffMessage(e.target.value)}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
                     <button
-                      onClick={disconnect}
-                      className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
+                      disabled={!aiDirty}
+                      onClick={() =>
+                        save(
+                          { ai_enabled: aiEnabled, ai_system_prompt: aiSystemPrompt, handoff_message: handoffMessage },
+                          'ai',
+                        )
+                      }
+                      className={primaryBtn}
                     >
-                      Disconnect
+                      Save
                     </button>
-                  )}
-                  <a
-                    href={`/auth/meta/start?project_id=${projectId}`}
-                    className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
-                  >
-                    {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
-                  </a>
+                    {saved === 'ai' && <span className="text-xs text-emerald-400">Saved</span>}
+                  </div>
                 </div>
-              </div>
-              <details className="text-xs text-zinc-400">
-                <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
-                <div className="space-y-3 pt-3">
-                  <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
-                  <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
-                  <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" className={inputCls} />
-                  <button
-                    disabled={!igDirty}
-                    onClick={() =>
-                      save(
-                        { ig_handle: igHandle, ig_user_id: igUserId, ...(igToken ? { ig_token: igToken } : {}) },
-                        'credentials',
-                      )
-                    }
-                    className={primaryBtn}
-                  >
-                    Save details
-                  </button>
-                  {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
-                </div>
-              </details>
-            </div>
 
-            <SectionTitle
-              icon={<Sparkles className="w-4 h-4 text-violet-300" />}
-              tint="bg-violet-500/15"
-              title="AI replies"
-              info="Your chatbot, on the free Gemini tier"
-            />
-            <div className={card}>
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
-                  <span>Reply with AI</span>
-                  <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
-                </div>
-                <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
-              </div>
-              <div className="border-t border-white/[0.06]" />
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1.5">Instructions for the bot</label>
-                <textarea
-                  rows={4}
-                  value={aiSystemPrompt}
-                  onChange={(e) => setAiSystemPrompt(e.target.value)}
-                  placeholder="You answer questions about our brand. Be warm, helpful, and brief."
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1.5">
-                  <span>Hand-off message</span>
-                  <InfoTip text="Sent when the bot can't answer and passes the chat to your team." />
-                </label>
-                <textarea
-                  rows={2}
-                  value={handoffMessage}
-                  onChange={(e) => setHandoffMessage(e.target.value)}
-                  className={inputCls}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  disabled={!aiDirty}
-                  onClick={() =>
-                    save(
-                      { ai_enabled: aiEnabled, ai_system_prompt: aiSystemPrompt, handoff_message: handoffMessage },
-                      'ai',
-                    )
-                  }
-                  className={primaryBtn}
-                >
-                  Save
-                </button>
-                {saved === 'ai' && <span className="text-xs text-emerald-400">Saved</span>}
-              </div>
-            </div>
-
-            <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+                <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
               </div>
 
               <div className="min-w-0 space-y-4">
@@ -293,24 +412,6 @@ export function ProjectSettings({
                 />
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="min-w-0 lg:grid lg:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] lg:gap-6 lg:items-start">
-            <div className="max-w-lg w-full min-w-0 space-y-4">
-              <header>
-                <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Chat Editor</h2>
-                <p className="text-xs text-zinc-500 mt-1">
-                  Customize how your website chat widget looks and preview changes live.
-                </p>
-              </header>
-              <ChatEditorSettings
-                project={project}
-                onSave={save}
-                saved={saved === 'chat-editor'}
-                onPreviewChange={setPreview}
-              />
-            </div>
-            <LivePreview widgetKey={project.widget_key} values={preview} />
           </div>
         )}
       </div>
@@ -324,6 +425,31 @@ interface PreviewValues {
   greeting: string;
   theme: WidgetTheme;
   avatarUrl: string;
+  position: WidgetPosition;
+  sideOffset: number;
+  bottomOffset: number;
+  launcherStyle: LauncherStyle;
+  launcherLabel: string;
+  launcherIcon: LauncherIcon;
+  launcherLogoUrl: string;
+  headerStyle: HeaderStyle;
+  headerColor: string;
+  headerColor2: string;
+  headerGradientType: HeaderGradientType;
+  headerGradientAngle: number;
+  inputPlaceholder: string;
+  showAttachments: boolean;
+  showEmoji: boolean;
+  showVoice: boolean;
+  soundEnabled: boolean;
+  proactiveEnabled: boolean;
+  proactiveMessage: string;
+  proactiveDelaySeconds: number;
+  homeHeadline: string;
+  homeSubtitle: string;
+  homeLogoPosition: HomeLogoPosition;
+  starterPrompts: string[];
+  responseTimeText: string;
 }
 
 const THEMES: { id: WidgetTheme; label: string }[] = [
@@ -332,44 +458,184 @@ const THEMES: { id: WidgetTheme; label: string }[] = [
   { id: 'auto', label: 'Match visitor’s device' },
 ];
 
+const HEADER_STYLES: { id: HeaderStyle; label: string }[] = [
+  { id: 'default', label: 'Default' },
+  { id: 'solid', label: 'Solid' },
+  { id: 'gradient', label: 'Gradient' },
+];
+
+const GRADIENT_TYPES: { id: HeaderGradientType; label: string }[] = [
+  { id: 'glow', label: 'Intercom glow' },
+  { id: 'diagonal', label: 'Diagonal' },
+  { id: 'vertical', label: 'Vertical' },
+  { id: 'horizontal', label: 'Horizontal' },
+  { id: 'custom', label: 'Custom angle' },
+];
+
+const HOME_LOGO_POSITIONS: { id: HomeLogoPosition; label: string }[] = [
+  { id: 'left', label: 'Top-left' },
+  { id: 'center', label: 'Centered' },
+];
+
+const POSITIONS: { id: WidgetPosition; label: string }[] = [
+  { id: 'right', label: 'Bottom-right' },
+  { id: 'left', label: 'Bottom-left' },
+];
+
+const LAUNCHER_STYLES: { id: LauncherStyle; label: string }[] = [
+  { id: 'circle', label: 'Circle' },
+  { id: 'pill', label: 'Pill with label' },
+];
+
+const LAUNCHER_ICONS: { id: LauncherIcon; label: string }[] = [
+  { id: 'robot', label: 'Robot' },
+  { id: 'chat', label: 'Chat bubble' },
+  { id: 'sparkles', label: 'Sparkles' },
+  { id: 'logo', label: 'Logo' },
+];
+
 function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
   const [src, setSrc] = useState('');
+  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [previewMode, setPreviewMode] = useState<'home' | 'chat' | 'launcher'>('home');
   const [hostTheme, setHostTheme] = useState<'dark' | 'light'>(() =>
     document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
   useEffect(() => {
-    const ob = new MutationObserver(() => {
-      setHostTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-    });
-    ob.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => ob.disconnect();
-  }, []);
-
-  useEffect(() => {
     // Reload shortly after typing stops, not on every keystroke.
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      const params = new URLSearchParams({ key: widgetKey, embedded: 'true', host_theme: hostTheme });
+      const params = new URLSearchParams({
+        key: widgetKey,
+        embedded: 'true',
+        open: String(previewMode !== 'launcher'),
+        view: previewMode === 'home' ? 'home' : 'chat',
+        host_theme: hostTheme,
+      });
       if (values?.title) params.set('title', values.title);
       if (values?.color) params.set('color', values.color);
       if (values?.greeting) params.set('greeting', values.greeting);
       if (values?.theme) params.set('theme', values.theme);
       if (values?.avatarUrl) params.set('avatar', values.avatarUrl);
+      if (values?.position) params.set('position', values.position);
+      if (values?.sideOffset != null) params.set('side_offset', String(values.sideOffset));
+      if (values?.bottomOffset != null) params.set('bottom_offset', String(values.bottomOffset));
+      if (values?.launcherStyle) params.set('launcher_style', values.launcherStyle);
+      if (values?.launcherLabel) params.set('launcher_label', values.launcherLabel);
+      if (values?.launcherIcon) params.set('launcher_icon', values.launcherIcon);
+      if (values?.launcherLogoUrl) params.set('launcher_logo', values.launcherLogoUrl);
+      if (values?.headerStyle) params.set('header_style', values.headerStyle);
+      if (values?.headerColor) params.set('header_color', values.headerColor);
+      if (values?.headerColor2) params.set('header_color_2', values.headerColor2);
+      if (values?.headerGradientType) params.set('header_gradient_type', values.headerGradientType);
+      if (values?.headerGradientAngle != null) {
+        params.set('header_gradient_angle', String(values.headerGradientAngle));
+      }
+      if (values?.inputPlaceholder) params.set('input_placeholder', values.inputPlaceholder);
+      if (values?.showAttachments != null) params.set('show_attachments', String(values.showAttachments));
+      if (values?.showEmoji != null) params.set('show_emoji', String(values.showEmoji));
+      if (values?.showVoice != null) params.set('show_voice', String(values.showVoice));
+      if (values?.soundEnabled != null) params.set('sound_enabled', String(values.soundEnabled));
+      if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
+      if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
+      if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
+      if (values?.homeHeadline) params.set('home_headline', values.homeHeadline);
+      if (values?.homeSubtitle) params.set('home_subtitle', values.homeSubtitle);
+      if (values?.homeLogoPosition) params.set('home_logo_position', values.homeLogoPosition);
+      if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
+      if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
     return () => clearTimeout(timer.current);
-  }, [widgetKey, hostTheme, values?.title, values?.color, values?.greeting, values?.theme, values?.avatarUrl]);
+  }, [
+    widgetKey,
+    hostTheme,
+    previewMode,
+    values?.title,
+    values?.color,
+    values?.greeting,
+    values?.theme,
+    values?.avatarUrl,
+    values?.position,
+    values?.sideOffset,
+    values?.bottomOffset,
+    values?.launcherStyle,
+    values?.launcherLabel,
+    values?.launcherIcon,
+    values?.launcherLogoUrl,
+    values?.headerStyle,
+    values?.headerColor,
+    values?.headerColor2,
+    values?.headerGradientType,
+    values?.headerGradientAngle,
+    values?.inputPlaceholder,
+    values?.showAttachments,
+    values?.showEmoji,
+    values?.showVoice,
+    values?.soundEnabled,
+    values?.proactiveEnabled,
+    values?.proactiveMessage,
+    values?.proactiveDelaySeconds,
+    values?.homeHeadline,
+    values?.homeSubtitle,
+    values?.homeLogoPosition,
+    values?.starterPrompts,
+    values?.responseTimeText,
+  ]);
+
+  const previewToggleCls = (active: boolean) =>
+    `inline-flex items-center gap-1.5 h-7 text-xs px-3 rounded-full transition-colors duration-200 select-none ${active
+      ? 'bg-white/[0.14] text-white font-medium shadow-sm'
+      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
+    }`;
 
   return (
-    <aside className="hidden lg:block sticky top-4">
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-white">Live preview</h2>
-        <span className="text-[11px] text-zinc-500">Updates as you edit · try a question</span>
+    <aside className="hidden lg:flex flex-1 min-w-0 min-h-0 flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
+      <div className="shrink-0 px-5 h-[60px] border-b border-[#262629] flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Live preview</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview device">
+            <button type="button" onClick={() => setDevice('desktop')} className={previewToggleCls(device === 'desktop')} title="Desktop size">
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Desktop</span>
+            </button>
+            <button type="button" onClick={() => setDevice('mobile')} className={previewToggleCls(device === 'mobile')} title="Mobile size">
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Mobile</span>
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Website background">
+            <button type="button" onClick={() => setHostTheme('dark')} className={previewToggleCls(hostTheme === 'dark')} title="Dark website background">
+              <Moon className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" onClick={() => setHostTheme('light')} className={previewToggleCls(hostTheme === 'light')} title="Light website background">
+              <Sun className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview state">
+            <button type="button" onClick={() => setPreviewMode('home')} className={previewToggleCls(previewMode === 'home')}>
+              Home
+            </button>
+            <button type="button" onClick={() => setPreviewMode('chat')} className={previewToggleCls(previewMode === 'chat')}>
+              Chat
+            </button>
+            <button type="button" onClick={() => setPreviewMode('launcher')} className={previewToggleCls(previewMode === 'launcher')}>
+              Launcher
+            </button>
+          </div>
+        </div>
       </div>
-      <div className="rounded-[22px] overflow-hidden bg-white/[0.04] border border-white/[0.03] h-[min(640px,calc(100dvh-6rem))]">
-        {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
+      <div className="flex-1 min-h-0 p-4 flex items-center justify-center">
+        <div
+          className={`overflow-hidden bg-white/[0.04] transition-all duration-200 ${device === 'mobile'
+            ? 'w-[375px] max-w-full h-full max-h-[700px] rounded-[32px] border-[6px] border-zinc-800 shadow-2xl'
+            : 'w-full h-full rounded-[18px] border border-white/[0.06]'
+            }`}
+        >
+          {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
+        </div>
       </div>
     </aside>
   );
@@ -479,10 +745,9 @@ function Step({ n, title, info, children }: { n: number; title: string; info?: s
 }
 
 const chipBtn = (active: boolean) =>
-  `apple-press text-xs px-3.5 py-1.5 rounded-full border transition-colors ${
-    active
-      ? 'bg-white/[0.14] text-white border-white/[0.2] font-medium'
-      : 'text-zinc-400 border-white/[0.08] hover:text-zinc-200 hover:bg-white/[0.05]'
+  `apple-press text-xs px-3.5 py-1.5 rounded-full border transition-colors ${active
+    ? 'bg-white/[0.14] text-white border-white/[0.2] font-medium'
+    : 'text-zinc-400 border-white/[0.08] hover:text-zinc-200 hover:bg-white/[0.05]'
   }`;
 const smallBtn = 'apple-press shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-medium min-w-[36px] min-h-[36px] px-2.5 sm:px-3.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100';
 
@@ -602,7 +867,7 @@ function buildAiPrompt(opts: {
   return lines.join('\n');
 }
 
-/** Visual appearance settings for the website chat widget (Chat Editor page). */
+/** Visual appearance & launcher settings for the website chat widget (Chat Editor page). */
 function ChatEditorSettings({
   project,
   onSave,
@@ -611,17 +876,60 @@ function ChatEditorSettings({
 }: {
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
-  saved: boolean;
+  saved: string | null;
   onPreviewChange: (values: PreviewValues) => void;
 }) {
-  const [title, setTitle] = useState(project.widget_settings.title ?? '');
-  const [color, setColor] = useState(project.widget_settings.color ?? '#111827');
-  const [greeting, setGreeting] = useState(project.widget_settings.greeting ?? '');
-  const [avatarUrl, setAvatarUrl] = useState(project.widget_settings.avatar_url ?? '');
-  const [theme, setTheme] = useState<WidgetTheme>(project.widget_settings.theme ?? 'light');
+  const ws = project.widget_settings;
+  const [title, setTitle] = useState(ws.title ?? '');
+  const [color, setColor] = useState(ws.color ?? '#111827');
+  const [headerStyle, setHeaderStyle] = useState<HeaderStyle>(ws.header_style ?? 'default');
+  const [headerColor, setHeaderColor] = useState(ws.header_color || '#071b3d');
+  const [headerColor2, setHeaderColor2] = useState(ws.header_color_2 || ws.color || '#0b5cff');
+  const [headerGradientType, setHeaderGradientType] = useState<HeaderGradientType>(
+    ws.header_gradient_type ?? 'glow',
+  );
+  const [headerGradientAngle, setHeaderGradientAngle] = useState<number>(
+    ws.header_gradient_angle ?? 135,
+  );
+  const [greeting, setGreeting] = useState(ws.greeting ?? '');
+  const [avatarUrl, setAvatarUrl] = useState(ws.avatar_url ?? '');
+  const [theme, setTheme] = useState<WidgetTheme>(ws.theme ?? 'light');
+  const [position, setPosition] = useState<WidgetPosition>(ws.position ?? 'right');
+  const [sideOffset, setSideOffset] = useState<number>(ws.side_offset ?? 20);
+  const [bottomOffset, setBottomOffset] = useState<number>(ws.bottom_offset ?? 20);
+  const [launcherStyle, setLauncherStyle] = useState<LauncherStyle>(ws.launcher_style ?? 'circle');
+  const [launcherLabel, setLauncherLabel] = useState(ws.launcher_label ?? 'Chat with us');
+  const [launcherIcon, setLauncherIcon] = useState<LauncherIcon>(ws.launcher_icon ?? 'robot');
+  const [launcherLogoUrl, setLauncherLogoUrl] = useState(ws.launcher_logo_url ?? '');
+  const [inputPlaceholder, setInputPlaceholder] = useState(ws.input_placeholder ?? 'Ask a question…');
+  const [showAttachments, setShowAttachments] = useState<boolean>(ws.show_attachments ?? true);
+  const [showEmoji, setShowEmoji] = useState<boolean>(ws.show_emoji ?? true);
+  const [showVoice, setShowVoice] = useState<boolean>(ws.show_voice ?? true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(ws.sound_enabled ?? true);
+  const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
+  const [proactiveMessage, setProactiveMessage] = useState(
+    ws.proactive_message ?? 'Need help? Ask us anything!',
+  );
+  const [proactiveDelaySeconds, setProactiveDelaySeconds] = useState<number>(
+    ws.proactive_delay_seconds ?? 5,
+  );
+  const [homeHeadline, setHomeHeadline] = useState(ws.home_headline ?? 'Hi there 👋');
+  const [homeSubtitle, setHomeSubtitle] = useState(ws.home_subtitle ?? 'How can we help?');
+  const [homeLogoPosition, setHomeLogoPosition] = useState<HomeLogoPosition>(
+    ws.home_logo_position ?? 'left',
+  );
+  const [starterPrompts, setStarterPrompts] = useState<string[]>(
+    Array.isArray(ws.starter_prompts) ? ws.starter_prompts.slice(0, 4) : [],
+  );
+  const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingLauncherLogo, setUploadingLauncherLogo] = useState(false);
+  const [launcherLogoError, setLauncherLogoError] = useState<string | null>(null);
+  const launcherLogoInputRef = useRef<HTMLInputElement>(null);
+
+  const clampOffset = (v: number) => Math.max(0, Math.min(120, Number.isFinite(v) ? Math.round(v) : 20));
 
   useEffect(() => {
     onPreviewChange({
@@ -630,62 +938,199 @@ function ChatEditorSettings({
       greeting: greeting.trim(),
       theme,
       avatarUrl: avatarUrl.trim(),
+      position,
+      sideOffset: clampOffset(sideOffset),
+      bottomOffset: clampOffset(bottomOffset),
+      launcherStyle,
+      launcherLabel: launcherLabel.trim(),
+      launcherIcon,
+      launcherLogoUrl: launcherLogoUrl.trim(),
+      headerStyle,
+      headerColor: headerStyle === 'default' ? '' : headerColor,
+      headerColor2: headerStyle === 'gradient' ? headerColor2 : '',
+      headerGradientType,
+      headerGradientAngle: Math.max(0, Math.min(360, Number.isFinite(headerGradientAngle) ? Math.round(headerGradientAngle) : 135)),
+      inputPlaceholder: inputPlaceholder.trim() || 'Ask a question…',
+      showAttachments,
+      showEmoji,
+      showVoice,
+      soundEnabled,
+      proactiveEnabled,
+      proactiveMessage: proactiveMessage.trim(),
+      proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
+      homeHeadline: homeHeadline.trim() || 'Hi there 👋',
+      homeSubtitle: homeSubtitle.trim() || 'How can we help?',
+      homeLogoPosition,
+      starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
+      responseTimeText: responseTimeText.trim(),
     });
-  }, [title, color, greeting, theme, avatarUrl, onPreviewChange]);
+  }, [
+    title,
+    color,
+    greeting,
+    theme,
+    avatarUrl,
+    position,
+    sideOffset,
+    bottomOffset,
+    launcherStyle,
+    launcherLabel,
+    launcherIcon,
+    launcherLogoUrl,
+    headerStyle,
+    headerColor,
+    headerColor2,
+    headerGradientType,
+    headerGradientAngle,
+    inputPlaceholder,
+    showAttachments,
+    showEmoji,
+    showVoice,
+    soundEnabled,
+    proactiveEnabled,
+    proactiveMessage,
+    proactiveDelaySeconds,
+    homeHeadline,
+    homeSubtitle,
+    homeLogoPosition,
+    starterPrompts,
+    responseTimeText,
+    onPreviewChange,
+  ]);
 
-  const uploadAvatar = async (file: File) => {
-    setAvatarError(null);
-    setUploadingAvatar(true);
+  const buildPayload = (overrides?: { avatar_url?: string; launcher_logo_url?: string }) => ({
+    widget_settings: {
+      ...project.widget_settings,
+      title: title.trim(),
+      color,
+      header_style: headerStyle,
+      header_color: headerStyle === 'default' ? '' : headerColor,
+      header_color_2: headerStyle === 'gradient' ? headerColor2 : '',
+      header_gradient_type: headerGradientType,
+      header_gradient_angle: Math.max(0, Math.min(360, Number.isFinite(headerGradientAngle) ? Math.round(headerGradientAngle) : 135)),
+      greeting: greeting.trim(),
+      avatar_url: overrides?.avatar_url !== undefined ? overrides.avatar_url : avatarUrl.trim(),
+      theme,
+      position,
+      side_offset: clampOffset(sideOffset),
+      bottom_offset: clampOffset(bottomOffset),
+      launcher_style: launcherStyle,
+      launcher_label: launcherLabel.trim() || 'Chat with us',
+      launcher_icon: launcherIcon,
+      launcher_logo_url:
+        overrides?.launcher_logo_url !== undefined ? overrides.launcher_logo_url : launcherLogoUrl.trim(),
+      input_placeholder: inputPlaceholder.trim() || 'Ask a question…',
+      show_attachments: showAttachments,
+      show_emoji: showEmoji,
+      show_voice: showVoice,
+      sound_enabled: soundEnabled,
+      proactive_enabled: proactiveEnabled,
+      proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
+      proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
+      home_headline: homeHeadline.trim() || 'Hi there 👋',
+      home_subtitle: homeSubtitle.trim() || 'How can we help?',
+      home_logo_position: homeLogoPosition,
+      starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
+      response_time_text: responseTimeText.trim(),
+    },
+  });
+
+  const uploadImage = async (
+    file: File,
+    opts: {
+      maxBytes?: number;
+      setUploading: (v: boolean) => void;
+      setErr: (msg: string | null) => void;
+      inputRef: React.RefObject<HTMLInputElement>;
+      onSuccess: (url: string) => Promise<void>;
+    },
+  ) => {
+    opts.setErr(null);
+    if (opts.maxBytes && file.size > opts.maxBytes) {
+      if (opts.inputRef.current) opts.inputRef.current.value = '';
+      opts.setErr(`Image must be under ${Math.round(opts.maxBytes / (1024 * 1024))} MB.`);
+      return;
+    }
+    opts.setUploading(true);
     const form = new FormData();
     form.append('file', file);
     const res = await api('/api/media/upload', { method: 'POST', body: form });
-    setUploadingAvatar(false);
-    if (avatarInputRef.current) avatarInputRef.current.value = '';
+    opts.setUploading(false);
+    if (opts.inputRef.current) opts.inputRef.current.value = '';
     if (!res.ok) {
       const data = await res.json().catch(() => null);
-      setAvatarError(typeof data?.detail === 'string' ? data.detail : 'Upload failed');
+      opts.setErr(typeof data?.detail === 'string' ? data.detail : 'Upload failed');
       return;
     }
     const data = await res.json();
-    if (data?.url) {
-      setAvatarUrl(data.url);
-      await onSave(
-        {
-          widget_settings: {
-            ...project.widget_settings,
-            title: title.trim(),
-            color,
-            greeting: greeting.trim(),
-            avatar_url: data.url,
-            theme,
-          },
-        },
-        'chat-editor',
-      );
-    }
+    if (data?.url) await opts.onSuccess(data.url);
   };
 
-  const editorDirty =
-    title !== (project.widget_settings.title ?? '') ||
-    color !== (project.widget_settings.color ?? '#111827') ||
-    greeting !== (project.widget_settings.greeting ?? '') ||
-    avatarUrl !== (project.widget_settings.avatar_url ?? '') ||
-    theme !== (project.widget_settings.theme ?? 'light');
-
-  const saveAppearance = () =>
-    onSave(
-      {
-        widget_settings: {
-          ...project.widget_settings,
-          title: title.trim(),
-          color,
-          greeting: greeting.trim(),
-          avatar_url: avatarUrl.trim(),
-          theme,
-        },
+  const uploadAvatar = (file: File) =>
+    uploadImage(file, {
+      setUploading: setUploadingAvatar,
+      setErr: setAvatarError,
+      inputRef: avatarInputRef,
+      onSuccess: async (url) => {
+        setAvatarUrl(url);
+        await onSave(buildPayload({ avatar_url: url }), 'chat-editor');
       },
-      'chat-editor',
-    );
+    });
+
+  const uploadLauncherLogo = (file: File) =>
+    uploadImage(file, {
+      maxBytes: 5 * 1024 * 1024,
+      setUploading: setUploadingLauncherLogo,
+      setErr: setLauncherLogoError,
+      inputRef: launcherLogoInputRef,
+      onSuccess: async (url) => {
+        setLauncherLogoUrl(url);
+        await onSave(buildPayload({ launcher_logo_url: url }), 'chat-editor');
+      },
+    });
+
+  const lookDirty =
+    title !== (ws.title ?? '') ||
+    color !== (ws.color ?? '#111827') ||
+    headerStyle !== (ws.header_style ?? 'default') ||
+    (headerStyle !== 'default' && headerColor !== (ws.header_color || '#071b3d')) ||
+    (headerStyle === 'gradient' &&
+      (headerColor2 !== (ws.header_color_2 || ws.color || '#0b5cff') ||
+        headerGradientType !== (ws.header_gradient_type ?? 'glow') ||
+        (headerGradientType === 'custom' &&
+          headerGradientAngle !== (ws.header_gradient_angle ?? 135)))) ||
+    greeting !== (ws.greeting ?? '') ||
+    avatarUrl !== (ws.avatar_url ?? '') ||
+    theme !== (ws.theme ?? 'light');
+
+  const launcherDirty =
+    position !== (ws.position ?? 'right') ||
+    clampOffset(sideOffset) !== (ws.side_offset ?? 20) ||
+    clampOffset(bottomOffset) !== (ws.bottom_offset ?? 20) ||
+    launcherStyle !== (ws.launcher_style ?? 'circle') ||
+    launcherLabel !== (ws.launcher_label ?? 'Chat with us') ||
+    launcherIcon !== (ws.launcher_icon ?? 'robot') ||
+    launcherLogoUrl !== (ws.launcher_logo_url ?? '');
+
+  const homeDirty =
+    homeHeadline !== (ws.home_headline ?? 'Hi there 👋') ||
+    homeSubtitle !== (ws.home_subtitle ?? 'How can we help?') ||
+    homeLogoPosition !== (ws.home_logo_position ?? 'left') ||
+    responseTimeText !== (ws.response_time_text ?? '') ||
+    JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
+    JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4));
+
+  const composerDirty =
+    inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
+    showAttachments !== (ws.show_attachments ?? true) ||
+    showEmoji !== (ws.show_emoji ?? true) ||
+    showVoice !== (ws.show_voice ?? true) ||
+    soundEnabled !== (ws.sound_enabled ?? true) ||
+    proactiveEnabled !== Boolean(ws.proactive_enabled) ||
+    proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
+    clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5);
+
+  const saveCard = (label: string) => () => onSave(buildPayload(), label);
 
   return (
     <>
@@ -693,7 +1138,7 @@ function ChatEditorSettings({
         icon={<Palette className="w-4 h-4 text-sky-300" />}
         tint="bg-sky-500/15"
         title="How does it look?"
-        info="Customize the widget title, colour, greeting, avatar, and theme"
+        info="Customize the widget title, colours, greeting, avatar, and theme"
       />
       <div className={card}>
         <div className="grid grid-cols-[1fr_auto] gap-3">
@@ -702,9 +1147,91 @@ function ChatEditorSettings({
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
           </div>
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">Colour</label>
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Widget colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
+            <label className="block text-xs text-zinc-400 mb-1">Accent colour</label>
+            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Accent colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
           </div>
+        </div>
+        <div className="space-y-2.5">
+          <label className="block text-xs text-zinc-400">Header & Home background</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Header style">
+              {HEADER_STYLES.map((hs) => (
+                <button
+                  key={hs.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={headerStyle === hs.id}
+                  onClick={() => setHeaderStyle(hs.id)}
+                  className={chipBtn(headerStyle === hs.id)}
+                >
+                  {hs.label}
+                </button>
+              ))}
+            </div>
+            {headerStyle === 'solid' && (
+              <input
+                type="color"
+                value={headerColor}
+                onChange={(e) => setHeaderColor(e.target.value)}
+                aria-label="Header colour"
+                className="h-[34px] w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+              />
+            )}
+          </div>
+          {headerStyle === 'gradient' && (
+            <div className="space-y-2.5 rounded-xl bg-black/20 border border-white/[0.06] p-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                  <span>Start</span>
+                  <input
+                    type="color"
+                    value={headerColor}
+                    onChange={(e) => setHeaderColor(e.target.value)}
+                    aria-label="Gradient start colour"
+                    className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                  <span>Glow / End</span>
+                  <input
+                    type="color"
+                    value={headerColor2}
+                    onChange={(e) => setHeaderColor2(e.target.value)}
+                    aria-label="Gradient end colour"
+                    className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Gradient style">
+                {GRADIENT_TYPES.map((gt) => (
+                  <button
+                    key={gt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={headerGradientType === gt.id}
+                    onClick={() => setHeaderGradientType(gt.id)}
+                    className={chipBtn(headerGradientType === gt.id)}
+                  >
+                    {gt.label}
+                  </button>
+                ))}
+              </div>
+              {headerGradientType === 'custom' && (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-zinc-400">Angle</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    value={headerGradientAngle}
+                    onChange={(e) => setHeaderGradientAngle(Number(e.target.value))}
+                    className="flex-1 accent-white"
+                  />
+                  <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientAngle}°</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
         <div>
           <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
@@ -750,19 +1277,7 @@ function ChatEditorSettings({
                 type="button"
                 onClick={() => {
                   setAvatarUrl('');
-                  void onSave(
-                    {
-                      widget_settings: {
-                        ...project.widget_settings,
-                        title: title.trim(),
-                        color,
-                        greeting: greeting.trim(),
-                        avatar_url: '',
-                        theme,
-                      },
-                    },
-                    'chat-editor',
-                  );
+                  void onSave(buildPayload({ avatar_url: '' }), 'chat-editor');
                 }}
                 className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
               >
@@ -786,10 +1301,350 @@ function ChatEditorSettings({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!editorDirty} onClick={saveAppearance} className={primaryBtn}>
+          <button disabled={!lookDirty} onClick={saveCard('chat-look')} className={primaryBtn}>
             Save
           </button>
-          {saved && <span className="text-xs text-emerald-400">Saved</span>}
+          {saved === 'chat-look' && <span className="text-xs text-emerald-400">Saved</span>}
+        </div>
+      </div>
+
+      <SectionTitle
+        icon={<MousePointerClick className="w-4 h-4 text-emerald-300" />}
+        tint="bg-emerald-500/15"
+        title="Launcher & Positioning"
+        info="Where the chat bubble sits on your website and how it looks"
+      />
+      <div className={card}>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Position</label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher position">
+            {POSITIONS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={position === p.id}
+                onClick={() => setPosition(p.id)}
+                className={chipBtn(position === p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Side spacing (px)</label>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={sideOffset}
+              onChange={(e) => setSideOffset(Number(e.target.value))}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Bottom spacing (px)</label>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              value={bottomOffset}
+              onChange={(e) => setBottomOffset(Number(e.target.value))}
+              className={inputCls}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Launcher style</label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher style">
+            {LAUNCHER_STYLES.map((ls) => (
+              <button
+                key={ls.id}
+                type="button"
+                role="radio"
+                aria-checked={launcherStyle === ls.id}
+                onClick={() => setLauncherStyle(ls.id)}
+                className={chipBtn(launcherStyle === ls.id)}
+              >
+                {ls.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {launcherStyle === 'pill' && (
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Launcher label</label>
+            <input
+              value={launcherLabel}
+              onChange={(e) => setLauncherLabel(e.target.value)}
+              placeholder="Chat with us"
+              maxLength={30}
+              className={inputCls}
+            />
+          </div>
+        )}
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Launcher icon</label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher icon">
+            {LAUNCHER_ICONS.map((li) => (
+              <button
+                key={li.id}
+                type="button"
+                role="radio"
+                aria-checked={launcherIcon === li.id}
+                onClick={() => setLauncherIcon(li.id)}
+                className={chipBtn(launcherIcon === li.id)}
+              >
+                {li.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {launcherIcon === 'logo' && (
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Launcher logo (under 5 MB)</label>
+            <div className="flex flex-wrap items-center gap-2">
+              {launcherLogoUrl.trim().startsWith('http') && (
+                <img
+                  src={launcherLogoUrl.trim()}
+                  alt=""
+                  className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
+                />
+              )}
+              <input
+                value={launcherLogoUrl}
+                onChange={(e) => setLauncherLogoUrl(e.target.value)}
+                placeholder="https://yoursite.com/launcher.png or upload"
+                maxLength={1000}
+                className={`${inputCls} flex-1 min-w-[160px]`}
+              />
+              <input
+                ref={launcherLogoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void uploadLauncherLogo(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={uploadingLauncherLogo}
+                onClick={() => launcherLogoInputRef.current?.click()}
+                className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
+              >
+                {uploadingLauncherLogo ? 'Uploading…' : 'Upload'}
+              </button>
+              {launcherLogoUrl.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLauncherLogoUrl('');
+                    void onSave(buildPayload({ launcher_logo_url: '' }), 'chat-editor');
+                  }}
+                  className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {launcherLogoError && <p className="text-[11px] text-rose-400 mt-1">{launcherLogoError}</p>}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <button disabled={!launcherDirty} onClick={saveCard('chat-launcher')} className={primaryBtn}>
+            Save
+          </button>
+          {saved === 'chat-launcher' && <span className="text-xs text-emerald-400">Saved</span>}
+        </div>
+      </div>
+
+      <SectionTitle
+        icon={<Home className="w-4 h-4 text-amber-300" />}
+        tint="bg-amber-500/15"
+        title="Home Screen & Starter Prompts"
+        info="Customize the widget Home hero, response time status, and one-tap starter questions"
+      />
+      <div className={card}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Home headline</label>
+            <input
+              value={homeHeadline}
+              onChange={(e) => setHomeHeadline(e.target.value)}
+              placeholder="Hi there 👋"
+              maxLength={60}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Home subtitle</label>
+            <input
+              value={homeSubtitle}
+              onChange={(e) => setHomeSubtitle(e.target.value)}
+              placeholder="How can we help?"
+              maxLength={100}
+              className={inputCls}
+            />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Logo position on Home</label>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Home logo position">
+            {HOME_LOGO_POSITIONS.map((lp) => (
+              <button
+                key={lp.id}
+                type="button"
+                role="radio"
+                aria-checked={homeLogoPosition === lp.id}
+                onClick={() => setHomeLogoPosition(lp.id)}
+                className={chipBtn(homeLogoPosition === lp.id)}
+              >
+                {lp.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+            <span>Response time text</span>
+            <InfoTip text="Optional custom status line under the chat title (leave blank to use your live team availability status)." />
+          </label>
+          <input
+            value={responseTimeText}
+            onChange={(e) => setResponseTimeText(e.target.value)}
+            placeholder="Typically replies in under 5 minutes"
+            maxLength={80}
+            className={inputCls}
+          />
+        </div>
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs text-zinc-400">Suggested starter questions (up to 4)</label>
+            {starterPrompts.length < 4 && (
+              <button
+                type="button"
+                onClick={() => setStarterPrompts((cur) => [...cur, ''])}
+                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+              >
+                + Add question
+              </button>
+            )}
+          </div>
+          {starterPrompts.length === 0 ? (
+            <p className="text-[11px] text-zinc-500">
+              No starter questions yet. Add chips like “Pricing”, “Track order”, or “Book a demo”.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {starterPrompts.map((prompt, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    value={prompt}
+                    onChange={(e) =>
+                      setStarterPrompts((cur) => cur.map((item, i) => (i === idx ? e.target.value : item)))
+                    }
+                    placeholder={['Pricing', 'Track my order', 'Book a demo', 'Talk to support'][idx] ?? 'Starter question'}
+                    maxLength={60}
+                    className={inputCls}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setStarterPrompts((cur) => cur.filter((_, i) => i !== idx))}
+                    className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <button disabled={!homeDirty} onClick={saveCard('chat-home')} className={primaryBtn}>
+            Save
+          </button>
+          {saved === 'chat-home' && <span className="text-xs text-emerald-400">Saved</span>}
+        </div>
+      </div>
+
+      <SectionTitle
+        icon={<SlidersHorizontal className="w-4 h-4 text-violet-300" />}
+        tint="bg-violet-500/15"
+        title="Composer & Behavior"
+        info="Customize the message input, toolbar icons, sound, and proactive greeting"
+      />
+      <div className={card}>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Input placeholder</label>
+          <input
+            value={inputPlaceholder}
+            onChange={(e) => setInputPlaceholder(e.target.value)}
+            placeholder="Ask a question…"
+            maxLength={80}
+            className={inputCls}
+          />
+        </div>
+        <div className="space-y-3 pt-1 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-2">
+            <span>File & image attachments</span>
+            <Switch checked={showAttachments} onChange={setShowAttachments} label="File and image attachments" />
+          </div>
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+            <span>Emoji picker</span>
+            <Switch checked={showEmoji} onChange={setShowEmoji} label="Emoji picker" />
+          </div>
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+            <span>Voice input (microphone)</span>
+            <Switch checked={showVoice} onChange={setShowVoice} label="Voice input" />
+          </div>
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+            <span>Notification sound</span>
+            <Switch checked={soundEnabled} onChange={setSoundEnabled} label="Notification sound" />
+          </div>
+        </div>
+        <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+            <span className="flex items-center gap-1.5">
+              <span>Proactive greeting bubble</span>
+              <InfoTip text="Shows a small pop-up message next to the launcher after a visitor spends a few seconds on your site." />
+            </span>
+            <Switch checked={proactiveEnabled} onChange={setProactiveEnabled} label="Proactive greeting bubble" />
+          </div>
+          {proactiveEnabled && (
+            <div className="grid grid-cols-[1fr_7rem] gap-3">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Greeting message</label>
+                <input
+                  value={proactiveMessage}
+                  onChange={(e) => setProactiveMessage(e.target.value)}
+                  placeholder="Need help? Ask us anything!"
+                  maxLength={160}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Delay (sec)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={proactiveDelaySeconds}
+                  onChange={(e) => setProactiveDelaySeconds(Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <button disabled={!composerDirty} onClick={saveCard('chat-composer')} className={primaryBtn}>
+            Save
+          </button>
+          {saved === 'chat-composer' && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
     </>
@@ -911,9 +1766,8 @@ function WebsiteChatSetup({
             {MODES.map((m) => (
               <label
                 key={m.id}
-                className={`flex gap-3 items-start rounded-xl border p-3 cursor-pointer transition-colors ${
-                  mode === m.id ? 'border-white/[0.25] bg-white/[0.06]' : 'border-white/[0.07] hover:bg-white/[0.03]'
-                }`}
+                className={`flex gap-3 items-start rounded-xl border p-3 cursor-pointer transition-colors ${mode === m.id ? 'border-white/[0.25] bg-white/[0.06]' : 'border-white/[0.07] hover:bg-white/[0.03]'
+                  }`}
               >
                 <input type="radio" name="identify-mode" checked={mode === m.id} onChange={() => setMode(m.id)} className="mt-0.5 accent-white" />
                 <span className="min-w-0">
@@ -1021,65 +1875,65 @@ function WebsiteChatSetup({
             </div>
           ) : (
             <>
-            {mode === 'login' ? (
-              <>
-                <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
-                  <li>
-                    Copy this secret into your website’s server settings as{' '}
-                    <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
-                  </li>
-                  <li>Pick your website type and paste the code, using your own “current user”.</li>
-                </ol>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
-                    {showSecret ? project.widget_secret : '•'.repeat(32)}
-                  </code>
-                  <button
-                    type="button"
-                    aria-label={showSecret ? 'Hide secret' : 'Show secret'}
-                    title={showSecret ? 'Hide' : 'Show'}
-                    onClick={() => setShowSecret((v) => !v)}
-                    className={smallBtn}
-                  >
-                    {showSecret ? <EyeOff className="w-3.5 h-3.5 sm:hidden" /> : <Eye className="w-3.5 h-3.5 sm:hidden" />}
-                    <span className="hidden sm:inline">{showSecret ? 'Hide' : 'Show'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={copied === 'secret' ? 'Copied' : 'Copy secret'}
-                    title={copied === 'secret' ? 'Copied' : 'Copy'}
-                    onClick={() => copy(project.widget_secret, 'secret')}
-                    className={smallBtn}
-                  >
-                    {copied === 'secret' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400 sm:hidden" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 sm:hidden" />
-                    )}
-                    <span className="hidden sm:inline">{copied === 'secret' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
-                  {stacks.map((t) => (
-                    <button key={t.id} role="tab" aria-selected={stack === t.id} onClick={() => setStack(t.id)} className={chipBtn(stack === t.id)}>
-                      {t.label}
+              {mode === 'login' ? (
+                <>
+                  <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
+                    <li>
+                      Copy this secret into your website’s server settings as{' '}
+                      <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
+                    </li>
+                    <li>Pick your website type and paste the code, using your own “current user”.</li>
+                  </ol>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
+                      {showSecret ? project.widget_secret : '•'.repeat(32)}
+                    </code>
+                    <button
+                      type="button"
+                      aria-label={showSecret ? 'Hide secret' : 'Show secret'}
+                      title={showSecret ? 'Hide' : 'Show'}
+                      onClick={() => setShowSecret((v) => !v)}
+                      className={smallBtn}
+                    >
+                      {showSecret ? <EyeOff className="w-3.5 h-3.5 sm:hidden" /> : <Eye className="w-3.5 h-3.5 sm:hidden" />}
+                      <span className="hidden sm:inline">{showSecret ? 'Hide' : 'Show'}</span>
                     </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="text-xs text-zinc-300">
-                Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
-              </p>
-            )}
-            <div className="relative min-w-0 max-w-full">
-              <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre max-w-full">
-                {code}
-              </pre>
-              <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100">
-                {copied === 'code' ? 'Copied' : 'Copy'}
-              </button>
-            </div>
+                    <button
+                      type="button"
+                      aria-label={copied === 'secret' ? 'Copied' : 'Copy secret'}
+                      title={copied === 'secret' ? 'Copied' : 'Copy'}
+                      onClick={() => copy(project.widget_secret, 'secret')}
+                      className={smallBtn}
+                    >
+                      {copied === 'secret' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 sm:hidden" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 sm:hidden" />
+                      )}
+                      <span className="hidden sm:inline">{copied === 'secret' ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Website type">
+                    {stacks.map((t) => (
+                      <button key={t.id} role="tab" aria-selected={stack === t.id} onClick={() => setStack(t.id)} className={chipBtn(stack === t.id)}>
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-zinc-300">
+                  Paste this just before <code className="text-zinc-100">&lt;/body&gt;</code> on every page that should show the chat.
+                </p>
+              )}
+              <div className="relative min-w-0 max-w-full">
+                <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre max-w-full">
+                  {code}
+                </pre>
+                <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100">
+                  {copied === 'code' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
             </>
           )}
           <div className="flex flex-wrap gap-3 text-[11px]">

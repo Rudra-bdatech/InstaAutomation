@@ -278,7 +278,9 @@ export default function App() {
       setRole(nextRole);
       if (data?.username) setUsername(data.username);
       setAvatarUrl(data?.avatar_url || null);
-      if (nextRole === 'agent') setTab('inbox');
+      if (nextRole === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsePath().tab)) {
+        setTab('inbox');
+      }
       setAuthed(true);
     } catch {
       setAuthed(false);
@@ -329,6 +331,13 @@ export default function App() {
         .then(setContacts);
     }
   }, [authed, role, tab, contactSearch, projectId]);
+
+  useEffect(() => {
+    const activeProject = projects.find((p) => p.id === projectId);
+    if (role === 'agent' && tab === 'settings' && projects.length > 0 && !activeProject?.team_chat_editor) {
+      setTab('inbox');
+    }
+  }, [role, tab, projects, projectId]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -433,6 +442,7 @@ export default function App() {
   }
 
   const currentProject = projects.find((p) => p.id === projectId);
+  const canAgentChatEditor = role === 'agent' && Boolean(currentProject?.team_chat_editor);
 
   if (editingFlowId !== null && role === 'admin') {
     return (
@@ -454,6 +464,9 @@ export default function App() {
         { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
         { id: 'tickets', label: 'Tickets', icon: TicketIcon },
         { id: 'team', label: 'Team', icon: UserCog },
+        ...(canAgentChatEditor
+          ? [{ id: 'settings', label: 'Chat Editor', icon: MessageSquare }]
+          : []),
       ]
       : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -795,7 +808,7 @@ export default function App() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
-            if (item.id === 'settings') {
+            if (item.id === 'settings' && role === 'admin') {
               return (
                 <div key={item.id} className="space-y-1">
                   <button
@@ -882,7 +895,12 @@ export default function App() {
               <button
                 key={item.id}
                 title={sidebarOpen ? undefined : item.label}
-                onClick={() => setTab(item.id as Tab)}
+                onClick={() => {
+                  if (item.id === 'settings' && role === 'agent') {
+                    setSettingsSection('chat-editor');
+                  }
+                  setTab(item.id as Tab);
+                }}
                 className={`h-10 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
                   } ${active
                     ? 'bg-white/[0.08] text-white font-medium'
@@ -932,6 +950,14 @@ export default function App() {
       {/* Main Content Area */}
       {tab === 'inbox' ? (
         <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />
+      ) : (role === 'admin' || canAgentChatEditor) && tab === 'settings' && (role === 'agent' || settingsSection === 'chat-editor') ? (
+        <ProjectSettings
+          projectId={projectId}
+          role={role}
+          section={role === 'agent' ? 'chat-editor' : settingsSection}
+          onSectionChange={setSettingsSection}
+          onProjectChanged={loadProjects}
+        />
       ) : (
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden">
           <div key={`${tab}-${projectId}`} className="apple-enter">
@@ -1012,10 +1038,11 @@ export default function App() {
               />
             )}
 
-            {role === 'admin' && tab === 'settings' && (
+            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && (
               <ProjectSettings
                 projectId={projectId}
-                section={settingsSection}
+                role={role}
+                section={role === 'agent' ? 'chat-editor' : settingsSection}
                 onSectionChange={setSettingsSection}
                 onProjectChanged={loadProjects}
               />
@@ -1037,7 +1064,12 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setTab(item.id as Tab)}
+                onClick={() => {
+                  if (item.id === 'settings' && role === 'agent') {
+                    setSettingsSection('chat-editor');
+                  }
+                  setTab(item.id as Tab);
+                }}
                 aria-current={active ? 'page' : undefined}
                 className={`shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}

@@ -7,9 +7,16 @@ export interface ProjectSummary {
   name: string;
   ig_connected: boolean;
   ig_handle: string;
+  team_chat_editor?: boolean;
 }
 
 export type WidgetTheme = 'light' | 'dark' | 'auto';
+export type WidgetPosition = 'right' | 'left';
+export type LauncherStyle = 'circle' | 'pill';
+export type LauncherIcon = 'robot' | 'chat' | 'sparkles' | 'logo';
+export type HeaderStyle = 'default' | 'solid' | 'gradient';
+export type HeaderGradientType = 'glow' | 'diagonal' | 'vertical' | 'horizontal' | 'custom';
+export type HomeLogoPosition = 'left' | 'center';
 
 export interface ProjectDetail extends ProjectSummary {
   ig_user_id: string;
@@ -29,6 +36,32 @@ export interface ProjectDetail extends ProjectSummary {
     always_ask_ticket_contact?: boolean;
     theme?: WidgetTheme;
     identify_mode?: 'anonymous' | 'form' | 'login';
+    position?: WidgetPosition;
+    side_offset?: number;
+    bottom_offset?: number;
+    launcher_style?: LauncherStyle;
+    launcher_label?: string;
+    launcher_icon?: LauncherIcon;
+    launcher_logo_url?: string;
+    header_style?: HeaderStyle;
+    header_color?: string;
+    header_color_2?: string;
+    header_gradient_type?: HeaderGradientType;
+    header_gradient_angle?: number;
+    input_placeholder?: string;
+    show_attachments?: boolean;
+    show_emoji?: boolean;
+    show_voice?: boolean;
+    sound_enabled?: boolean;
+    proactive_enabled?: boolean;
+    proactive_message?: string;
+    proactive_delay_seconds?: number;
+    home_headline?: string;
+    home_subtitle?: string;
+    home_logo_position?: HomeLogoPosition;
+    starter_prompts?: string[];
+    response_time_text?: string;
+    team_chat_editor?: boolean;
   };
   ticket_settings: TicketSettings;
 }
