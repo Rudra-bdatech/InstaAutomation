@@ -23,6 +23,7 @@ from app.models.message import MediaCache, Message
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
+from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.conversations import (
     BLOCKED,
@@ -165,11 +166,46 @@ async def list_inbox_team(
             .order_by(TeamUser.display_name)
         )
     ).all()
+    admin_avatar_row = await db.scalar(
+        select(AppSetting).where(AppSetting.key == f"user_avatar:{settings.ADMIN_USERNAME}")
+    )
+
+    open_chats: dict[str, int] = {}
+    lead_metas = (
+        await db.scalars(
+            select(Lead.metadata_json).where(
+                Lead.project_id == project.id,
+                Lead.conversation_status != "closed",
+            )
+        )
+    ).all()
+    for meta in lead_metas:
+        assignee = (meta or {}).get("assigned_to") if isinstance(meta, dict) else None
+        if assignee:
+            open_chats[assignee] = open_chats.get(assignee, 0) + 1
+
+    open_tickets: dict[str, int] = {}
+    ticket_assignees = (
+        await db.scalars(
+            select(Ticket.assignee).where(
+                Ticket.project_id == project.id,
+                Ticket.status.in_(["open", "waiting"]),
+                Ticket.assignee.is_not(None),
+            )
+        )
+    ).all()
+    for assignee in ticket_assignees:
+        if assignee:
+            open_tickets[assignee] = open_tickets.get(assignee, 0) + 1
+
     users: list[dict[str, Any]] = [
         {
             "username": settings.ADMIN_USERNAME,
             "display_name": "Admin",
             "role": "admin",
+            "avatar_url": admin_avatar_row.value if admin_avatar_row and admin_avatar_row.value else None,
+            "open_chats": open_chats.get(settings.ADMIN_USERNAME, 0),
+            "open_tickets": open_tickets.get(settings.ADMIN_USERNAME, 0),
         }
     ]
     for m in members:
@@ -178,6 +214,9 @@ async def list_inbox_team(
                 "username": m.username,
                 "display_name": m.display_name,
                 "role": "agent",
+                "avatar_url": m.avatar_url,
+                "open_chats": open_chats.get(m.username, 0),
+                "open_tickets": open_tickets.get(m.username, 0),
             }
         )
     return users

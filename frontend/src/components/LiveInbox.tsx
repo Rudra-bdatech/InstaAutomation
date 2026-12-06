@@ -446,7 +446,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       return defaults;
     }
   });
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1709,7 +1709,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       : 'bg-[#13251f] border border-emerald-500/20';
 
                     return (
-                      <div key={item.key} className={`space-y-4 ${cont ? '-mt-3.5' : ''}`}>
+                      <div key={item.key} className={`space-y-4 ${cont ? '-mt-3' : ''}`}>
                         {showDay && (
                           <div className="flex items-center gap-3 py-1">
                             <div className="h-px flex-1 bg-white/[0.05]" />
@@ -1741,7 +1741,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                 mediaOnly
                                   ? 'text-[13.5px] break-words'
                                   : `px-4 py-2.5 text-[13.5px] leading-relaxed break-words shadow-sm ${bubbleTone} text-zinc-100 rounded-2xl ${
-                                      hasNext ? '' : isLead ? 'rounded-bl-sm' : 'rounded-br-sm'
+                                      !cont && !hasNext
+                                        ? isLead
+                                          ? 'rounded-bl-sm'
+                                          : 'rounded-br-sm'
+                                        : isLead
+                                          ? `${cont ? 'rounded-tl-[5px]' : ''} ${hasNext ? 'rounded-bl-[5px]' : ''}`
+                                          : `${cont ? 'rounded-tr-[5px]' : ''} ${hasNext ? 'rounded-br-[5px]' : ''}`
                                     }`
                               }
                             >

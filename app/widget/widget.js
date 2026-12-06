@@ -151,7 +151,7 @@
       '.bubble svg{transition:transform .28s cubic-bezier(.32,.72,0,1)}',
       '.bubble:focus-visible,.send:focus-visible,.icon-btn:focus-visible,.cta:focus-visible,.nav-btn:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}',
       '.panel{position:fixed;right:20px;bottom:86px;width:380px;max-width:calc(100vw - 32px);height:560px;max-height:calc(100vh - 112px);',
-      'background:var(--bg);border-radius:20px;box-shadow:0 20px 60px var(--shadow);border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;color:var(--text);',
+      'background:var(--bg);border-radius:34px;box-shadow:0 20px 60px var(--shadow);border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;color:var(--text);',
       'transform-origin:bottom right;opacity:0;visibility:hidden;pointer-events:none;transform:translate3d(0,14px,0) scale(.84);will-change:transform,opacity;',
       'transition:transform .26s cubic-bezier(.32,.72,0,1),opacity .22s ease,visibility 0s linear .26s,width .32s cubic-bezier(.32,.72,0,1),height .32s cubic-bezier(.32,.72,0,1)}',
       '.panel.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);',
@@ -198,7 +198,22 @@
       '.nav-btn{flex:1;background:transparent;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 8px;font-size:12px;font-weight:500;color:var(--muted)}',
       '.nav-btn.active{color:var(--accent-fg)}',
       // Chat view header
-      '.head{background:var(--bg);color:var(--text);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line)}',
+      '.head{position:relative;background:var(--bg);color:var(--text);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line)}',
+      '.head-menu{position:absolute;top:calc(100% + 6px);right:14px;z-index:30;width:224px;padding:6px;border-radius:18px;border:1px solid var(--field-border);background:var(--bg);box-shadow:0 18px 44px rgba(0,0,0,.38);opacity:0;visibility:hidden;pointer-events:none;transform:translate3d(0,-6px,0) scale(.92);transform-origin:calc(100% - 22px) top;backface-visibility:hidden;will-change:transform,opacity;transition:opacity .16s ease,transform .26s cubic-bezier(.22,1,.36,1),visibility 0s linear .26s}',
+      '.head-menu.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);transition:opacity .18s ease,transform .28s cubic-bezier(.22,1,.36,1),visibility 0s linear 0s}',
+      '.head-menu-item{width:100%;border:0;background:transparent;color:var(--text);font-size:13.5px;font-weight:500;white-space:nowrap;padding:9px 11px;border-radius:11px;display:flex;align-items:center;gap:10px;cursor:pointer;text-align:left;transition:background .12s ease,transform .1s ease}',
+      '.head-menu-item:active{transform:scale(.98)}',
+      '.head-menu-item:hover{background:var(--hover)}',
+      '.head-menu-item svg{color:var(--muted);flex-shrink:0}',
+      '.chat-search{display:none;align-items:center;gap:6px;padding:7px 12px;background:var(--surface);border-bottom:1px solid var(--line)}',
+      '.chat-search.open{display:flex;animation:ifIn .18s cubic-bezier(.32,.72,0,1)}',
+      '.chat-search-in{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--text);font-size:13px}',
+      '.chat-search-in::placeholder{color:var(--muted)}',
+      '.chat-search-cnt{font-size:11px;color:var(--muted);white-space:nowrap}',
+      '.chat-search-btn{width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:13px}',
+      '.chat-search-btn:hover{background:var(--hover);color:var(--text)}',
+      '.msg.search-hit{box-shadow:0 0 0 2px rgba(250,204,21,.55)!important}',
+      '.msg.search-cur{box-shadow:0 0 0 2px #facc15!important}',
       '.head-left{display:flex;align-items:center;gap:10px;min-width:0}',
       '.head-info{min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.title{font-weight:600;font-size:15px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}',
@@ -207,11 +222,17 @@
       '.actions{display:flex;align-items:center;gap:2px;flex-shrink:0}',
       '.icon-btn{background:transparent;border:0;color:var(--sub);cursor:pointer;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease}',
       '.icon-btn:hover{background:var(--hover);color:var(--text)}',
+      '.log-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}',
+      '.jump-btn{position:absolute;left:50%;bottom:12px;z-index:15;width:34px;height:34px;border-radius:50%;border:1px solid var(--field-border);background:var(--bg);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.35);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transform:translateX(-50%) translateY(8px) scale(.85);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear .22s}',
+      '.jump-btn.show{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) translateY(0) scale(1);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear 0s}',
+      '.jump-btn:hover{filter:brightness(1.12)}',
+      '.jump-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.35);display:none}',
+      '.jump-badge.show{display:inline-block}',
       '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--bg);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%)}',
-      '.log::-webkit-scrollbar{width:4px}',
-      '.log::-webkit-scrollbar-button{display:none;height:0}',
-      '.log::-webkit-scrollbar-track{background:transparent}',
-      '.log::-webkit-scrollbar-thumb{background:rgba(155,155,155,.26);border-radius:999px}',
+      '.log::-webkit-scrollbar,.emoji-body::-webkit-scrollbar{width:4px}',
+      '.log::-webkit-scrollbar-button,.emoji-body::-webkit-scrollbar-button{display:none;height:0}',
+      '.log::-webkit-scrollbar-track,.emoji-body::-webkit-scrollbar-track{background:transparent}',
+      '.log::-webkit-scrollbar-thumb,.emoji-body::-webkit-scrollbar-thumb{background:rgba(155,155,155,.26);border-radius:999px}',
       '.subtitle{align-self:center;font-size:13px;color:var(--muted);text-align:center;margin:4px 0 8px}',
       '.msg{max-width:82%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:1.45;word-wrap:break-word;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       '.msg-group{display:flex;flex-direction:column;align-items:flex-start;max-width:100%}',
@@ -236,11 +257,23 @@
       '.typing-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45;animation:ifBounce 1.2s infinite ease-in-out}',
       '.typing-dot:nth-child(2){animation-delay:.16s}',
       '.typing-dot:nth-child(3){animation-delay:.32s}',
-      '.form{padding:10px 12px 12px;background:var(--bg)}',
-      '.composer{display:flex;align-items:center;gap:8px;border:1px solid var(--field-border);border-radius:24px;padding:5px 5px 5px 16px;min-height:44px;background:var(--field);transition:border-color .18s ease,box-shadow .18s ease}',
-      '.composer:focus-within{border-color:rgba(128,128,128,.45);box-shadow:0 0 0 3px rgba(128,128,128,.12)}',
-      ':host([data-theme=dark]) .composer:focus-within{border-color:rgba(255,255,255,.26);box-shadow:0 0 0 3px rgba(255,255,255,.07)}',
-      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .composer:focus-within{border-color:rgba(255,255,255,.26);box-shadow:0 0 0 3px rgba(255,255,255,.07)}}',
+      '.form{padding:8px 10px 10px;background:var(--bg);position:relative}',
+      '.composer{display:flex;flex-direction:column;gap:6px;border:1.5px solid var(--field-border);border-radius:24px;padding:12px 9px 9px 16px;background:var(--bg);transition:border-color .18s ease,box-shadow .18s ease}',
+      '.composer:focus-within{border-color:rgba(17,24,39,.55);box-shadow:0 0 0 1px rgba(17,24,39,.12)}',
+      ':host([data-theme=dark]) .composer:focus-within{border-color:rgba(255,255,255,.72);box-shadow:0 0 0 1px rgba(255,255,255,.16)}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .composer:focus-within{border-color:rgba(255,255,255,.72);box-shadow:0 0 0 1px rgba(255,255,255,.16)}}',
+      '.composer-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}',
+      '.composer-tools{display:flex;align-items:center;gap:2px;margin-left:-4px}',
+      '.emoji-pop{position:absolute;left:12px;bottom:calc(100% + 4px);z-index:20;display:none;flex-direction:column;width:278px;max-width:calc(100vw - 44px);border-radius:16px;border:1px solid var(--field-border);background:var(--bg);box-shadow:0 16px 40px rgba(0,0,0,.35);overflow:hidden}',
+      '.emoji-pop.open{display:flex}',
+      '.emoji-search-wrap{display:flex;align-items:center;gap:7px;padding:9px 12px;border-bottom:1px solid var(--line);color:var(--muted)}',
+      '.emoji-search{flex:1;min-width:0;border:0;outline:none;background:transparent;color:var(--text);font-size:13px}',
+      '.emoji-search::placeholder{color:var(--muted)}',
+      '.emoji-body{max-height:220px;overflow-y:auto;padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px}',
+      '.emoji-sec-title{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:2px 4px}',
+      '.emoji-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}',
+      '.emoji-btn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s ease,transform .12s ease}',
+      '.emoji-btn:hover{background:var(--hover);transform:scale(1.14)}',
       '.contact{display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}',
       '.contact.show{display:flex}.form.hide{display:none}',
       '.closed-bar{display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
@@ -249,7 +282,7 @@
       '.contact p{margin:0;font-size:13px;color:var(--sub)}',
       '.field{border:1px solid var(--field-border);border-radius:12px;padding:10px 12px;font-size:14px;color:var(--text);background:var(--field);width:100%}',
       '.field:focus{outline:none;border-color:var(--accent-fg)}',
-      '.input{flex:1;border:0;outline:none;padding:6px 0;margin:0;font-size:14px;line-height:1.35;resize:none;max-height:110px;color:var(--text);background:transparent}',
+      '.input{width:100%;border:0;outline:none;padding:2px 2px 2px 0;margin:0;font-size:14px;line-height:1.4;resize:none;max-height:110px;min-height:22px;color:var(--text);background:transparent}',
       '.input::placeholder,.field::placeholder{color:var(--muted)}',
       ':host([data-theme=dark]) .msg.me,:host([data-theme=dark]) .bubble,:host([data-theme=dark]) .cta{box-shadow:0 0 0 1px rgba(255,255,255,.16)}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me,:host([data-theme=auto]) .bubble,:host([data-theme=auto]) .cta{box-shadow:0 0 0 1px rgba(255,255,255,.16)}}',
@@ -299,28 +332,37 @@
       '.tpill{padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(34,197,94,.14);color:#16a34a}',
       '.tpill.pending{background:rgba(245,158,11,.16);color:#d97706}',
       '.dot.away{background:#a1a1aa}',
+      '.title-row{display:flex;align-items:center;gap:6px;min-width:0}',
+      '.live-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px rgba(34,197,94,.7);flex-shrink:0;opacity:0;transform:scale(0);transition:opacity .25s ease,transform .3s cubic-bezier(.34,1.56,.64,1)}',
+      '.live-dot.on{opacity:1;transform:scale(1)}',
+      '.status-fold{display:grid;grid-template-rows:1fr;opacity:1;perspective:420px;transition:grid-template-rows .38s cubic-bezier(.32,.72,0,1),opacity .26s ease}',
+      '.status-fold.folded{grid-template-rows:0fr;opacity:0;pointer-events:none}',
+      '.status-fold-inner{overflow:hidden;min-height:0;transform-origin:top center;transform:rotateX(0deg);transition:transform .42s cubic-bezier(.32,.72,0,1)}',
+      '.status-fold.folded .status-fold-inner{transform:rotateX(-85deg)}',
+      '@media (prefers-reduced-motion:reduce){.status-fold,.status-fold-inner,.live-dot{transition:none!important}}',
       '.home-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}',
       '.home-status:empty{display:none}',
-      '@media (max-width:480px){.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:82px;height:calc(100vh - 98px);transform-origin:bottom center}.expand{display:none}}',
+      '@media (max-width:480px){.bubble{width:46px;height:46px;right:14px;bottom:14px}.bubble svg{width:22px;height:22px}.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:70px;height:calc(100vh - 86px);transform-origin:bottom center}.expand-item{display:none}}',
       // iMessage-style conversation (kept last so it wins over the rules above)
       ':host{--im-gray:#e9e9eb}',
       ':host([data-theme=dark]){--im-gray:#2c2c2e}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--im-gray:#2c2c2e}}',
       '.log{gap:0;padding:14px 12px}',
       '.log>*{margin-top:10px}',
-      '.log>.msg-group.cont{margin-top:2px}',
+      '.log>.msg-group.cont{margin-top:3px}',
       '.time-sep{align-self:center;font-size:11px;font-weight:500;color:var(--muted);margin:14px 0 2px}',
-      '.msg{padding:8px 13px;border-radius:19px;font-size:15px;line-height:1.35;border:0!important;box-shadow:none!important}',
-      '.msg.them{background:var(--im-gray);color:var(--text);border-bottom-left-radius:6px}',
-      '.msg.me{background:' + meBlue + ';color:#fff;border-bottom-right-radius:6px}',
+      '.msg{padding:9px 14px;border-radius:19px;font-size:15px;line-height:1.38;border:0!important;box-shadow:none!important}',
+      '.msg.them{background:var(--im-gray);color:var(--text);border-radius:19px}',
+      '.msg.me{background:' + meBlue + ';color:#fff;border-radius:19px}',
       ':host([data-theme=dark]) .msg.me{background:' + meBlueDark + '}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me{background:' + meBlueDark + '}}',
-      // In a run of messages from the same side, only the last bubble has the tail and the time.
-      // In a group (same side, within 2 minutes) only the last bubble has the tail and the time.
-      '.msg-group.me.has-next .msg{border-bottom-right-radius:6px}',
-      '.msg-group.me.cont .msg{border-top-right-radius:6px}',
-      '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:6px}',
-      '.msg-group:not(.me).cont .msg{border-top-left-radius:6px}',
+      // Single messages keep the iMessage tail; stacked groups round outer corners to 19px and inner seams to 5px.
+      '.msg-group:not(.me):not(.has-next):not(.cont) .msg{border-bottom-left-radius:6px}',
+      '.msg-group.me:not(.has-next):not(.cont) .msg{border-bottom-right-radius:6px}',
+      '.msg-group.me.has-next .msg{border-bottom-right-radius:5px}',
+      '.msg-group.me.cont .msg{border-top-right-radius:5px}',
+      '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:5px}',
+      '.msg-group:not(.me).cont .msg{border-top-left-radius:5px}',
       '.msg-group.has-next .msg-time{display:none}',
       '.msg-time{font-size:11px;margin-top:4px;padding:0 6px}',
       // Teammate replies: name above the group, face beside the last bubble
@@ -334,7 +376,7 @@
       '.sys-note{align-self:center;text-align:center;font-size:11.5px;color:var(--muted);margin:14px 0 2px}',
       '.msg .sources{border-top-color:rgba(128,128,128,.25)}',
       '.typing{background:var(--im-gray);border:0;border-radius:19px;border-bottom-left-radius:6px}',
-      '.composer{border-radius:20px;min-height:40px;padding:4px 4px 4px 15px;background:var(--bg)}',
+      '.composer{border-radius:24px;padding:12px 9px 9px 16px;background:var(--bg)}',
       '.send{width:30px;height:30px;background:' + meBlue + ';color:#fff}',
       ':host([data-theme=dark]) .send{background:' + meBlueDark + ';color:#fff}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .send{background:' + meBlueDark + ';color:#fff}}',
@@ -359,9 +401,10 @@
       '.msg-file-name{font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.msg-file-sub{font-size:12px;color:var(--muted)!important}',
       // Attach button and uploads
-      '.composer{padding-left:4px}',
-      '.attach{width:32px;height:32px;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;transition:background .15s ease,color .15s ease}',
+      '.attach{width:30px;height:30px;border:0;background:transparent;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;transition:background .15s ease,color .15s ease}',
       '.attach:hover{background:var(--hover);color:var(--text)}',
+      '.attach.listening{color:#fb7185;background:rgba(251,113,133,.14);animation:ha-mic 1.2s ease-in-out infinite}',
+      '@keyframes ha-mic{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}',
       '.file-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}',
       '.up-photo{position:relative;display:block}',
       '.up-photo .msg-img{opacity:.55}',
@@ -447,8 +490,15 @@
     root.appendChild(style);
 
     var CHAT_ICON =
-      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+      '<svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">' +
+      '<circle cx="32" cy="11" r="4.5" fill="currentColor"/>' +
+      '<rect x="30.5" y="14" width="3" height="8" rx="1.5" fill="currentColor"/>' +
+      '<rect x="12" y="22" width="40" height="30" rx="10" stroke="currentColor" stroke-width="4.5"/>' +
+      '<rect x="22" y="31" width="6.5" height="11" rx="3.25" fill="currentColor"/>' +
+      '<rect x="35.5" y="31" width="6.5" height="11" rx="3.25" fill="currentColor"/>' +
+      '<rect x="5" y="32" width="4" height="11" rx="2" fill="currentColor"/>' +
+      '<rect x="55" y="32" width="4" height="11" rx="2" fill="currentColor"/>' +
+      '</svg>';
     var CHEVRON_ICON =
       '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
@@ -476,8 +526,25 @@
     var SPARK_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
     var CLIP_ICON =
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+    var SMILE_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>';
+    var MIC_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+    var SEARCH_ICON =
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+    var MORE_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+    var CLOSE_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    var DOWNLOAD_ICON =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
     var FILE_ICON =
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
@@ -836,26 +903,125 @@
     var headAvatar = headAvatarWrap;
     renderHeadAvatar();
     var headInfo = el('div', 'head-info');
-    headInfo.appendChild(el('div', 'title', config.title));
-    var statusRow = el('div', 'status');
-    headInfo.appendChild(statusRow);
+    var titleRow = el('div', 'title-row');
+    titleRow.appendChild(el('div', 'title', config.title));
+    var titleDot = el('span', 'live-dot');
+    titleDot.setAttribute('aria-hidden', 'true');
+    titleRow.appendChild(titleDot);
+    headInfo.appendChild(titleRow);
+    var statusFold = el('div', 'status-fold');
+    var statusRow = el('div', 'status status-fold-inner');
+    statusFold.appendChild(statusRow);
+    headInfo.appendChild(statusFold);
     headLeft.appendChild(back);
     headLeft.appendChild(headAvatar);
     headLeft.appendChild(headInfo);
 
     var actions = el('div', 'actions');
-    var expand = el('button', 'icon-btn expand');
-    expand.type = 'button';
-    expand.setAttribute('aria-label', 'Expand chat');
-    expand.setAttribute('aria-expanded', 'false');
-    expand.title = 'Expand';
-    expand.innerHTML = EXPAND_ICON;
-    actions.appendChild(expand);
+    var moreBtn = el('button', 'icon-btn');
+    moreBtn.type = 'button';
+    moreBtn.setAttribute('aria-label', 'More options');
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    moreBtn.title = 'More options';
+    moreBtn.innerHTML = MORE_ICON;
+    var closeHeadBtn = el('button', 'icon-btn');
+    closeHeadBtn.type = 'button';
+    closeHeadBtn.setAttribute('aria-label', 'Close');
+    closeHeadBtn.title = 'Close';
+    closeHeadBtn.innerHTML = CLOSE_ICON;
+    actions.appendChild(moreBtn);
+    actions.appendChild(closeHeadBtn);
+
+    var headMenu = el('div', 'head-menu');
+    headMenu.setAttribute('role', 'menu');
+    var expandItem = el('button', 'head-menu-item expand-item');
+    expandItem.type = 'button';
+    expandItem.setAttribute('role', 'menuitem');
+    expandItem.innerHTML = EXPAND_ICON + '<span>Expand window</span>';
+    var searchMenuItem = el('button', 'head-menu-item');
+    searchMenuItem.type = 'button';
+    searchMenuItem.setAttribute('role', 'menuitem');
+    searchMenuItem.innerHTML = SEARCH_ICON + '<span>Search conversation</span>';
+    var transcriptMenuItem = el('button', 'head-menu-item');
+    transcriptMenuItem.type = 'button';
+    transcriptMenuItem.setAttribute('role', 'menuitem');
+    transcriptMenuItem.innerHTML = DOWNLOAD_ICON + '<span>Download transcript</span>';
+    headMenu.appendChild(expandItem);
+    headMenu.appendChild(searchMenuItem);
+    headMenu.appendChild(transcriptMenuItem);
+
     head.appendChild(headLeft);
     head.appendChild(actions);
+    head.appendChild(headMenu);
 
+    var chatSearchBar = el('div', 'chat-search');
+    var chatSearchIcon = el('span', null);
+    chatSearchIcon.style.display = 'inline-flex';
+    chatSearchIcon.style.color = 'var(--muted)';
+    chatSearchIcon.innerHTML = SEARCH_ICON;
+    var chatSearchIn = el('input', 'chat-search-in');
+    chatSearchIn.type = 'search';
+    chatSearchIn.placeholder = 'Search messages…';
+    chatSearchIn.setAttribute('aria-label', 'Search conversation');
+    var chatSearchCnt = el('span', 'chat-search-cnt');
+    var chatSearchPrev = el('button', 'chat-search-btn', '↑');
+    chatSearchPrev.type = 'button';
+    chatSearchPrev.title = 'Previous match';
+    var chatSearchNext = el('button', 'chat-search-btn', '↓');
+    chatSearchNext.type = 'button';
+    chatSearchNext.title = 'Next match';
+    var chatSearchClose = el('button', 'chat-search-btn');
+    chatSearchClose.type = 'button';
+    chatSearchClose.title = 'Close search';
+    chatSearchClose.innerHTML = CLOSE_ICON;
+    chatSearchBar.appendChild(chatSearchIcon);
+    chatSearchBar.appendChild(chatSearchIn);
+    chatSearchBar.appendChild(chatSearchCnt);
+    chatSearchBar.appendChild(chatSearchPrev);
+    chatSearchBar.appendChild(chatSearchNext);
+    chatSearchBar.appendChild(chatSearchClose);
+
+    var logWrap = el('div', 'log-wrap');
+    var chatSearchBar = el('div', 'chat-search');
+    var chatSearchIcon = el('span', null);
+    chatSearchIcon.style.display = 'inline-flex';
+    chatSearchIcon.style.color = 'var(--muted)';
+    chatSearchIcon.innerHTML = SEARCH_ICON;
+    var chatSearchIn = el('input', 'chat-search-in');
+    chatSearchIn.type = 'search';
+    chatSearchIn.placeholder = 'Search messages…';
+    chatSearchIn.setAttribute('aria-label', 'Search conversation');
+    var chatSearchCnt = el('span', 'chat-search-cnt');
+    var chatSearchPrev = el('button', 'chat-search-btn', '↑');
+    chatSearchPrev.type = 'button';
+    chatSearchPrev.title = 'Previous match';
+    var chatSearchNext = el('button', 'chat-search-btn', '↓');
+    chatSearchNext.type = 'button';
+    chatSearchNext.title = 'Next match';
+    var chatSearchClose = el('button', 'chat-search-btn');
+    chatSearchClose.type = 'button';
+    chatSearchClose.title = 'Close search';
+    chatSearchClose.innerHTML = CLOSE_ICON;
+    chatSearchBar.appendChild(chatSearchIcon);
+    chatSearchBar.appendChild(chatSearchIn);
+    chatSearchBar.appendChild(chatSearchCnt);
+    chatSearchBar.appendChild(chatSearchPrev);
+    chatSearchBar.appendChild(chatSearchNext);
+    chatSearchBar.appendChild(chatSearchClose);
+
+    var logWrap = el('div', 'log-wrap');
     var log = el('div', 'log');
     log.setAttribute('aria-live', 'polite');
+    var jumpBtn = el('button', 'jump-btn');
+    jumpBtn.type = 'button';
+    jumpBtn.setAttribute('aria-label', 'Jump to latest message');
+    jumpBtn.title = 'Jump to latest';
+    jumpBtn.innerHTML = CHEVRON_ICON;
+    var jumpBadge = el('span', 'jump-badge');
+    jumpBtn.appendChild(jumpBadge);
+    logWrap.appendChild(log);
+    logWrap.appendChild(jumpBtn);
 
     var contact = el('form', 'contact');
     contact.appendChild(el('p', null, 'Please share your name and email so we can follow up.'));
@@ -883,7 +1049,7 @@
     var input = el('textarea', 'input');
     input.rows = 1;
     input.maxLength = 1000;
-    input.placeholder = 'Type your message…';
+    input.placeholder = 'Ask a question…';
     input.setAttribute('aria-label', 'Message');
     var send = el('button', 'send');
     send.type = 'submit';
@@ -905,9 +1071,213 @@
       fileInput.value = '';
       files.forEach(sendFile);
     });
-    composer.appendChild(attach);
+
+    var emojiBtn = el('button', 'attach');
+    emojiBtn.type = 'button';
+    emojiBtn.setAttribute('aria-label', 'Add emoji');
+    emojiBtn.title = 'Add emoji';
+    emojiBtn.innerHTML = SMILE_ICON;
+    var emojiPop = el('div', 'emoji-pop');
+    emojiPop.setAttribute('role', 'menu');
+    var emojiSearchWrap = el('div', 'emoji-search-wrap');
+    emojiSearchWrap.innerHTML = SEARCH_ICON;
+    var emojiSearch = el('input', 'emoji-search');
+    emojiSearch.type = 'search';
+    emojiSearch.placeholder = 'Search emoji…';
+    emojiSearch.setAttribute('aria-label', 'Search emoji');
+    emojiSearchWrap.appendChild(emojiSearch);
+    var emojiBody = el('div', 'emoji-body');
+    emojiPop.appendChild(emojiSearchWrap);
+    emojiPop.appendChild(emojiBody);
+
+    var EMOJI_CATS = [
+      {
+        title: 'Smileys & Emotion',
+        items: [
+          ['😀', 'grin smile happy'], ['😃', 'smile happy'], ['😄', 'laugh happy'], ['😁', 'grin teeth'],
+          ['😆', 'laugh haha'], ['😅', 'sweat nervous'], ['🤣', 'rofl laugh'], ['😂', 'joy tears laugh'],
+          ['🙂', 'smile'], ['🙃', 'upside down'], ['😉', 'wink'], ['😊', 'blush happy'],
+          ['😇', 'angel innocent'], ['🥰', 'love hearts'], ['😍', 'heart eyes love'], ['🤩', 'star struck'],
+          ['😘', 'kiss love'], ['😋', 'yum'], ['😛', 'tongue'], ['😜', 'wink tongue'],
+          ['🤪', 'crazy'], ['🤨', 'skeptical'], ['🧐', 'monocle inspect'], ['🤓', 'nerd glasses'],
+          ['😎', 'cool sunglasses'], ['🥳', 'party celebrate'], ['😏', 'smirk'], ['😒', 'unamused'],
+          ['😞', 'sad disappointed'], ['😔', 'pensive sad'], ['😟', 'worried'], ['😕', 'confused'],
+          ['🙁', 'frown sad'], ['😣', 'persevere'], ['😖', 'confounded'], ['😫', 'tired'],
+          ['😩', 'weary'], ['🥺', 'pleading puppy'], ['😢', 'cry sad'], ['😭', 'sob cry'],
+          ['😤', 'angry huff'], ['😠', 'angry mad'], ['😡', 'rage angry'], ['🤯', 'mind blown'],
+          ['😳', 'flushed surprised'], ['🥵', 'hot'], ['🥶', 'cold'], ['😱', 'scream shocked'],
+          ['😨', 'fear'], ['😰', 'anxious'], ['😥', 'relieved sad'], ['😓', 'sweat'],
+          ['🤗', 'hug'], ['🤔', 'think hmm'], ['🤭', 'giggle'], ['🤫', 'shh quiet'],
+          ['😐', 'neutral'], ['😑', 'expressionless'], ['😶', 'silent'], ['🙄', 'eyeroll'],
+          ['😬', 'grimace awkward'], ['😴', 'sleep tired'], ['😷', 'mask sick'], ['🤒', 'sick'],
+        ],
+      },
+      {
+        title: 'Hands & People',
+        items: [
+          ['👍', 'thumbs up yes good ok'], ['👎', 'thumbs down no bad'], ['👏', 'clap bravo'], ['🙌', 'raised hands hooray'],
+          ['🤝', 'handshake deal agree'], ['🙏', 'pray thanks please'], ['👋', 'wave hi hello bye'], ['✌️', 'peace victory'],
+          ['🤞', 'crossed fingers luck'], ['👌', 'ok perfect'], ['🤏', 'pinch small'], ['👉', 'point right'],
+          ['👈', 'point left'], ['👆', 'point up'], ['👇', 'point down'], ['💪', 'strong muscle'],
+          ['✍️', 'write'], ['👀', 'eyes look'], ['🧠', 'brain smart'], ['💬', 'speech chat'],
+        ],
+      },
+      {
+        title: 'Objects & Symbols',
+        items: [
+          ['❤️', 'heart love red'], ['🧡', 'orange heart'], ['💛', 'yellow heart'], ['💚', 'green heart'],
+          ['💙', 'blue heart'], ['💜', 'purple heart'], ['💔', 'broken heart'], ['🔥', 'fire hot lit'],
+          ['✨', 'sparkles magic'], ['⭐', 'star'], ['🌟', 'glowing star'], ['💯', '100 perfect'],
+          ['🎉', 'party confetti'], ['🎊', 'celebrate'], ['🎁', 'gift present'], ['🏆', 'trophy win'],
+          ['✅', 'check done yes'], ['❌', 'cross no cancel'], ['⚠️', 'warning alert'], ['❓', 'question help'],
+          ['💡', 'idea bulb'], ['📌', 'pin'], ['📎', 'clip attach'], ['📄', 'document file'],
+          ['📦', 'package box order delivery'], ['🚚', 'truck shipping delivery'], ['💳', 'card payment'], ['💰', 'money bag refund'],
+          ['🔒', 'lock security'], ['🔑', 'key'], ['🚀', 'rocket launch'], ['⚡', 'fast lightning'],
+        ],
+      },
+    ];
+    var FREQ_KEY = 'ha_freq_emojis';
+    function getFreq() {
+      try {
+        var raw = JSON.parse(localStorage.getItem(FREQ_KEY) || '[]');
+        return Array.isArray(raw) && raw.length ? raw : ['👍', '👎', '😭', '😕', '😊', '😍', '🙏'];
+      } catch (e) {
+        return ['👍', '👎', '😭', '😕', '😊', '😍', '🙏'];
+      }
+    }
+    function bumpFreq(em) {
+      try {
+        var list = getFreq().filter(function (x) { return x !== em; });
+        list.unshift(em);
+        localStorage.setItem(FREQ_KEY, JSON.stringify(list.slice(0, 14)));
+      } catch (e) { /* ignore */ }
+    }
+    function insertEmoji(em) {
+      bumpFreq(em);
+      var pos = input.selectionStart != null ? input.selectionStart : input.value.length;
+      input.value = input.value.slice(0, pos) + em + input.value.slice(pos);
+      emojiPop.classList.remove('open');
+      input.focus();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function renderEmojis(q) {
+      emojiBody.innerHTML = '';
+      var query = (q || '').trim().toLowerCase();
+      var addSection = function (title, chars) {
+        if (!chars.length) return;
+        emojiBody.appendChild(el('div', 'emoji-sec-title', title));
+        var grid = el('div', 'emoji-grid');
+        chars.forEach(function (em) {
+          var eb = el('button', 'emoji-btn', em);
+          eb.type = 'button';
+          eb.addEventListener('click', function () { insertEmoji(em); });
+          grid.appendChild(eb);
+        });
+        emojiBody.appendChild(grid);
+      };
+      if (!query) {
+        addSection('Frequently used', getFreq());
+        EMOJI_CATS.forEach(function (cat) {
+          addSection(cat.title, cat.items.map(function (it) { return it[0]; }));
+        });
+      } else {
+        var matches = [];
+        EMOJI_CATS.forEach(function (cat) {
+          cat.items.forEach(function (it) {
+            if (it[1].indexOf(query) !== -1 || it[0] === query) matches.push(it[0]);
+          });
+        });
+        if (matches.length) {
+          addSection('Results', matches);
+        } else {
+          emojiBody.appendChild(el('div', 'emoji-sec-title', 'No matching emojis'));
+        }
+      }
+    }
+    emojiSearch.addEventListener('input', function () { renderEmojis(emojiSearch.value); });
+    emojiBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var willOpen = !emojiPop.classList.contains('open');
+      if (willOpen) {
+        emojiSearch.value = '';
+        renderEmojis('');
+        emojiPop.classList.add('open');
+        setTimeout(function () { emojiSearch.focus(); }, 20);
+      } else {
+        emojiPop.classList.remove('open');
+      }
+    });
+    root.addEventListener('click', function (e) {
+      if (!emojiPop.contains(e.target) && !emojiBtn.contains(e.target)) {
+        emojiPop.classList.remove('open');
+      }
+    });
+
+    var voiceBtn = el('button', 'attach');
+    voiceBtn.type = 'button';
+    voiceBtn.setAttribute('aria-label', 'Voice input');
+    voiceBtn.title = 'Voice input';
+    voiceBtn.innerHTML = MIC_ICON;
+    var activeRec = null;
+    voiceBtn.addEventListener('click', function () {
+      if (activeRec) {
+        try { activeRec.stop(); } catch (e) { /* ignore */ }
+        return;
+      }
+      var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        note('Voice input is not supported in this browser.');
+        return;
+      }
+      var rec = new SR();
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.lang = navigator.language || 'en-US';
+      var baseText = input.value ? input.value.replace(/\s+$/, '') + ' ' : '';
+      activeRec = rec;
+      voiceBtn.classList.add('listening');
+      voiceBtn.setAttribute('aria-pressed', 'true');
+      input.placeholder = 'Listening…';
+      rec.onresult = function (ev) {
+        var spoken = '';
+        for (var i = 0; i < ev.results.length; i++) {
+          spoken += ev.results[i][0].transcript;
+        }
+        input.value = baseText + spoken;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      rec.onerror = function (ev) {
+        if (ev && (ev.error === 'not-allowed' || ev.error === 'service-not-allowed')) {
+          note('Microphone permission is needed for voice input.');
+        }
+      };
+      rec.onend = function () {
+        activeRec = null;
+        voiceBtn.classList.remove('listening');
+        voiceBtn.removeAttribute('aria-pressed');
+        input.placeholder = 'Ask a question…';
+        input.focus();
+      };
+      try {
+        rec.start();
+      } catch (e) {
+        activeRec = null;
+        voiceBtn.classList.remove('listening');
+        input.placeholder = 'Ask a question…';
+      }
+    });
+
+    var tools = el('div', 'composer-tools');
+    tools.appendChild(attach);
+    tools.appendChild(emojiBtn);
+    tools.appendChild(voiceBtn);
+    var composerBar = el('div', 'composer-bar');
+    composerBar.appendChild(tools);
+    composerBar.appendChild(send);
+
     composer.appendChild(input);
-    composer.appendChild(send);
+    composer.appendChild(composerBar);
+    form.appendChild(emojiPop);
     form.appendChild(composer);
 
     // Shown instead of the message box once the team closes the conversation.
@@ -922,8 +1292,9 @@
 
     var ticketBanner = el('div', 'tbanner');
     chatView.appendChild(head);
+    chatView.appendChild(chatSearchBar);
     chatView.appendChild(ticketBanner);
-    chatView.appendChild(log);
+    chatView.appendChild(logWrap);
     chatView.appendChild(contact);
     chatView.appendChild(closedBar);
     chatView.appendChild(form);
@@ -1099,7 +1470,25 @@
       }
     }
 
-    function scroll() { log.scrollTop = log.scrollHeight; }
+    var scrollUnread = 0;
+    function isNearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 64; }
+    function syncJumpBtn() {
+      var away = !isNearBottom() && log.scrollHeight > log.clientHeight + 40;
+      jumpBtn.classList.toggle('show', away);
+      if (!away && scrollUnread > 0) {
+        scrollUnread = 0;
+        jumpBadge.textContent = '';
+        jumpBadge.classList.remove('show');
+      }
+    }
+    log.addEventListener('scroll', syncJumpBtn, { passive: true });
+    jumpBtn.addEventListener('click', function () {
+      scrollUnread = 0;
+      jumpBadge.textContent = '';
+      jumpBadge.classList.remove('show');
+      try { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); } catch (e) { log.scrollTop = log.scrollHeight; }
+    });
+    function scroll() { log.scrollTop = log.scrollHeight; syncJumpBtn(); }
     function agentAvatar(agent) {
       var av = el('span', 'msg-av');
       var src = safeHref(agent.avatar_url || '');
@@ -1235,7 +1624,14 @@
         else renderChoices(lastButtons.kind);
       }
       if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : ''), state.visitorId, null, createdAtMs);
-      scroll();
+      if (!state.replaying && role !== 'lead' && !isNearBottom()) {
+        scrollUnread += 1;
+        jumpBadge.textContent = scrollUnread > 9 ? '9+' : String(scrollUnread);
+        jumpBadge.classList.add('show');
+        syncJumpBtn();
+      } else {
+        scroll();
+      }
     }
 
     // --- Tickets: "Did this solve your issue?", raise-a-ticket form, ticket banner -------
@@ -1514,11 +1910,15 @@
     function setTeamLive(live, reply) {
       state.teamLive = Boolean(live);
       if (typeof reply === 'string' && reply) state.replyTime = reply;
-      [statusRow, homeStatus].forEach(function (target) {
-        target.textContent = '';
-        target.appendChild(el('span', 'dot' + (live ? '' : ' away')));
-        target.appendChild(el('span', null, live ? 'Online · ' + (state.replyTime || 'replies in a few minutes') : 'Away · we reply within 24 hours'));
-      });
+      titleDot.classList.toggle('on', state.teamLive);
+      statusFold.classList.toggle('folded', state.teamLive);
+      if (!statusRow.firstChild) {
+        statusRow.appendChild(el('span', 'dot away'));
+        statusRow.appendChild(el('span', null, 'We reply within 24 hours'));
+      }
+      homeStatus.textContent = '';
+      homeStatus.appendChild(el('span', 'dot' + (live ? '' : ' away')));
+      homeStatus.appendChild(el('span', null, live ? 'Online · ' + (state.replyTime || 'replies in a few minutes') : 'We reply within 24 hours'));
     }
     function refreshPresence() {
       fetch(base + '/api/widget/' + encodeURIComponent(key) + '/presence')
@@ -1749,10 +2149,7 @@
 
     function setExpanded(expanded) {
       panel.classList.toggle('expanded', expanded);
-      expand.innerHTML = expanded ? COLLAPSE_ICON : EXPAND_ICON;
-      expand.setAttribute('aria-label', expanded ? 'Collapse chat' : 'Expand chat');
-      expand.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      expand.title = expanded ? 'Collapse' : 'Expand';
+      expandItem.innerHTML = (expanded ? COLLAPSE_ICON : EXPAND_ICON) + '<span>' + (expanded ? 'Collapse window' : 'Expand window') + '</span>';
     }
 
     function toggle(open) {
@@ -1904,7 +2301,96 @@
       if (missed.length) showPreview(missed[missed.length - 1]);
     }
     document.addEventListener('visibilitychange', function () { if (isViewing()) markSeen(); });
-    expand.addEventListener('click', function () { setExpanded(!panel.classList.contains('expanded')); });
+    function setHeadMenu(open) {
+      headMenu.classList.toggle('open', open);
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    moreBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setHeadMenu(!headMenu.classList.contains('open'));
+    });
+    closeHeadBtn.addEventListener('click', function () {
+      setHeadMenu(false);
+      toggle(false);
+    });
+    root.addEventListener('click', function (e) {
+      if (!headMenu.contains(e.target) && !moreBtn.contains(e.target)) setHeadMenu(false);
+    });
+    expandItem.addEventListener('click', function () {
+      setHeadMenu(false);
+      setExpanded(!panel.classList.contains('expanded'));
+    });
+
+    var searchHits = [];
+    var searchIdx = -1;
+    function clearChatSearch() {
+      Array.prototype.forEach.call(log.querySelectorAll('.msg.search-hit,.msg.search-cur'), function (n) {
+        n.classList.remove('search-hit', 'search-cur');
+      });
+      searchHits = [];
+      searchIdx = -1;
+      chatSearchCnt.textContent = '';
+    }
+    function focusHit(nextIdx) {
+      if (!searchHits.length) return;
+      if (searchHits[searchIdx]) searchHits[searchIdx].classList.remove('search-cur');
+      searchIdx = (nextIdx + searchHits.length) % searchHits.length;
+      var cur = searchHits[searchIdx];
+      cur.classList.add('search-cur');
+      chatSearchCnt.textContent = (searchIdx + 1) + ' / ' + searchHits.length;
+      cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function runChatSearch() {
+      clearChatSearch();
+      var q = chatSearchIn.value.trim().toLowerCase();
+      if (!q) return;
+      Array.prototype.forEach.call(log.querySelectorAll('.msg'), function (n) {
+        if ((n.textContent || '').toLowerCase().indexOf(q) !== -1) {
+          n.classList.add('search-hit');
+          searchHits.push(n);
+        }
+      });
+      if (searchHits.length) {
+        focusHit(searchHits.length - 1);
+      } else {
+        chatSearchCnt.textContent = '0 / 0';
+      }
+    }
+    chatSearchIn.addEventListener('input', runChatSearch);
+    chatSearchPrev.addEventListener('click', function () { focusHit(searchIdx - 1); });
+    chatSearchNext.addEventListener('click', function () { focusHit(searchIdx + 1); });
+    chatSearchClose.addEventListener('click', function () {
+      chatSearchBar.classList.remove('open');
+      chatSearchIn.value = '';
+      clearChatSearch();
+    });
+    searchMenuItem.addEventListener('click', function () {
+      setHeadMenu(false);
+      chatSearchBar.classList.add('open');
+      setTimeout(function () { chatSearchIn.focus(); }, 20);
+    });
+    transcriptMenuItem.addEventListener('click', function () {
+      setHeadMenu(false);
+      var lines = [];
+      Array.prototype.forEach.call(log.querySelectorAll('.msg-group'), function (g) {
+        var who = g.classList.contains('me') ? 'You' : ((g.querySelector('.msg-author') && g.querySelector('.msg-author').textContent) || config.title);
+        var msg = g.querySelector('.msg');
+        var time = g.querySelector('.msg-time');
+        var body = msg ? (msg.innerText || msg.textContent || '').trim() : '';
+        if (!body) return;
+        lines.push('[' + (time ? time.textContent.trim() : '') + '] ' + who + ': ' + body);
+      });
+      var text = lines.length ? lines.join('\n\n') : 'No messages yet.';
+      var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = (config.title || 'chat').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-transcript.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
     panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
     var lastTypingSent = 0;
     function sendTyping() {

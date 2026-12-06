@@ -45,6 +45,7 @@ import { ProjectSettings } from './components/ProjectSettings';
 import { ProjectsPage } from './components/ProjectsPage';
 import { ReportsPage } from './components/ReportsPage';
 import { TeamPage } from './components/TeamPage';
+import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
 
 type Tab =
@@ -438,6 +439,7 @@ export default function App() {
       ? [
         { id: 'inbox', label: 'Live Inbox', icon: MessageCircle },
         { id: 'tickets', label: 'Tickets', icon: TicketIcon },
+        { id: 'team', label: 'Team', icon: UserCog },
       ]
       : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -904,6 +906,14 @@ export default function App() {
             )}
 
             {role === 'admin' && tab === 'team' && <TeamPage projects={projects} />}
+
+            {role === 'agent' && tab === 'team' && (
+              <AgentTeamPage
+                projectId={projectId}
+                projectName={currentProject?.name}
+                currentUsername={username}
+              />
+            )}
 
             {role === 'admin' && tab === 'settings' && (
               <ProjectSettings projectId={projectId} onProjectChanged={loadProjects} />
