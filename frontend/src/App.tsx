@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Lenis from 'lenis';
 import LoginPage from './components/LoginPage';
 import {
   NotificationPrompt,
@@ -120,6 +121,38 @@ interface MessageItem {
 }
 
 export default function App() {
+  useEffect(() => {
+    const desktopMq = window.matchMedia('(pointer: fine) and (min-width: 768px)');
+    const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let lenis: Lenis | null = null;
+
+    const sync = () => {
+      const shouldEnable = desktopMq.matches && !motionMq.matches;
+      if (shouldEnable && !lenis) {
+        lenis = new Lenis({
+          autoRaf: true,
+          smoothWheel: true,
+          lerp: 0.1,
+          wheelMultiplier: 0.95,
+          allowNestedScroll: 'smooth',
+          prevent: (node) => Boolean(node.closest('.react-flow, [data-lenis-prevent]')),
+        });
+      } else if (!shouldEnable && lenis) {
+        lenis.destroy();
+        lenis = null;
+      }
+    };
+
+    sync();
+    desktopMq.addEventListener('change', sync);
+    motionMq.addEventListener('change', sync);
+    return () => {
+      desktopMq.removeEventListener('change', sync);
+      motionMq.removeEventListener('change', sync);
+      lenis?.destroy();
+    };
+  }, []);
+
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('');

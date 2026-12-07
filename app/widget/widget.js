@@ -692,7 +692,7 @@
       botBubbleColor ? (
         '.msg.them{background:' + botBubbleColor + '!important;color:' + (isDarkHex(botBubbleColor) ? '#fff' : '#111827') + '!important}'
       ) : '',
-      '.powered-by{flex-shrink:0;padding:4px 12px 6px;text-align:center;font-size:11px;color:var(--muted);background:var(--bg);border-top:1px solid var(--line)}',
+      '.powered-by{flex-shrink:0;padding:2px 12px 8px;text-align:center;font-size:11px;color:var(--muted);background:var(--bg)}',
       '.powered-by a{color:var(--sub);text-decoration:none;font-weight:500}',
       '.powered-by a:hover{text-decoration:underline;color:var(--text)}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-row,.typing-dot{transition:none!important;animation:none!important}}',

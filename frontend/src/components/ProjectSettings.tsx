@@ -276,7 +276,7 @@ export function ProjectSettings({
               )}
             </div>
           </header>
-          <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 md:p-5 space-y-4">
             {banners}
             <ChatEditorSettings
               project={project}
@@ -1389,6 +1389,27 @@ function ChatEditorSettings({
     awayText !== (ws.away_text ?? '') ||
     csatPrompt !== (ws.csat_prompt ?? '');
 
+  const isBrandingDefault =
+    chatWallpaper === 'none' &&
+    bubbleStyle === 'rounded' &&
+    fontFamily === 'system' &&
+    visitorBubbleColor === '' &&
+    botBubbleColor === '' &&
+    !showPoweredBy &&
+    poweredByText === 'Powered by InstaFlow' &&
+    poweredByUrl === '';
+
+  const resetBrandingDefaults = () => {
+    setChatWallpaper('none');
+    setBubbleStyle('rounded');
+    setFontFamily('system');
+    setVisitorBubbleColor('');
+    setBotBubbleColor('');
+    setShowPoweredBy(false);
+    setPoweredByText('Powered by InstaFlow');
+    setPoweredByUrl('');
+  };
+
   const brandingDirty =
     chatWallpaper !== (ws.chat_wallpaper ?? 'none') ||
     bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
@@ -2385,11 +2406,21 @@ function ChatEditorSettings({
             </div>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!brandingDirty} onClick={saveCard('chat-branding')} className={primaryBtn}>
-            Save
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center gap-3">
+            <button disabled={!brandingDirty} onClick={saveCard('chat-branding')} className={primaryBtn}>
+              Save
+            </button>
+            {saved === 'chat-branding' && <span className="text-xs text-emerald-400">Saved</span>}
+          </div>
+          <button
+            type="button"
+            disabled={isBrandingDefault}
+            onClick={resetBrandingDefaults}
+            className="text-xs text-zinc-400 hover:text-white disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 rounded-full hover:bg-white/[0.06] transition-colors"
+          >
+            Reset to defaults
           </button>
-          {saved === 'chat-branding' && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
     </>
