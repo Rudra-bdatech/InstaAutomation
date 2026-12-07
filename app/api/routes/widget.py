@@ -470,7 +470,7 @@ async def widget_test_page(
     if starter_prompts.strip():
         attrs.append(f"data-starter-prompts='{html.escape(starter_prompts.strip()[:500], quote=True)}'")
     if home_links.strip():
-        attrs.append(f"data-home-links='{html.escape(home_links.strip()[:2500], quote=True)}'")
+        attrs.append(f"data-home-links='{html.escape(home_links.strip()[:12000], quote=True)}'")
     if response_time_text.strip():
         attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
     if embedded:

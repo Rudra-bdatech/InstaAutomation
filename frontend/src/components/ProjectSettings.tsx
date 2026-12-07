@@ -970,7 +970,7 @@ function ChatEditorSettings({
     Array.isArray(ws.starter_prompts) ? ws.starter_prompts.slice(0, 4) : [],
   );
   const [homeLinks, setHomeLinks] = useState<HomeLink[]>(
-    Array.isArray(ws.home_links) ? ws.home_links.slice(0, 3) : [],
+    Array.isArray(ws.home_links) ? ws.home_links : [],
   );
   const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -1000,8 +1000,7 @@ function ChatEditorSettings({
           new_tab: item.new_tab !== false,
         };
       })
-      .filter((x): x is HomeLink => x !== null)
-      .slice(0, 3);
+      .filter((x): x is HomeLink => x !== null);
 
   useEffect(() => {
     onPreviewChange({
@@ -1702,23 +1701,21 @@ function ChatEditorSettings({
         <div className="pt-2 border-t border-white/[0.06]">
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5">
-              <label className="text-xs text-zinc-400">Custom link cards (up to 3)</label>
+              <label className="text-xs text-zinc-400">Custom link cards</label>
               <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
             </div>
-            {homeLinks.length < 3 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setHomeLinks((cur) => [
-                    ...cur,
-                    { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
-                  ])
-                }
-                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-              >
-                + Add link
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                setHomeLinks((cur) => [
+                  ...cur,
+                  { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
+                ])
+              }
+              className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+            >
+              + Add link
+            </button>
           </div>
           {homeLinks.length === 0 ? (
             <p className="text-[11px] text-zinc-500">
@@ -1925,158 +1922,6 @@ function ChatEditorSettings({
                   className={inputCls}
                 />
               </div>
-            </div>
-          )}
-        </div>
-        <div className="pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="flex items-center gap-1.5">
-              <label className="text-xs text-zinc-400">Custom link cards (up to 3)</label>
-              <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
-            </div>
-            {homeLinks.length < 3 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setHomeLinks((cur) => [
-                    ...cur,
-                    { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
-                  ])
-                }
-                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-              >
-                + Add link
-              </button>
-            )}
-          </div>
-          {homeLinks.length === 0 ? (
-            <p className="text-[11px] text-zinc-500">
-              No custom link cards yet. Add links like “Help Center”, “Book a demo”, or “Pricing”.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {homeLinks.map((link, idx) => {
-                const iconOptions: { id: HomeLinkIcon; label: string; Icon: typeof BookOpen }[] = [
-                  { id: 'book', label: 'Docs', Icon: BookOpen },
-                  { id: 'calendar', label: 'Demo', Icon: Calendar },
-                  { id: 'tag', label: 'Pricing', Icon: Tag },
-                  { id: 'sparkles', label: 'Feature', Icon: Sparkles },
-                  { id: 'globe', label: 'Web', Icon: Globe },
-                  { id: 'link', label: 'Link', Icon: Link2 },
-                ];
-                return (
-                  <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        {iconOptions.map(({ id, label, Icon }) => {
-                          const active = (link.icon || 'link') === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              title={label}
-                              onClick={() =>
-                                setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, icon: id } : x)))
-                              }
-                              className={`p-1.5 rounded-lg border text-xs transition-colors ${active
-                                ? 'border-white/25 bg-white/[0.12] text-white'
-                                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
-                                }`}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            title="Move up"
-                            onClick={() =>
-                              setHomeLinks((cur) => {
-                                const next = [...cur];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                return next;
-                              })
-                            }
-                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {idx < homeLinks.length - 1 && (
-                          <button
-                            type="button"
-                            title="Move down"
-                            onClick={() =>
-                              setHomeLinks((cur) => {
-                                const next = [...cur];
-                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                return next;
-                              })
-                            }
-                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setHomeLinks((cur) => cur.filter((_, i) => i !== idx))}
-                          className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        value={link.title}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
-                        }
-                        placeholder={['Help Center', 'Book a demo', 'Pricing'][idx] ?? 'Link title'}
-                        maxLength={50}
-                        className={inputCls}
-                      />
-                      <input
-                        value={link.subtitle ?? ''}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, subtitle: e.target.value } : x)))
-                        }
-                        placeholder="Subtitle (optional)"
-                        maxLength={80}
-                        className={inputCls}
-                      />
-                    </div>
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <input
-                        value={link.url}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))
-                        }
-                        placeholder="https://docs.yoursite.com"
-                        maxLength={500}
-                        className={`${inputCls} flex-1`}
-                      />
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={link.new_tab !== false}
-                          onChange={(e) =>
-                            setHomeLinks((cur) =>
-                              cur.map((x, i) => (i === idx ? { ...x, new_tab: e.target.checked } : x)),
-                            )
-                          }
-                          className="accent-white rounded"
-                        />
-                        Open in new tab
-                      </label>
-                    </div>
-                  </div>
-                );
-              })}
             </div>
           )}
         </div>

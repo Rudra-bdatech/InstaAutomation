@@ -171,7 +171,6 @@
             };
           })
           .filter(Boolean)
-          .slice(0, 3)
       : [];
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
 

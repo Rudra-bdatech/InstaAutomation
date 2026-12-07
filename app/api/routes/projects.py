@@ -65,7 +65,7 @@ _HOME_LINK_ICONS = {"book", "calendar", "sparkles", "tag", "globe", "link"}
 
 
 def clean_home_links(raw: Any) -> list[dict[str, Any]]:
-    """Sanitize up to 3 custom Home link cards (http/https or relative URLs only)."""
+    """Sanitize custom Home link cards (http/https or relative URLs only)."""
     if not isinstance(raw, list):
         return []
     cleaned: list[dict[str, Any]] = []
@@ -95,8 +95,6 @@ def clean_home_links(raw: Any) -> list[dict[str, Any]]:
                 "new_tab": True if new_tab is None else bool(new_tab),
             }
         )
-        if len(cleaned) >= 3:
-            break
     return cleaned
 
 
