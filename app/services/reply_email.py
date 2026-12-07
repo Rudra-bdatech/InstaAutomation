@@ -152,6 +152,9 @@ def _render(
             f"Continue the conversation: {reply}",
             usually,
             f"Stop these emails: {stop}",
+            "Powered by HelpAssist"
+            if (project.widget_settings or {}).get("email_powered_by") is not False
+            else "",
         ]
         if part
     )
@@ -161,6 +164,14 @@ def _render(
     font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
     brand_face = Sender(name, _https((project.widget_settings or {}).get("avatar_url")), True)
     preheader = e(_short(lines[0], 120))
+    # A quiet "Powered by" line, like Intercom's; each project can turn it off.
+    show_brand = (project.widget_settings or {}).get("email_powered_by") is not False
+    powered = (
+        '<div style="margin-top:10px;font-size:11px;color:#c0c4cc">Powered by '
+        '<b style="font-weight:600;color:#a3a8b3">HelpAssist</b></div>'
+        if show_brand
+        else ""
+    )
     asked = (
         f"""<tr><td style="padding:0 28px 20px">
 <div style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
@@ -208,7 +219,7 @@ Continue the conversation</a></td></tr>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
 <tr><td style="padding:16px 12px 0;font-size:12px;line-height:1.6;color:#9ca3af;text-align:center">
 {e(usually) + "<br>" if usually else ""}You got this because you chatted with {e(name)}.
-<a href="{e(stop, quote=True)}" style="color:#9ca3af">Stop these emails</a></td></tr>
+<a href="{e(stop, quote=True)}" style="color:#9ca3af">Stop these emails</a>{powered}</td></tr>
 </table>
 </td></tr></table>
 </body></html>"""

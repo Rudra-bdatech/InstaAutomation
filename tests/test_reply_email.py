@@ -98,6 +98,21 @@ async def test_team_reply_names_the_project_once(
     assert "Magnets replied:" in smtp[0]["text"] and "team" not in smtp[0]["text"]
 
 
+async def test_powered_by_line_can_be_turned_off(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, smtp: list[dict[str, Any]]
+) -> None:
+    project, lead = await _chat(db_session)
+    assert await reply_email.email_missed_replies(db_session, project, lead)
+    assert "Powered by" in smtp[0]["html"] and "Powered by HelpAssist" in smtp[0]["text"]
+
+    project.widget_settings = {**project.widget_settings, "email_powered_by": False}
+    db_session.add(Message(project_id=project.id, subscriber_id="web:v1", role="agent",
+                           text="Still there?", author="rudra", created_at_ms=4_000))
+    await db_session.commit()
+    assert await reply_email.email_missed_replies(db_session, project, lead)
+    assert "Powered by" not in smtp[1]["html"] and "Powered by" not in smtp[1]["text"]
+
+
 async def test_no_email_when_seen_opted_out_or_off(
     db_session: AsyncSession,
     fake_redis: fakeredis.aioredis.FakeRedis,

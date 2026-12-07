@@ -52,6 +52,7 @@ export interface ProjectDetail extends ProjectSummary {
     avatar_url?: string;
     ask_contact?: boolean;
     always_ask_ticket_contact?: boolean;
+    email_powered_by?: boolean;
     theme?: WidgetTheme;
     identify_mode?: 'anonymous' | 'form' | 'login';
     position?: WidgetPosition;

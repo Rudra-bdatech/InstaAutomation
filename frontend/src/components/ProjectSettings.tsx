@@ -2417,6 +2417,8 @@ function WebsiteChatSetup({
   const [alwaysAskTicketContact, setAlwaysAskTicketContact] = useState(
     Boolean(project.widget_settings.always_ask_ticket_contact),
   );
+  const savedPoweredBy = project.widget_settings.email_powered_by !== false;
+  const [emailPoweredBy, setEmailPoweredBy] = useState(savedPoweredBy);
   const [stack, setStack] = useState<Stack>('nextjs');
   const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
   const [showSecret, setShowSecret] = useState(false);
@@ -2495,7 +2497,8 @@ function WebsiteChatSetup({
     origins !== project.widget_origins.join('\n') ||
     mode !== savedMode ||
     (mode === 'login' && askLoggedOut !== Boolean(project.widget_settings.ask_contact)) ||
-    alwaysAskTicketContact !== Boolean(project.widget_settings.always_ask_ticket_contact);
+    alwaysAskTicketContact !== Boolean(project.widget_settings.always_ask_ticket_contact) ||
+    emailPoweredBy !== savedPoweredBy;
 
   const saveSetup = () =>
     onSave(
@@ -2506,6 +2509,7 @@ function WebsiteChatSetup({
           identify_mode: mode,
           ask_contact: mode === 'form' || (mode === 'login' && askLoggedOut),
           always_ask_ticket_contact: alwaysAskTicketContact,
+          email_powered_by: emailPoweredBy,
         },
       },
       'widget-setup',
@@ -2575,6 +2579,17 @@ function WebsiteChatSetup({
               checked={alwaysAskTicketContact}
               onChange={setAlwaysAskTicketContact}
               label="Always ask for email and phone before raising a ticket"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-1">
+            <span className="flex items-center gap-1.5">
+              <span>Show “Powered by HelpAssist” in reply emails</span>
+              <InfoTip text="A small grey line at the bottom of the emails visitors get when they miss a reply." />
+            </span>
+            <Switch
+              checked={emailPoweredBy}
+              onChange={setEmailPoweredBy}
+              label="Show Powered by HelpAssist in reply emails"
             />
           </div>
         </Step>
