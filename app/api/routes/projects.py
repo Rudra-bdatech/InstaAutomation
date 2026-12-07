@@ -57,6 +57,14 @@ _CHAT_EDITOR_KEYS = frozenset(
         "starter_prompts",
         "home_links",
         "response_time_text",
+        "chat_wallpaper",
+        "bubble_style",
+        "font_family",
+        "visitor_bubble_color",
+        "bot_bubble_color",
+        "show_powered_by",
+        "powered_by_text",
+        "powered_by_url",
     }
 )
 

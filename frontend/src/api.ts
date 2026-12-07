@@ -18,6 +18,9 @@ export type HeaderStyle = 'default' | 'solid' | 'gradient';
 export type HeaderGradientType = 'glow' | 'diagonal' | 'vertical' | 'horizontal' | 'custom';
 export type HomeLogoPosition = 'left' | 'center';
 export type HomeLinkIcon = 'book' | 'calendar' | 'sparkles' | 'tag' | 'globe' | 'link';
+export type ChatWallpaper = 'none' | 'dots' | 'grid' | 'waves' | 'mesh';
+export type BubbleStyle = 'rounded' | 'compact' | 'pill';
+export type FontFamily = 'system' | 'inter' | 'poppins' | 'serif' | 'mono';
 
 export interface HomeLink {
   title: string;
@@ -73,6 +76,14 @@ export interface ProjectDetail extends ProjectSummary {
     starter_prompts?: string[];
     home_links?: HomeLink[];
     response_time_text?: string;
+    chat_wallpaper?: ChatWallpaper;
+    bubble_style?: BubbleStyle;
+    font_family?: FontFamily;
+    visitor_bubble_color?: string;
+    bot_bubble_color?: string;
+    show_powered_by?: boolean;
+    powered_by_text?: string;
+    powered_by_url?: string;
     team_chat_editor?: boolean;
   };
   ticket_settings: TicketSettings;

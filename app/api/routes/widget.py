@@ -389,6 +389,14 @@ async def widget_test_page(
     starter_prompts: str = "",
     home_links: str = "",
     response_time_text: str = "",
+    chat_wallpaper: str = "",
+    bubble_style: str = "",
+    font_family: str = "",
+    visitor_bubble_color: str = "",
+    bot_bubble_color: str = "",
+    show_powered_by: str = "",
+    powered_by_text: str = "",
+    powered_by_url: str = "",
     embedded: bool = False,
     open: bool = True,
     view: str = "chat",
@@ -473,6 +481,25 @@ async def widget_test_page(
         attrs.append(f"data-home-links='{html.escape(home_links.strip()[:12000], quote=True)}'")
     if response_time_text.strip():
         attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
+    if chat_wallpaper in {"none", "dots", "grid", "waves", "mesh"}:
+        attrs.append(f"data-chat-wallpaper='{chat_wallpaper}'")
+    if bubble_style in {"rounded", "compact", "pill"}:
+        attrs.append(f"data-bubble-style='{bubble_style}'")
+    if font_family in {"system", "inter", "poppins", "serif", "mono"}:
+        attrs.append(f"data-font-family='{font_family}'")
+    clean_v_bubble = _clean_hex(visitor_bubble_color)
+    if clean_v_bubble:
+        attrs.append(f"data-visitor-bubble-color='{clean_v_bubble}'")
+    clean_b_bubble = _clean_hex(bot_bubble_color)
+    if clean_b_bubble:
+        attrs.append(f"data-bot-bubble-color='{clean_b_bubble}'")
+    if show_powered_by in {"true", "false"}:
+        attrs.append(f"data-show-powered-by='{show_powered_by}'")
+    if powered_by_text.strip():
+        attrs.append(f"data-powered-by-text='{html.escape(powered_by_text.strip()[:60], quote=True)}'")
+    clean_pb_url = powered_by_url.strip()[:300]
+    if clean_pb_url and (clean_pb_url.startswith("https://") or clean_pb_url.startswith("http://") or clean_pb_url.startswith("/")):
+        attrs.append(f"data-powered-by-url='{html.escape(clean_pb_url, quote=True)}'")
     if embedded:
         if open:
             attrs.append("data-open='1'")
@@ -629,6 +656,18 @@ async def widget_config(
         ][:4],
         "home_links": _clean_home_links_for_widget(ws.get("home_links")),
         "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
+        "chat_wallpaper": ws.get("chat_wallpaper") if ws.get("chat_wallpaper") in {"none", "dots", "grid", "waves", "mesh"} else "none",
+        "bubble_style": ws.get("bubble_style") if ws.get("bubble_style") in {"rounded", "compact", "pill"} else "rounded",
+        "font_family": ws.get("font_family") if ws.get("font_family") in {"system", "inter", "poppins", "serif", "mono"} else "system",
+        "visitor_bubble_color": _clean_hex(ws.get("visitor_bubble_color")),
+        "bot_bubble_color": _clean_hex(ws.get("bot_bubble_color")),
+        "show_powered_by": bool(ws.get("show_powered_by")),
+        "powered_by_text": str(ws.get("powered_by_text") or "Powered by InstaFlow").strip()[:60],
+        "powered_by_url": (
+            str(ws.get("powered_by_url") or "").strip()[:300]
+            if str(ws.get("powered_by_url") or "").strip().startswith(("https://", "http://", "/"))
+            else ""
+        ),
     }
 
 

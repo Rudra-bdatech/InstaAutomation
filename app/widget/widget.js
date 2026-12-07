@@ -82,7 +82,7 @@
     })
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -104,7 +104,7 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -173,6 +173,24 @@
           .filter(Boolean)
       : [];
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
+    var chatWallpaper = ['none', 'dots', 'grid', 'waves', 'mesh'].indexOf(config.chat_wallpaper) >= 0 ? config.chat_wallpaper : 'none';
+    var bubbleStyle = ['rounded', 'compact', 'pill'].indexOf(config.bubble_style) >= 0 ? config.bubble_style : 'rounded';
+    var fontFamilyKey = ['system', 'inter', 'poppins', 'serif', 'mono'].indexOf(config.font_family) >= 0 ? config.font_family : 'system';
+    var visitorBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.visitor_bubble_color) ? config.visitor_bubble_color : '';
+    var botBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.bot_bubble_color) ? config.bot_bubble_color : '';
+    var showPoweredBy = Boolean(config.show_powered_by);
+    var poweredByText = String(config.powered_by_text || 'Powered by InstaFlow').trim().slice(0, 60) || 'Powered by InstaFlow';
+    var rawPoweredByUrl = String(config.powered_by_url || '').trim().slice(0, 300);
+    var poweredByUrl = (/^https?:\/\//i.test(rawPoweredByUrl) || rawPoweredByUrl.charAt(0) === '/') ? rawPoweredByUrl : '';
+    if ((fontFamilyKey === 'inter' || fontFamilyKey === 'poppins') && document.head && !document.getElementById('if-gfont-' + fontFamilyKey)) {
+      var gf = document.createElement('link');
+      gf.id = 'if-gfont-' + fontFamilyKey;
+      gf.rel = 'stylesheet';
+      gf.href = fontFamilyKey === 'inter'
+        ? 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap'
+        : 'https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap';
+      document.head.appendChild(gf);
+    }
 
     var host = el('div');
     host.style.cssText = 'position:fixed;z-index:2147483000;bottom:0;' + pos + ':0;';
@@ -604,6 +622,54 @@
       '.home-prompt{border:1px solid var(--line);background:var(--im-card);color:var(--text);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .1s ease}',
       '.home-prompt:hover{background:var(--hover);border-color:var(--accent-fg)}',
       '.home-prompt:active{transform:scale(.97)}',
+      fontFamilyKey === 'inter' ? '*{font-family:"Inter",system-ui,-apple-system,sans-serif}' :
+      fontFamilyKey === 'poppins' ? '*{font-family:"Poppins",system-ui,-apple-system,sans-serif}' :
+      fontFamilyKey === 'serif' ? '*{font-family:Georgia,"Times New Roman",serif}' :
+      fontFamilyKey === 'mono' ? '*{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}' : '',
+      chatWallpaper === 'dots' ? (
+        '.log{background-color:var(--bg);background-image:radial-gradient(rgba(128,128,128,.22) 1px,transparent 1px);background-size:16px 16px}' +
+        ':host([data-theme=dark]) .log{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}}'
+      ) : chatWallpaper === 'grid' ? (
+        '.log{background-color:var(--bg);background-image:linear-gradient(to right,rgba(128,128,128,.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(128,128,128,.12) 1px,transparent 1px);background-size:22px 22px}' +
+        ':host([data-theme=dark]) .log{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}}'
+      ) : chatWallpaper === 'waves' ? (
+        '.log{background-color:var(--bg);background-image:repeating-linear-gradient(-45deg,rgba(128,128,128,.07) 0,rgba(128,128,128,.07) 2px,transparent 2px,transparent 14px)}' +
+        ':host([data-theme=dark]) .log{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}}'
+      ) : chatWallpaper === 'mesh' ? (
+        '.log{background-color:var(--bg);background-image:radial-gradient(90% 55% at 10% 0%,color-mix(in srgb,' + color + ' 16%,transparent),transparent 70%),radial-gradient(80% 55% at 95% 100%,color-mix(in srgb,' + color + ' 14%,transparent),transparent 70%)}'
+      ) : '',
+      bubbleStyle === 'compact' ? (
+        '.msg{padding:7px 12px;border-radius:12px;font-size:14px}' +
+        '.msg.them,.msg.me{border-radius:12px}' +
+        '.msg-group:not(.me):not(.has-next):not(.cont) .msg{border-bottom-left-radius:4px}' +
+        '.msg-group.me:not(.has-next):not(.cont) .msg{border-bottom-right-radius:4px}' +
+        '.msg-group.me.has-next .msg{border-bottom-right-radius:4px}' +
+        '.msg-group.me.cont .msg{border-top-right-radius:4px}' +
+        '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:4px}' +
+        '.msg-group:not(.me).cont .msg{border-top-left-radius:4px}'
+      ) : bubbleStyle === 'pill' ? (
+        '.msg{padding:10px 16px;border-radius:22px}' +
+        '.msg.them,.msg.me{border-radius:22px}' +
+        '.msg-group:not(.me):not(.has-next):not(.cont) .msg{border-bottom-left-radius:8px}' +
+        '.msg-group.me:not(.has-next):not(.cont) .msg{border-bottom-right-radius:8px}' +
+        '.msg-group.me.has-next .msg{border-bottom-right-radius:6px}' +
+        '.msg-group.me.cont .msg{border-top-right-radius:6px}' +
+        '.msg-group:not(.me).has-next .msg{border-bottom-left-radius:6px}' +
+        '.msg-group:not(.me).cont .msg{border-top-left-radius:6px}'
+      ) : '',
+      visitorBubbleColor ? (
+        '.msg.me,:host([data-theme=dark]) .msg.me{background:' + visitorBubbleColor + '!important;color:' + (isDarkHex(visitorBubbleColor) ? '#fff' : '#111827') + '!important}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .msg.me{background:' + visitorBubbleColor + '!important;color:' + (isDarkHex(visitorBubbleColor) ? '#fff' : '#111827') + '!important}}'
+      ) : '',
+      botBubbleColor ? (
+        '.msg.them{background:' + botBubbleColor + '!important;color:' + (isDarkHex(botBubbleColor) ? '#fff' : '#111827') + '!important}'
+      ) : '',
+      '.powered-by{flex-shrink:0;padding:4px 12px 6px;text-align:center;font-size:11px;color:var(--muted);background:var(--bg);border-top:1px solid var(--line)}',
+      '.powered-by a{color:var(--sub);text-decoration:none;font-weight:500}',
+      '.powered-by a:hover{text-decoration:underline;color:var(--text)}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-row,.typing-dot{transition:none!important;animation:none!important}}',
     ].join('');
     root.appendChild(style);
@@ -1514,6 +1580,19 @@
     panel.appendChild(msgsView);
     panel.appendChild(ticketsView);
     panel.appendChild(chatView);
+    if (showPoweredBy) {
+      var pb = el('div', 'powered-by');
+      if (poweredByUrl) {
+        var pba = el('a', '', poweredByText);
+        pba.href = poweredByUrl;
+        pba.target = '_blank';
+        pba.rel = 'noopener noreferrer';
+        pb.appendChild(pba);
+      } else {
+        pb.textContent = poweredByText;
+      }
+      panel.appendChild(pb);
+    }
     root.appendChild(panel);
     root.appendChild(bubble);
 
@@ -1526,6 +1605,11 @@
       msgsView.classList.toggle('active', name === 'messages');
       ticketsView.classList.toggle('active', name === 'tickets');
       chatView.classList.toggle('active', name === 'chat');
+      if ((name === 'home' || name === 'chat') && window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage({ type: 'instaflow-preview-view', view: name }, window.location.origin);
+        } catch (e) {}
+      }
       if (name === 'home' || name === 'messages' || name === 'tickets') loadMyTickets();
       if (name === 'chat') {
         start();

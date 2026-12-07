@@ -31,6 +31,9 @@ import RotatingText from './RotatingText';
 import {
   api,
   jsonBody,
+  type BubbleStyle,
+  type ChatWallpaper,
+  type FontFamily,
   type HeaderGradientType,
   type HeaderStyle,
   type HomeLink,
@@ -490,6 +493,14 @@ interface PreviewValues {
   starterPrompts: string[];
   homeLinks: HomeLink[];
   responseTimeText: string;
+  chatWallpaper: ChatWallpaper;
+  bubbleStyle: BubbleStyle;
+  fontFamily: FontFamily;
+  visitorBubbleColor: string;
+  botBubbleColor: string;
+  showPoweredBy: boolean;
+  poweredByText: string;
+  poweredByUrl: string;
 }
 
 const THEMES: { id: WidgetTheme; label: string }[] = [
@@ -542,8 +553,76 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
     document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const prevValuesRef = useRef<PreviewValues | null>(null);
+  const previewModeRef = useRef(previewMode);
+  previewModeRef.current = previewMode;
+  const skipNextReloadRef = useRef(false);
 
   useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      if (e.data?.type === 'instaflow-preview-view' && (e.data.view === 'home' || e.data.view === 'chat')) {
+        setPreviewMode((cur) => {
+          if (cur !== e.data.view) skipNextReloadRef.current = true;
+          return e.data.view;
+        });
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  useEffect(() => {
+    if (!values) return;
+    const prev = prevValuesRef.current;
+    prevValuesRef.current = values;
+    if (!prev || prev === values) return;
+
+    const launcherChanged =
+      values.position !== prev.position ||
+      values.sideOffset !== prev.sideOffset ||
+      values.bottomOffset !== prev.bottomOffset ||
+      values.launcherStyle !== prev.launcherStyle ||
+      values.launcherLabel !== prev.launcherLabel ||
+      values.launcherIcon !== prev.launcherIcon ||
+      values.launcherLogoUrl !== prev.launcherLogoUrl ||
+      values.proactiveEnabled !== prev.proactiveEnabled ||
+      values.proactiveMessage !== prev.proactiveMessage ||
+      values.proactiveDelaySeconds !== prev.proactiveDelaySeconds;
+
+    const homeChanged =
+      values.homeHeadline !== prev.homeHeadline ||
+      values.homeSubtitle !== prev.homeSubtitle ||
+      values.homeHeadlineColor !== prev.homeHeadlineColor ||
+      values.homeSubtitleColor !== prev.homeSubtitleColor ||
+      values.homeLogoPosition !== prev.homeLogoPosition ||
+      values.responseTimeText !== prev.responseTimeText ||
+      JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
+      JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks);
+
+    const chatChanged =
+      values.greeting !== prev.greeting ||
+      values.inputPlaceholder !== prev.inputPlaceholder ||
+      values.showAttachments !== prev.showAttachments ||
+      values.showEmoji !== prev.showEmoji ||
+      values.showVoice !== prev.showVoice ||
+      values.chatWallpaper !== prev.chatWallpaper ||
+      values.bubbleStyle !== prev.bubbleStyle ||
+      values.fontFamily !== prev.fontFamily ||
+      values.visitorBubbleColor !== prev.visitorBubbleColor ||
+      values.botBubbleColor !== prev.botBubbleColor;
+
+    if (launcherChanged) setPreviewMode('launcher');
+    else if (homeChanged) setPreviewMode('home');
+    else if (chatChanged) setPreviewMode('chat');
+    else if (previewModeRef.current === 'launcher') setPreviewMode('home');
+  }, [values]);
+
+  useEffect(() => {
+    if (skipNextReloadRef.current) {
+      skipNextReloadRef.current = false;
+      return;
+    }
     // Reload shortly after typing stops, not on every keystroke.
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
@@ -589,6 +668,14 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
       if (values?.homeLinks?.length) params.set('home_links', JSON.stringify(values.homeLinks));
       if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
+      if (values?.chatWallpaper) params.set('chat_wallpaper', values.chatWallpaper);
+      if (values?.bubbleStyle) params.set('bubble_style', values.bubbleStyle);
+      if (values?.fontFamily) params.set('font_family', values.fontFamily);
+      if (values?.visitorBubbleColor) params.set('visitor_bubble_color', values.visitorBubbleColor);
+      if (values?.botBubbleColor) params.set('bot_bubble_color', values.botBubbleColor);
+      if (values?.showPoweredBy !== undefined) params.set('show_powered_by', String(values.showPoweredBy));
+      if (values?.poweredByText) params.set('powered_by_text', values.poweredByText);
+      if (values?.poweredByUrl) params.set('powered_by_url', values.poweredByUrl);
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
     return () => clearTimeout(timer.current);
@@ -629,6 +716,14 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
     values?.starterPrompts,
     values?.homeLinks,
     values?.responseTimeText,
+    values?.chatWallpaper,
+    values?.bubbleStyle,
+    values?.fontFamily,
+    values?.visitorBubbleColor,
+    values?.botBubbleColor,
+    values?.showPoweredBy,
+    values?.poweredByText,
+    values?.poweredByUrl,
   ]);
 
   const previewToggleCls = (active: boolean) =>
@@ -973,6 +1068,14 @@ function ChatEditorSettings({
     Array.isArray(ws.home_links) ? ws.home_links : [],
   );
   const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
+  const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaper>(ws.chat_wallpaper ?? 'none');
+  const [bubbleStyle, setBubbleStyle] = useState<BubbleStyle>(ws.bubble_style ?? 'rounded');
+  const [fontFamily, setFontFamily] = useState<FontFamily>(ws.font_family ?? 'system');
+  const [visitorBubbleColor, setVisitorBubbleColor] = useState(ws.visitor_bubble_color ?? '');
+  const [botBubbleColor, setBotBubbleColor] = useState(ws.bot_bubble_color ?? '');
+  const [showPoweredBy, setShowPoweredBy] = useState(Boolean(ws.show_powered_by));
+  const [poweredByText, setPoweredByText] = useState(ws.powered_by_text ?? 'Powered by InstaFlow');
+  const [poweredByUrl, setPoweredByUrl] = useState(ws.powered_by_url ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -1037,6 +1140,14 @@ function ChatEditorSettings({
       starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       homeLinks: cleanHomeLinks(homeLinks),
       responseTimeText: responseTimeText.trim(),
+      chatWallpaper,
+      bubbleStyle,
+      fontFamily,
+      visitorBubbleColor: visitorBubbleColor.trim(),
+      botBubbleColor: botBubbleColor.trim(),
+      showPoweredBy,
+      poweredByText: poweredByText.trim() || 'Powered by InstaFlow',
+      poweredByUrl: poweredByUrl.trim(),
     });
   }, [
     title,
@@ -1072,6 +1183,14 @@ function ChatEditorSettings({
     starterPrompts,
     homeLinks,
     responseTimeText,
+    chatWallpaper,
+    bubbleStyle,
+    fontFamily,
+    visitorBubbleColor,
+    botBubbleColor,
+    showPoweredBy,
+    poweredByText,
+    poweredByUrl,
     onPreviewChange,
   ]);
 
@@ -1112,6 +1231,14 @@ function ChatEditorSettings({
       starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       home_links: cleanHomeLinks(homeLinks),
       response_time_text: responseTimeText.trim(),
+      chat_wallpaper: chatWallpaper,
+      bubble_style: bubbleStyle,
+      font_family: fontFamily,
+      visitor_bubble_color: visitorBubbleColor.trim(),
+      bot_bubble_color: botBubbleColor.trim(),
+      show_powered_by: showPoweredBy,
+      powered_by_text: poweredByText.trim() || 'Powered by InstaFlow',
+      powered_by_url: poweredByUrl.trim(),
     },
   });
 
@@ -1213,6 +1340,16 @@ function ChatEditorSettings({
     proactiveEnabled !== Boolean(ws.proactive_enabled) ||
     proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
     clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5);
+
+  const brandingDirty =
+    chatWallpaper !== (ws.chat_wallpaper ?? 'none') ||
+    bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
+    fontFamily !== (ws.font_family ?? 'system') ||
+    visitorBubbleColor !== (ws.visitor_bubble_color ?? '') ||
+    botBubbleColor !== (ws.bot_bubble_color ?? '') ||
+    showPoweredBy !== Boolean(ws.show_powered_by) ||
+    poweredByText !== (ws.powered_by_text ?? 'Powered by InstaFlow') ||
+    poweredByUrl !== (ws.powered_by_url ?? '');
 
   const saveCard = (label: string) => () => onSave(buildPayload(), label);
 
@@ -1930,6 +2067,175 @@ function ChatEditorSettings({
             Save
           </button>
           {saved === 'chat-composer' && <span className="text-xs text-emerald-400">Saved</span>}
+        </div>
+      </div>
+
+      <SectionTitle
+        icon={<Sparkles className="w-4 h-4 text-emerald-300" />}
+        tint="bg-emerald-500/15"
+        title="Visual & Branding"
+        info="Customize chat background wallpaper, message bubble shape & colours, font, and footer branding"
+      />
+      <div className={card}>
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1.5">Chat wallpaper</label>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ['none', 'None'],
+                ['dots', 'Dots'],
+                ['grid', 'Grid'],
+                ['waves', 'Waves'],
+                ['mesh', 'Mesh'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setChatWallpaper(id)}
+                className={chipBtn(chatWallpaper === id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1.5">Bubble corners</label>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['rounded', 'Rounded'],
+                  ['compact', 'Compact'],
+                  ['pill', 'Pill'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setBubbleStyle(id)}
+                  className={chipBtn(bubbleStyle === id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1.5">Typography</label>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['system', 'System'],
+                  ['inter', 'Inter'],
+                  ['poppins', 'Poppins'],
+                  ['serif', 'Serif'],
+                  ['mono', 'Mono'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFontFamily(id)}
+                  className={chipBtn(fontFamily === id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs text-zinc-400">Visitor bubble colour</label>
+              {visitorBubbleColor && (
+                <button
+                  type="button"
+                  onClick={() => setVisitorBubbleColor('')}
+                  className="text-[11px] text-zinc-400 hover:text-white"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={visitorBubbleColor || '#007aff'}
+                onChange={(e) => setVisitorBubbleColor(e.target.value)}
+                className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
+              />
+              <span className="text-[11px] text-zinc-500">
+                {visitorBubbleColor || 'Default (accent)'}
+              </span>
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs text-zinc-400">Bot / team bubble colour</label>
+              {botBubbleColor && (
+                <button
+                  type="button"
+                  onClick={() => setBotBubbleColor('')}
+                  className="text-[11px] text-zinc-400 hover:text-white"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={botBubbleColor || '#2c2c2e'}
+                onChange={(e) => setBotBubbleColor(e.target.value)}
+                className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
+              />
+              <span className="text-[11px] text-zinc-500">
+                {botBubbleColor || 'Default (neutral)'}
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between gap-4 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-zinc-300">Show “Powered by” footer</span>
+              <InfoTip text="Optional small branding footer at the bottom of the widget (off for white-label)" />
+            </div>
+            <Switch checked={showPoweredBy} onChange={setShowPoweredBy} label="Show Powered by footer" />
+          </div>
+          {showPoweredBy && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Footer text</label>
+                <input
+                  value={poweredByText}
+                  onChange={(e) => setPoweredByText(e.target.value)}
+                  placeholder="Powered by InstaFlow"
+                  maxLength={60}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Footer link (optional)</label>
+                <input
+                  value={poweredByUrl}
+                  onChange={(e) => setPoweredByUrl(e.target.value)}
+                  placeholder="https://yoursite.com"
+                  maxLength={300}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+          <button disabled={!brandingDirty} onClick={saveCard('chat-branding')} className={primaryBtn}>
+            Save
+          </button>
+          {saved === 'chat-branding' && <span className="text-xs text-emerald-400">Saved</span>}
         </div>
       </div>
     </>
