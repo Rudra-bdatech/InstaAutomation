@@ -46,6 +46,7 @@ from app.services.meta.parser import (
     parse_messages,
     parse_postbacks,
 )
+from app.services.reply_email import email_missed_replies
 from app.services.tickets import close_resolved, on_customer_message
 from app.services.tickets import publish as publish_ticket
 
@@ -514,6 +515,19 @@ async def widget_bot_reply(
         )
         if project is not None and lead is not None:
             await run_bot(db, project, lead, text, now_ms)
+
+
+async def email_missed_replies_job(
+    ctx: dict[str, Any], project_id: int, subscriber_id: str
+) -> None:
+    """Email a website visitor the teammate replies they haven't seen."""
+    async with AsyncSessionLocal() as db:
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        lead = await db.scalar(
+            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+        )
+        if project is not None and lead is not None:
+            await email_missed_replies(db, project, lead)
 
 
 async def close_resolved_tickets(ctx: dict[str, Any]) -> None:

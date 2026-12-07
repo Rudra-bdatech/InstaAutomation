@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import bcrypt
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from itsdangerous import BadSignature, SignatureExpired, URLSafeSerializer, URLSafeTimedSerializer
 
 from app.core.config import get_settings
 
@@ -147,6 +147,28 @@ def verify_widget_token(token: str) -> WidgetVisitor | None:
         email=email if isinstance(email, str) else None,
         verified=data.get("v") == 1,
     )
+
+
+def _optout_serializer() -> URLSafeSerializer:
+    return URLSafeSerializer(get_settings().SESSION_SECRET, salt="instaflow-email-optout")
+
+
+def create_email_optout_token(project_id: int, subscriber_id: str) -> str:
+    """Signed link token that stops reply emails for one conversation."""
+    return _optout_serializer().dumps({"pid": project_id, "sub": subscriber_id})
+
+
+def verify_email_optout_token(token: str) -> tuple[int, str] | None:
+    try:
+        data = _optout_serializer().loads(token)
+    except BadSignature:
+        return None
+    if not isinstance(data, dict):
+        return None
+    pid, sub = data.get("pid"), data.get("sub")
+    if not isinstance(pid, int) or not isinstance(sub, str) or not sub:
+        return None
+    return pid, sub
 
 
 def widget_identity_hash(secret: str, email: str) -> str:

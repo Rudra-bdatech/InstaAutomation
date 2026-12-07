@@ -25,6 +25,7 @@ from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.email import email_configured
 from app.services.conversations import (
     BLOCKED,
     SNOOZED,
@@ -432,6 +433,7 @@ async def _agent_profile_by_username(db: AsyncSession, username: str | None) -> 
 async def send_manual_reply(
     subscriber_id: str,
     body: ManualReplyRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
@@ -543,6 +545,15 @@ async def send_manual_reply(
     )
     if reopened:
         await publish_status(lead)
+    # If the visitor doesn't read it within a few minutes, they get it by email.
+    pool = getattr(request.app.state, "arq", None)
+    if pool is not None and lead.channel == "web" and lead.email and email_configured():
+        await pool.enqueue_job(
+            "email_missed_replies_job",
+            project.id,
+            subscriber_id,
+            _defer_by=get_settings().REPLY_EMAIL_DELAY_SECONDS,
+        )
     return {"status": "sent", "mid": mid}
 
 

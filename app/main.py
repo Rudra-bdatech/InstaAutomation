@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api.routes import (
     analytics,
     auth,
+    email_links,
     flows,
     health,
     inbox,
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(flows.router)
     app.include_router(inbox.router)
+    app.include_router(email_links.router)
     app.include_router(links.router)
     app.include_router(media.router)
     app.include_router(analytics.router)

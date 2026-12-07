@@ -13,6 +13,7 @@ from app.workers.tasks import (
     close_resolved_tickets,
     delete_media_job,
     drain_queued_comments,
+    email_missed_replies_job,
     embed_knowledge_job,
     ingest_document_job,
     process_webhook_payload,
@@ -43,6 +44,7 @@ class WorkerSettings:
         suggest_answer_job,
         suggest_reply_job,
         widget_bot_reply,
+        email_missed_replies_job,
         func(delete_media_job, timeout=300),
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),

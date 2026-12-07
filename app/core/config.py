@@ -61,6 +61,15 @@ class Settings(BaseSettings):
     ALERT_COOLDOWN_SECONDS: int = 3600
     SEND_FAILURE_ALERT_THRESHOLD: int = 5
 
+    # Email a website visitor a teammate's reply they haven't seen (SES or SocketLabs SMTP).
+    # Empty SMTP_HOST = off. Port 465 uses TLS, anything else STARTTLS.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASS: str = ""
+    SES_FROM_EMAIL: str = ""
+    REPLY_EMAIL_DELAY_SECONDS: int = 180
+
 
 @lru_cache
 def get_settings() -> Settings:
