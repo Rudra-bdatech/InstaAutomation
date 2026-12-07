@@ -82,7 +82,7 @@
     })
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -98,6 +98,13 @@
         try {
           var parsedLinks = JSON.parse(previewLinks);
           if (Array.isArray(parsedLinks)) config.home_links = parsedLinks;
+        } catch (e) {}
+      }
+      var previewRules = script.getAttribute('data-proactive-rules');
+      if (previewRules) {
+        try {
+          var parsedRules = JSON.parse(previewRules);
+          if (Array.isArray(parsedRules)) config.proactive_rules = parsedRules;
         } catch (e) {}
       }
       ['side-offset', 'bottom-offset', 'proactive-delay-seconds', 'header-gradient-angle'].forEach(function (name) {
@@ -147,6 +154,24 @@
     var proactiveEnabled = Boolean(config.proactive_enabled);
     var proactiveMessage = String(config.proactive_message || 'Need help? Ask us anything!').slice(0, 160);
     var proactiveDelayMs = Math.max(0, Math.min(120, Number.isFinite(Number(config.proactive_delay_seconds)) ? Number(config.proactive_delay_seconds) : 5)) * 1000;
+    var proactiveRules = Array.isArray(config.proactive_rules)
+      ? config.proactive_rules
+          .map(function (r) {
+            if (!r || typeof r !== 'object') return null;
+            var match = String(r.match || '').trim().slice(0, 120);
+            var msg = String(r.message || '').trim().slice(0, 160);
+            if (!match || !msg) return null;
+            var hasDelay = r.delay_seconds != null && r.delay_seconds !== '' && Number.isFinite(Number(r.delay_seconds));
+            return {
+              match: match,
+              message: msg,
+              delayMs: hasDelay ? Math.max(0, Math.min(120, Number(r.delay_seconds))) * 1000 : null,
+            };
+          })
+          .filter(Boolean)
+      : [];
+    var customAwayText = String(config.away_text || '').trim().slice(0, 120);
+    var customCsatPrompt = String(config.csat_prompt || '').trim().slice(0, 120);
     var homeHeadline = String(config.home_headline || 'Hi there 👋').slice(0, 60);
     var homeSubtitle = String(config.home_subtitle || 'How can we help?').slice(0, 100);
     var homeHeadlineColor = /^#[0-9a-fA-F]{3,8}$/.test(config.home_headline_color) ? config.home_headline_color : '';
@@ -1994,7 +2019,7 @@
       var old = log.querySelectorAll('.rate');
       for (var i = 0; i < old.length; i++) old[i].remove();
       var card = el('div', 'rate');
-      card.appendChild(el('div', 'rate-title', 'How did we do?'));
+      card.appendChild(el('div', 'rate-title', customCsatPrompt || 'How did we do?'));
       var stars = el('div', 'stars');
       var chosen = 0;
       var buttons = [];
@@ -2208,7 +2233,7 @@
       if (typeof reply === 'string' && reply) state.replyTime = reply;
       titleDot.classList.toggle('on', state.teamLive);
       statusFold.classList.toggle('folded', state.teamLive);
-      var awayText = customResponseTime || 'We reply within 24 hours';
+      var awayText = customAwayText || customResponseTime || 'We reply within 24 hours';
       if (!statusRow.firstChild) {
         statusRow.appendChild(el('span', 'dot away'));
         statusRow.appendChild(el('span', null, awayText));
@@ -2221,7 +2246,9 @@
         el(
           'span',
           null,
-          customResponseTime || (live ? 'Online · ' + (state.replyTime || 'replies in a few minutes') : 'We reply within 24 hours'),
+          live
+            ? (customResponseTime || ('Online · ' + (state.replyTime || 'replies in a few minutes')))
+            : awayText,
         ),
       );
     }
@@ -2473,7 +2500,26 @@
       toggle(true);
       setView('chat');
     });
-    if (proactiveEnabled && proactiveMessage) {
+    function resolveProactiveRule() {
+      var pathAndQuery = (window.location.pathname || '/') + (window.location.search || '');
+      var fullHref = window.location.href || pathAndQuery;
+      for (var i = 0; i < proactiveRules.length; i++) {
+        var r = proactiveRules[i];
+        var m = r.match.toLowerCase();
+        var hay = (m.indexOf('://') !== -1 ? fullHref : pathAndQuery).toLowerCase();
+        var matched = false;
+        if (m.indexOf('*') !== -1) {
+          var escaped = m.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+          try { matched = new RegExp('^' + escaped + '$').test(hay) || new RegExp(escaped).test(hay); } catch (e) { matched = false; }
+        } else {
+          matched = hay.indexOf(m) !== -1;
+        }
+        if (matched) return { message: r.message, delayMs: r.delayMs != null ? r.delayMs : proactiveDelayMs };
+      }
+      return { message: proactiveMessage, delayMs: proactiveDelayMs };
+    }
+    var activeProactive = resolveProactiveRule();
+    if (proactiveEnabled && activeProactive.message) {
       var proactiveDismissedKey = 'instaflow_proactive_dismissed_' + key;
       var alreadyDismissed = false;
       try { alreadyDismissed = window.sessionStorage.getItem(proactiveDismissedKey) === '1'; } catch (e) {}
@@ -2484,7 +2530,7 @@
           proactiveBubble.appendChild(makeAvatar());
           var pBody = el('div', 'np-body');
           pBody.appendChild(el('div', 'np-name', config.title));
-          pBody.appendChild(el('div', 'np-text', proactiveMessage));
+          pBody.appendChild(el('div', 'np-text', activeProactive.message));
           proactiveBubble.appendChild(pBody);
           var pClose = el('button', 'np-close', '×');
           pClose.type = 'button';
@@ -2496,7 +2542,7 @@
           });
           proactiveBubble.appendChild(pClose);
           proactiveBubble.classList.add('show');
-        }, proactiveDelayMs);
+        }, activeProactive.delayMs);
       }
     }
 

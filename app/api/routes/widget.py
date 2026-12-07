@@ -37,7 +37,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.projects import clean_home_links as _clean_home_links_for_widget
+from app.api.routes.projects import (
+    clean_home_links as _clean_home_links_for_widget,
+    clean_proactive_rules as _clean_proactive_rules_for_widget,
+)
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
@@ -381,6 +384,9 @@ async def widget_test_page(
     proactive_enabled: str = "",
     proactive_message: str = "",
     proactive_delay_seconds: str = "",
+    proactive_rules: str = "",
+    away_text: str = "",
+    csat_prompt: str = "",
     home_headline: str = "",
     home_subtitle: str = "",
     home_headline_color: str = "",
@@ -463,6 +469,12 @@ async def widget_test_page(
         attrs.append(f"data-proactive-message='{html.escape(proactive_message.strip()[:160], quote=True)}'")
     if proactive_delay_seconds.strip():
         attrs.append(f"data-proactive-delay-seconds='{_clamp_offset(proactive_delay_seconds, 5)}'")
+    if proactive_rules.strip():
+        attrs.append(f"data-proactive-rules='{html.escape(proactive_rules.strip()[:6000], quote=True)}'")
+    if away_text.strip():
+        attrs.append(f"data-away-text='{html.escape(away_text.strip()[:120], quote=True)}'")
+    if csat_prompt.strip():
+        attrs.append(f"data-csat-prompt='{html.escape(csat_prompt.strip()[:120], quote=True)}'")
     if home_headline.strip():
         attrs.append(f"data-home-headline='{html.escape(home_headline.strip()[:60], quote=True)}'")
     if home_subtitle.strip():
@@ -646,6 +658,9 @@ async def widget_config(
         "proactive_enabled": bool(ws.get("proactive_enabled")),
         "proactive_message": str(ws.get("proactive_message") or "Need help? Ask us anything!")[:160],
         "proactive_delay_seconds": _clamp_offset(ws.get("proactive_delay_seconds"), 5),
+        "proactive_rules": _clean_proactive_rules_for_widget(ws.get("proactive_rules")),
+        "away_text": str(ws.get("away_text") or "").strip()[:120],
+        "csat_prompt": str(ws.get("csat_prompt") or "").strip()[:120],
         "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],
         "home_subtitle": str(ws.get("home_subtitle") or "How can we help?")[:100],
         "home_headline_color": _clean_hex(ws.get("home_headline_color")),

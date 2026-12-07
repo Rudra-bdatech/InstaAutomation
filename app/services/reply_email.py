@@ -8,6 +8,7 @@ import html
 import logging
 import re
 import time
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +19,9 @@ from app.core.security import WidgetVisitor, create_email_optout_token, create_w
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
+from app.models.setting import AppSetting
 from app.models.team import TeamUser
+from app.services import tickets as ticket_svc
 from app.services.email import domain_accepts_mail, email_configured, send_email
 
 logger = logging.getLogger(__name__)
@@ -46,13 +49,45 @@ def stop_url(project: Project, lead: Lead) -> str:
     return f"{base}/email/stop/{create_email_optout_token(project.id, lead.subscriber_id)}"
 
 
-async def _sender_names(db: AsyncSession, usernames: set[str]) -> dict[str, str]:
-    if not usernames:
-        return {}
-    rows = await db.execute(
-        select(TeamUser.username, TeamUser.display_name).where(TeamUser.username.in_(usernames))
-    )
-    return {u: d for u, d in rows.all() if d}
+@dataclass(frozen=True)
+class Sender:
+    """Who the email shows as replying: a teammate, or the project itself."""
+
+    name: str
+    avatar_url: str | None
+    is_team: bool
+
+
+def _https(url: object) -> str | None:
+    # Mail apps block plain-http images, and only https URLs can't be tampered with in transit.
+    value = str(url or "").strip()
+    return value if value.startswith("https://") and len(value) <= 1000 else None
+
+
+def _initials(name: str) -> str:
+    parts = [p for p in re.split(r"\s+", name.strip()) if p]
+    return ("".join(p[0] for p in parts[:2]) or "?").upper()
+
+
+async def _sender(db: AsyncSession, project: Project, username: str) -> Sender:
+    project_face = _https((project.widget_settings or {}).get("avatar_url"))
+    team = Sender(project.name or "Support", project_face, True)
+    if not username:
+        return team
+    if username == get_settings().ADMIN_USERNAME:
+        # The admin replies as the team, with their own photo if they set one.
+        photo = await db.scalar(
+            select(AppSetting.value).where(AppSetting.key == f"user_avatar:{username}")
+        )
+        return Sender(team.name, _https(photo) or project_face, True)
+    row = (
+        await db.execute(
+            select(TeamUser.display_name, TeamUser.avatar_url).where(TeamUser.username == username)
+        )
+    ).first()
+    if row is None:
+        return Sender(username, None, False)
+    return Sender(row[0] or username, _https(row[1]), False)
 
 
 def _line(m: Message) -> str:
@@ -65,46 +100,117 @@ def _line(m: Message) -> str:
     return "[File]" if files else ""
 
 
+def _short(text: str, limit: int = 280) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def _avatar(sender: Sender, color: str, size: int = 36) -> str:
+    if sender.avatar_url:
+        return (
+            f'<img src="{html.escape(sender.avatar_url, quote=True)}" width="{size}" '
+            f'height="{size}" alt="" style="display:block;width:{size}px;height:{size}px;'
+            f'border-radius:50%;object-fit:cover;border:0">'
+        )
+    return (
+        f'<div style="width:{size}px;height:{size}px;border-radius:50%;background:{color};'
+        f"color:#fff;font-size:{size * 0.4:.0f}px;font-weight:600;line-height:{size}px;"
+        f'text-align:center">{html.escape(_initials(sender.name))}</div>'
+    )
+
+
 def _render(
-    project: Project, lead: Lead, who: str, lines: list[str], reply: str, stop: str
+    project: Project,
+    lead: Lead,
+    sender: Sender,
+    question: str | None,
+    lines: list[str],
+    reply: str,
+    stop: str,
+    reply_time: str | None,
 ) -> tuple[str, str, str]:
     name = project.name or "Support"
-    # A teammate: "Rudra from Magnets replied". The team itself: just "Magnets replied".
-    if who:
-        subject = f"{who} replied to your conversation with {name}"
-        sender_html = f'<b style="color:#111">{html.escape(who)}</b> from {html.escape(name)}'
-        sender_text = f"{who} from {name}"
-    else:
+    e = html.escape
+    if sender.is_team:
         subject = f"New reply from {name}"
-        sender_html = f'<b style="color:#111">{html.escape(name)}</b>'
-        sender_text = name
-    greeting = f"Hi {lead.first_name}," if lead.first_name else "Hi,"
+        who_text = name
+        who_html = f'<b style="color:#111827">{e(name)}</b>'
+    else:
+        subject = f"{sender.name} replied to your conversation with {name}"
+        who_text = f"{sender.name} from {name}"
+        who_html = f'<b style="color:#111827">{e(sender.name)}</b> from {e(name)}'
+    greeting = f"Hi {lead.first_name}," if lead.first_name else "Hi there,"
+    usually = f"{name} usually {reply_time}." if reply_time else ""
+
     text = "\n\n".join(
-        [greeting, f"{sender_text} replied:", *lines, f"Reply here: {reply}",
-         f"Stop these emails: {stop}"]
+        part
+        for part in [
+            greeting,
+            f'You asked: "{_short(question)}"' if question else "",
+            f"{who_text} replied:",
+            *lines,
+            f"Continue the conversation: {reply}",
+            usually,
+            f"Stop these emails: {stop}",
+        ]
+        if part
     )
-    bubbles = "".join(
-        '<div style="background:#f2f3f5;border-radius:14px;padding:12px 14px;margin:0 0 8px;'
-        'font-size:15px;line-height:1.45;color:#111;white-space:pre-wrap;word-break:break-word">'
-        f"{html.escape(line)}</div>"
-        for line in lines
-    )
+
     raw = str((project.widget_settings or {}).get("color") or "")
     color = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else "#111827"
-    body = f"""<!doctype html><html><body style="margin:0;background:#f6f6f8;padding:24px 12px;
-font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
-<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:18px;padding:24px;
-border:1px solid #ececf0">
-<p style="margin:0 0 4px;font-size:15px;color:#111">{html.escape(greeting)}</p>
-<p style="margin:0 0 16px;font-size:15px;color:#555">{sender_html} replied:</p>
-{bubbles}
-<p style="margin:20px 0 0"><a href="{html.escape(reply, quote=True)}" style="display:inline-block;
-background:{color};color:#fff;text-decoration:none;font-weight:600;font-size:15px;
-padding:11px 22px;border-radius:10px">Reply</a></p>
-</div>
-<p style="max-width:520px;margin:14px auto 0;font-size:12px;color:#999;text-align:center">
-You got this because you chatted with {html.escape(name)}.
-<a href="{html.escape(stop, quote=True)}" style="color:#999">Stop these emails</a></p>
+    font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
+    brand_face = Sender(name, _https((project.widget_settings or {}).get("avatar_url")), True)
+    preheader = e(_short(lines[0], 120))
+    asked = (
+        f"""<tr><td style="padding:0 28px 20px">
+<div style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+color:#9ca3af;margin:0 0 6px">You asked</div>
+<div style="border-left:3px solid #e5e7eb;padding:2px 0 2px 12px;font-size:15px;line-height:1.5;
+color:#6b7280">{e(_short(question))}</div></td></tr>"""
+        if question
+        else ""
+    )
+    bubbles = "".join(
+        '<div style="display:inline-block;max-width:100%;box-sizing:border-box;background:#f3f4f6;'
+        "border-radius:4px 18px 18px 18px;padding:11px 15px;margin:0 0 6px;font-size:15px;"
+        'line-height:1.5;color:#111827;white-space:pre-wrap;word-break:break-word">'
+        f"{e(line)}</div><br>"
+        for line in lines
+    )
+    body = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>{e(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f4f4f6;font-family:{font}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{preheader}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6">
+<tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+ style="max-width:560px;background:#ffffff;border-radius:16px;border:1px solid #ebebef">
+<tr><td style="padding:22px 28px;border-bottom:1px solid #f0f0f3">
+<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td style="padding-right:10px;vertical-align:middle">{_avatar(brand_face, color, 32)}</td>
+<td style="vertical-align:middle;font-size:16px;font-weight:600;color:#111827">{e(name)}</td>
+</tr></table></td></tr>
+<tr><td style="padding:24px 28px 18px;font-size:15px;color:#111827">{e(greeting)}</td></tr>
+{asked}
+<tr><td style="padding:0 28px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="36" style="vertical-align:top;padding-right:12px">{_avatar(sender, color)}</td>
+<td style="vertical-align:top">
+<div style="font-size:13px;color:#6b7280;margin:0 0 6px">{who_html} replied</div>
+{bubbles}</td></tr></table></td></tr>
+<tr><td style="padding:22px 28px 28px">
+<a href="{e(reply, quote=True)}" style="display:inline-block;background:{color};color:#ffffff;
+text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:10px">
+Continue the conversation</a></td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+<tr><td style="padding:16px 12px 0;font-size:12px;line-height:1.6;color:#9ca3af;text-align:center">
+{e(usually) + "<br>" if usually else ""}You got this because you chatted with {e(name)}.
+<a href="{e(stop, quote=True)}" style="color:#9ca3af">Stop these emails</a></td></tr>
+</table>
+</td></tr></table>
 </body></html>"""
     return subject, text, body
 
@@ -148,14 +254,25 @@ async def email_missed_replies(
             return False
         if not await domain_accepts_mail(lead.email):
             return False
-        names = await _sender_names(db, {m.author for m in unread if m.author})
-        last_author = unread[-1].author or ""
-        if last_author == get_settings().ADMIN_USERNAME or not last_author:
-            who = ""
-        else:
-            who = names.get(last_author, last_author)
+        sender = await _sender(db, project, unread[-1].author or "")
+        # The visitor's own last question, so they remember what the reply is about.
+        asked = await db.scalar(
+            select(Message.text)
+            .where(
+                Message.project_id == project.id,
+                Message.subscriber_id == lead.subscriber_id,
+                Message.role == "lead",
+                Message.created_at_ms < unread[0].created_at_ms,
+            )
+            .order_by(Message.created_at_ms.desc())
+            .limit(1)
+        )
+        sent_at = now_ms or int(time.time() * 1000)
+        reply_time = await ticket_svc.reply_time(db, project.id, sent_at)
         reply, stop = continue_url(project, lead), stop_url(project, lead)
-        subject, text, body = _render(project, lead, who, lines, reply, stop)
+        subject, text, body = _render(
+            project, lead, sender, (asked or "").strip() or None, lines, reply, stop, reply_time
+        )
         try:
             await send_email(
                 lead.email,
@@ -172,7 +289,7 @@ async def email_missed_replies(
             logger.exception("Reply email to project %s chat failed", project.id)
             return False
         meta[SENT_UPTO_KEY] = max(m.created_at_ms for m in unread)
-        meta["email_sent_at_ms"] = now_ms or int(time.time() * 1000)
+        meta["email_sent_at_ms"] = sent_at
         lead.metadata_json = meta
         await db.commit()
         return True

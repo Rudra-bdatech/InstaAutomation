@@ -49,6 +49,9 @@ _CHAT_EDITOR_KEYS = frozenset(
         "proactive_enabled",
         "proactive_message",
         "proactive_delay_seconds",
+        "proactive_rules",
+        "away_text",
+        "csat_prompt",
         "home_headline",
         "home_subtitle",
         "home_headline_color",
@@ -70,6 +73,35 @@ _CHAT_EDITOR_KEYS = frozenset(
 
 
 _HOME_LINK_ICONS = {"book", "calendar", "sparkles", "tag", "globe", "link"}
+
+
+def clean_proactive_rules(raw: Any) -> list[dict[str, Any]]:
+    """Sanitize URL-targeted proactive message rules."""
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        match = str(item.get("match") or "").strip()[:120]
+        message = str(item.get("message") or "").strip()[:160]
+        if not match or not message:
+            continue
+        delay_raw = item.get("delay_seconds")
+        delay: int | None = None
+        if delay_raw is not None and str(delay_raw).strip() != "":
+            try:
+                delay = max(0, min(120, int(delay_raw)))
+            except (TypeError, ValueError):
+                delay = None
+        cleaned.append(
+            {
+                "match": match,
+                "message": message,
+                **({"delay_seconds": delay} if delay is not None else {}),
+            }
+        )
+    return cleaned
 
 
 def clean_home_links(raw: Any) -> list[dict[str, Any]]:
@@ -352,7 +384,12 @@ async def update_chat_editor(
     merged = dict(project.widget_settings or {})
     for k, v in (body.widget_settings or {}).items():
         if k in _CHAT_EDITOR_KEYS:
-            merged[k] = clean_home_links(v) if k == "home_links" else v
+            if k == "home_links":
+                merged[k] = clean_home_links(v)
+            elif k == "proactive_rules":
+                merged[k] = clean_proactive_rules(v)
+            else:
+                merged[k] = v
         elif k == "team_chat_editor" and user.get("role") == "admin":
             merged["team_chat_editor"] = bool(v)
     project.widget_settings = merged
@@ -402,6 +439,8 @@ async def update_project(
         ws = dict(data["widget_settings"])
         if "home_links" in ws:
             ws["home_links"] = clean_home_links(ws["home_links"])
+        if "proactive_rules" in ws:
+            ws["proactive_rules"] = clean_proactive_rules(ws["proactive_rules"])
         data["widget_settings"] = ws
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)

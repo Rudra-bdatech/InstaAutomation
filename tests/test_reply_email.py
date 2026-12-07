@@ -46,7 +46,8 @@ async def _chat(db: AsyncSession, **meta: Any) -> tuple[Project, Lead]:
         metadata_json=meta,
     )
     db.add(lead)
-    db.add(TeamUser(username="rudra", display_name="Rudra K", password_hash="x", is_active=True))
+    db.add(TeamUser(username="rudra", display_name="Rudra Kabiraj", password_hash="x",
+                    is_active=True))
     await db.flush()
     db.add(Message(project_id=project.id, subscriber_id="web:v1", role="lead", text="hi?",
                    created_at_ms=1_000))
@@ -63,10 +64,15 @@ async def test_unread_reply_is_emailed_once(
     assert await reply_email.email_missed_replies(db_session, project, lead)
     [mail] = smtp
     assert mail["to"] == "asha@example.com"
-    assert mail["subject"] == "Rudra K replied to your conversation with Magnets"
+    assert mail["subject"] == "Rudra Kabiraj replied to your conversation with Magnets"
     assert mail["from_name"] == "Magnets"
     assert "&lt;b&gt;we&lt;/b&gt;" in mail["html"]  # the reply text is escaped
     assert "List-Unsubscribe" in mail["headers"]
+    # Intercom-style: their own question for context, the teammate's face, a clear button.
+    assert "You asked" in mail["html"] and 'You asked: "hi?"' in mail["text"]
+    assert ">RK</div>" in mail["html"]  # no photo, so initials in the brand colour
+    assert "#0f766e" in mail["html"]
+    assert "Continue the conversation" in mail["html"]
     # The Reply link reopens this exact conversation.
     link = reply_email.continue_url(project, lead)
     token = link.split("#t=", 1)[1]

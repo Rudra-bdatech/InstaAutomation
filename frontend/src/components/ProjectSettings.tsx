@@ -41,6 +41,7 @@ import {
   type HomeLogoPosition,
   type LauncherIcon,
   type LauncherStyle,
+  type ProactiveRule,
   type ProjectDetail,
   type WidgetPosition,
   type WidgetTheme,
@@ -485,6 +486,9 @@ interface PreviewValues {
   proactiveEnabled: boolean;
   proactiveMessage: string;
   proactiveDelaySeconds: number;
+  proactiveRules: ProactiveRule[];
+  awayText: string;
+  csatPrompt: string;
   homeHeadline: string;
   homeSubtitle: string;
   homeHeadlineColor: string;
@@ -545,6 +549,24 @@ const LAUNCHER_ICONS: { id: LauncherIcon; label: string }[] = [
   { id: 'logo', label: 'Logo' },
 ];
 
+function cleanProactiveRules(list: ProactiveRule[]): ProactiveRule[] {
+  return list
+    .map((r): ProactiveRule | null => {
+      const match = (r.match || '').trim().slice(0, 120);
+      const message = (r.message || '').trim().slice(0, 160);
+      if (!match || !message) return null;
+      const hasDelay = r.delay_seconds != null && Number.isFinite(Number(r.delay_seconds));
+      return {
+        match,
+        message,
+        ...(hasDelay
+          ? { delay_seconds: Math.max(0, Math.min(120, Math.round(Number(r.delay_seconds)))) }
+          : {}),
+      };
+    })
+    .filter((x): x is ProactiveRule => x !== null);
+}
+
 function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
   const [src, setSrc] = useState('');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
@@ -588,7 +610,8 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       values.launcherLogoUrl !== prev.launcherLogoUrl ||
       values.proactiveEnabled !== prev.proactiveEnabled ||
       values.proactiveMessage !== prev.proactiveMessage ||
-      values.proactiveDelaySeconds !== prev.proactiveDelaySeconds;
+      values.proactiveDelaySeconds !== prev.proactiveDelaySeconds ||
+      JSON.stringify(values.proactiveRules) !== JSON.stringify(prev.proactiveRules);
 
     const homeChanged =
       values.homeHeadline !== prev.homeHeadline ||
@@ -610,7 +633,8 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       values.bubbleStyle !== prev.bubbleStyle ||
       values.fontFamily !== prev.fontFamily ||
       values.visitorBubbleColor !== prev.visitorBubbleColor ||
-      values.botBubbleColor !== prev.botBubbleColor;
+      values.botBubbleColor !== prev.botBubbleColor ||
+      values.csatPrompt !== prev.csatPrompt;
 
     if (launcherChanged) setPreviewMode('launcher');
     else if (homeChanged) setPreviewMode('home');
@@ -660,6 +684,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
       if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
       if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
+      if (values?.proactiveRules?.length) params.set('proactive_rules', JSON.stringify(values.proactiveRules));
+      if (values?.awayText) params.set('away_text', values.awayText);
+      if (values?.csatPrompt) params.set('csat_prompt', values.csatPrompt);
       if (values?.homeHeadline) params.set('home_headline', values.homeHeadline);
       if (values?.homeSubtitle) params.set('home_subtitle', values.homeSubtitle);
       if (values?.homeHeadlineColor) params.set('home_headline_color', values.homeHeadlineColor);
@@ -708,6 +735,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
     values?.proactiveEnabled,
     values?.proactiveMessage,
     values?.proactiveDelaySeconds,
+    values?.proactiveRules,
+    values?.awayText,
+    values?.csatPrompt,
     values?.homeHeadline,
     values?.homeSubtitle,
     values?.homeHeadlineColor,
@@ -1054,6 +1084,11 @@ function ChatEditorSettings({
   const [proactiveDelaySeconds, setProactiveDelaySeconds] = useState<number>(
     ws.proactive_delay_seconds ?? 5,
   );
+  const [proactiveRules, setProactiveRules] = useState<ProactiveRule[]>(
+    Array.isArray(ws.proactive_rules) ? ws.proactive_rules : [],
+  );
+  const [awayText, setAwayText] = useState(ws.away_text ?? '');
+  const [csatPrompt, setCsatPrompt] = useState(ws.csat_prompt ?? '');
   const [homeHeadline, setHomeHeadline] = useState(ws.home_headline ?? 'Hi there 👋');
   const [homeSubtitle, setHomeSubtitle] = useState(ws.home_subtitle ?? 'How can we help?');
   const [homeHeadlineColor, setHomeHeadlineColor] = useState(ws.home_headline_color ?? '');
@@ -1132,6 +1167,9 @@ function ChatEditorSettings({
       proactiveEnabled,
       proactiveMessage: proactiveMessage.trim(),
       proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
+      proactiveRules: cleanProactiveRules(proactiveRules),
+      awayText: awayText.trim(),
+      csatPrompt: csatPrompt.trim(),
       homeHeadline: homeHeadline.trim() || 'Hi there 👋',
       homeSubtitle: homeSubtitle.trim() || 'How can we help?',
       homeHeadlineColor: homeHeadlineColor.trim(),
@@ -1175,6 +1213,9 @@ function ChatEditorSettings({
     proactiveEnabled,
     proactiveMessage,
     proactiveDelaySeconds,
+    proactiveRules,
+    awayText,
+    csatPrompt,
     homeHeadline,
     homeSubtitle,
     homeHeadlineColor,
@@ -1223,6 +1264,9 @@ function ChatEditorSettings({
       proactive_enabled: proactiveEnabled,
       proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
       proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
+      proactive_rules: cleanProactiveRules(proactiveRules),
+      away_text: awayText.trim(),
+      csat_prompt: csatPrompt.trim(),
       home_headline: homeHeadline.trim() || 'Hi there 👋',
       home_subtitle: homeSubtitle.trim() || 'How can we help?',
       home_headline_color: homeHeadlineColor.trim(),
@@ -1339,7 +1383,11 @@ function ChatEditorSettings({
     soundEnabled !== (ws.sound_enabled ?? true) ||
     proactiveEnabled !== Boolean(ws.proactive_enabled) ||
     proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
-    clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5);
+    clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5) ||
+    JSON.stringify(cleanProactiveRules(proactiveRules)) !==
+    JSON.stringify(cleanProactiveRules(ws.proactive_rules ?? [])) ||
+    awayText !== (ws.away_text ?? '') ||
+    csatPrompt !== (ws.csat_prompt ?? '');
 
   const brandingDirty =
     chatWallpaper !== (ws.chat_wallpaper ?? 'none') ||
@@ -2059,8 +2107,114 @@ function ChatEditorSettings({
                   className={inputCls}
                 />
               </div>
+              <div className="sm:col-span-3 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs text-zinc-400">URL / page-targeted rules</label>
+                    <InfoTip text="Show a specific proactive message on matching URLs (e.g. /pricing or /docs). First match wins; otherwise falls back to the default message above." />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProactiveRules((cur) => [...cur, { match: '', message: '' }])
+                    }
+                    className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                  >
+                    + Add URL rule
+                  </button>
+                </div>
+                {proactiveRules.length === 0 ? (
+                  <p className="text-[11px] text-zinc-500">
+                    No page rules yet. Add rules like <code className="text-zinc-300">/pricing</code> → “Questions about plans?”.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {proactiveRules.map((rule, idx) => (
+                      <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5 space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            value={rule.match}
+                            onChange={(e) =>
+                              setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, match: e.target.value } : x)))
+                            }
+                            placeholder="/pricing"
+                            maxLength={120}
+                            className={inputCls}
+                          />
+                          <input
+                            value={rule.message}
+                            onChange={(e) =>
+                              setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, message: e.target.value } : x)))
+                            }
+                            placeholder="Questions about plans?"
+                            maxLength={160}
+                            className={`${inputCls} sm:col-span-2`}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-zinc-500">Delay override (sec)</span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={120}
+                              value={rule.delay_seconds ?? ''}
+                              onChange={(e) =>
+                                setProactiveRules((cur) =>
+                                  cur.map((x, i) =>
+                                    i === idx
+                                      ? { ...x, delay_seconds: e.target.value === '' ? undefined : Number(e.target.value) }
+                                      : x,
+                                  ),
+                                )
+                              }
+                              placeholder={String(proactiveDelaySeconds)}
+                              className="w-20 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs text-white"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setProactiveRules((cur) => cur.filter((_, i) => i !== idx))}
+                            className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+          <div>
+            <div className="flex items-center gap-1.5 mb-1">
+              <label className="text-xs text-zinc-400">Offline / away banner text</label>
+              <InfoTip text="Shown in Home & Chat header when your team is away. Leave blank for default." />
+            </div>
+            <input
+              value={awayText}
+              onChange={(e) => setAwayText(e.target.value)}
+              placeholder="We reply within 24 hours"
+              maxLength={120}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <div className="flex items-center gap-1.5 mb-1">
+              <label className="text-xs text-zinc-400">CSAT rating prompt</label>
+              <InfoTip text="Question shown when asking a visitor to rate a closed chat or resolved ticket." />
+            </div>
+            <input
+              value={csatPrompt}
+              onChange={(e) => setCsatPrompt(e.target.value)}
+              placeholder="How did we do?"
+              maxLength={120}
+              className={inputCls}
+            />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
           <button disabled={!composerDirty} onClick={saveCard('chat-composer')} className={primaryBtn}>

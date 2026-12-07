@@ -30,6 +30,12 @@ export interface HomeLink {
   new_tab?: boolean;
 }
 
+export interface ProactiveRule {
+  match: string;
+  message: string;
+  delay_seconds?: number;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   ig_user_id: string;
   ai_enabled: boolean;
@@ -68,6 +74,9 @@ export interface ProjectDetail extends ProjectSummary {
     proactive_enabled?: boolean;
     proactive_message?: string;
     proactive_delay_seconds?: number;
+    proactive_rules?: ProactiveRule[];
+    away_text?: string;
+    csat_prompt?: string;
     home_headline?: string;
     home_subtitle?: string;
     home_headline_color?: string;
