@@ -1,15 +1,25 @@
 """Admin authentication and Meta OAuth login routes."""
 
+import logging
 import time
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
@@ -20,12 +30,18 @@ from app.core.security import (
     create_oauth_state,
     create_session_token,
     hash_password,
+    password_link_matches,
+    read_password_link_token,
     verify_oauth_state,
     verify_password,
 )
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import TeamUser
+from app.services.account_email import send_reset
+from app.services.email import domain_accepts_mail, email_configured
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["auth"])
 
@@ -184,6 +200,108 @@ async def change_password(
             row.value = new_hash
     await db.commit()
     return {"status": "ok"}
+
+
+FORGOT_LIMIT_PER_IP = 10
+FORGOT_LIMIT_PER_ACCOUNT = 3
+LINK_INVALID = "This link has expired or was already used. Ask for a new one."
+
+
+class ForgotRequest(BaseModel):
+    login: str = Field(min_length=1, max_length=254)
+
+
+async def _under_limit(key: str, limit: int) -> bool:
+    r = get_redis()
+    count = int(await r.incr(key))
+    if count == 1:
+        await r.expire(key, LOCKOUT_SECONDS)
+    return count <= limit
+
+
+async def _send_reset_quietly(user: TeamUser) -> None:
+    try:
+        if await domain_accepts_mail(user.email or ""):
+            await send_reset(user)
+    except Exception:
+        logger.exception("Password reset email to teammate %s failed", user.id)
+
+
+@router.post("/api/auth/forgot")
+async def forgot_password(
+    body: ForgotRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Email a reset link. Always answers the same way, so it can't reveal who has an account."""
+    if not email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset by email isn't set up. Ask your admin to reset it.",
+        )
+    login = body.login.strip()
+    if not await _under_limit(f"instaflow:forgot:ip:{_client_ip(request)}", FORGOT_LIMIT_PER_IP):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests. Try again in 15 minutes.",
+        )
+    user = await db.scalar(
+        select(TeamUser).where(
+            TeamUser.is_active.is_(True),
+            or_(TeamUser.username == login, TeamUser.email == login.lower()),
+        )
+    )
+    if (
+        user is not None
+        and user.email
+        and await _under_limit(f"instaflow:forgot:user:{user.id}", FORGOT_LIMIT_PER_ACCOUNT)
+    ):
+        background.add_task(_send_reset_quietly, user)
+    return {"status": "ok"}
+
+
+class LinkCheck(BaseModel):
+    token: str = Field(min_length=1, max_length=1024)
+
+
+class SetPassword(LinkCheck):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+async def _user_for_link(db: AsyncSession, token: str) -> tuple[TeamUser, str]:
+    parsed = read_password_link_token(token)
+    user = None
+    if parsed is not None:
+        uid, fingerprint, purpose = parsed
+        user = await db.scalar(
+            select(TeamUser).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
+        )
+        if user is not None and password_link_matches(fingerprint, user.password_hash):
+            return user, purpose
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=LINK_INVALID)
+
+
+@router.post("/api/auth/password-link")
+async def check_password_link(
+    body: LinkCheck, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """Tell the set-password page whose link this is, before they type anything."""
+    user, purpose = await _user_for_link(db, body.token)
+    return {"username": user.username, "display_name": user.display_name, "purpose": purpose}
+
+
+@router.post("/api/auth/set-password")
+async def set_password_from_link(
+    body: SetPassword, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """Set a password from an invite or reset link. The link stops working afterwards."""
+    user, _purpose = await _user_for_link(db, body.token)
+    user.password_hash = hash_password(body.new_password)
+    user.invite_pending = False
+    await db.commit()
+    await get_redis().delete(f"instaflow:login-fail:user:{user.username.lower()}")
+    return {"status": "ok", "username": user.username}
 
 
 class AvatarUpdate(BaseModel):

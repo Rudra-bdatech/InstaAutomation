@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 
 interface TeamMember {
@@ -9,6 +9,8 @@ interface TeamMember {
   avatar_url?: string | null;
   is_active: boolean;
   is_admin?: boolean;
+  email?: string | null;
+  invite_pending?: boolean;
   project_ids: number[];
 }
 
@@ -22,10 +24,13 @@ const iconBtn = 'p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629
 export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [sendInvite, setSendInvite] = useState(true);
   const [password, setPassword] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -45,9 +50,12 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
 
   const openNew = () => {
     setError(null);
+    setNotice(null);
     setEditing('new');
     setUsername('');
     setDisplayName('');
+    setEmail('');
+    setSendInvite(true);
     setPassword('');
     setAvatarUrl('');
     setIsActive(true);
@@ -57,9 +65,11 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
 
   const openEdit = (m: TeamMember) => {
     setError(null);
+    setNotice(null);
     setEditing(m.id);
     setUsername(m.username);
     setDisplayName(m.display_name);
+    setEmail(m.email || '');
     setPassword('');
     setAvatarUrl(m.avatar_url || '');
     setIsActive(m.is_active);
@@ -93,6 +103,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     const res =
       editing === 'new'
         ? await api('/api/team', {
@@ -100,7 +111,8 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             ...jsonBody({
               username: username.trim(),
               display_name: displayName.trim(),
-              password,
+              email: email.trim() || null,
+              password: sendInvite ? null : password,
               avatar_url: avatarUrl.trim() || null,
               project_ids: selectedProjects,
               is_admin: isAdmin,
@@ -110,6 +122,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             method: 'PATCH',
             ...jsonBody({
               display_name: displayName.trim(),
+              email: email.trim(),
               ...(password ? { password } : {}),
               avatar_url: avatarUrl.trim(),
               is_active: isActive,
@@ -122,8 +135,29 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
       setError(typeof data?.detail === 'string' ? data.detail : 'Could not save teammate');
       return;
     }
+    const saved = await res.json().catch(() => null);
+    if (saved?.invite_sent === true) setNotice(`Invite sent to ${saved.email}.`);
+    if (saved?.invite_sent === false) {
+      setError('Teammate saved, but the invite email couldn’t be sent. Use the mail button to try again.');
+    }
     setEditing(null);
     await load();
+  };
+
+  const sendLink = async (m: TeamMember) => {
+    setError(null);
+    setNotice(null);
+    const res = await api(`/api/team/${m.id}/send-link`, { method: 'POST' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      setError(typeof data?.detail === 'string' ? data.detail : 'Could not send the email');
+      return;
+    }
+    setNotice(
+      data?.kind === 'invite'
+        ? `Invite sent again to ${m.email}.`
+        : `Password reset link sent to ${m.email}. It works for 1 hour.`,
+    );
   };
 
   const remove = async (m: TeamMember) => {
@@ -154,6 +188,15 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">
           <span>{error}</span>
           <button onClick={() => setError(null)} aria-label="Dismiss">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div className="text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-900/50 p-2.5 rounded-lg flex justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice(null)} aria-label="Dismiss">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -227,16 +270,52 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             </div>
           </div>
           <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={
-              editing === 'new' ? 'Password (min 6 characters)' : 'New password (leave blank to keep)'
-            }
-            minLength={editing === 'new' ? 6 : undefined}
-            required={editing === 'new'}
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email (for invites and password resets)"
+            maxLength={254}
+            required={editing === 'new' && sendInvite}
             className={inputCls}
           />
+          {editing === 'new' && (
+            <div className="flex gap-2 text-xs">
+              {[
+                { invite: true, label: 'Email an invite' },
+                { invite: false, label: 'Set a password now' },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => setSendInvite(opt.invite)}
+                  className={`px-3 py-1.5 rounded-lg border transition-colors ${
+                    sendInvite === opt.invite
+                      ? 'bg-white text-[#0a0a0a] border-white font-medium'
+                      : 'bg-[#141416] text-zinc-300 border-[#262629] hover:border-zinc-500'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {editing === 'new' && sendInvite ? (
+            <p className="text-xs text-zinc-500">
+              They’ll get an email with a link to pick their own password. The link works for 7 days.
+            </p>
+          ) : (
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={
+                editing === 'new' ? 'Password (min 6 characters)' : 'New password (leave blank to keep)'
+              }
+              minLength={editing === 'new' ? 6 : undefined}
+              required={editing === 'new'}
+              className={inputCls}
+            />
+          )}
           <div>
             <div className="text-xs text-zinc-400 mb-2">Assigned projects (Inbox access)</div>
             <div className="flex flex-wrap gap-2">
@@ -323,12 +402,18 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
                       Admin
                     </span>
                   )}
+                  {m.invite_pending && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      Invite pending
+                    </span>
+                  )}
                   {!m.is_active && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900/50">
                       Disabled
                     </span>
                   )}
                 </div>
+                {m.email && <div className="text-xs text-zinc-500 mt-0.5 truncate">{m.email}</div>}
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {assigned.length > 0 ? (
                     assigned.map((name) => (
@@ -346,6 +431,16 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                {m.email && m.is_active && (
+                  <button
+                    aria-label={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
+                    title={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
+                    onClick={() => sendLink(m)}
+                    className={iconBtn}
+                  >
+                    <Mail className="w-4 h-4" />
+                  </button>
+                )}
                 <button aria-label="Edit" title="Edit" onClick={() => openEdit(m)} className={iconBtn}>
                   <Pencil className="w-4 h-4" />
                 </button>

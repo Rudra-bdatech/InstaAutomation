@@ -27,6 +27,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
   const [showPassword, setShowPassword] = useState(false);
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [forgotMsg, setForgotMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Eyes follow the pointer (at most 6px each way).
   useEffect(() => {
@@ -72,7 +74,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
     return () => window.clearTimeout(t);
   }, [error]);
 
-  const mood: Mood = error && !passwordFocused ? 'error' : passwordFocused && !showPassword && !leaving ? 'shy' : 'open';
+  const shownError = forgot ? (forgotMsg && !forgotMsg.ok ? forgotMsg.text : '') : error;
+  const mood: Mood = shownError && !passwordFocused ? 'error' : passwordFocused && !showPassword && !leaving ? 'shy' : 'open';
   const eyeColor = mood === 'error' ? RED : GREEN;
   const closed = mood === 'shy' || blink;
   // Showing the password: the robot politely looks away.
@@ -83,10 +86,39 @@ export default function LoginPage({ username, setUsername, password, setPassword
     if (busy) return;
     setBusy(true);
     try {
-      await onSubmit(e);
+      if (forgot) await requestReset();
+      else await onSubmit(e);
     } finally {
       setBusy(false);
     }
+  };
+
+  const requestReset = async () => {
+    setForgotMsg(null);
+    if (!username.trim()) {
+      setForgotMsg({ ok: false, text: 'Enter your username or email.' });
+      return;
+    }
+    const res = await fetch('/api/auth/forgot', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: username.trim() }),
+    });
+    if (res.ok) {
+      setForgotMsg({
+        ok: true,
+        text: 'If that account has an email, a reset link is on its way. Check your inbox (and spam).',
+      });
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    setForgotMsg({ ok: false, text: typeof data?.detail === 'string' ? data.detail : 'Something went wrong. Try again.' });
+  };
+
+  const switchMode = (next: boolean) => {
+    setForgot(next);
+    setForgotMsg(null);
+    setPasswordFocused(false);
   };
 
   const field =
@@ -229,12 +261,13 @@ export default function LoginPage({ username, setUsername, password, setPassword
             <input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Username"
+              placeholder={forgot ? 'Username or email' : 'Username'}
               autoComplete="username"
-              aria-label="Username"
+              aria-label={forgot ? 'Username or email' : 'Username'}
               className={`${field} ha-field`}
               style={fieldStyle}
             />
+            {!forgot && (
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
@@ -283,11 +316,17 @@ export default function LoginPage({ username, setUsername, password, setPassword
                 ))}
               </button>
             </div>
+            )}
           </div>
 
-          {error && (
+          {shownError && (
             <p className="mt-3 text-center text-[13px]" style={{ color: RED }} role="alert">
-              {error === 'Invalid credentials' ? 'That username or password isn’t right.' : error}
+              {shownError === 'Invalid credentials' ? 'That username or password isn’t right.' : shownError}
+            </p>
+          )}
+          {forgot && forgotMsg?.ok && (
+            <p className="mt-3 text-center text-[13px]" style={{ color: GREEN }} role="status">
+              {forgotMsg.text}
             </p>
           )}
 
@@ -297,7 +336,14 @@ export default function LoginPage({ username, setUsername, password, setPassword
             className="mt-5 w-full min-h-[48px] rounded-xl text-[15px] font-semibold transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70"
             style={{ background: GREEN, color: '#04140d', boxShadow: '0 8px 24px -8px rgba(52,211,153,0.6)' }}
           >
-            {busy ? 'Signing in…' : 'Sign in'}
+            {forgot ? (busy ? 'Sending…' : 'Send reset link') : busy ? 'Signing in…' : 'Sign in'}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode(!forgot)}
+            className="mt-3 block w-full text-center text-[13px] text-zinc-400 hover:text-white transition-colors"
+          >
+            {forgot ? 'Back to sign in' : 'Forgot password?'}
           </button>
         </form>
       </div>

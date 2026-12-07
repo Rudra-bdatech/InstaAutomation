@@ -1,5 +1,7 @@
 """Admin-only management of teammate (agent) accounts and project assignments."""
 
+import logging
+import secrets
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -13,6 +15,11 @@ from app.core.database import get_db
 from app.core.security import hash_password
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.services.account_email import send_invite, send_reset
+from app.services.email import domain_accepts_mail, email_configured
+from app.services.tickets import EMAIL_RE
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/team", tags=["team"])
 
@@ -20,7 +27,9 @@ router = APIRouter(prefix="/api/team", tags=["team"])
 class TeamCreate(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     display_name: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=6, max_length=128)
+    # Leave the password out to email the teammate an invite instead.
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
     is_admin: bool = False
@@ -29,10 +38,34 @@ class TeamCreate(BaseModel):
 class TeamUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=128)
     password: str | None = Field(default=None, min_length=6, max_length=128)
+    email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     project_ids: list[int] | None = None
     is_admin: bool | None = None
+
+
+def _bad(detail: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
+    return HTTPException(status_code=code, detail=detail)
+
+
+async def _clean_email(db: AsyncSession, raw: str, user_id: int | None = None) -> str | None:
+    email = raw.strip().lower()
+    if not email:
+        return None
+    if not EMAIL_RE.match(email):
+        raise _bad("Please enter a valid email.")
+    clash = await db.scalar(select(TeamUser).where(TeamUser.email == email))
+    if clash is not None and clash.id != user_id:
+        raise _bad(f"That email is already used by @{clash.username}.", status.HTTP_409_CONFLICT)
+    return email
+
+
+async def _require_sendable(email: str) -> None:
+    if not email_configured():
+        raise _bad("Email sending isn't set up on this server, so set a password instead.")
+    if not await domain_accepts_mail(email):
+        raise _bad("That email's domain doesn't accept mail. Check the address.")
 
 
 async def _valid_project_ids(db: AsyncSession, ids: list[int]) -> list[int]:
@@ -60,6 +93,8 @@ async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
         "avatar_url": user.avatar_url,
         "is_active": user.is_active,
         "is_admin": user.is_admin,
+        "email": user.email,
+        "invite_pending": user.invite_pending,
         "project_ids": pids,
     }
 
@@ -82,6 +117,8 @@ async def list_team(
             "avatar_url": u.avatar_url,
             "is_active": u.is_active,
             "is_admin": u.is_admin,
+            "email": u.email,
+            "invite_pending": u.invite_pending,
             "project_ids": by_user.get(u.id, []),
         }
         for u in users
@@ -92,9 +129,15 @@ async def list_team(
 async def create_teammate(
     body: TeamCreate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     uname = body.username.strip()
+    email = await _clean_email(db, body.email or "")
+    invite = not body.password
+    if invite:
+        if email is None:
+            raise _bad("Enter an email to send an invite, or set a password.")
+        await _require_sendable(email)
     if uname == get_settings().ADMIN_USERNAME:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -110,7 +153,10 @@ async def create_teammate(
         username=uname,
         display_name=body.display_name.strip(),
         avatar_url=(body.avatar_url.strip() or None) if body.avatar_url else None,
-        password_hash=hash_password(body.password),
+        # An invited teammate gets an unguessable placeholder until they pick a password.
+        password_hash=hash_password(body.password or secrets.token_urlsafe(32)),
+        email=email,
+        invite_pending=invite,
         is_active=True,
         is_admin=body.is_admin,
     )
@@ -120,7 +166,15 @@ async def create_teammate(
         db.add(ProjectMember(user_id=user.id, project_id=pid))
     await db.commit()
     await db.refresh(user)
-    return await _member_out(db, user)
+    out = await _member_out(db, user)
+    if invite:
+        try:
+            await send_invite(user, str(admin["sub"]))
+            out["invite_sent"] = True
+        except Exception:
+            logger.exception("Invite email to teammate %s failed", user.id)
+            out["invite_sent"] = False
+    return out
 
 
 @router.patch("/{user_id}")
@@ -144,8 +198,11 @@ async def update_teammate(
         user.display_name = body.display_name.strip()
     if body.avatar_url is not None:
         user.avatar_url = body.avatar_url.strip() or None
+    if body.email is not None:
+        user.email = await _clean_email(db, body.email, user.id)
     if body.password is not None:
         user.password_hash = hash_password(body.password)
+        user.invite_pending = False
     if body.is_active is not None:
         user.is_active = body.is_active
     if body.project_ids is not None:
@@ -155,6 +212,32 @@ async def update_teammate(
     await db.commit()
     await db.refresh(user)
     return await _member_out(db, user)
+
+
+@router.post("/{user_id}/send-link")
+async def send_password_link(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, str]:
+    """Email the teammate an invite (if they haven't joined yet) or a password-reset link."""
+    user = await db.scalar(select(TeamUser).where(TeamUser.id == user_id))
+    if user is None:
+        raise _bad("Teammate not found", status.HTTP_404_NOT_FOUND)
+    if not user.email:
+        raise _bad("Add an email for this teammate first.")
+    if not user.is_active:
+        raise _bad("This account is disabled. Turn it back on first.")
+    await _require_sendable(user.email)
+    try:
+        if user.invite_pending:
+            await send_invite(user, str(admin["sub"]))
+        else:
+            await send_reset(user)
+    except Exception as exc:
+        logger.exception("Password link email to teammate %s failed", user.id)
+        raise _bad("The email couldn't be sent. Try again in a minute.", 502) from exc
+    return {"status": "ok", "kind": "invite" if user.invite_pending else "reset"}
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

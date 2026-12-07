@@ -101,6 +101,51 @@ def verify_oauth_state(state: str) -> int | None:
 WIDGET_TOKEN_MAX_AGE_SECONDS = 180 * 24 * 60 * 60
 
 
+INVITE_LINK_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
+RESET_LINK_MAX_AGE_SECONDS = 60 * 60
+
+
+def _password_link_serializer() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-password-link")
+
+
+def _password_fingerprint(password_hash: str) -> str:
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+def create_password_link_token(user_id: int, password_hash: str, purpose: str) -> str:
+    """Signed link letting a teammate set a password ("invite" or "reset").
+
+    It carries a fingerprint of the current password hash, so it stops working once used.
+    """
+    return _password_link_serializer().dumps(
+        {"uid": user_id, "fp": _password_fingerprint(password_hash), "p": purpose}
+    )
+
+
+def read_password_link_token(token: str) -> tuple[int, str, str] | None:
+    """Return (user_id, fingerprint, purpose) for an unexpired link, else None."""
+    try:
+        data = _password_link_serializer().loads(token, max_age=INVITE_LINK_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
+        return None
+    if not isinstance(data, dict):
+        return None
+    uid, fp, purpose = data.get("uid"), data.get("fp"), data.get("p")
+    if not isinstance(uid, int) or not isinstance(fp, str) or purpose not in ("invite", "reset"):
+        return None
+    if purpose == "reset":
+        try:
+            _password_link_serializer().loads(token, max_age=RESET_LINK_MAX_AGE_SECONDS)
+        except SignatureExpired:
+            return None
+    return uid, fp, purpose
+
+
+def password_link_matches(fingerprint: str, password_hash: str) -> bool:
+    return hmac.compare_digest(fingerprint, _password_fingerprint(password_hash))
+
+
 def _widget_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-widget-visitor")
 
