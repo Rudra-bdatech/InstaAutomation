@@ -30,8 +30,10 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session",
         )
-    if payload.get("role") == "agent":
-        uid = payload.get("uid")
+    uid = payload.get("uid")
+    # Teammates and extra admins have an account row: disabling it (or removing admin rights)
+    # takes effect on their very next request. Only the main admin has no row.
+    if payload.get("role") == "agent" or uid is not None:
         user = (
             await db.scalar(
                 select(TeamUser).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
@@ -44,6 +46,8 @@ async def get_current_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Account disabled or not found",
             )
+        if payload.get("role") == "admin" and not user.is_admin:
+            payload = {**payload, "role": "agent"}
     return payload
 
 

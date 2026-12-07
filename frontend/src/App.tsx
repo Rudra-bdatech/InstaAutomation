@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Lenis from 'lenis';
 import LoginPage from './components/LoginPage';
+import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
   NotificationPrompt,
   getWebPushEnabled,
@@ -17,6 +18,7 @@ import {
   Users,
   Settings as SettingsIcon,
   LogOut,
+  KeyRound,
   PanelLeftOpen,
   PanelLeftClose,
   FolderKanban,
@@ -186,6 +188,7 @@ export default function App() {
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const mobileProfileRef = useRef<HTMLDivElement | null>(null);
@@ -389,6 +392,9 @@ export default function App() {
       setAvatarUrl(null);
       await loadMe();
       setLoginZoomOut(false);
+    } else if (res.status === 429) {
+      const data = await res.json().catch(() => null);
+      setLoginError(typeof data?.detail === 'string' ? data.detail : 'Too many attempts. Try again later.');
     } else {
       setLoginError('Invalid credentials');
     }
@@ -720,7 +726,20 @@ export default function App() {
       </div>
 
       {/* Sign Out */}
-      <div className="pt-1 border-t border-white/[0.07]">
+      <div className="pt-1 border-t border-white/[0.07] space-y-1.5">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setProfileOpen(false);
+            setMobileProfileOpen(false);
+            setChangingPassword(true);
+          }}
+          className="apple-press w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 bg-white/[0.05] hover:bg-white/[0.1] transition-colors"
+        >
+          <KeyRound className="w-3.5 h-3.5" />
+          <span>Change password</span>
+        </button>
         <button
           type="button"
           role="menuitem"
@@ -980,6 +999,7 @@ export default function App() {
       </aside>
 
       <NotificationPrompt />
+      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       {/* Main Content Area */}
       {tab === 'inbox' ? (
         <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />

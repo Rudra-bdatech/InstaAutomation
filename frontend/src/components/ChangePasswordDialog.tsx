@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { X } from 'lucide-react';
+import { api, jsonBody } from '../api';
+
+const inputCls =
+  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-500';
+
+export default function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (next.length < 8) return setError('Use at least 8 characters.');
+    if (next !== again) return setError('The two new passwords don’t match.');
+    setBusy(true);
+    const res = await api('/api/auth/password', {
+      method: 'POST',
+      ...jsonBody({ current_password: current, new_password: next }),
+    });
+    setBusy(false);
+    if (res.ok) {
+      setDone(true);
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    setError(typeof data?.detail === 'string' ? data.detail : 'Could not change the password.');
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Change password"
+        className="w-full max-w-[380px] rounded-[22px] border border-white/[0.08] bg-[#16171b] p-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-[15px] font-semibold text-white">Change password</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {done ? (
+          <div className="space-y-4">
+            <p className="text-sm text-emerald-300">Password changed. Use the new one next time you sign in.</p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200"
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <input
+              type="password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+              placeholder="Current password"
+              autoComplete="current-password"
+              required
+              autoFocus
+              className={inputCls}
+            />
+            <input
+              type="password"
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              placeholder="New password (8+ characters)"
+              autoComplete="new-password"
+              required
+              className={inputCls}
+            />
+            <input
+              type="password"
+              value={again}
+              onChange={(e) => setAgain(e.target.value)}
+              placeholder="New password again"
+              autoComplete="new-password"
+              required
+              className={inputCls}
+            />
+            {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-60"
+            >
+              {busy ? 'Saving…' : 'Change password'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

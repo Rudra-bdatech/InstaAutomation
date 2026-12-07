@@ -8,6 +8,7 @@ interface TeamMember {
   display_name: string;
   avatar_url?: string | null;
   is_active: boolean;
+  is_admin?: boolean;
   project_ids: number[];
 }
 
@@ -30,6 +31,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [isActive, setIsActive] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
 
   const load = useCallback(async () => {
@@ -49,6 +51,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setPassword('');
     setAvatarUrl('');
     setIsActive(true);
+    setIsAdmin(false);
     setSelectedProjects(projects[0] ? [projects[0].id] : []);
   };
 
@@ -60,6 +63,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setPassword('');
     setAvatarUrl(m.avatar_url || '');
     setIsActive(m.is_active);
+    setIsAdmin(Boolean(m.is_admin));
     setSelectedProjects(m.project_ids);
   };
 
@@ -99,6 +103,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               password,
               avatar_url: avatarUrl.trim() || null,
               project_ids: selectedProjects,
+              is_admin: isAdmin,
             }),
           })
         : await api(`/api/team/${editing}`, {
@@ -108,6 +113,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               ...(password ? { password } : {}),
               avatar_url: avatarUrl.trim(),
               is_active: isActive,
+              is_admin: isAdmin,
               project_ids: selectedProjects,
             }),
           });
@@ -253,6 +259,20 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               })}
             </div>
           </div>
+          <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isAdmin}
+              onChange={(e) => setIsAdmin(e.target.checked)}
+              className="accent-white mt-0.5"
+            />
+            <span>
+              Admin
+              <span className="block text-zinc-500">
+                Full access: every project, settings, team and reports. Give this only to people you trust.
+              </span>
+            </span>
+          </label>
           {editing !== 'new' && (
             <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
               <input
@@ -298,6 +318,11 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium text-white">{m.display_name}</span>
                   <span className="text-xs text-zinc-400 font-mono">@{m.username}</span>
+                  {m.is_admin && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                      Admin
+                    </span>
+                  )}
                   {!m.is_active && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900/50">
                       Disabled

@@ -392,7 +392,7 @@ async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> di
     username = str(user.get("sub") or "")
     name = "Team"
     avatar_url: str | None = None
-    if role == "agent":
+    if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
             select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
@@ -939,6 +939,18 @@ async def inbox_websocket(websocket: WebSocket) -> None:
             )
             if assigned is None:
                 await websocket.close(code=4403)
+                return
+        elif isinstance(payload.get("uid"), int):
+            # An extra admin: just make sure the account is still an active admin.
+            still_admin = await db.scalar(
+                select(TeamUser.id).where(
+                    TeamUser.id == payload["uid"],
+                    TeamUser.is_active.is_(True),
+                    TeamUser.is_admin.is_(True),
+                )
+            )
+            if still_admin is None:
+                await websocket.close(code=4401)
                 return
 
     await websocket.accept()

@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -15,9 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.redis import get_redis
 from app.core.security import (
     create_oauth_state,
     create_session_token,
+    hash_password,
     verify_oauth_state,
     verify_password,
 )
@@ -35,32 +37,90 @@ class LoginRequest(BaseModel):
     password: str
 
 
+ADMIN_HASH_KEY = "admin_password_hash"  # same key app/cli.py resets
+MAX_FAILED_LOGINS = 5  # per username, before it's locked for LOCKOUT_SECONDS
+MAX_FAILED_LOGINS_PER_IP = 30  # stops one machine guessing across many usernames
+LOCKOUT_SECONDS = 15 * 60
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "?")
+
+
+def _fail_keys(uname: str, ip: str) -> tuple[str, str]:
+    return (f"instaflow:login-fail:user:{uname.lower()}", f"instaflow:login-fail:ip:{ip}")
+
+
+async def _check_lockout(uname: str, ip: str) -> None:
+    r = get_redis()
+    user_key, ip_key = _fail_keys(uname, ip)
+    for key, limit in ((user_key, MAX_FAILED_LOGINS), (ip_key, MAX_FAILED_LOGINS_PER_IP)):
+        if int(await r.get(key) or 0) >= limit:
+            wait = max(int(await r.ttl(key)), 60)
+            minutes = (wait + 59) // 60
+            unit = "minute" if minutes == 1 else "minutes"
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many attempts. Try again in {minutes} {unit}.",
+            )
+
+
+async def _record_failure(uname: str, ip: str) -> None:
+    r = get_redis()
+    for key in _fail_keys(uname, ip):
+        if int(await r.incr(key)) == 1:
+            await r.expire(key, LOCKOUT_SECONDS)
+
+
+async def _admin_password_ok(db: AsyncSession, password: str) -> bool:
+    """Check the main admin's password, kept hashed in the database.
+
+    The first successful sign-in with the password from the environment saves its hash; from
+    then on only the database copy counts, so the environment variable can be removed.
+    """
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
+    if row is not None and row.value:
+        return verify_password(password, row.value)
+    env_password = get_settings().ADMIN_PASSWORD
+    if not env_password or not verify_password(password, env_password):
+        return False
+    db.add(AppSetting(key=ADMIN_HASH_KEY, value=hash_password(password)))
+    await db.commit()
+    return True
+
+
 @router.post("/api/auth/login")
 async def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Authenticate admin or teammate and issue HTTP-only signed session cookie."""
     settings = get_settings()
     uname = body.username.strip()
+    ip = _client_ip(request)
+    await _check_lockout(uname, ip)
     role = "admin"
     user_id: int | None = None
 
-    if uname == settings.ADMIN_USERNAME and verify_password(body.password, settings.ADMIN_PASSWORD):
+    if uname == settings.ADMIN_USERNAME and await _admin_password_ok(db, body.password):
         pass
     else:
         member = await db.scalar(
             select(TeamUser).where(TeamUser.username == uname, TeamUser.is_active.is_(True))
         )
         if member is None or not verify_password(body.password, member.password_hash):
+            await _record_failure(uname, ip)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid username or password",
             )
-        role = "agent"
+        role = "admin" if member.is_admin else "agent"
         user_id = member.id
 
+    await get_redis().delete(_fail_keys(uname, ip)[0])
     token = create_session_token(uname, role=role, user_id=user_id)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -80,6 +140,52 @@ async def logout(response: Response) -> dict[str, str]:
     return {"status": "ok"}
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/api/auth/password")
+async def change_password(
+    body: PasswordChange,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Change your own password (the main admin's is kept hashed in the database)."""
+    username = str(user["sub"])
+    ip = _client_ip(request)
+    await _check_lockout(username, ip)
+    uid = user.get("uid")
+    if uid is None:
+        ok = await _admin_password_ok(db, body.current_password)
+        member = None
+    else:
+        member = await db.scalar(select(TeamUser).where(TeamUser.id == uid))
+        ok = member is not None and verify_password(body.current_password, member.password_hash)
+    if not ok:
+        await _record_failure(username, ip)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Your current password isn't right."
+        )
+    if body.new_password == body.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pick a new password that's different from the current one.",
+        )
+    new_hash = hash_password(body.new_password)
+    if member is not None:
+        member.password_hash = new_hash
+    else:
+        row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
+        if row is None:
+            db.add(AppSetting(key=ADMIN_HASH_KEY, value=new_hash))
+        else:
+            row.value = new_hash
+    await db.commit()
+    return {"status": "ok"}
+
+
 class AvatarUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=1024)
 
@@ -94,7 +200,7 @@ async def me(
     role = str(user["role"])
     display_name = str(user.get("name") or username)
     avatar_url: str | None = None
-    if role == "agent":
+    if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
             select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
@@ -124,7 +230,7 @@ async def update_my_avatar(
     username = str(user["sub"])
     role = str(user["role"])
     url = (body.avatar_url or "").strip() or None
-    if role == "agent":
+    if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
             select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)

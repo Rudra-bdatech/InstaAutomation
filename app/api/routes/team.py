@@ -23,6 +23,7 @@ class TeamCreate(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
+    is_admin: bool = False
 
 
 class TeamUpdate(BaseModel):
@@ -31,6 +32,7 @@ class TeamUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     project_ids: list[int] | None = None
+    is_admin: bool | None = None
 
 
 async def _valid_project_ids(db: AsyncSession, ids: list[int]) -> list[int]:
@@ -57,6 +59,7 @@ async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
         "display_name": user.display_name,
         "avatar_url": user.avatar_url,
         "is_active": user.is_active,
+        "is_admin": user.is_admin,
         "project_ids": pids,
     }
 
@@ -78,6 +81,7 @@ async def list_team(
             "display_name": u.display_name,
             "avatar_url": u.avatar_url,
             "is_active": u.is_active,
+            "is_admin": u.is_admin,
             "project_ids": by_user.get(u.id, []),
         }
         for u in users
@@ -108,6 +112,7 @@ async def create_teammate(
         avatar_url=(body.avatar_url.strip() or None) if body.avatar_url else None,
         password_hash=hash_password(body.password),
         is_active=True,
+        is_admin=body.is_admin,
     )
     db.add(user)
     await db.flush()
@@ -123,11 +128,18 @@ async def update_teammate(
     user_id: int,
     body: TeamUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     user = await db.scalar(select(TeamUser).where(TeamUser.id == user_id))
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teammate not found")
+    if admin.get("uid") == user.id and (body.is_admin is False or body.is_active is False):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You can't remove your own admin access. Ask another admin.",
+        )
+    if body.is_admin is not None:
+        user.is_admin = body.is_admin
     if body.display_name is not None:
         user.display_name = body.display_name.strip()
     if body.avatar_url is not None:
@@ -149,11 +161,16 @@ async def update_teammate(
 async def delete_teammate(
     user_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_admin),
 ) -> Response:
     user = await db.scalar(select(TeamUser).where(TeamUser.id == user_id))
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Teammate not found")
+    if admin.get("uid") == user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You can't delete your own account. Ask another admin.",
+        )
     await db.delete(user)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
