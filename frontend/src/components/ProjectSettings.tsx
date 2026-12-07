@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
+  Calendar,
   Check,
   Copy,
   Eye,
@@ -7,6 +11,7 @@ import {
   Globe,
   Home,
   Instagram,
+  Link2,
   MessageSquare,
   Monitor,
   Moon,
@@ -17,15 +22,19 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Tag,
   Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { WorkingHoursCard } from './WorkingHoursCard';
+import RotatingText from './RotatingText';
 import {
   api,
   jsonBody,
   type HeaderGradientType,
   type HeaderStyle,
+  type HomeLink,
+  type HomeLinkIcon,
   type HomeLogoPosition,
   type LauncherIcon,
   type LauncherStyle,
@@ -110,15 +119,23 @@ export function ProjectSettings({
     setTimeout(() => setSaved(null), 2000);
   };
 
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+
   const disconnect = async () => {
-    if (!window.confirm('Disconnect Instagram from this project? Automations stop until you reconnect.')) return;
-    const res = await api(`/api/projects/${projectId}/disconnect-instagram`, { method: 'POST' });
-    if (res.ok) {
-      const d: ProjectDetail = await res.json();
-      setProject(d);
-      setIgUserId('');
-      setIgHandle('');
-      onProjectChanged();
+    setDisconnecting(true);
+    try {
+      const res = await api(`/api/projects/${projectId}/disconnect-instagram`, { method: 'POST' });
+      if (res.ok) {
+        const d: ProjectDetail = await res.json();
+        setProject(d);
+        setIgUserId('');
+        setIgHandle('');
+        onProjectChanged();
+        setConfirmDisconnect(false);
+      }
+    } finally {
+      setDisconnecting(false);
     }
   };
 
@@ -307,13 +324,33 @@ export function ProjectSettings({
                         : 'Not connected'}
                     </span>
                     <div className="flex gap-2">
-                      {project.ig_connected && (
+                      {project.ig_connected && !confirmDisconnect && (
                         <button
-                          onClick={disconnect}
+                          onClick={() => setConfirmDisconnect(true)}
                           className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
                         >
                           Disconnect
                         </button>
+                      )}
+                      {project.ig_connected && confirmDisconnect && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={disconnecting}
+                            onClick={disconnect}
+                            className="apple-press inline-flex items-center min-h-[32px] text-xs font-medium px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+                          >
+                            {disconnecting ? 'Disconnecting...' : 'Confirm disconnect'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={disconnecting}
+                            onClick={() => setConfirmDisconnect(false)}
+                            className="inline-flex items-center min-h-[32px] text-xs px-2.5 py-1 rounded-full text-zinc-400 hover:text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       )}
                       <a
                         href={`/auth/meta/start?project_id=${projectId}`}
@@ -447,8 +484,11 @@ interface PreviewValues {
   proactiveDelaySeconds: number;
   homeHeadline: string;
   homeSubtitle: string;
+  homeHeadlineColor: string;
+  homeSubtitleColor: string;
   homeLogoPosition: HomeLogoPosition;
   starterPrompts: string[];
+  homeLinks: HomeLink[];
   responseTimeText: string;
 }
 
@@ -543,8 +583,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
       if (values?.homeHeadline) params.set('home_headline', values.homeHeadline);
       if (values?.homeSubtitle) params.set('home_subtitle', values.homeSubtitle);
+      if (values?.homeHeadlineColor) params.set('home_headline_color', values.homeHeadlineColor);
+      if (values?.homeSubtitleColor) params.set('home_subtitle_color', values.homeSubtitleColor);
       if (values?.homeLogoPosition) params.set('home_logo_position', values.homeLogoPosition);
       if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
+      if (values?.homeLinks?.length) params.set('home_links', JSON.stringify(values.homeLinks));
       if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
       setSrc(`/widget/test?${params.toString()}`);
     }, 500);
@@ -580,8 +623,11 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
     values?.proactiveDelaySeconds,
     values?.homeHeadline,
     values?.homeSubtitle,
+    values?.homeHeadlineColor,
+    values?.homeSubtitleColor,
     values?.homeLogoPosition,
     values?.starterPrompts,
+    values?.homeLinks,
     values?.responseTimeText,
   ]);
 
@@ -915,11 +961,16 @@ function ChatEditorSettings({
   );
   const [homeHeadline, setHomeHeadline] = useState(ws.home_headline ?? 'Hi there 👋');
   const [homeSubtitle, setHomeSubtitle] = useState(ws.home_subtitle ?? 'How can we help?');
+  const [homeHeadlineColor, setHomeHeadlineColor] = useState(ws.home_headline_color ?? '');
+  const [homeSubtitleColor, setHomeSubtitleColor] = useState(ws.home_subtitle_color ?? '');
   const [homeLogoPosition, setHomeLogoPosition] = useState<HomeLogoPosition>(
     ws.home_logo_position ?? 'left',
   );
   const [starterPrompts, setStarterPrompts] = useState<string[]>(
     Array.isArray(ws.starter_prompts) ? ws.starter_prompts.slice(0, 4) : [],
+  );
+  const [homeLinks, setHomeLinks] = useState<HomeLink[]>(
+    Array.isArray(ws.home_links) ? ws.home_links.slice(0, 3) : [],
   );
   const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -930,6 +981,27 @@ function ChatEditorSettings({
   const launcherLogoInputRef = useRef<HTMLInputElement>(null);
 
   const clampOffset = (v: number) => Math.max(0, Math.min(120, Number.isFinite(v) ? Math.round(v) : 20));
+
+  const cleanHomeLinks = (list: HomeLink[]): HomeLink[] =>
+    list
+      .map((item): HomeLink | null => {
+        const linkTitle = (item.title || '').trim().slice(0, 50);
+        let url = (item.url || '').trim().slice(0, 500);
+        if (!linkTitle || !url) return null;
+        if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) {
+          if (!url.includes('://') && url.includes('.')) url = `https://${url}`;
+          else return null;
+        }
+        return {
+          title: linkTitle,
+          subtitle: (item.subtitle || '').trim().slice(0, 80),
+          url,
+          icon: item.icon || 'link',
+          new_tab: item.new_tab !== false,
+        };
+      })
+      .filter((x): x is HomeLink => x !== null)
+      .slice(0, 3);
 
   useEffect(() => {
     onPreviewChange({
@@ -960,8 +1032,11 @@ function ChatEditorSettings({
       proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
       homeHeadline: homeHeadline.trim() || 'Hi there 👋',
       homeSubtitle: homeSubtitle.trim() || 'How can we help?',
+      homeHeadlineColor: homeHeadlineColor.trim(),
+      homeSubtitleColor: homeSubtitleColor.trim(),
       homeLogoPosition,
       starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
+      homeLinks: cleanHomeLinks(homeLinks),
       responseTimeText: responseTimeText.trim(),
     });
   }, [
@@ -992,8 +1067,11 @@ function ChatEditorSettings({
     proactiveDelaySeconds,
     homeHeadline,
     homeSubtitle,
+    homeHeadlineColor,
+    homeSubtitleColor,
     homeLogoPosition,
     starterPrompts,
+    homeLinks,
     responseTimeText,
     onPreviewChange,
   ]);
@@ -1029,8 +1107,11 @@ function ChatEditorSettings({
       proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
       home_headline: homeHeadline.trim() || 'Hi there 👋',
       home_subtitle: homeSubtitle.trim() || 'How can we help?',
+      home_headline_color: homeHeadlineColor.trim(),
+      home_subtitle_color: homeSubtitleColor.trim(),
       home_logo_position: homeLogoPosition,
       starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
+      home_links: cleanHomeLinks(homeLinks),
       response_time_text: responseTimeText.trim(),
     },
   });
@@ -1115,10 +1196,14 @@ function ChatEditorSettings({
   const homeDirty =
     homeHeadline !== (ws.home_headline ?? 'Hi there 👋') ||
     homeSubtitle !== (ws.home_subtitle ?? 'How can we help?') ||
+    homeHeadlineColor !== (ws.home_headline_color ?? '') ||
+    homeSubtitleColor !== (ws.home_subtitle_color ?? '') ||
     homeLogoPosition !== (ws.home_logo_position ?? 'left') ||
     responseTimeText !== (ws.response_time_text ?? '') ||
     JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
-    JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4));
+    JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
+    JSON.stringify(cleanHomeLinks(homeLinks)) !==
+    JSON.stringify(cleanHomeLinks(ws.home_links ?? []));
 
   const composerDirty =
     inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
@@ -1471,7 +1556,10 @@ function ChatEditorSettings({
       <div className={card}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-zinc-400 mb-1">Home headline</label>
+            <div className="flex items-center gap-1.5 mb-1">
+              <label className="block text-xs text-zinc-400">Home headline</label>
+              <InfoTip text='Use {name} (or "Hi there") to greet logged-in visitors by first name — falls back to "there" for anonymous visitors.' />
+            </div>
             <input
               value={homeHeadline}
               onChange={(e) => setHomeHeadline(e.target.value)}
@@ -1489,6 +1577,54 @@ function ChatEditorSettings({
               maxLength={100}
               className={inputCls}
             />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Headline colour</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={homeHeadlineColor || '#a1a1aa'}
+                onChange={(e) => setHomeHeadlineColor(e.target.value)}
+                aria-label="Home headline colour"
+                className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+              />
+              {homeHeadlineColor ? (
+                <button
+                  type="button"
+                  onClick={() => setHomeHeadlineColor('')}
+                  className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                >
+                  Auto
+                </button>
+              ) : (
+                <span className="text-[11px] text-zinc-500">Auto</span>
+              )}
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1">Subtitle colour</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={homeSubtitleColor || '#ffffff'}
+                onChange={(e) => setHomeSubtitleColor(e.target.value)}
+                aria-label="Home subtitle colour"
+                className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+              />
+              {homeSubtitleColor ? (
+                <button
+                  type="button"
+                  onClick={() => setHomeSubtitleColor('')}
+                  className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                >
+                  Auto
+                </button>
+              ) : (
+                <span className="text-[11px] text-zinc-500">Auto</span>
+              )}
+            </div>
           </div>
         </div>
         <div>
@@ -1560,6 +1696,158 @@ function ChatEditorSettings({
                   </button>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+        <div className="pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5">
+              <label className="text-xs text-zinc-400">Custom link cards (up to 3)</label>
+              <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
+            </div>
+            {homeLinks.length < 3 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setHomeLinks((cur) => [
+                    ...cur,
+                    { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
+                  ])
+                }
+                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+              >
+                + Add link
+              </button>
+            )}
+          </div>
+          {homeLinks.length === 0 ? (
+            <p className="text-[11px] text-zinc-500">
+              No custom link cards yet. Add links like “Help Center”, “Book a demo”, or “Pricing”.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {homeLinks.map((link, idx) => {
+                const iconOptions: { id: HomeLinkIcon; label: string; Icon: typeof BookOpen }[] = [
+                  { id: 'book', label: 'Docs', Icon: BookOpen },
+                  { id: 'calendar', label: 'Demo', Icon: Calendar },
+                  { id: 'tag', label: 'Pricing', Icon: Tag },
+                  { id: 'sparkles', label: 'Feature', Icon: Sparkles },
+                  { id: 'globe', label: 'Web', Icon: Globe },
+                  { id: 'link', label: 'Link', Icon: Link2 },
+                ];
+                return (
+                  <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {iconOptions.map(({ id, label, Icon }) => {
+                          const active = (link.icon || 'link') === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              title={label}
+                              onClick={() =>
+                                setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, icon: id } : x)))
+                              }
+                              className={`p-1.5 rounded-lg border text-xs transition-colors ${active
+                                ? 'border-white/25 bg-white/[0.12] text-white'
+                                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                                }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            title="Move up"
+                            onClick={() =>
+                              setHomeLinks((cur) => {
+                                const next = [...cur];
+                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                return next;
+                              })
+                            }
+                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {idx < homeLinks.length - 1 && (
+                          <button
+                            type="button"
+                            title="Move down"
+                            onClick={() =>
+                              setHomeLinks((cur) => {
+                                const next = [...cur];
+                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                return next;
+                              })
+                            }
+                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setHomeLinks((cur) => cur.filter((_, i) => i !== idx))}
+                          className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={link.title}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                        }
+                        placeholder={['Help Center', 'Book a demo', 'Pricing'][idx] ?? 'Link title'}
+                        maxLength={50}
+                        className={inputCls}
+                      />
+                      <input
+                        value={link.subtitle ?? ''}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, subtitle: e.target.value } : x)))
+                        }
+                        placeholder="Subtitle (optional)"
+                        maxLength={80}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <input
+                        value={link.url}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))
+                        }
+                        placeholder="https://docs.yoursite.com"
+                        maxLength={500}
+                        className={`${inputCls} flex-1`}
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={link.new_tab !== false}
+                          onChange={(e) =>
+                            setHomeLinks((cur) =>
+                              cur.map((x, i) => (i === idx ? { ...x, new_tab: e.target.checked } : x)),
+                            )
+                          }
+                          className="accent-white rounded"
+                        />
+                        Open in new tab
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1640,6 +1928,158 @@ function ChatEditorSettings({
             </div>
           )}
         </div>
+        <div className="pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5">
+              <label className="text-xs text-zinc-400">Custom link cards (up to 3)</label>
+              <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
+            </div>
+            {homeLinks.length < 3 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setHomeLinks((cur) => [
+                    ...cur,
+                    { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
+                  ])
+                }
+                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+              >
+                + Add link
+              </button>
+            )}
+          </div>
+          {homeLinks.length === 0 ? (
+            <p className="text-[11px] text-zinc-500">
+              No custom link cards yet. Add links like “Help Center”, “Book a demo”, or “Pricing”.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {homeLinks.map((link, idx) => {
+                const iconOptions: { id: HomeLinkIcon; label: string; Icon: typeof BookOpen }[] = [
+                  { id: 'book', label: 'Docs', Icon: BookOpen },
+                  { id: 'calendar', label: 'Demo', Icon: Calendar },
+                  { id: 'tag', label: 'Pricing', Icon: Tag },
+                  { id: 'sparkles', label: 'Feature', Icon: Sparkles },
+                  { id: 'globe', label: 'Web', Icon: Globe },
+                  { id: 'link', label: 'Link', Icon: Link2 },
+                ];
+                return (
+                  <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {iconOptions.map(({ id, label, Icon }) => {
+                          const active = (link.icon || 'link') === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              title={label}
+                              onClick={() =>
+                                setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, icon: id } : x)))
+                              }
+                              className={`p-1.5 rounded-lg border text-xs transition-colors ${active
+                                ? 'border-white/25 bg-white/[0.12] text-white'
+                                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                                }`}
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            title="Move up"
+                            onClick={() =>
+                              setHomeLinks((cur) => {
+                                const next = [...cur];
+                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                return next;
+                              })
+                            }
+                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {idx < homeLinks.length - 1 && (
+                          <button
+                            type="button"
+                            title="Move down"
+                            onClick={() =>
+                              setHomeLinks((cur) => {
+                                const next = [...cur];
+                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                return next;
+                              })
+                            }
+                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setHomeLinks((cur) => cur.filter((_, i) => i !== idx))}
+                          className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        value={link.title}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                        }
+                        placeholder={['Help Center', 'Book a demo', 'Pricing'][idx] ?? 'Link title'}
+                        maxLength={50}
+                        className={inputCls}
+                      />
+                      <input
+                        value={link.subtitle ?? ''}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, subtitle: e.target.value } : x)))
+                        }
+                        placeholder="Subtitle (optional)"
+                        maxLength={80}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                      <input
+                        value={link.url}
+                        onChange={(e) =>
+                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))
+                        }
+                        placeholder="https://docs.yoursite.com"
+                        maxLength={500}
+                        className={`${inputCls} flex-1`}
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={link.new_tab !== false}
+                          onChange={(e) =>
+                            setHomeLinks((cur) =>
+                              cur.map((x, i) => (i === idx ? { ...x, new_tab: e.target.checked } : x)),
+                            )
+                          }
+                          className="accent-white rounded"
+                        />
+                        Open in new tab
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
           <button disabled={!composerDirty} onClick={saveCard('chat-composer')} className={primaryBtn}>
             Save
@@ -1676,6 +2116,17 @@ function WebsiteChatSetup({
   const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
   const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [rotateConfirm, setRotateConfirm] = useState<'key' | 'secret' | null>(null);
+  const [rotating, setRotating] = useState(false);
+  const [rotateNotice, setRotateNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [justRotated, setJustRotated] = useState<'key' | 'secret' | null>(null);
+  const highlightedKeyRef = useRef<HTMLSpanElement | null>(null);
+
+  useEffect(() => {
+    if (justRotated === 'key' && highlightedKeyRef.current) {
+      highlightedKeyRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [justRotated, project.widget_key]);
 
   useEffect(() => {
     setOrigins(project.widget_origins.join('\n'));
@@ -1701,16 +2152,37 @@ function WebsiteChatSetup({
     }
   };
 
-  const newKey = async () => {
-    if (!window.confirm('Create a new widget key? The chat stops working on websites until you replace the code there.')) return;
-    const res = await api(`/api/projects/${project.id}/widget-key`, { method: 'POST' });
-    if (res.ok) onProjectUpdated(await res.json());
-  };
-
-  const newSecret = async () => {
-    if (!window.confirm('Create a new secret? Logged-in users show as unverified until you update the secret on your website.')) return;
-    const res = await api(`/api/projects/${project.id}/widget-secret`, { method: 'POST' });
-    if (res.ok) onProjectUpdated(await res.json());
+  const confirmRotate = async () => {
+    if (!rotateConfirm) return;
+    const target = rotateConfirm;
+    setRotating(true);
+    setRotateNotice(null);
+    try {
+      const endpoint = target === 'key' ? 'widget-key' : 'widget-secret';
+      const res = await api(`/api/projects/${project.id}/${endpoint}`, { method: 'POST' });
+      if (!res.ok) {
+        const detail = await res.json().catch(() => ({}));
+        setRotateNotice({ kind: 'err', text: detail.detail || 'Could not update credentials. Please try again.' });
+        setRotateConfirm(null);
+        return;
+      }
+      onProjectUpdated(await res.json());
+      setRotateConfirm(null);
+      setJustRotated(target);
+      setRotateNotice({
+        kind: 'ok',
+        text:
+          target === 'key'
+            ? 'New widget key created — replace the key in your website code.'
+            : 'New widget secret created — update the secret on your website.',
+      });
+      setTimeout(() => {
+        setRotateNotice(null);
+        setJustRotated(null);
+      }, 5000);
+    } finally {
+      setRotating(false);
+    }
   };
 
   const savedMode = initialMode(project);
@@ -1822,7 +2294,21 @@ function WebsiteChatSetup({
                   <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>
                   <div className="flex items-center gap-2">
                     <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
-                      INSTAFLOW_WIDGET_SECRET={showSecret ? project.widget_secret : '•'.repeat(24)}
+                      INSTAFLOW_WIDGET_SECRET=
+                      {showSecret ? (
+                        <RotatingText
+                          texts={[project.widget_secret]}
+                          effect="slide"
+                          direction="up"
+                          staggerFrom="first"
+                          staggerDuration={0.015}
+                          auto={false}
+                          splitLevelClassName="overflow-hidden"
+                          elementLevelClassName={justRotated === 'secret' ? 'text-emerald-300' : undefined}
+                        />
+                      ) : (
+                        '•'.repeat(24)
+                      )}
                     </code>
                     <button
                       type="button"
@@ -1864,7 +2350,31 @@ function WebsiteChatSetup({
                   </button>
                 </div>
                 <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
-                  {aiPrompt}
+                  {aiPrompt.split('\n').map((line, i, arr) => {
+                    const isKeyLine = line.startsWith('- Widget key: ');
+                    return (
+                      <span key={i} ref={isKeyLine ? highlightedKeyRef : undefined}>
+                        {isKeyLine ? (
+                          <>
+                            {'- Widget key: '}
+                            <RotatingText
+                              texts={[project.widget_key]}
+                              effect="slide"
+                              direction="up"
+                              staggerFrom="first"
+                              staggerDuration={0.015}
+                              auto={false}
+                              splitLevelClassName="overflow-hidden"
+                              elementLevelClassName={justRotated === 'key' ? 'text-emerald-300' : undefined}
+                            />
+                          </>
+                        ) : (
+                          line
+                        )}
+                        {i < arr.length - 1 ? '\n' : ''}
+                      </span>
+                    );
+                  })}
                 </pre>
               </div>
               <p className="text-[11px] text-zinc-400">
@@ -1886,7 +2396,20 @@ function WebsiteChatSetup({
                   </ol>
                   <div className="flex items-center gap-2">
                     <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
-                      {showSecret ? project.widget_secret : '•'.repeat(32)}
+                      {showSecret ? (
+                        <RotatingText
+                          texts={[project.widget_secret]}
+                          effect="slide"
+                          direction="up"
+                          staggerFrom="first"
+                          staggerDuration={0.015}
+                          auto={false}
+                          splitLevelClassName="overflow-hidden"
+                          elementLevelClassName={justRotated === 'secret' ? 'text-emerald-300' : undefined}
+                        />
+                      ) : (
+                        '•'.repeat(32)
+                      )}
                     </code>
                     <button
                       type="button"
@@ -1928,7 +2451,33 @@ function WebsiteChatSetup({
               )}
               <div className="relative min-w-0 max-w-full">
                 <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 pr-16 text-[11px] leading-relaxed text-zinc-300 overflow-x-auto whitespace-pre max-w-full">
-                  {code}
+                  {code.split('\n').map((line, i, arr) => {
+                    const keyIdx = line.indexOf(project.widget_key);
+                    const isKeyLine = keyIdx !== -1;
+                    return (
+                      <span key={i} ref={isKeyLine ? highlightedKeyRef : undefined}>
+                        {isKeyLine ? (
+                          <>
+                            {line.slice(0, keyIdx)}
+                            <RotatingText
+                              texts={[project.widget_key]}
+                              effect="slide"
+                              direction="up"
+                              staggerFrom="first"
+                              staggerDuration={0.015}
+                              auto={false}
+                              splitLevelClassName="overflow-hidden"
+                              elementLevelClassName={justRotated === 'key' ? 'text-emerald-300' : undefined}
+                            />
+                            {line.slice(keyIdx + project.widget_key.length)}
+                          </>
+                        ) : (
+                          line
+                        )}
+                        {i < arr.length - 1 ? '\n' : ''}
+                      </span>
+                    );
+                  })}
                 </pre>
                 <button onClick={() => copy(code, 'code')} className="absolute top-2 right-2 text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.1] hover:bg-white/[0.16] text-zinc-100">
                   {copied === 'code' ? 'Copied' : 'Copy'}
@@ -1940,15 +2489,53 @@ function WebsiteChatSetup({
             <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
               Open preview in a new tab
             </a>
-            <button onClick={newKey} className="text-zinc-400 hover:text-white">
+            <button type="button" onClick={() => setRotateConfirm('key')} className="text-zinc-400 hover:text-white">
               Create new widget key
             </button>
             {mode === 'login' && (
-              <button onClick={newSecret} className="text-zinc-400 hover:text-white">
+              <button type="button" onClick={() => setRotateConfirm('secret')} className="text-zinc-400 hover:text-white">
                 Create new secret
               </button>
             )}
           </div>
+          {rotateConfirm && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.08] px-3 py-2 text-xs">
+              <span className="text-amber-200">
+                {rotateConfirm === 'key'
+                  ? 'Replace widget key? Existing embeds stop working until updated.'
+                  : 'Replace widget secret? Logged-in users show as unverified until updated.'}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={rotating}
+                  onClick={confirmRotate}
+                  className="rounded-full bg-white text-zinc-950 px-3 py-1 text-[11px] font-semibold hover:bg-zinc-200 disabled:opacity-50"
+                >
+                  {rotating ? 'Updating...' : 'Confirm'}
+                </button>
+                <button
+                  type="button"
+                  disabled={rotating}
+                  onClick={() => setRotateConfirm(null)}
+                  className="rounded-full px-2.5 py-1 text-[11px] text-zinc-300 hover:text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+          {rotateNotice && (
+            <div
+              className={`mt-2 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${rotateNotice.kind === 'ok'
+                ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                : 'border-rose-500/25 bg-rose-500/10 text-rose-300'
+                }`}
+            >
+              {rotateNotice.kind === 'ok' && <Check className="w-3.5 h-3.5 shrink-0" />}
+              <span>{rotateNotice.text}</span>
+            </div>
+          )}
         </Step>
 
         <div className="flex flex-wrap items-center gap-3 pt-5 border-t border-white/[0.06]">

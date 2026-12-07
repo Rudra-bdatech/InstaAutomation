@@ -17,6 +17,15 @@ export type LauncherIcon = 'robot' | 'chat' | 'sparkles' | 'logo';
 export type HeaderStyle = 'default' | 'solid' | 'gradient';
 export type HeaderGradientType = 'glow' | 'diagonal' | 'vertical' | 'horizontal' | 'custom';
 export type HomeLogoPosition = 'left' | 'center';
+export type HomeLinkIcon = 'book' | 'calendar' | 'sparkles' | 'tag' | 'globe' | 'link';
+
+export interface HomeLink {
+  title: string;
+  subtitle?: string;
+  url: string;
+  icon?: HomeLinkIcon;
+  new_tab?: boolean;
+}
 
 export interface ProjectDetail extends ProjectSummary {
   ig_user_id: string;
@@ -58,8 +67,11 @@ export interface ProjectDetail extends ProjectSummary {
     proactive_delay_seconds?: number;
     home_headline?: string;
     home_subtitle?: string;
+    home_headline_color?: string;
+    home_subtitle_color?: string;
     home_logo_position?: HomeLogoPosition;
     starter_prompts?: string[];
+    home_links?: HomeLink[];
     response_time_text?: string;
     team_chat_editor?: boolean;
   };

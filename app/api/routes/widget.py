@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.projects import clean_home_links as _clean_home_links_for_widget
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
@@ -382,8 +383,11 @@ async def widget_test_page(
     proactive_delay_seconds: str = "",
     home_headline: str = "",
     home_subtitle: str = "",
+    home_headline_color: str = "",
+    home_subtitle_color: str = "",
     home_logo_position: str = "",
     starter_prompts: str = "",
+    home_links: str = "",
     response_time_text: str = "",
     embedded: bool = False,
     open: bool = True,
@@ -455,10 +459,18 @@ async def widget_test_page(
         attrs.append(f"data-home-headline='{html.escape(home_headline.strip()[:60], quote=True)}'")
     if home_subtitle.strip():
         attrs.append(f"data-home-subtitle='{html.escape(home_subtitle.strip()[:100], quote=True)}'")
+    clean_hl_color = _clean_hex(home_headline_color)
+    if clean_hl_color:
+        attrs.append(f"data-home-headline-color='{clean_hl_color}'")
+    clean_sub_color = _clean_hex(home_subtitle_color)
+    if clean_sub_color:
+        attrs.append(f"data-home-subtitle-color='{clean_sub_color}'")
     if home_logo_position in {"left", "center"}:
         attrs.append(f"data-home-logo-position='{home_logo_position}'")
     if starter_prompts.strip():
         attrs.append(f"data-starter-prompts='{html.escape(starter_prompts.strip()[:500], quote=True)}'")
+    if home_links.strip():
+        attrs.append(f"data-home-links='{html.escape(home_links.strip()[:2500], quote=True)}'")
     if response_time_text.strip():
         attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
     if embedded:
@@ -609,10 +621,13 @@ async def widget_config(
         "proactive_delay_seconds": _clamp_offset(ws.get("proactive_delay_seconds"), 5),
         "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],
         "home_subtitle": str(ws.get("home_subtitle") or "How can we help?")[:100],
+        "home_headline_color": _clean_hex(ws.get("home_headline_color")),
+        "home_subtitle_color": _clean_hex(ws.get("home_subtitle_color")),
         "home_logo_position": "center" if ws.get("home_logo_position") == "center" else "left",
         "starter_prompts": [
             str(p).strip()[:60] for p in (ws.get("starter_prompts") or []) if str(p).strip()
         ][:4],
+        "home_links": _clean_home_links_for_widget(ws.get("home_links")),
         "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
     }
 

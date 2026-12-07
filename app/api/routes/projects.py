@@ -51,11 +51,53 @@ _CHAT_EDITOR_KEYS = frozenset(
         "proactive_delay_seconds",
         "home_headline",
         "home_subtitle",
+        "home_headline_color",
+        "home_subtitle_color",
         "home_logo_position",
         "starter_prompts",
+        "home_links",
         "response_time_text",
     }
 )
+
+
+_HOME_LINK_ICONS = {"book", "calendar", "sparkles", "tag", "globe", "link"}
+
+
+def clean_home_links(raw: Any) -> list[dict[str, Any]]:
+    """Sanitize up to 3 custom Home link cards (http/https or relative URLs only)."""
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()[:50]
+        url = str(item.get("url") or "").strip()[:500]
+        if not title or not url:
+            continue
+        if not (url.startswith("https://") or url.startswith("http://") or url.startswith("/")):
+            if "://" not in url and "." in url:
+                url = f"https://{url}"
+            else:
+                continue
+        subtitle = str(item.get("subtitle") or "").strip()[:80]
+        icon = str(item.get("icon") or "link").strip()
+        if icon not in _HOME_LINK_ICONS:
+            icon = "link"
+        new_tab = item.get("new_tab")
+        cleaned.append(
+            {
+                "title": title,
+                "subtitle": subtitle,
+                "url": url,
+                "icon": icon,
+                "new_tab": True if new_tab is None else bool(new_tab),
+            }
+        )
+        if len(cleaned) >= 3:
+            break
+    return cleaned
 
 
 class ChatEditorUpdate(BaseModel):
@@ -304,7 +346,7 @@ async def update_chat_editor(
     merged = dict(project.widget_settings or {})
     for k, v in (body.widget_settings or {}).items():
         if k in _CHAT_EDITOR_KEYS:
-            merged[k] = v
+            merged[k] = clean_home_links(v) if k == "home_links" else v
         elif k == "team_chat_editor" and user.get("role") == "admin":
             merged["team_chat_editor"] = bool(v)
     project.widget_settings = merged
@@ -350,6 +392,11 @@ async def update_project(
             project.ticket_settings = clean_settings(data.pop("ticket_settings") or {})
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if "widget_settings" in data and isinstance(data["widget_settings"], dict):
+        ws = dict(data["widget_settings"])
+        if "home_links" in ws:
+            ws["home_links"] = clean_home_links(ws["home_links"])
+        data["widget_settings"] = ws
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)
 

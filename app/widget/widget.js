@@ -82,7 +82,7 @@
     })
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-logo-position', 'response-time-text'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -91,6 +91,13 @@
         try {
           var parsedPrompts = JSON.parse(previewPrompts);
           if (Array.isArray(parsedPrompts)) config.starter_prompts = parsedPrompts;
+        } catch (e) {}
+      }
+      var previewLinks = script.getAttribute('data-home-links');
+      if (previewLinks) {
+        try {
+          var parsedLinks = JSON.parse(previewLinks);
+          if (Array.isArray(parsedLinks)) config.home_links = parsedLinks;
         } catch (e) {}
       }
       ['side-offset', 'bottom-offset', 'proactive-delay-seconds', 'header-gradient-angle'].forEach(function (name) {
@@ -142,8 +149,29 @@
     var proactiveDelayMs = Math.max(0, Math.min(120, Number.isFinite(Number(config.proactive_delay_seconds)) ? Number(config.proactive_delay_seconds) : 5)) * 1000;
     var homeHeadline = String(config.home_headline || 'Hi there 👋').slice(0, 60);
     var homeSubtitle = String(config.home_subtitle || 'How can we help?').slice(0, 100);
+    var homeHeadlineColor = /^#[0-9a-fA-F]{3,8}$/.test(config.home_headline_color) ? config.home_headline_color : '';
+    var homeSubtitleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.home_subtitle_color) ? config.home_subtitle_color : '';
     var starterPrompts = Array.isArray(config.starter_prompts)
       ? config.starter_prompts.map(function (p) { return String(p || '').trim().slice(0, 60); }).filter(Boolean).slice(0, 4)
+      : [];
+    var homeLinks = Array.isArray(config.home_links)
+      ? config.home_links
+          .map(function (item) {
+            if (!item || typeof item !== 'object') return null;
+            var title = String(item.title || '').trim().slice(0, 50);
+            var url = String(item.url || '').trim().slice(0, 500);
+            if (!title || !url) return null;
+            if (!(/^https?:\/\//i.test(url) || url.charAt(0) === '/')) return null;
+            return {
+              title: title,
+              subtitle: String(item.subtitle || '').trim().slice(0, 80),
+              url: url,
+              icon: ['book', 'calendar', 'sparkles', 'tag', 'globe', 'link'].indexOf(item.icon) >= 0 ? item.icon : 'link',
+              newTab: item.new_tab !== false,
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 3)
       : [];
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
 
@@ -552,9 +580,11 @@
       '.home-hi{margin:0;font-size:17px;font-weight:600;color:var(--muted);line-height:1.3}',
       '.home-hero{display:flex;flex-direction:column;align-items:' + (homeLogoPosition === 'center' ? 'center;text-align:center' : 'flex-start;text-align:left') + '}',
       '.home-hero .avatar{margin-bottom:14px}',
+      homeHeadlineColor ? '.home-hi{color:' + homeHeadlineColor + '!important}' : '',
+      homeSubtitleColor ? '.home-title{color:' + homeSubtitleColor + '!important}' : '',
       '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
       '.home-card{background:var(--im-card);border-radius:16px;overflow:hidden}',
-      '.home-row{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit;transition:background .15s ease}',
+      '.home-row{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit;text-decoration:none;box-sizing:border-box;transition:background .15s ease}',
       '.home-row:hover{background:var(--hover)}',
       '.home-row:active{background:var(--hover)}',
       '.home-row+.home-row::before{content:"";position:absolute;top:0;left:58px;right:0;border-top:1px solid var(--line)}',
@@ -562,6 +592,8 @@
       ':host([data-theme=dark]) .home-icon{background:' + meBlueDark + '}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .home-icon{background:' + meBlueDark + '}}',
       '.home-icon.alt{background:#8e8e93!important}',
+      '.home-icon.link-tile{background:rgba(125,125,135,.18)!important;color:var(--text)}',
+      ':host([data-theme=dark]) .home-icon.link-tile{background:rgba(255,255,255,.1)!important}',
       '.home-icon svg{width:17px;height:17px}',
       '.home-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.home-row-title{font-size:15px;font-weight:600;line-height:1.25}',
@@ -721,8 +753,23 @@
     var homeHero = el('div', 'home-hero');
     var teamAvatars = Array.isArray(config.team_avatars) ? config.team_avatars.slice(0, 3) : [];
     state.replyTime = typeof config.reply_time === 'string' ? config.reply_time : null;
+    function formatHomeHeadline() {
+      var rawName = state.user && state.user.name ? String(state.user.name).trim() : '';
+      var firstName = rawName ? rawName.split(/\s+/)[0] : '';
+      if (homeHeadline.indexOf('{name}') !== -1) {
+        return homeHeadline.replace(/\{name\}/g, firstName || 'there');
+      }
+      if (firstName && /^hi\s+there\b/i.test(homeHeadline)) {
+        return homeHeadline.replace(/^(hi\s+)there\b/i, '$1' + firstName);
+      }
+      return homeHeadline;
+    }
+    var homeHiEl = el('p', 'home-hi', formatHomeHeadline());
+    function renderHomeHeadline() {
+      homeHiEl.textContent = formatHomeHeadline();
+    }
     homeHero.appendChild(makeAvatar());
-    homeHero.appendChild(el('p', 'home-hi', homeHeadline));
+    homeHero.appendChild(homeHiEl);
     homeHero.appendChild(el('p', 'home-title', homeSubtitle));
     // iOS-style grouped card: one row per action, with an icon tile and a chevron.
     var homeStatus = el('div', 'home-status');
@@ -749,6 +796,35 @@
     );
     homeBody.appendChild(homeHero);
     homeBody.appendChild(homeCard);
+    if (homeLinks.length) {
+      var linkIcons = {
+        book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+        calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+        sparkles: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>',
+        tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
+        globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+        link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+      };
+      var linksCard = el('div', 'home-card home-links-card');
+      homeLinks.forEach(function (item) {
+        var row = el('a', 'home-row');
+        row.href = item.url;
+        if (item.newTab) {
+          row.target = '_blank';
+          row.rel = 'noopener noreferrer';
+        }
+        var icon = el('span', 'home-icon link-tile');
+        icon.innerHTML = linkIcons[item.icon] || linkIcons.link;
+        var main = el('span', 'home-row-main');
+        main.appendChild(el('span', 'home-row-title', item.title));
+        if (item.subtitle) main.appendChild(el('span', 'home-row-sub', item.subtitle));
+        row.appendChild(icon);
+        row.appendChild(main);
+        row.appendChild(el('span', 'home-chev', item.newTab ? '↗' : '›'));
+        linksCard.appendChild(row);
+      });
+      homeBody.appendChild(linksCard);
+    }
     var pendingStarterPrompt = '';
     if (starterPrompts.length) {
       var promptWrap = el('div', 'home-prompts');
@@ -2253,6 +2329,7 @@
       state.chatRated = Boolean(data.chat_rated);
       state.sentSeenAt = 0;
       renderHeadAvatar();
+      renderHomeHeadline();
       syncCurrentThreadHandoff();
       log.textContent = '';
       setLastTicket(data.last_ticket);
@@ -2766,11 +2843,13 @@
     api = {
       identify: function (user) {
         state.user = user && user.email ? { name: user.name || null, email: user.email, hash: user.hash || null } : null;
+        renderHomeHeadline();
         if (state.started) postSession({}).then(applySession).catch(function () {});
       },
       reset: function () {
         // Call on logout so the next person on this browser starts a fresh chat.
         state.user = null;
+        renderHomeHeadline();
         state.token = null;
         saveToken(null);
         disconnect();
