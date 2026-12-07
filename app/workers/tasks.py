@@ -26,6 +26,7 @@ from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
 from app.services.bot.misses import suggest_answer
 from app.services.bot.respond import run_bot
+from app.services.chatbot_rules import run_sla_checks
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
 from app.services.conversations import publish_status, reopen_on_message, wake_snoozed
@@ -540,6 +541,12 @@ async def wake_snoozed_conversations(ctx: dict[str, Any]) -> None:
     """Cron: bring snoozed conversations back to Open when their time is up."""
     async with AsyncSessionLocal() as db:
         await wake_snoozed(db, int(time.time() * 1000))
+
+
+async def check_sla_breaches(ctx: dict[str, Any]) -> None:
+    """Cron: flag open website conversations unanswered past the project's SLA threshold."""
+    async with AsyncSessionLocal() as db:
+        await run_sla_checks(db, int(time.time() * 1000))
 
 
 async def suggest_answer_job(ctx: dict[str, Any], project_id: int, question: str) -> dict[str, Any]:

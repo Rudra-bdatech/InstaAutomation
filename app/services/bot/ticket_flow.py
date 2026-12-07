@@ -26,6 +26,7 @@ from app.services import tickets as svc
 from app.services.bot import ig_buttons
 from app.services.bot.misses import new_miss
 from app.services.bot.respond import deliver_bot_message
+from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.flow.engine import is_within_24h_window
 
 SOLVED_BUTTONS: dict[str, Any] = {"type": "actions", "kind": "solved"}
@@ -220,6 +221,9 @@ async def raise_ticket(
         raised_reply(ticket),
         at_ms,
         sources=[{"type": "ticket", "number": svc.display_id(ticket)}],
+    )
+    await apply_chatbot_rules(
+        db, project, lead, trigger="ticket_raised", text=subject or "", now_ms=at_ms
     )
     return ticket
 

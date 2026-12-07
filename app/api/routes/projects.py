@@ -16,6 +16,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
+from app.services.chatbot_rules import clean_chatbot_rules, clean_sla_settings
 from app.services.conversations import schedule_media_cleanup
 from app.services.media.cleanup import forget_cached, project_media
 from app.services.tickets import clean_settings, ticket_settings
@@ -441,6 +442,10 @@ async def update_project(
             ws["home_links"] = clean_home_links(ws["home_links"])
         if "proactive_rules" in ws:
             ws["proactive_rules"] = clean_proactive_rules(ws["proactive_rules"])
+        if "chatbot_rules" in ws:
+            ws["chatbot_rules"] = clean_chatbot_rules(ws["chatbot_rules"])
+        if "sla_settings" in ws:
+            ws["sla_settings"] = clean_sla_settings(ws["sla_settings"])
         data["widget_settings"] = ws
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)

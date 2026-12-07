@@ -46,6 +46,7 @@ import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
+import { ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
@@ -82,18 +83,27 @@ const VALID_TABS: readonly Tab[] = [
   'settings',
 ];
 
-function parsePath(): { tab: Tab; flowId: number | null; settingsSection: SettingsSection } {
+function parsePath(): {
+  tab: Tab;
+  flowId: number | null;
+  settingsSection: SettingsSection;
+  automationsSection: AutomationsSection;
+} {
   const raw = window.location.pathname.replace(/^\/+|\/+$/g, '');
   const [segment, idStr] = raw.split('/');
   if (segment === 'flows' && idStr && /^\d+$/.test(idStr)) {
-    return { tab: 'flows', flowId: Number(idStr), settingsSection: 'general' };
+    return { tab: 'flows', flowId: Number(idStr), settingsSection: 'general', automationsSection: 'instagram' };
+  }
+  if (segment === 'automations') {
+    const automationsSection: AutomationsSection = idStr === 'instagram' ? 'instagram' : 'chatbot';
+    return { tab: 'flows', flowId: null, settingsSection: 'general', automationsSection };
   }
   const tab = (VALID_TABS as readonly string[]).includes(segment)
     ? (segment as Tab)
     : 'dashboard';
   const settingsSection: SettingsSection =
     tab === 'settings' && idStr === 'chat-editor' ? 'chat-editor' : 'general';
-  return { tab, flowId: null, settingsSection };
+  return { tab, flowId: null, settingsSection, automationsSection: 'chatbot' };
 }
 
 interface Summary {
@@ -168,6 +178,10 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(() => parsePath().tab);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => parsePath().settingsSection);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState<boolean>(() => parsePath().tab === 'settings');
+  const [automationsSection, setAutomationsSection] = useState<AutomationsSection>(
+    () => parsePath().automationsSection,
+  );
+  const [automationsMenuOpen, setAutomationsMenuOpen] = useState<boolean>(() => parsePath().tab === 'flows');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
@@ -285,11 +299,13 @@ export default function App() {
         ? `/flows/${editingFlowId}`
         : tab === 'settings'
           ? `/settings/${settingsSection}`
-          : `/${tab}`;
+          : tab === 'flows'
+            ? `/automations/${automationsSection}`
+            : `/${tab}`;
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, '', nextPath);
     }
-  }, [authed, tab, editingFlowId, settingsSection]);
+  }, [authed, tab, editingFlowId, settingsSection, automationsSection]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -297,6 +313,7 @@ export default function App() {
       setTab(parsed.tab);
       setEditingFlowId(parsed.flowId);
       setSettingsSection(parsed.settingsSection);
+      setAutomationsSection(parsed.automationsSection);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -860,6 +877,91 @@ export default function App() {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
+            if (item.id === 'flows') {
+              return (
+                <div key={item.id} className="space-y-1">
+                  <button
+                    title={sidebarOpen ? undefined : item.label}
+                    onClick={() => {
+                      setEditingFlowId(null);
+                      if (!sidebarOpen) {
+                        setTab('flows');
+                        setAutomationsMenuOpen(true);
+                        return;
+                      }
+                      if (tab !== 'flows') {
+                        setTab('flows');
+                        setAutomationsMenuOpen(true);
+                      } else {
+                        setAutomationsMenuOpen((v) => !v);
+                      }
+                    }}
+                    aria-expanded={sidebarOpen ? automationsMenuOpen : undefined}
+                    className={`w-full h-10 rounded-xl flex items-center apple-press overflow-hidden ${
+                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                    } ${
+                      active
+                        ? 'bg-white/[0.08] text-white font-medium'
+                        : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span
+                      className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
+                        sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                    {sidebarOpen && (
+                      <span className="ml-auto text-zinc-400">
+                        {automationsMenuOpen ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4" />
+                        )}
+                      </span>
+                    )}
+                  </button>
+                  {sidebarOpen && automationsMenuOpen && (
+                    <div className="pl-2 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFlowId(null);
+                          setTab('flows');
+                          setAutomationsSection('chatbot');
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && automationsSection === 'chatbot'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <MessageSquare className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Chatbot</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFlowId(null);
+                          setTab('flows');
+                          setAutomationsSection('instagram');
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && automationsSection === 'instagram'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Instagram</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             if (item.id === 'settings' && role === 'admin') {
               return (
                 <div key={item.id} className="space-y-1">
@@ -1026,16 +1128,42 @@ export default function App() {
               />
             )}
 
-            {tab === 'flows' && (
-              <AutomationsPage
-                flows={flows}
-                onCreate={handleCreateFlow}
-                onOpen={(id) => setEditingFlowId(id)}
-                onDelete={async (f) => {
-                  await api(`/api/flows/${f.id}`, { method: 'DELETE' });
-                  setFlows((prev) => prev.filter((item) => item.id !== f.id));
-                }}
+            {tab === 'flows' && automationsSection === 'chatbot' && (
+              <ChatbotAutomationsPage
+                projectId={projectId}
+                section={automationsSection}
+                onSectionChange={setAutomationsSection}
               />
+            )}
+
+            {tab === 'flows' && automationsSection === 'instagram' && (
+              <>
+                <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setAutomationsSection('chatbot')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" /> Chatbot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAutomationsSection('instagram')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.12] text-white"
+                  >
+                    <Camera className="w-3.5 h-3.5" /> Instagram
+                  </button>
+                </div>
+                <AutomationsPage
+                  flows={flows}
+                  onCreate={handleCreateFlow}
+                  onOpen={(id) => setEditingFlowId(id)}
+                  onDelete={async (f) => {
+                    await api(`/api/flows/${f.id}`, { method: 'DELETE' });
+                    setFlows((prev) => prev.filter((item) => item.id !== f.id));
+                  }}
+                />
+              </>
             )}
 
             {tab === 'contacts' && (

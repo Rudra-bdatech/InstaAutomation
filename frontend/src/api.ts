@@ -30,6 +30,30 @@ export interface HomeLink {
   new_tab?: boolean;
 }
 
+export type ChatbotTrigger = 'message_contains' | 'first_message' | 'ticket_raised';
+export type ChatbotMatchMode = 'any' | 'all';
+
+export interface ChatbotRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: ChatbotTrigger;
+  keywords: string;
+  match_mode: ChatbotMatchMode;
+  add_tag: string;
+  assign_to: string;
+  hand_off: boolean;
+  auto_reply: string;
+  internal_note: string;
+}
+
+export interface SlaSettings {
+  enabled: boolean;
+  minutes: number;
+  add_tag: string;
+  notify_team: boolean;
+}
+
 export interface ProactiveRule {
   match: string;
   message: string;
@@ -78,6 +102,8 @@ export interface ProjectDetail extends ProjectSummary {
     proactive_rules?: ProactiveRule[];
     away_text?: string;
     csat_prompt?: string;
+    chatbot_rules?: ChatbotRule[];
+    sla_settings?: SlaSettings;
     home_headline?: string;
     home_subtitle?: string;
     home_headline_color?: string;

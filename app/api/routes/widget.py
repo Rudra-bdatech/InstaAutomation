@@ -59,6 +59,7 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import tickets as ticket_svc
 from app.services.bot import ticket_flow
+from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.conversations import (
     delete_conversation,
     publish_status,
@@ -1099,6 +1100,14 @@ async def widget_message(
             body.page, body.referrer or request.headers.get("referer")
         )
     lead.metadata_json = meta
+    prior_lead_msg = await db.scalar(
+        select(Message.id).where(
+            Message.project_id == project.id,
+            Message.subscriber_id == subscriber_id,
+            Message.role == "lead",
+        )
+    )
+    is_first_message = prior_lead_msg is None
     db.add(
         Message(
             project_id=project.id,
@@ -1128,8 +1137,20 @@ async def widget_message(
     if ticket_changed is not None:
         await ticket_svc.publish(ticket_changed)
 
+    skip_ai = False
+    if is_first_message:
+        r_first = await apply_chatbot_rules(
+            db, project, lead, trigger="first_message", text=text, now_ms=now_ms
+        )
+        skip_ai = skip_ai or bool(r_first.get("skip_ai"))
+    if text:
+        r_kw = await apply_chatbot_rules(
+            db, project, lead, trigger="message_contains", text=text, now_ms=now_ms
+        )
+        skip_ai = skip_ai or bool(r_kw.get("skip_ai"))
+
     pool = getattr(request.app.state, "arq", None)
-    if pool is not None and lead.status == "active" and text:
+    if pool is not None and lead.status == "active" and text and not skip_ai:
         await pool.enqueue_job("widget_bot_reply", project.id, subscriber_id, text, now_ms)
     return {"status": "sent"}
 
