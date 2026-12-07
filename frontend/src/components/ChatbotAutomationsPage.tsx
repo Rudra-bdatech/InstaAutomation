@@ -24,6 +24,7 @@ import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 
 interface AgentOption {
   username: string;
+  display_name?: string;
   role: string;
 }
 
@@ -89,8 +90,13 @@ export function ChatbotAutomationsPage({
     setProject(null);
     setError(null);
     Promise.all([
-      api(`/api/projects/${projectId}`).then((r) => (r.ok ? r.json() : null)),
-      api('/api/inbox/agents').then((r) => (r.ok ? r.json() : [])),
+      api(`/api/projects/${projectId}`).then(async (r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      }),
+      api('/api/inbox/team')
+        .then((r) => (r.ok ? r.json() : []))
+        .catch(() => []),
     ])
       .then(([proj, agentList]) => {
         if (cancelled) return;
@@ -102,6 +108,8 @@ export function ChatbotAutomationsPage({
             ...DEFAULT_SLA,
             ...(ws.sla_settings || {}),
           });
+        } else {
+          setError('Could not load chatbot automation settings.');
         }
         if (Array.isArray(agentList)) setAgents(agentList);
       })
@@ -163,7 +171,13 @@ export function ChatbotAutomationsPage({
   });
 
   if (!project) {
-    return <p className="text-sm text-zinc-500">Loading chatbot automations…</p>;
+    return error ? (
+      <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 px-3.5 py-2.5 rounded-xl">
+        {error}
+      </div>
+    ) : (
+      <p className="text-sm text-zinc-500">Loading chatbot automations…</p>
+    );
   }
 
   return (
@@ -345,7 +359,7 @@ export function ChatbotAutomationsPage({
                       </option>
                       {agents.map((a) => (
                         <option key={a.username} value={a.username} className="bg-[#18181b]">
-                          {a.username} ({a.role})
+                          {a.display_name || a.username} ({a.role})
                         </option>
                       ))}
                     </select>
