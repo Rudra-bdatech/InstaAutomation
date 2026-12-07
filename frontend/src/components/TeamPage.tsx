@@ -160,10 +160,24 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     );
   };
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   const remove = async (m: TeamMember) => {
-    if (!window.confirm(`Remove teammate "${m.display_name}" (@${m.username})?`)) return;
-    await api(`/api/team/${m.id}`, { method: 'DELETE' });
-    await load();
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await api(`/api/team/${m.id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(typeof data?.detail === 'string' ? data.detail : 'Could not delete teammate');
+        return;
+      }
+      setConfirmDeleteId(null);
+      await load();
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const projectNames = (ids: number[]) =>
@@ -431,27 +445,50 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               </div>
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                {m.email && m.is_active && (
-                  <button
-                    aria-label={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
-                    title={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
-                    onClick={() => sendLink(m)}
-                    className={iconBtn}
-                  >
-                    <Mail className="w-4 h-4" />
-                  </button>
+                {confirmDeleteId === m.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => remove(m)}
+                      className="apple-press inline-flex items-center min-h-[32px] text-xs font-medium px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+                    >
+                      {deleting ? 'Removing…' : 'Confirm'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="inline-flex items-center min-h-[32px] text-xs px-2.5 py-1 rounded-full text-zinc-400 hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {m.email && m.is_active && (
+                      <button
+                        aria-label={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
+                        title={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
+                        onClick={() => sendLink(m)}
+                        className={iconBtn}
+                      >
+                        <Mail className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button aria-label="Edit" title="Edit" onClick={() => openEdit(m)} className={iconBtn}>
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      aria-label="Delete"
+                      title="Delete"
+                      onClick={() => setConfirmDeleteId(m.id)}
+                      className={`${iconBtn} hover:text-rose-400`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </>
                 )}
-                <button aria-label="Edit" title="Edit" onClick={() => openEdit(m)} className={iconBtn}>
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  aria-label="Delete"
-                  title="Delete"
-                  onClick={() => remove(m)}
-                  className={`${iconBtn} hover:text-rose-400`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
               </div>
             </div>
           );
