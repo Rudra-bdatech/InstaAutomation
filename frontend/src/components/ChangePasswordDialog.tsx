@@ -1,9 +1,47 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Eye, EyeOff, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 
 const inputCls =
-  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-500';
+  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 pr-10 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-500';
+
+function PasswordInput({
+  value,
+  onChange,
+  placeholder,
+  autoComplete,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  autoComplete: string;
+  autoFocus?: boolean;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        type={shown ? 'text' : 'password'}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        required
+        autoFocus={autoFocus}
+        className={inputCls}
+      />
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={shown ? `Hide ${placeholder.toLowerCase()}` : `Show ${placeholder.toLowerCase()}`}
+        className="absolute inset-y-0 right-1.5 my-auto flex h-7 w-7 items-center justify-center rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+      >
+        {shown ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  );
+}
 
 export default function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
   const [current, setCurrent] = useState('');
@@ -67,33 +105,24 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-3">
-            <input
-              type="password"
+            <PasswordInput
               value={current}
-              onChange={(e) => setCurrent(e.target.value)}
+              onChange={setCurrent}
               placeholder="Current password"
               autoComplete="current-password"
-              required
               autoFocus
-              className={inputCls}
             />
-            <input
-              type="password"
+            <PasswordInput
               value={next}
-              onChange={(e) => setNext(e.target.value)}
+              onChange={setNext}
               placeholder="New password (8+ characters)"
               autoComplete="new-password"
-              required
-              className={inputCls}
             />
-            <input
-              type="password"
+            <PasswordInput
               value={again}
-              onChange={(e) => setAgain(e.target.value)}
+              onChange={setAgain}
               placeholder="New password again"
               autoComplete="new-password"
-              required
-              className={inputCls}
             />
             {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
             <button
