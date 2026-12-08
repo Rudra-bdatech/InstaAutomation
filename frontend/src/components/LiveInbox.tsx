@@ -457,6 +457,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   };
   const activeSubRef = useRef<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
+  const [savedReplies, setSavedReplies] = useState<{ cmd: string; label: string; text: string }[]>([]);
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -592,6 +593,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     void loadThreads();
     void loadTeam();
     if (initialSubscriberId) void openThread(initialSubscriberId);
+    api(`/api/saved-replies?project_id=${projectId}`)
+      .then((r) => r.ok ? r.json() : [])
+      .then((list: { id: number; title: string; text: string }[]) =>
+        setSavedReplies(list.map((r) => ({ cmd: `/${r.title.toLowerCase().replace(/\s+/g, '-')}`, label: r.title, text: r.text })))
+      );
   }, [initialSubscriberId]);
 
   useEffect(() => {
@@ -1101,8 +1107,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
   const slashQuery = replyText.startsWith('/') ? replyText.slice(1).trim().toLowerCase() : '';
   const slashOpen = replyText.startsWith('/') && !replyText.includes('\n');
+  const allReplies = [...savedReplies, ...QUICK_REPLIES];
   const slashMatches = slashOpen
-    ? QUICK_REPLIES.filter(
+    ? allReplies.filter(
         (q) =>
           q.cmd.toLowerCase().includes(slashQuery) ||
           q.label.toLowerCase().includes(slashQuery) ||

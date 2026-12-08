@@ -24,6 +24,7 @@ from app.api.routes import (
     meta,
     projects,
     push,
+    saved_replies,
     team,
     tickets,
     widget,
@@ -94,6 +95,7 @@ def create_app() -> FastAPI:
     app.include_router(push.router)
     app.include_router(team.router)
     app.include_router(knowledge.router)
+    app.include_router(saved_replies.router)
     app.include_router(tickets.router)
     app.include_router(widget.router)
     app.include_router(legal.router)

@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
 import {
@@ -453,6 +454,8 @@ export function ProjectSettings({
                 />
               </div>
             </div>
+
+            <SavedRepliesCard projectId={projectId} />
           </div>
         )}
       </div>
