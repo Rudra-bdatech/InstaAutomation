@@ -147,6 +147,32 @@ def _format_event(
     return None
 
 
+async def send_mention_push(
+    project_id: int, subscriber_id: str, usernames: list[str], author: str, text: str
+) -> None:
+    """Background task: alert teammates who were @mentioned in an internal note."""
+    if os.getenv("PYTEST_CURRENT_TEST") or not usernames:
+        return
+    try:
+        async with AsyncSessionLocal() as db:
+            subs = list(
+                (
+                    await db.scalars(
+                        select(PushSubscription).where(PushSubscription.username.in_(usernames))
+                    )
+                ).all()
+            )
+            if not subs:
+                return
+            project = await db.scalar(select(Project).where(Project.id == project_id))
+            title = f"{author} mentioned you · {project.name if project else 'HelpAssist'}"
+            body = text[:140] + ("…" if len(text) > 140 else "")
+            url = "/inbox?" + urlencode({"project_id": str(project_id), "sub": subscriber_id})
+            await deliver_to_subs(db, subs, title, body, f"ha-mention-{subscriber_id}", url)
+    except Exception as exc:
+        logger.debug("Mention push skipped: %s", exc)
+
+
 async def send_project_push(
     project_id: int, subscriber_id: str, event_type: str, data: dict[str, Any]
 ) -> None:

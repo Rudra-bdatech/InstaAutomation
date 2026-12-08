@@ -8,6 +8,7 @@ from app.models.link import LinkClick, TrackedLink
 from app.models.message import MediaCache, Message
 from app.models.project import Project
 from app.models.push import PushSubscription
+from app.models.notification import Notification
 from app.models.saved_reply import SavedReply
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
@@ -30,6 +31,7 @@ __all__ = [
     "LeadTag",
     "LinkClick",
     "MediaCache",
+    "Notification",
     "PushSubscription",
     "Message",
     "Project",

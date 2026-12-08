@@ -75,6 +75,13 @@ async def publish_inbox_event(
 
         task = asyncio.create_task(send_project_push(project_id, subscriber_id, event_type, data))
         task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    if event_type == "message.created" and data.get("role") == "lead":
+        from app.services.notifications import notify_new_message
+
+        bell = asyncio.create_task(
+            notify_new_message(project_id, subscriber_id, str(data.get("text") or ""))
+        )
+        bell.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
 
 
 async def acquire_dm_rate_slot(project_id: int, hourly_limit: int = 250) -> bool:

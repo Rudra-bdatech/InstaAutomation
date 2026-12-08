@@ -55,6 +55,7 @@ import { ReportsPage } from './components/ReportsPage';
 import { TeamPage } from './components/TeamPage';
 import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
+import { NotificationBell } from './components/NotificationBell';
 
 type Tab =
   | 'dashboard'
@@ -351,6 +352,18 @@ export default function App() {
     setSelectedContactId(null);
   }, []);
 
+  const [inboxUnread, setInboxUnread] = useState(0);
+
+  const openFromBell = useCallback(
+    (pid: number, subId: string) => {
+      if (pid !== projectId) selectProject(pid);
+      setSelectedContactId(null);
+      setTab('inbox');
+      window.setTimeout(() => setSelectedContactId(subId), 0);
+    },
+    [projectId, selectProject],
+  );
+
   const loadProjects = useCallback(async () => {
     const res = await api('/api/projects');
     if (!res.ok) return;
@@ -438,6 +451,7 @@ export default function App() {
     projectId,
     enabled: Boolean(authed),
     tab,
+    username,
     openThread: (subId) => {
       setSelectedContactId(null);
       window.setTimeout(() => setSelectedContactId(subId), 0); // re-open even if it was the last one
@@ -794,6 +808,13 @@ export default function App() {
           />
         </div>
         <div ref={mobileProfileRef} className="relative flex items-center gap-2 shrink-0">
+          <NotificationBell
+            panelClass="fixed right-3 top-16"
+            buttonClass="apple-press w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.06]"
+            showProjectName={projects.length > 1}
+            onOpen={openFromBell}
+            onUnreadMessages={setInboxUnread}
+          />
           <button
             type="button"
             onClick={() => setMobileProfileOpen((v) => !v)}
@@ -1059,9 +1080,12 @@ export default function App() {
                   } ${active
                     ? 'bg-white/[0.08] text-white font-medium'
                     : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
-                  }`}
+                  } relative`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
+                {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
+                  <span aria-label="Unread messages" className="absolute top-1.5 left-6 w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
+                )}
                 <span
                   className={`text-sm whitespace-nowrap transition-opacity duration-150 ${sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
                     }`}
@@ -1071,6 +1095,18 @@ export default function App() {
               </button>
             );
           })}
+        </div>
+
+        <div className="w-full flex flex-col gap-1.5">
+        <div className="w-full">
+          <NotificationBell
+            panelClass="absolute left-full ml-2.5 bottom-0"
+            buttonClass={`apple-press h-10 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-10 mx-auto justify-center'}`}
+            label={sidebarOpen ? 'Notifications' : undefined}
+            showProjectName={projects.length > 1}
+            onOpen={openFromBell}
+            onUnreadMessages={setInboxUnread}
+          />
         </div>
 
         <div ref={profileRef} className="relative w-full">
@@ -1097,6 +1133,7 @@ export default function App() {
               <span className="text-xs font-medium text-zinc-200 truncate">{username}</span>
             )}
           </button>
+        </div>
         </div>
       </aside>
 
@@ -1252,10 +1289,13 @@ export default function App() {
                   setTab(item.id as Tab);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                className={`relative shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
+                {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
+                  <span aria-label="Unread messages" className="absolute top-1 right-4 left-auto w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
+                )}
                 <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
               </button>
             );

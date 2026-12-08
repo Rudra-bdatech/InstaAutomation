@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
+import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
@@ -28,7 +29,6 @@ import {
   X,
   Plus,
   ArrowUp,
-  Globe,
   Instagram,
   Zap,
   Loader2,
@@ -50,6 +50,7 @@ import {
   UserCheck,
   MoreHorizontal,
   Sparkles,
+  AtSign,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -92,6 +93,7 @@ interface ThreadItem {
   status: string;
   stage?: string;
   assigned_to?: string | null;
+  mentioned_me?: boolean;
   tags?: string[];
   current_user?: string;
   entry_source?: EntrySource | null;
@@ -111,6 +113,7 @@ interface LeadNote {
   id: string;
   author: string;
   text: string;
+  mentions?: string[];
   created_at_ms: number;
 }
 
@@ -652,6 +655,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         if (event.data?.role === 'lead') {
           if (subId === activeSubId) {
             void api(`/api/inbox/threads/${encodeURIComponent(subId)}/seen`, { method: 'POST' });
+            window.setTimeout(() => {
+              void api(`/api/inbox/threads/${encodeURIComponent(subId)}/mentions/seen`, {
+                method: 'POST',
+              }).then(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)));
+            }, 1500);
           } else {
             markUnread(subId, true);
           }
@@ -662,6 +670,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     };
     return () => ws.close();
   }, [activeSubId, projectId]);
+
+  // Opening a chat (or being mentioned in the one you're reading) clears your yellow dot
+  // and that chat's entries in the notification bell.
+  const activeMentioned = Boolean(
+    activeSubId && threads.find((t) => t.subscriber_id === activeSubId)?.mentioned_me,
+  );
+  useEffect(() => {
+    if (!activeSubId) return;
+    if (activeMentioned) {
+      setThreads((cur) =>
+        cur.map((t) => (t.subscriber_id === activeSubId ? { ...t, mentioned_me: false } : t)),
+      );
+    }
+    void api(`/api/inbox/threads/${encodeURIComponent(activeSubId)}/mentions/seen`, {
+      method: 'POST',
+    }).then(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)));
+  }, [activeSubId, activeMentioned]);
 
   // Tell the notification listener which chat is open (no alert for the chat you're reading).
   useEffect(() => {
@@ -1087,7 +1112,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     threads.filter((t) => inStatusFilter(t) && (c === 'all' || channelOf(t) === c)).length;
   const channelOptions: { id: ChannelFilter; label: string; icon: ReactNode; soon?: boolean }[] = [
     { id: 'all', label: 'All channels', icon: <Inbox className="w-3.5 h-3.5 text-zinc-400" /> },
-    { id: 'web', label: 'Chatbot', icon: <Globe className="w-3.5 h-3.5 text-sky-400" /> },
+    { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-3.5 h-3.5 text-pink-400" /> },
     { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />, soon: true },
   ];
@@ -1116,6 +1141,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
           q.text.toLowerCase().includes(slashQuery)
       )
     : [];
+
+  const mentionMatch = isInternalNote && !slashOpen ? /(?:^|\s)@([\w.\-]*)$/.exec(replyText) : null;
+  const mentionQuery = mentionMatch ? mentionMatch[1].toLowerCase() : '';
+  const mentionMatches = mentionMatch
+    ? teamMembers
+        .filter((tm) => tm.username !== effectiveCurrentUser)
+        .filter(
+          (tm) =>
+            tm.username.toLowerCase().startsWith(mentionQuery) ||
+            tm.display_name.toLowerCase().split(/\s+/).some((w) => w.startsWith(mentionQuery)),
+        )
+        .slice(0, 6)
+    : [];
+  const mentionOpen = mentionMatches.length > 0;
+
+  const applyMention = (uname: string) => {
+    setReplyText((cur) => cur.replace(/@[\w.\-]*$/, `@${uname} `));
+    setSlashIndex(0);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
 
   const applyQuickReply = (text: string) => {
     setReplyText(text);
@@ -1371,14 +1416,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     className="mt-2 accent-sky-400 shrink-0"
                   />
                 )}
-                <div className="w-8 h-8 shrink-0 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
-                  {initials}
+                <div className="relative w-8 h-8 shrink-0">
+                  <div className="w-8 h-8 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
+                    {initials}
+                  </div>
+                  {channelFilter === 'all' && <ChannelDot channel={channelOf(t)} />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1.5 min-w-0">
                       <span className={`text-xs text-white truncate ${isUnread ? 'font-semibold' : 'font-medium'}`}>{label}</span>
-                      {channelFilter === 'all' && <ChannelBadge channel={channelOf(t)} />}
                       {t.needs_human && (
                         <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 py-px rounded bg-amber-950 border border-amber-900 text-[9px] font-medium text-amber-300">
                           Needs reply
@@ -1391,6 +1438,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       )}
                     </span>
                     <span className="flex items-center gap-1.5 shrink-0">
+                      {t.mentioned_me && (
+                        <span
+                          aria-label="You were mentioned in a note"
+                          title="You were mentioned in a note"
+                          className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                        />
+                      )}
                       {isUnread && (
                         <span
                           aria-label="Unread message"
@@ -1508,7 +1562,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 truncate">
                     {leadDetails?.channel === 'web' ? (
-                      <Globe className="w-3 h-3 text-sky-400/80 shrink-0" />
+                      <BotGlyph className="w-3 h-3 shrink-0" />
                     ) : (
                       <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
                     )}
@@ -1726,7 +1780,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                                 </button>
                               </div>
                               <div className="text-[13px] leading-relaxed text-amber-100 whitespace-pre-wrap break-words">
-                                {n.text}
+                                {n.text.split(/((?<![\w@])@[\w.\-]+)/).map((part, i) =>
+                                  part.startsWith('@') && n.mentions?.some((u) => `@${u}`.toLowerCase() === part.replace(/[.\-]+$/, '').toLowerCase()) ? (
+                                    <span key={i} className="font-semibold text-amber-300">{part}</span>
+                                  ) : (
+                                    part
+                                  ),
+                                )}
                               </div>
                               <div className="text-[10px] text-amber-300/75 flex items-center justify-end gap-1.5">
                                 <span className="font-medium text-amber-200">{n.author}</span>
@@ -1994,6 +2054,32 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   </div>
                 )}
 
+                {mentionOpen && (
+                  <div className="absolute bottom-full left-0 right-0 mb-2 z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden">
+                    <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-500">
+                      <span className="flex items-center gap-1.5">
+                        <AtSign className="w-3 h-3 text-amber-400" /> Mention a teammate
+                      </span>
+                      <span>↑↓ to select · Enter to insert</span>
+                    </div>
+                    <div className="py-1 max-h-52 overflow-y-auto">
+                      {mentionMatches.map((tm, i) => (
+                        <button
+                          key={tm.username}
+                          type="button"
+                          onClick={() => applyMention(tm.username)}
+                          className={`w-full text-left px-3 py-2 flex items-center gap-3 transition-colors ${
+                            i === slashIndex ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <span className="text-xs font-medium text-zinc-200">{tm.display_name}</span>
+                          <span className="text-[11px] text-zinc-500">@{tm.username}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Composer Card */}
                 <div
                   className={`rounded-2xl px-3.5 pt-2.5 pb-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors ${
@@ -2052,6 +2138,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       }
                     }}
                     onKeyDown={(e) => {
+                      if (mentionOpen) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setSlashIndex((i) => (i + 1) % mentionMatches.length);
+                          return;
+                        }
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setSlashIndex((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+                          return;
+                        }
+                        if (e.key === 'Enter' || e.key === 'Tab') {
+                          e.preventDefault();
+                          const pick = mentionMatches[slashIndex] ?? mentionMatches[0];
+                          if (pick) applyMention(pick.username);
+                          return;
+                        }
+                      }
                       if (slashOpen && slashMatches.length > 0) {
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -2082,7 +2186,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     }}
                     placeholder={
                       isInternalNote
-                        ? 'Write an internal note (never shown to visitor)...'
+                        ? 'Write an internal note (never shown to visitor). Type @ to mention a teammate...'
                         : 'Reply to visitor, / for quick replies...'
                     }
                     className="w-full bg-transparent text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none min-h-[40px] max-h-[160px]"
@@ -2586,7 +2690,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         <span className="text-zinc-400">Inbox</span>
                         <span className="inline-flex items-center gap-1.5 text-zinc-100 font-medium">
                           {leadDetails.channel === 'web' ? (
-                            <Globe className="w-3.5 h-3.5 text-sky-400" />
+                            <BotGlyph className="w-3.5 h-3.5 shrink-0" />
                           ) : (
                             <Instagram className="w-3.5 h-3.5 text-pink-400" />
                           )}
@@ -3104,24 +3208,42 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 }
 
 /** Where a chat came from: the website chatbot, Instagram, or (soon) WhatsApp. */
-function ChannelBadge({ channel }: { channel: 'all' | 'web' | 'instagram' | 'whatsapp' }) {
-  if (channel === 'web') {
+function BotGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      <circle cx="32" cy="11" r="4.5" fill="#34d399" />
+      <rect x="30.5" y="14" width="3" height="8" rx="1.5" fill="#34d399" />
+      <rect x="12" y="22" width="40" height="30" rx="10" fill="none" stroke="#34d399" strokeWidth="4.5" />
+      <rect x="22" y="31" width="6.5" height="11" rx="3.25" fill="#34d399" />
+      <rect x="35.5" y="31" width="6.5" height="11" rx="3.25" fill="#34d399" />
+      <rect x="5" y="32" width="4" height="11" rx="2" fill="#34d399" />
+      <rect x="55" y="32" width="4" height="11" rx="2" fill="#34d399" />
+    </svg>
+  );
+}
+
+/** Small channel mark on the corner of a contact's avatar. */
+function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'whatsapp' }) {
+  const base =
+    'absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-[#141416] flex items-center justify-center';
+  if (channel === 'instagram') {
     return (
-      <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
-        <Globe className="w-2.5 h-2.5" /> Chatbot
+      <span title="Instagram" className={`${base} bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600`}>
+        <Instagram className="w-2 h-2 text-white" strokeWidth={3} />
       </span>
     );
   }
   if (channel === 'whatsapp') {
     return (
-      <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-emerald-950 border border-emerald-900 text-[9px] font-medium text-emerald-300">
-        <MessageCircle className="w-2.5 h-2.5" /> WhatsApp
+      <span title="WhatsApp" className={`${base} bg-emerald-500`}>
+        <MessageCircle className="w-2 h-2 text-white" strokeWidth={3} />
       </span>
     );
   }
   return (
-    <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
-      <Instagram className="w-2.5 h-2.5" /> Instagram
+    <span title="Website chat" className={`${base} bg-[#0b0d0c]`}>
+      <BotGlyph className="w-2.5 h-2.5" />
     </span>
   );
 }
+

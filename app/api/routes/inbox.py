@@ -3,13 +3,14 @@
 import asyncio
 import contextlib
 import json
+import re
 import time
 import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
@@ -20,6 +21,7 @@ from app.core.redis import inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
@@ -39,6 +41,8 @@ from app.services.email import email_configured
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.geo import locate_ip
 from app.services.meta.client import MetaAPIError, send_dm
+from app.services.notifications import add_notifications, contact_name, project_usernames
+from app.services.push import send_mention_push
 from app.services.tickets import mark_offline, mark_online, on_agent_reply
 
 router = APIRouter(tags=["inbox"])
@@ -275,6 +279,7 @@ async def list_threads(
                 "snoozed_until": lead.snoozed_until,
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
+                "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
                 "tags": tags_by_sub.get(lead.subscriber_id, []),
                 "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
@@ -576,11 +581,30 @@ class BulkThreadRequest(BaseModel):
     assigned_to: str | None = Field(default=None, max_length=64)
 
 
+async def _notify_assigned(
+    db: AsyncSession, project: Project, lead: Lead, assignee: str, user: dict[str, Any]
+) -> None:
+    """Bell entry for the teammate a chat was just given to (not when you take it yourself)."""
+    if assignee == user.get("sub"):
+        return
+    actor = (await _agent_profile_from_user(db, user))["name"]
+    await add_notifications(
+        db,
+        project.id,
+        [assignee],
+        "chat",
+        lead.subscriber_id,
+        f"{actor} assigned you a chat",
+        contact_name(lead),
+    )
+
+
 @router.post("/api/inbox/threads/bulk")
 async def bulk_update_threads(
     body: BulkThreadRequest,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, int]:
     """Bulk close, reopen, assign, or unassign selected conversations."""
     now_ms = int(time.time() * 1000)
@@ -630,9 +654,12 @@ async def bulk_update_threads(
             status_events.append(lead)
         elif body.action in ("assign", "unassign"):
             meta = dict(lead.metadata_json or {})
+            previous = meta.get("assigned_to")
             meta["assigned_to"] = assignee if body.action == "assign" else None
             lead.metadata_json = meta
             assign_events.append(lead.subscriber_id)
+            if assignee and body.action == "assign" and previous != assignee:
+                await _notify_assigned(db, project, lead, assignee, user)
 
     await db.commit()
     for lead in status_events:
@@ -784,6 +811,7 @@ async def update_lead_details(
     body: UpdateLeadRequest,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Update editable contact details (name, email, phone), stage, and teammate assignment."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -822,6 +850,8 @@ async def update_lead_details(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Unknown or unassigned teammate",
                     )
+            if meta.get("assigned_to") != assignee:
+                await _notify_assigned(db, project, lead, assignee, user)
             meta["assigned_to"] = assignee
         meta_changed = True
     if meta_changed:
@@ -853,17 +883,60 @@ async def add_note(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
     meta = dict(lead.metadata_json or {})
     notes = list(meta.get("notes") or [])
+    author = (await _agent_profile_from_user(db, user))["name"]
+    mentions = await _mentioned_usernames(db, project, text, exclude=str(user.get("sub") or ""))
     note = {
         "id": uuid.uuid4().hex[:12],
-        "author": (await _agent_profile_from_user(db, user))["name"],
+        "author": author,
         "text": text,
+        "mentions": mentions,
         "created_at_ms": int(time.time() * 1000),
     }
     notes.insert(0, note)
     meta["notes"] = notes[:100]
+    if mentions:
+        meta["unread_mentions"] = sorted({*(meta.get("unread_mentions") or []), *mentions})
+        await add_notifications(
+            db,
+            project.id,
+            mentions,
+            "mention",
+            subscriber_id,
+            f"{author} mentioned you · {contact_name(lead)}",
+            text,
+        )
     lead.metadata_json = meta
     await db.commit()
+    if mentions:
+        await publish_inbox_event(
+            project.id,
+            subscriber_id,
+            "note.mention",
+            {"note_id": note["id"], "author": author, "text": text, "mentions": mentions},
+        )
+        task = asyncio.create_task(
+            send_mention_push(project.id, subscriber_id, mentions, author, text)
+        )
+        task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
     return note
+
+
+_MENTION_RE = re.compile(r"(?<![\w@])@([A-Za-z0-9_.\-]+)")
+
+
+async def _mentioned_usernames(
+    db: AsyncSession, project: Project, text: str, exclude: str
+) -> list[str]:
+    """Usernames @mentioned in the text who can see this project's Inbox (not the author)."""
+    wanted = {m.rstrip(".-").lower() for m in _MENTION_RE.findall(text)}
+    if not wanted:
+        return []
+    eligible = await project_usernames(db, project.id)
+    found: list[str] = []
+    for uname in eligible:
+        if uname.lower() in wanted and uname.lower() != exclude.lower() and uname not in found:
+            found.append(uname)
+    return found
 
 
 @router.delete("/api/inbox/threads/{subscriber_id}/notes/{note_id}")
@@ -879,6 +952,34 @@ async def delete_note(
     notes = [n for n in (meta.get("notes") or []) if n.get("id") != note_id]
     meta["notes"] = notes
     lead.metadata_json = meta
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/mentions/seen")
+async def mark_mentions_seen(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    """The teammate opened this chat: clear their yellow dot and its bell entries."""
+    lead = await _get_lead(db, project, subscriber_id)
+    meta = dict(lead.metadata_json or {})
+    pending = [u for u in (meta.get("unread_mentions") or []) if u != user["sub"]]
+    if pending != (meta.get("unread_mentions") or []):
+        meta["unread_mentions"] = pending
+        lead.metadata_json = meta
+    await db.execute(
+        update(Notification)
+        .where(
+            Notification.username == str(user["sub"]),
+            Notification.project_id == project.id,
+            Notification.subscriber_id == subscriber_id,
+            Notification.is_read.is_(False),
+        )
+        .values(is_read=True)
+    )
     await db.commit()
     return {"status": "ok"}
 

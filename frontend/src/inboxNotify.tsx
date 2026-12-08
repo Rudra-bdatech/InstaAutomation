@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, jsonBody } from './api';
+import { NOTIFICATIONS_REFRESH_EVENT } from './components/NotificationBell';
 
 // Team notifications for new customer messages, on every dashboard page:
 // a soft sound, a desktop notification (click it to open the chat), and an unread count in
@@ -189,9 +190,12 @@ export function useInboxNotifications(opts: {
   projectId: number | null;
   enabled: boolean;
   tab: string;
+  username: string;
   openThread: (subscriberId: string) => void;
 }) {
   const { projectId, enabled, tab } = opts;
+  const usernameRef = useRef(opts.username);
+  usernameRef.current = opts.username;
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const openRef = useRef(opts.openThread);
@@ -245,11 +249,9 @@ export function useInboxNotifications(opts: {
     };
 
     const notify = async (subId: string, data: { text?: string; attachments?: { type?: string; name?: string }[] }) => {
+      // On the Inbox page the chat list already shows new messages, so stay quiet.
       const looking =
-        document.visibilityState === 'visible' &&
-        document.hasFocus() &&
-        tabRef.current === 'inbox' &&
-        inboxView.activeSubId === subId;
+        document.visibilityState === 'visible' && document.hasFocus() && tabRef.current === 'inbox';
       if (looking) return;
       chime();
       if (document.visibilityState !== 'visible' || tabRef.current !== 'inbox') setTitle(unreadRef.current + 1);
@@ -258,6 +260,22 @@ export function useInboxNotifications(opts: {
       const n = new Notification(nameOf(names.get(subId)), {
         body: previewOf(data),
         tag: `ha-${subId}`, // one notification per chat; newer messages replace it
+        icon: document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href,
+      });
+      n.onclick = () => {
+        window.focus();
+        openRef.current(subId);
+        n.close();
+      };
+    };
+
+    const notifyMention = (subId: string, data: { note_id?: string; author?: string; text?: string }) => {
+      chime();
+      if (document.visibilityState !== 'visible' || tabRef.current !== 'inbox') setTitle(unreadRef.current + 1);
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      const n = new Notification(`${data.author || 'A teammate'} mentioned you`, {
+        body: previewOf({ text: data.text }),
+        tag: `ha-mention-${subId}`,
         icon: document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href,
       });
       n.onclick = () => {
@@ -278,8 +296,28 @@ export function useInboxNotifications(opts: {
           const event = JSON.parse(String(e.data)) as {
             type?: string;
             subscriber_id?: string;
-            data?: { role?: string; text?: string; attachments?: { type?: string; name?: string }[] };
+            data?: {
+              role?: string;
+              text?: string;
+              attachments?: { type?: string; name?: string }[];
+              author?: string;
+              mentions?: string[];
+            };
           };
+          if (event.type === 'message.created' || event.type === 'note.mention') {
+            // The bell entry is written just after the event, so give it a moment.
+            window.setTimeout(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)), 1200);
+          }
+          const me = usernameRef.current.toLowerCase();
+          if (
+            event.type === 'note.mention' &&
+            event.subscriber_id &&
+            me &&
+            event.data?.mentions?.some((u) => u.toLowerCase() === me)
+          ) {
+            notifyMention(event.subscriber_id, event.data);
+            return;
+          }
           if (event.type === 'message.created' && event.data?.role === 'lead' && event.subscriber_id) {
             void notify(event.subscriber_id, event.data);
           }

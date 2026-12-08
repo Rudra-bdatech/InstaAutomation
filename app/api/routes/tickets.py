@@ -21,6 +21,7 @@ from app.models.ticket import Ticket, TicketEvent
 from app.services import ticket_ai
 from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
+from app.services.notifications import add_notifications
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -274,6 +275,16 @@ async def update_ticket(
     assignee = (body.assignee or "").strip() or None
     if assignee_set and assignee:
         await _check_assignee(db, project, assignee)
+        if assignee != ticket.assignee and assignee != user.get("sub"):
+            await add_notifications(
+                db,
+                project.id,
+                [assignee],
+                "ticket",
+                ticket.subscriber_id,
+                f"{user.get('sub')} assigned you ticket #TKT-{ticket.id}",
+                ticket.subject,
+            )
     try:
         if assignee_set or body.category is not None:
             await svc.update_fields(
