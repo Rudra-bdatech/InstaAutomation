@@ -443,6 +443,23 @@ export function ProjectSettings({
                 </div>
 
                 <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2.5 pt-6">
+                    <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15">
+                      <MessageSquare className="w-4 h-4 text-emerald-300" />
+                    </span>
+                    <div>
+                      <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.01em] text-white">
+                        <span>Saved replies</span>
+                        <InfoTip text="Pre-written responses your agents can insert using / in the inbox" />
+                      </h2>
+                    </div>
+                  </div>
+                  <div className={card}>
+                    <SavedRepliesCard projectId={projectId} />
+                  </div>
+                </div>
               </div>
 
               <div className="min-w-0 space-y-4">
@@ -454,8 +471,6 @@ export function ProjectSettings({
                 />
               </div>
             </div>
-
-            <SavedRepliesCard projectId={projectId} />
           </div>
         )}
       </div>

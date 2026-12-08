@@ -10,7 +10,6 @@ interface SavedReply {
 
 const inputCls =
   'w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
-const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 
 export function SavedRepliesCard({ projectId }: { projectId: number }) {
   const [replies, setReplies] = useState<SavedReply[]>([]);
@@ -80,14 +79,8 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   };
 
   return (
-    <div className={card}>
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-white">Saved replies</h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            Pre-written responses agents can insert with <kbd className="px-1 py-0.5 rounded bg-white/[0.08] text-zinc-300 text-[11px]">/</kbd> in the inbox.
-          </p>
-        </div>
+    <div className="space-y-4">
+      <div className="flex items-center justify-end">
         <button
           type="button"
           onClick={startAdd}
@@ -203,7 +196,7 @@ function ReplyForm({
   label: string;
 }) {
   return (
-    <div className="rounded-xl border border-white/[0.1] bg-white/[0.03] p-3 space-y-2">
+    <div className="space-y-2">
       <input
         ref={titleRef}
         type="text"

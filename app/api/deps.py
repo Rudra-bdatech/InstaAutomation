@@ -48,6 +48,8 @@ async def get_current_user(
             )
         if payload.get("role") == "admin" and not user.is_admin:
             payload = {**payload, "role": "agent"}
+        elif payload.get("role") == "agent" and user.is_admin:
+            payload = {**payload, "role": "admin"}
     return payload
 
 
