@@ -35,6 +35,7 @@ import {
   Mail,
   Phone,
   Monitor,
+  MapPin,
   Smartphone,
   Pencil,
   ShieldCheck,
@@ -113,6 +114,49 @@ interface LeadNote {
   created_at_ms: number;
 }
 
+interface VisitorPlace {
+  city: string;
+  region: string;
+  country: string;
+  country_code: string;
+  timezone: string;
+}
+
+function flagOf(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return '';
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1a5 + c.charCodeAt(0)));
+}
+
+function localTimeIn(timezone: string): string {
+  if (!timezone) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: timezone }).format(new Date());
+  } catch {
+    return '';
+  }
+}
+
+/** "🇮🇳 Kolkata, India" with the visitor's local time, kept current while the panel is open. */
+function VisitorLocation({ place }: { place: VisitorPlace }) {
+  const [time, setTime] = useState(() => localTimeIn(place.timezone));
+  useEffect(() => {
+    setTime(localTimeIn(place.timezone));
+    const timer = window.setInterval(() => setTime(localTimeIn(place.timezone)), 30_000);
+    return () => window.clearInterval(timer);
+  }, [place.timezone]);
+  const where = [place.city, place.country].filter(Boolean).join(', ');
+  const full = [place.city, place.region, place.country].filter(Boolean).join(', ');
+  return (
+    <div className="px-3 py-2.5 flex items-center gap-2 text-zinc-300 min-w-0" title={full}>
+      <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+      <span className="text-zinc-200 truncate">
+        {flagOf(place.country_code)} {where}
+      </span>
+      {time && <span className="ml-auto shrink-0 text-[11px] text-zinc-500">{time} local</span>}
+    </div>
+  );
+}
+
 interface LeadDetails {
   subscriber_id: string;
   username: string | null;
@@ -124,6 +168,7 @@ interface LeadDetails {
   visited_pages?: string[];
   user_agent?: string | null;
   ip_address?: string | null;
+  location?: VisitorPlace | null;
   notes?: LeadNote[];
   channel?: string;
   conversation_status?: ConversationStatus;
@@ -2395,6 +2440,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           )}
                         </button>
                       </div>
+
+                      {leadDetails.location && <VisitorLocation place={leadDetails.location} />}
 
                       <div className="px-3 py-2.5 flex items-center gap-2 text-zinc-300 min-w-0">
                         <Monitor className="w-3.5 h-3.5 text-zinc-500 shrink-0" />

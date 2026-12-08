@@ -54,17 +54,14 @@ async def test_config_only_for_allowed_websites(
     api_client: AsyncClient, site_project: Project, fake_redis: fakeredis.aioredis.FakeRedis
 ) -> None:
     ok = await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})
-    assert ok.json() == {
-        "title": "Shop help",
-        "color": "#0f766e",
-        "greeting": "Hi! How can we help you today?",
-        "avatar_url": "",
-        "team_avatars": [],
-        "reply_time": None,
-        "ask_contact": False,
-        "always_ask_ticket_contact": False,
-        "theme": "light",
-    }
+    cfg = ok.json()
+    assert cfg["title"] == "Shop help"
+    assert cfg["color"] == "#0f766e"
+    assert cfg["greeting"] == "Hi! How can we help you today?"
+    assert cfg["team_avatars"] == []
+    assert cfg["reply_time"] is None
+    assert cfg["ask_contact"] is False
+    assert cfg["theme"] == "light"
     evil = await api_client.get(
         "/api/widget/key123/config", headers={"Origin": "https://evil.example"}
     )

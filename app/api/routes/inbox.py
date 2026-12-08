@@ -25,7 +25,6 @@ from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
-from app.services.email import email_configured
 from app.services.conversations import (
     BLOCKED,
     SNOOZED,
@@ -36,7 +35,9 @@ from app.services.conversations import (
     reopen_on_message,
     schedule_media_cleanup,
 )
+from app.services.email import email_configured
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
+from app.services.geo import locate_ip
 from app.services.meta.client import MetaAPIError, send_dm
 from app.services.tickets import mark_offline, mark_online, on_agent_reply
 
@@ -321,6 +322,13 @@ async def get_thread(
         await publish_inbox_event(
             project.id, subscriber_id, "agent.seen", {"at_ms": now_ms}
         )
+    location = meta.get("geo") if isinstance(meta.get("geo"), dict) else None
+    if meta.get("ip") and (location is None or location.get("ip") != meta["ip"]):
+        # Looked up once per visitor IP, the first time someone opens the chat.
+        location = {**(await locate_ip(meta["ip"]) or {}), "ip": meta["ip"]}
+        meta["geo"] = location
+        lead.metadata_json = meta
+        await db.commit()
     reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
     visited_pages = meta.get("visited_pages") or ([meta["page_url"]] if meta.get("page_url") else [])
     cache_by_mid: dict[str, MediaCache] = {}
@@ -341,6 +349,11 @@ async def get_thread(
             "visited_pages": visited_pages,
             "user_agent": meta.get("user_agent"),
             "ip_address": meta.get("ip"),
+            "location": (
+                {k: v for k, v in location.items() if k != "ip"}
+                if location and location.get("country")
+                else None
+            ),
             "notes": meta.get("notes", []),
             "entry_source": meta.get("entry_source"),
             "assigned_to": meta.get("assigned_to"),
