@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Lenis from 'lenis';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
-import TwoFactorDialog from './components/TwoFactorDialog';
 import {
   NotificationPrompt,
   getWebPushEnabled,
@@ -38,7 +37,6 @@ import {
   MessageSquare,
   SlidersHorizontal,
   Trash2,
-  ShieldCheck,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
@@ -169,8 +167,6 @@ export default function App() {
 
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [role, setRole] = useState<UserRole>('admin');
-  const [totpSetupOpen, setTotpSetupOpen] = useState(false);
-  const [myTotpEnabled, setMyTotpEnabled] = useState(false);
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -335,7 +331,6 @@ export default function App() {
       setRole(nextRole);
       if (data?.username) setUsername(data.username);
       setAvatarUrl(data?.avatar_url || null);
-      setMyTotpEnabled(Boolean(data?.totp_enabled));
       if (nextRole === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsePath().tab)) {
         setTab('inbox');
       }
@@ -397,10 +392,6 @@ export default function App() {
     }
   }, [role, tab, projects, projectId]);
 
-  const [totpPendingToken, setTotpPendingToken] = useState('');
-  const [totpCode, setTotpCode] = useState('');
-  const [totpError, setTotpError] = useState('');
-
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
@@ -410,13 +401,6 @@ export default function App() {
       body: JSON.stringify({ username, password }),
     });
     if (res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data?.status === 'totp_required') {
-        setTotpPendingToken(data.pending_token ?? '');
-        setTotpCode('');
-        setTotpError('');
-        return;
-      }
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       setLoginZoomOut(true);
       if (!reduced) {
@@ -430,31 +414,6 @@ export default function App() {
       setLoginError(typeof data?.detail === 'string' ? data.detail : 'Too many attempts. Try again later.');
     } else {
       setLoginError('Invalid credentials');
-    }
-  };
-
-  const handleTotpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setTotpError('');
-    const res = await fetch('/api/auth/totp/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pending_token: totpPendingToken, code: totpCode }),
-    });
-    if (res.ok) {
-      setTotpPendingToken('');
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      setLoginZoomOut(true);
-      if (!reduced) await new Promise((r) => window.setTimeout(r, 380));
-      setAvatarUrl(null);
-      await loadMe();
-      setLoginZoomOut(false);
-    } else if (res.status === 401) {
-      setTotpError('Wrong code — check the app and try again.');
-      setTotpCode('');
-    } else {
-      setTotpError('Something went wrong. Please log in again.');
-      setTotpPendingToken('');
     }
   };
 
@@ -495,54 +454,6 @@ export default function App() {
   }
 
   if (!authed) {
-    if (totpPendingToken) {
-      return (
-        <div
-          className="min-h-dvh flex items-center justify-center p-4"
-          style={{ background: 'radial-gradient(60% 50% at 50% 40%, rgba(52,211,153,0.10), transparent 70%), #070708' }}
-        >
-          <form
-            onSubmit={handleTotpSubmit}
-            className="w-full max-w-[340px] rounded-[28px] px-7 py-8 space-y-5"
-            style={{ background: 'linear-gradient(180deg,#17181b 0%,#111214 100%)', border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 30px 80px -20px rgba(0,0,0,0.8)' }}
-          >
-            <div className="text-center space-y-1">
-              <div className="text-[22px] font-semibold text-white">Two-step verification</div>
-              <p className="text-[13px] text-zinc-400">Enter the 6-digit code from your authenticator app.</p>
-            </div>
-            <input
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              maxLength={6}
-              autoComplete="one-time-code"
-              autoFocus
-              value={totpCode}
-              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              placeholder="000000"
-              className="w-full rounded-xl px-4 py-3 text-center text-[22px] tracking-[0.4em] text-white placeholder-zinc-600 outline-none"
-              style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)', fontVariantNumeric: 'tabular-nums' }}
-            />
-            {totpError && <p className="text-center text-[13px] text-red-400">{totpError}</p>}
-            <button
-              type="submit"
-              disabled={totpCode.length < 6}
-              className="w-full min-h-[48px] rounded-xl text-[15px] font-semibold transition-[filter] hover:brightness-110 disabled:opacity-50"
-              style={{ background: '#34d399', color: '#04140d' }}
-            >
-              Verify
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTotpPendingToken(''); setTotpCode(''); setTotpError(''); }}
-              className="w-full text-center text-[13px] text-zinc-500 hover:text-zinc-300"
-            >
-              ← Back to login
-            </button>
-          </form>
-        </div>
-      );
-    }
     return (
       <LoginPage
         username={username}
@@ -846,17 +757,6 @@ export default function App() {
           <KeyRound className="w-3.5 h-3.5" />
           <span>Change password</span>
         </button>
-        {role === 'agent' && (
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => { setProfileOpen(false); setMobileProfileOpen(false); setTotpSetupOpen(true); }}
-            className="apple-press w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 bg-white/[0.05] hover:bg-white/[0.1] transition-colors"
-          >
-            <span className="flex items-center gap-2"><ShieldCheck className="w-3.5 h-3.5" />Two-step verification</span>
-            {myTotpEnabled && <span className="text-[10px] text-emerald-400 font-semibold">ON</span>}
-          </button>
-        )}
         <button
           type="button"
           role="menuitem"
@@ -1202,13 +1102,6 @@ export default function App() {
 
       <NotificationPrompt />
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
-      {totpSetupOpen && (
-        <TwoFactorDialog
-          enabled={myTotpEnabled}
-          onClose={() => setTotpSetupOpen(false)}
-          onChanged={(enabled) => { setMyTotpEnabled(enabled); setTotpSetupOpen(false); }}
-        />
-      )}
       {/* Main Content Area */}
       {tab === 'inbox' ? (
         <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />

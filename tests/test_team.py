@@ -58,7 +58,6 @@ async def test_teammate_sees_only_assigned_projects_and_inbox(
     assert me_data["role"] == "agent"
     assert me_data["display_name"] == "Priya"
     assert me_data["avatar_url"] is None
-    assert me_data["totp_enabled"] is False
 
     # Sees only Brand A in /api/projects
     listed = await api_client.get("/api/projects")
