@@ -24,6 +24,8 @@ class TeamUser(Base):
     email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
     # Invited by email and hasn't picked a password yet.
     invite_pending: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

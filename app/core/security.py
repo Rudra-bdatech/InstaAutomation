@@ -51,23 +51,50 @@ def _get_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(settings.SESSION_SECRET, salt="instaflow-session")
 
 
+TOTP_PENDING_MAX_AGE = 5 * 60  # 5 minutes to enter the second factor
+
+
 def create_session_token(
-    username: str, role: str = "admin", user_id: int | None = None
+    username: str,
+    role: str = "admin",
+    user_id: int | None = None,
+    pending_totp: bool = False,
 ) -> str:
     """Create a signed session cookie token."""
     serializer = _get_serializer()
     payload: dict[str, Any] = {"sub": username, "role": role}
     if user_id is not None:
         payload["uid"] = user_id
+    if pending_totp:
+        payload["totp_pending"] = True
     return serializer.dumps(payload)
 
 
 def verify_session_token(token: str) -> dict[str, Any] | None:
-    """Verify and decode a signed session cookie token."""
+    """Verify and decode a signed session cookie token. Returns None for pending-TOTP tokens."""
     serializer = _get_serializer()
     try:
         data = serializer.loads(token, max_age=SESSION_MAX_AGE_SECONDS)
         if isinstance(data, dict) and "sub" in data:
+            if data.get("totp_pending"):
+                return None  # must complete TOTP first
+            uid = data.get("uid")
+            return {
+                "sub": str(data["sub"]),
+                "role": str(data.get("role", "admin")),
+                "uid": uid if isinstance(uid, int) else None,
+            }
+        return None
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def verify_pending_totp_token(token: str) -> dict[str, Any] | None:
+    """Decode the short-lived token issued after a correct password but before TOTP check."""
+    serializer = _get_serializer()
+    try:
+        data = serializer.loads(token, max_age=TOTP_PENDING_MAX_AGE)
+        if isinstance(data, dict) and data.get("totp_pending") and "sub" in data:
             uid = data.get("uid")
             return {
                 "sub": str(data["sub"]),

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
+import pyotp
 import httpx
 from fastapi import (
     APIRouter,
@@ -34,6 +35,7 @@ from app.core.security import (
     read_password_link_token,
     verify_oauth_state,
     verify_password,
+    verify_pending_totp_token,
 )
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
@@ -121,6 +123,7 @@ async def login(
     role = "admin"
     user_id: int | None = None
 
+    totp_enabled = False
     if uname == settings.ADMIN_USERNAME and await _admin_password_ok(db, body.password):
         pass
     else:
@@ -135,8 +138,15 @@ async def login(
             )
         role = "admin" if member.is_admin else "agent"
         user_id = member.id
+        totp_enabled = bool(member.totp_enabled and member.totp_secret)
 
     await get_redis().delete(_fail_keys(uname, ip)[0])
+
+    if totp_enabled:
+        # Password ok but 2FA required — issue a short-lived pending token (not a session).
+        pending = create_session_token(uname, role=role, user_id=user_id, pending_totp=True)
+        return {"status": "totp_required", "pending_token": pending}
+
     token = create_session_token(uname, role=role, user_id=user_id)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
@@ -318,6 +328,7 @@ async def me(
     role = str(user["role"])
     display_name = str(user.get("name") or username)
     avatar_url: str | None = None
+    totp_enabled = False
     if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
@@ -326,6 +337,7 @@ async def me(
         if member is not None:
             display_name = member.display_name
             avatar_url = member.avatar_url
+            totp_enabled = bool(member.totp_enabled)
     else:
         setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
         if setting is not None and setting.value:
@@ -335,6 +347,7 @@ async def me(
         "role": role,
         "display_name": display_name,
         "avatar_url": avatar_url,
+        "totp_enabled": totp_enabled,
     }
 
 
@@ -365,6 +378,111 @@ async def update_my_avatar(
             setting.value = url or ""
     await db.commit()
     return {"avatar_url": url}
+
+
+@router.post("/api/auth/totp/verify")
+async def totp_verify(
+    body: dict[str, str],
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Complete login when 2FA is on: exchange a pending token + 6-digit code for a real session."""
+    pending_token = (body.get("pending_token") or "").strip()
+    code = (body.get("code") or "").strip()
+    payload = verify_pending_totp_token(pending_token)
+    if payload is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Link expired or invalid")
+    uname = payload["sub"]
+    uid = payload.get("uid")
+    member = await db.scalar(
+        select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == uname)
+    )
+    if member is None or not member.totp_enabled or not member.totp_secret:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="2FA not configured")
+    totp = pyotp.TOTP(member.totp_secret)
+    if not totp.verify(code, valid_window=1):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong code")
+    settings = get_settings()
+    token = create_session_token(uname, role=payload["role"], user_id=uid)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=settings.BASE_URL.startswith("https://"),
+        max_age=60 * 60 * 24 * 7,
+    )
+    return {"status": "ok", "username": uname, "role": payload["role"]}
+
+
+@router.post("/api/auth/totp/setup")
+async def totp_setup(
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Generate a new TOTP secret and return the provisioning URI (for a QR code).
+    The secret is saved but 2FA stays disabled until /totp/confirm succeeds."""
+    uname = str(user["sub"])
+    uid = user.get("uid")
+    if uid is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="2FA is not supported for the main admin account")
+    member = await db.scalar(select(TeamUser).where(TeamUser.id == uid))
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    secret = pyotp.random_base32()
+    member.totp_secret = secret
+    member.totp_enabled = False  # stays off until confirmed
+    await db.commit()
+    totp = pyotp.TOTP(secret)
+    uri = totp.provisioning_uri(name=uname, issuer_name="HelpAssist")
+    return {"uri": uri, "secret": secret}
+
+
+@router.post("/api/auth/totp/confirm")
+async def totp_confirm(
+    body: dict[str, str],
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Verify the first code from the authenticator app and enable 2FA."""
+    code = (body.get("code") or "").strip()
+    uid = user.get("uid")
+    if uid is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="2FA is not supported for the main admin account")
+    member = await db.scalar(select(TeamUser).where(TeamUser.id == uid))
+    if member is None or not member.totp_secret:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Run /totp/setup first")
+    totp = pyotp.TOTP(member.totp_secret)
+    if not totp.verify(code, valid_window=1):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong code — try again")
+    member.totp_enabled = True
+    await db.commit()
+    return {"status": "enabled"}
+
+
+@router.post("/api/auth/totp/disable")
+async def totp_disable(
+    body: dict[str, str],
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Disable 2FA after verifying the current password."""
+    uid = user.get("uid")
+    if uid is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="2FA is not supported for the main admin account")
+    member = await db.scalar(select(TeamUser).where(TeamUser.id == uid))
+    if member is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    password = (body.get("password") or "").strip()
+    if not password or not verify_password(password, member.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Wrong password")
+    member.totp_enabled = False
+    member.totp_secret = None
+    await db.commit()
+    return {"status": "disabled"}
 
 
 @router.get("/auth/meta/start")
