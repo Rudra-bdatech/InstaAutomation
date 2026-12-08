@@ -844,6 +844,7 @@ async def add_note(
     body: NoteRequest,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Add a private internal note to a conversation."""
     lead = await _get_lead(db, project, subscriber_id)
@@ -854,7 +855,7 @@ async def add_note(
     notes = list(meta.get("notes") or [])
     note = {
         "id": uuid.uuid4().hex[:12],
-        "author": "Team",
+        "author": (await _agent_profile_from_user(db, user))["name"],
         "text": text,
         "created_at_ms": int(time.time() * 1000),
     }
