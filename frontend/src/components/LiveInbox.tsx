@@ -67,6 +67,44 @@ interface EntrySource {
   story_url?: string;
 }
 
+interface SearchHit {
+  subscriber_id: string;
+  match: 'message' | 'note' | 'contact';
+  snippet: string;
+  at_ms: number | null;
+  username: string | null;
+  first_name: string | null;
+  channel?: string;
+  conversation_status?: string;
+}
+
+const MATCH_LABEL: Record<SearchHit['match'], string> = {
+  message: 'Message',
+  note: 'Internal note',
+  contact: 'Contact',
+};
+
+/** The snippet with every match of the search words in bold. */
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = query.trim();
+  if (!q) return <>{text}</>;
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = text.split(new RegExp(`(${escaped})`, 'ig'));
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.toLowerCase() === q.toLowerCase() ? (
+          <mark key={i} className="bg-amber-400/20 text-amber-200 rounded-sm px-px">
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 interface InboxTeamMember {
   username: string;
   display_name: string;
@@ -419,6 +457,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -687,6 +727,31 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       method: 'POST',
     }).then(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)));
   }, [activeSubId, activeMentioned]);
+
+  // Searching looks through every chat on the server: messages, notes and contact details.
+  useEffect(() => {
+    const q = search.trim();
+    if (q.length < 2) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      void api(`/api/inbox/search?q=${encodeURIComponent(q)}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((hits: SearchHit[]) => {
+          if (stale) return;
+          setSearchResults(hits);
+          setSearching(false);
+        });
+    }, 300);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [search, projectId]);
 
   // Tell the notification listener which chat is open (no alert for the chat you're reading).
   useEffect(() => {
@@ -1386,13 +1451,67 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search..."
+              placeholder="Search messages, notes, names, emails…"
               className="w-full min-h-[40px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg pl-8 pr-2.5 py-1.5 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
             />
           </div>
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-[#262629]">
-          {filteredThreads.map((t) => {
+          {searchResults !== null && (
+            <>
+              <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
+                {searching
+                  ? 'Searching…'
+                  : `${searchResults.length}${searchResults.length === 30 ? '+' : ''} result${searchResults.length === 1 ? '' : 's'} in all chats`}
+              </div>
+              {searchResults.map((r) => {
+                const label = r.username ? `@${r.username}` : r.first_name || r.subscriber_id;
+                return (
+                  <div
+                    key={r.subscriber_id}
+                    onClick={() => openThread(r.subscriber_id)}
+                    className={`p-3 cursor-pointer flex gap-2.5 items-start transition-colors ${
+                      activeSubId === r.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/50'
+                    }`}
+                  >
+                    <div className="relative w-8 h-8 shrink-0">
+                      <div className="w-8 h-8 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
+                        {initialsOf(r.username || r.first_name)}
+                      </div>
+                      <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'whatsapp' ? 'whatsapp' : 'web'} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-white truncate">{label}</span>
+                        {r.at_ms ? (
+                          <span className="text-[10px] text-zinc-500 shrink-0">{formatDayLabel(r.at_ms)}</span>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className={`text-[9.5px] font-medium ${r.match === 'note' ? 'text-amber-300' : 'text-zinc-500'}`}>
+                          {MATCH_LABEL[r.match]}
+                        </span>
+                        {r.conversation_status === 'closed' && (
+                          <span className="text-[9.5px] text-zinc-600">· Closed</span>
+                        )}
+                      </div>
+                      <div className="text-xs text-zinc-400 mt-0.5 line-clamp-2 break-words">
+                        <Highlight text={r.snippet} query={search} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {!searching && searchResults.length === 0 && (
+                <div className="flex flex-col items-center justify-center p-6 text-center text-zinc-500">
+                  <Search className="w-6 h-6 mb-2 text-zinc-600" />
+                  <div className="text-xs font-medium text-zinc-400">Nothing matches “{search.trim()}”</div>
+                  <div className="text-[11px] text-zinc-600 mt-0.5">Searched every message, note and contact</div>
+                </div>
+              )}
+            </>
+          )}
+          {searchResults === null && filteredThreads.map((t) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
             const isUnread = Boolean(unreadSubs[t.subscriber_id]);
@@ -1470,7 +1589,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
               </div>
             );
           })}
-          {filteredThreads.length === 0 && (
+          {searchResults === null && filteredThreads.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center p-6 text-center text-zinc-500">
               <Inbox className="w-7 h-7 mb-2 text-zinc-600" />
               <div className="text-xs font-medium text-zinc-400">No conversations found</div>

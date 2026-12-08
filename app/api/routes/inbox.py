@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, select, update
+from sqlalchemy import String, cast, delete, desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
@@ -288,6 +288,117 @@ async def list_threads(
             }
         )
     return threads
+
+
+def _snippet(text: str, q: str, width: int = 70) -> str:
+    """A short piece of the text around the first match, so results show why they matched."""
+    flat = " ".join(text.split())
+    at = flat.lower().find(q.lower())
+    if at < 0:
+        return flat[: width * 2]
+    start = max(0, at - width // 2)
+    end = min(len(flat), at + len(q) + width)
+    return ("…" if start else "") + flat[start:end] + ("…" if end < len(flat) else "")
+
+
+@router.get("/api/inbox/search")
+async def search_conversations(
+    q: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> list[dict[str, Any]]:
+    """Find chats by anything said in them, internal notes, or the contact's details."""
+    query = q.strip()[:100]
+    if len(query) < 2:
+        return []
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    pattern = f"%{escaped}%"
+    hits: dict[str, dict[str, Any]] = {}
+
+    def keep(sid: str, kind: str, snippet: str, at_ms: int | None) -> None:
+        if sid not in hits:
+            hits[sid] = {"subscriber_id": sid, "match": kind, "snippet": snippet, "at_ms": at_ms}
+
+    contacts = (
+        await db.scalars(
+            select(Lead)
+            .where(
+                Lead.project_id == project.id,
+                or_(
+                    Lead.first_name.ilike(pattern, escape="\\"),
+                    Lead.username.ilike(pattern, escape="\\"),
+                    Lead.email.ilike(pattern, escape="\\"),
+                    Lead.subscriber_id.ilike(pattern, escape="\\"),
+                    cast(Lead.metadata_json, String).ilike(pattern, escape="\\"),
+                ),
+            )
+            .limit(200)
+        )
+    ).all()
+    leads: dict[str, Lead] = {lead.subscriber_id: lead for lead in contacts}
+
+    messages = (
+        await db.scalars(
+            select(Message)
+            .where(
+                Message.project_id == project.id,
+                Message.text.ilike(pattern, escape="\\"),
+            )
+            .order_by(desc(Message.id))
+            .limit(300)
+        )
+    ).all()
+    for m in messages:
+        keep(m.subscriber_id, "message", _snippet(m.text, query), m.created_at_ms)
+
+    low = query.lower()
+    for lead in contacts:
+        meta = lead.metadata_json or {}
+        for note in meta.get("notes") or []:
+            if low in str(note.get("text") or "").lower():
+                keep(
+                    lead.subscriber_id,
+                    "note",
+                    _snippet(str(note["text"]), query),
+                    note.get("created_at_ms"),
+                )
+                break
+        for label, value in (
+            ("Name", lead.first_name),
+            ("Username", lead.username),
+            ("Email", lead.email),
+            ("Phone", meta.get("phone")),
+        ):
+            if value and low in str(value).lower():
+                keep(lead.subscriber_id, "contact", f"{label}: {value}", lead.last_inbound_at)
+                break
+
+    missing = [sid for sid in hits if sid not in leads]
+    if missing:
+        for lead in (
+            await db.scalars(
+                select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id.in_(missing))
+            )
+        ).all():
+            leads[lead.subscriber_id] = lead
+
+    results: list[dict[str, Any]] = []
+    for sid, hit in hits.items():
+        lead = leads.get(sid)
+        if lead is None:
+            continue
+        results.append(
+            {
+                **hit,
+                "username": lead.username,
+                "first_name": lead.first_name,
+                "email": lead.email,
+                "channel": lead.channel,
+                "conversation_status": lead.conversation_status,
+            }
+        )
+    results.sort(key=lambda r: r["at_ms"] or 0, reverse=True)
+    return results[:30]
 
 
 @router.get("/api/inbox/threads/{subscriber_id}")
