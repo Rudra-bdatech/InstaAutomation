@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -88,5 +88,35 @@ async def mark_all_read(
         .where(Notification.username == str(user["sub"]), Notification.is_read.is_(False))
         .values(is_read=True)
     )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.delete("/{notification_id}")
+async def delete_notification(
+    notification_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    await db.execute(
+        delete(Notification).where(
+            Notification.id == notification_id,
+            Notification.username == str(user["sub"]),
+        )
+    )
+    await db.commit()
+    return {"status": "ok"}
+
+
+@router.delete("")
+async def clear_notifications(
+    read_only: bool = False,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, str]:
+    stmt = delete(Notification).where(Notification.username == str(user["sub"]))
+    if read_only:
+        stmt = stmt.where(Notification.is_read.is_(True))
+    await db.execute(stmt)
     await db.commit()
     return {"status": "ok"}

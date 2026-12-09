@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, MessageCircle, Ticket, UserCheck } from 'lucide-react';
+import { AtSign, Bell, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
@@ -108,6 +108,23 @@ export function NotificationBell({
     void api('/api/notifications/read-all', { method: 'POST' });
   };
 
+  const removeItem = (n: BellItem) => {
+    const next = items.filter((x) => x.id !== n.id);
+    setItems(next);
+    if (!n.is_read) {
+      setUnread((u) => Math.max(0, u - 1));
+      onUnreadMessagesRef.current?.(next.filter((x) => !x.is_read && x.kind === 'message').length);
+    }
+    void api(`/api/notifications/${n.id}`, { method: 'DELETE' });
+  };
+
+  const clearAll = () => {
+    setItems([]);
+    setUnread(0);
+    onUnreadMessagesRef.current?.(0);
+    void api('/api/notifications', { method: 'DELETE' });
+  };
+
   return (
     <div ref={rootRef} className="relative">
       <button
@@ -138,15 +155,26 @@ export function NotificationBell({
         >
           <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-white/[0.06]">
             <span className="text-sm font-semibold text-white">Notifications</span>
-            {unread > 0 && (
-              <button
-                type="button"
-                onClick={readAll}
-                className="text-[11.5px] text-zinc-400 hover:text-white transition-colors"
-              >
-                Mark all as read
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {unread > 0 && (
+                <button
+                  type="button"
+                  onClick={readAll}
+                  className="text-[11.5px] text-zinc-400 hover:text-white transition-colors"
+                >
+                  Mark all as read
+                </button>
+              )}
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="text-[11.5px] text-zinc-400 hover:text-white transition-colors"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
           </div>
           <div className="max-h-[420px] overflow-y-auto py-1">
             {items.length === 0 ? (
@@ -155,29 +183,47 @@ export function NotificationBell({
               items.map((n) => {
                 const { Icon, cls } = KIND_ICON[n.kind as keyof typeof KIND_ICON] ?? KIND_ICON.message;
                 return (
-                  <button
+                  <div
                     key={n.id}
-                    type="button"
-                    onClick={() => openItem(n)}
-                    className="w-full text-left px-3 py-2.5 flex items-start gap-3 hover:bg-white/[0.05] transition-colors"
+                    className="group relative flex items-start hover:bg-white/[0.05] transition-colors"
                   >
-                    <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${cls}`}>
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={`block text-[13px] truncate ${n.is_read ? 'text-zinc-300' : 'text-white font-semibold'}`}
-                      >
-                        {n.title}
+                    <button
+                      type="button"
+                      onClick={() => openItem(n)}
+                      className="w-full text-left px-3 py-2.5 flex items-start gap-3 min-w-0"
+                    >
+                      <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${cls}`}>
+                        <Icon className="w-4 h-4" />
                       </span>
-                      {n.body && <span className="block text-xs text-zinc-500 truncate">{n.body}</span>}
-                      <span className="block text-[10.5px] text-zinc-500 mt-0.5">
-                        {showProjectName ? `${n.project_name} · ` : ''}
-                        {timeAgo(n.created_at_ms)}
+                      <span className="min-w-0 flex-1 pr-4">
+                        <span
+                          className={`block text-[13px] truncate ${n.is_read ? 'text-zinc-300' : 'text-white font-semibold'}`}
+                        >
+                          {n.title}
+                        </span>
+                        {n.body && <span className="block text-xs text-zinc-500 truncate">{n.body}</span>}
+                        <span className="block text-[10.5px] text-zinc-500 mt-0.5">
+                          {showProjectName ? `${n.project_name} · ` : ''}
+                          {timeAgo(n.created_at_ms)}
+                        </span>
                       </span>
-                    </span>
-                    {!n.is_read && <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0 mt-1.5" />}
-                  </button>
+                      {!n.is_read && (
+                        <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0 mt-1.5 group-hover:opacity-0 transition-opacity" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeItem(n);
+                      }}
+                      aria-label="Remove notification"
+                      title="Remove notification"
+                      className="absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white bg-[#1e2026]/90 hover:bg-white/[0.14] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 );
               })
             )}
