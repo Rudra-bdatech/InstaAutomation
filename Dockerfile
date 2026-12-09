@@ -20,8 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY pyproject.toml ./
-RUN pip install --upgrade pip && pip install .
+COPY pyproject.toml requirements.lock ./
+RUN pip install --upgrade pip && pip install -c requirements.lock .
 
 # Chatbot embedding model (multilingual-e5-small, int8 ONNX), pinned and checksum-verified.
 ARG E5_REVISION=761b726dd34fb83930e26aab4e9ac3899aa1fa78
