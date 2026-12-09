@@ -87,3 +87,44 @@ async def summarize_chat(db: AsyncSession, lead: Lead) -> dict[str, Any]:
     if parsed is None:
         return {"status": "failed"}
     return {"status": "ok", **parsed}
+
+
+# --- Rewrite a draft reply ------------------------------------------------------------------
+
+REWRITE_STYLES = {
+    "friendly": "Make it warmer and friendlier, still professional. Keep the same meaning.",
+    "shorter": "Make it shorter and clearer. Keep every fact, number and link.",
+    "formal": "Make it more formal and polished, suitable for a business customer.",
+    "fix": "Only fix spelling, grammar and punctuation. Change nothing else.",
+}
+
+REWRITE_RULES = """You rewrite a support agent's draft reply to a customer.
+{style}
+Rules: write in exactly the same language and script as the draft. An English draft must
+stay in English; never translate it.
+Keep order numbers, amounts, names, links and emojis exactly. Say only what the draft says:
+never add new facts, promises, status updates (such as "has been processed"), time units or
+details that aren't in it (e.g. "days" must not become "business days").
+It's a chat message, not a letter: no "Dear Customer", no sign-off or signature.
+Reply with ONLY the rewritten message, no quotes or notes."""
+
+MAX_DRAFT_CHARS = 2000
+
+
+async def rewrite_reply(text: str, style: str) -> dict[str, Any]:
+    if style not in REWRITE_STYLES:
+        return {"status": "bad_style"}
+    draft = text.strip()
+    if not draft:
+        return {"status": "empty"}
+    if not get_settings().GEMINI_API_KEY:
+        return {"status": "no_ai"}
+    reply = await generate_ai_reply(
+        system_prompt=REWRITE_RULES.format(style=REWRITE_STYLES[style]),
+        conversation_history=[{"role": "lead", "text": draft[:MAX_DRAFT_CHARS]}],
+        temperature=0.2,
+    )
+    out = (reply or "").strip().strip('"').strip()
+    if not out:
+        return {"status": "failed"}
+    return {"status": "ok", "text": out}

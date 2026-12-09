@@ -53,6 +53,8 @@ import {
   AtSign,
   Eye,
   ScrollText,
+  Wand2,
+  Undo2,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -658,6 +660,32 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     }
   };
 
+  const [rewriteOpen, setRewriteOpen] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
+  const [rewriteUndo, setRewriteUndo] = useState<string | null>(null);
+  const rewrite = async (style: 'friendly' | 'shorter' | 'formal' | 'fix') => {
+    setRewriteOpen(false);
+    const draft = replyText;
+    if (!draft.trim()) return;
+    setRewriting(true);
+    setSuggestNote(null);
+    try {
+      const res = await api('/api/inbox/rewrite', { method: 'POST', ...jsonBody({ text: draft, style }) });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.status === 'ok') {
+        setReplyText(data.text);
+        setRewriteUndo(draft);
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      } else if (data?.status === 'no_ai') {
+        setSuggestNote('AI is not set up on this server.');
+      } else {
+        setSuggestNote(typeof data?.detail === 'string' ? data.detail : "Couldn't rewrite this. Try again.");
+      }
+    } finally {
+      setRewriting(false);
+    }
+  };
+
   const summarize = async () => {
     const subId = activeSubId;
     if (!subId) return;
@@ -683,6 +711,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       if (activeSubId) draftsRef.current[activeSubId] = replyText;
       setReplyText(draftsRef.current[subId] ?? '');
       setSuggestNote(null);
+      setRewriteUndo(null);
     }
     setActiveSubId(subId);
     markUnread(subId, false);
@@ -1006,6 +1035,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         });
         if (res.ok) {
           setReplyText('');
+          setRewriteUndo(null);
           await openThread(activeSubId);
         }
       } finally {
@@ -1028,6 +1058,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         const subId = activeSubId;
         const macroToRun = pendingMacro;
         setReplyText('');
+        setRewriteUndo(null);
         setPendingMacro(null);
         if (macroToRun) {
           await executeMacroActions(subId, macroToRun);
@@ -1576,6 +1607,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         });
         if (res.ok) {
           setReplyText('');
+          setRewriteUndo(null);
           setPendingMacro(null);
           await executeMacroActions(activeSubId, q);
         }
@@ -2801,6 +2833,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         if (e.key === 'Escape') {
                           e.preventDefault();
                           setReplyText('');
+                          setRewriteUndo(null);
                           return;
                         }
                       }
@@ -2856,6 +2889,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         onClick={() => {
                           if (slashOpen) {
                             setReplyText('');
+                            setRewriteUndo(null);
                           } else {
                             setReplyText('/');
                             setSlashIndex(0);
@@ -2896,6 +2930,66 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         <ScrollText className="w-3 h-3 text-violet-300" />
                         <span>Summarize</span>
                       </button>
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          disabled={!replyText.trim() || rewriting}
+                          onClick={() => setRewriteOpen((v) => !v)}
+                          aria-expanded={rewriteOpen}
+                          title="Rewrite your draft: friendlier, shorter, more formal, or just fix the grammar"
+                          className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
+                        >
+                          {rewriting ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-violet-300" />
+                          ) : (
+                            <Wand2 className="w-3 h-3 text-violet-300" />
+                          )}
+                          <span>Rewrite</span>
+                        </button>
+                        {rewriteOpen && (
+                          <>
+                            <div className="fixed inset-0 z-30" onClick={() => setRewriteOpen(false)} />
+                            <div
+                              role="menu"
+                              className="absolute bottom-full left-0 mb-2 z-40 w-44 p-1 rounded-xl bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]"
+                            >
+                              {(
+                                [
+                                  ['friendly', 'Friendlier'],
+                                  ['shorter', 'Shorter'],
+                                  ['formal', 'More formal'],
+                                  ['fix', 'Fix grammar'],
+                                ] as const
+                              ).map(([style, label]) => (
+                                <button
+                                  key={style}
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => void rewrite(style)}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.08] hover:text-white"
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      {rewriteUndo !== null && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyText(rewriteUndo);
+                            setRewriteUndo(null);
+                            requestAnimationFrame(() => textareaRef.current?.focus());
+                          }}
+                          title="Put back what you wrote before the rewrite"
+                          className="apple-press inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] text-zinc-400 hover:text-white shrink-0"
+                        >
+                          <Undo2 className="w-3 h-3" />
+                          <span>Undo</span>
+                        </button>
+                      )}
                       {leadDetails && leadDetails.status !== 'blocked' && (
                         <button
                           type="button"

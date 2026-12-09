@@ -28,10 +28,9 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.chat_routing import waiting_since
-from app.services.chat_summary import summarize_chat
+from app.services.chat_summary import rewrite_reply, summarize_chat
 from app.services.conversations import (
     BLOCKED,
-    OPEN,
     SNOOZED,
     STATUSES,
     apply_status,
@@ -1096,6 +1095,35 @@ async def summarize_thread(
             detail="Too many summaries. Try again in a minute.",
         )
     return await summarize_chat(db, lead)
+
+
+async def _ai_rate_limit(user: dict[str, Any], what: str, per_minute: int) -> None:
+    r = get_redis()
+    key = f"instaflow:{what}:{user['sub']}:{int(time.time() // 60)}"
+    count = int(await r.incr(key))
+    if count == 1:
+        await r.expire(key, 60)
+    if count > per_minute:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many AI requests. Try again in a minute.",
+        )
+
+
+class RewriteRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    style: Literal["friendly", "shorter", "formal", "fix"]
+
+
+@router.post("/api/inbox/rewrite")
+async def rewrite_draft(
+    body: RewriteRequest,
+    _project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Rewrite the agent's draft reply in another tone (nothing is stored or sent)."""
+    await _ai_rate_limit(user, "rewrite", 20)
+    return await rewrite_reply(body.text, body.style)
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/mentions/seen")

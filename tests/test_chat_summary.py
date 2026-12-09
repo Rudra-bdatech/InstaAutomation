@@ -56,3 +56,29 @@ async def test_summary_returns_three_parts(
     transcript = seen["conversation_history"][0]["text"]
     assert "Internal note (Udayan): Asked bank" in transcript
     assert transcript.index("Customer:") < transcript.index("Internal note")
+
+
+async def test_rewrite_keeps_draft_and_checks_style(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shop = Project(name="Shop")
+    db_session.add(shop)
+    await db_session.commit()
+
+    async def fake_ai(**kwargs: Any) -> str:
+        assert "shorter" in kwargs["system_prompt"]
+        return '"Refund for #4521 is on the way."'
+
+    monkeypatch.setattr("app.services.chat_summary.generate_ai_reply", fake_ai)
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(shop.id)
+    r = await api_client.post(
+        "/api/inbox/rewrite", json={"text": "hey so your refund #4521 is coming", "style": "shorter"}
+    )
+    assert r.json() == {"status": "ok", "text": "Refund for #4521 is on the way."}
+    bad = await api_client.post("/api/inbox/rewrite", json={"text": "hi", "style": "rude"})
+    assert bad.status_code == 422
