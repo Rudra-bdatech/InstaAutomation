@@ -133,6 +133,8 @@ interface MessageItem {
   created_at_ms: number;
 }
 
+type RailSubItem = { label: string; icon: typeof MessageSquare; active: boolean; go: () => void };
+
 export default function App() {
   useEffect(() => {
     const desktopMq = window.matchMedia('(pointer: fine) and (min-width: 768px)');
@@ -184,6 +186,20 @@ export default function App() {
   );
   const [automationsMenuOpen, setAutomationsMenuOpen] = useState<boolean>(() => parsePath().tab === 'flows');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [railHover, setRailHover] = useState<
+    { id: string; label: string; top: number; left: number; items?: RailSubItem[] } | null
+  >(null);
+  const railHideTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (sidebarOpen) setRailHover(null);
+  }, [sidebarOpen]);
+  // Only one submenu open at a time, like a Mac sidebar: opening one folds the other.
+  useEffect(() => {
+    if (settingsMenuOpen) setAutomationsMenuOpen(false);
+  }, [settingsMenuOpen]);
+  useEffect(() => {
+    if (automationsMenuOpen) setSettingsMenuOpen(false);
+  }, [automationsMenuOpen]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
@@ -788,6 +804,80 @@ export default function App() {
     </div>
   );
 
+  // Collapsed sidebar: hovering an icon shows its name; Automations and Settings show a
+  // small menu of their pages (like macOS). Fixed-positioned so the rail can't clip it.
+  const cancelRailHide = () => {
+    if (railHideTimer.current) window.clearTimeout(railHideTimer.current);
+    railHideTimer.current = null;
+  };
+  const hideRailSoon = () => {
+    cancelRailHide();
+    railHideTimer.current = window.setTimeout(() => setRailHover(null), 140);
+  };
+  const railSubItems = (id: string): RailSubItem[] | undefined => {
+    if (id === 'flows') {
+      return [
+        {
+          label: 'Chatbot',
+          icon: MessageSquare,
+          active: tab === 'flows' && automationsSection === 'chatbot',
+          go: () => {
+            setEditingFlowId(null);
+            setTab('flows');
+            setAutomationsSection('chatbot');
+          },
+        },
+        {
+          label: 'Instagram',
+          icon: Camera,
+          active: tab === 'flows' && automationsSection === 'instagram',
+          go: () => {
+            setEditingFlowId(null);
+            setTab('flows');
+            setAutomationsSection('instagram');
+          },
+        },
+      ];
+    }
+    if (id === 'settings' && role === 'admin') {
+      return [
+        {
+          label: 'General & Setup',
+          icon: SlidersHorizontal,
+          active: tab === 'settings' && settingsSection === 'general',
+          go: () => {
+            setTab('settings');
+            setSettingsSection('general');
+          },
+        },
+        {
+          label: 'Chat Editor',
+          icon: MessageSquare,
+          active: tab === 'settings' && settingsSection === 'chat-editor',
+          go: () => {
+            setTab('settings');
+            setSettingsSection('chat-editor');
+          },
+        },
+      ];
+    }
+    return undefined;
+  };
+  const showRail = (el: HTMLElement, id: string, label: string) => {
+    cancelRailHide();
+    const r = el.getBoundingClientRect();
+    setRailHover({ id, label, top: r.top + r.height / 2, left: r.right + 14, items: railSubItems(id) });
+  };
+  const railHoverProps = (id: string, label: string) =>
+    sidebarOpen
+      ? {}
+      : {
+          onMouseEnter: (e: { currentTarget: HTMLElement }) => showRail(e.currentTarget, id, label),
+          onMouseLeave: hideRailSoon,
+          onFocus: (e: { currentTarget: HTMLElement }) => showRail(e.currentTarget, id, label),
+          onBlur: hideRailSoon,
+        };
+
   return (
     <div className="h-dvh w-full flex flex-col md:flex-row bg-[#0a0a0a] text-[#f5f5f5] p-1.5 gap-1.5 overflow-hidden">
       {/* Mobile Top Header */}
@@ -855,8 +945,11 @@ export default function App() {
         className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-visible relative z-30 ${sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
           }`}
       >
-        <div className="flex flex-col gap-1.5 w-full">
-          <div className="flex items-center justify-between mb-2 h-9">
+        {/* Compact rows so open submenus fit; it still scrolls on very short screens. */}
+        <div
+          className="flex flex-col gap-1 w-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar pb-3 [&>*]:shrink-0"
+        >
+          <div className="flex items-center justify-between mb-2 h-9 shrink-0">
             <div
               className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
                 }`}
@@ -900,10 +993,11 @@ export default function App() {
             const active = tab === item.id;
             if (item.id === 'flows') {
               return (
-                <div key={item.id} className="space-y-1">
+                <div key={item.id} className="space-y-0.5">
                   <button
-                    title={sidebarOpen ? undefined : item.label}
+                    {...railHoverProps(item.id, item.label)}
                     onClick={() => {
+                      setRailHover(null);
                       setEditingFlowId(null);
                       if (!sidebarOpen) {
                         setTab('flows');
@@ -918,7 +1012,7 @@ export default function App() {
                       }
                     }}
                     aria-expanded={sidebarOpen ? automationsMenuOpen : undefined}
-                    className={`w-full h-10 rounded-xl flex items-center apple-press overflow-hidden ${
+                    className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
                       sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
                     } ${
                       active
@@ -953,7 +1047,7 @@ export default function App() {
                           setTab('flows');
                           setAutomationsSection('chatbot');
                         }}
-                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
                           active && automationsSection === 'chatbot'
                             ? 'bg-white/[0.06] text-white font-medium'
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
@@ -969,7 +1063,7 @@ export default function App() {
                           setTab('flows');
                           setAutomationsSection('instagram');
                         }}
-                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
                           active && automationsSection === 'instagram'
                             ? 'bg-white/[0.06] text-white font-medium'
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
@@ -985,13 +1079,12 @@ export default function App() {
             }
             if (item.id === 'settings' && role === 'admin') {
               return (
-                <div key={item.id} className="space-y-1">
+                <div key={item.id} className="space-y-0.5">
                   <button
-                    title={sidebarOpen ? undefined : item.label}
+                    {...railHoverProps(item.id, item.label)}
                     onClick={() => {
+                      setRailHover(null);
                       if (!sidebarOpen) {
-                        setSidebarOpen(true);
-                        setSettingsMenuOpen(true);
                         setTab('settings');
                         return;
                       }
@@ -1003,7 +1096,7 @@ export default function App() {
                       }
                     }}
                     aria-expanded={sidebarOpen ? settingsMenuOpen : undefined}
-                    className={`w-full h-10 rounded-xl flex items-center apple-press overflow-hidden ${
+                    className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
                       sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
                     } ${
                       active
@@ -1037,7 +1130,7 @@ export default function App() {
                           setTab('settings');
                           setSettingsSection('general');
                         }}
-                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
                           active && settingsSection === 'general'
                             ? 'bg-white/[0.06] text-white font-medium'
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
@@ -1052,7 +1145,7 @@ export default function App() {
                           setTab('settings');
                           setSettingsSection('chat-editor');
                         }}
-                        className={`w-full px-3 py-2 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
                           active && settingsSection === 'chat-editor'
                             ? 'bg-white/[0.06] text-white font-medium'
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
@@ -1069,14 +1162,15 @@ export default function App() {
             return (
               <button
                 key={item.id}
-                title={sidebarOpen ? undefined : item.label}
+                {...railHoverProps(item.id, item.label)}
                 onClick={() => {
+                  setRailHover(null);
                   if (item.id === 'settings' && role === 'agent') {
                     setSettingsSection('chat-editor');
                   }
                   setTab(item.id as Tab);
                 }}
-                className={`h-10 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                className={`h-9 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
                   } ${active
                     ? 'bg-white/[0.08] text-white font-medium'
                     : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
@@ -1097,11 +1191,11 @@ export default function App() {
           })}
         </div>
 
-        <div className="w-full flex flex-col gap-1.5">
+        <div className="w-full flex flex-col gap-1.5 shrink-0 pt-2.5 border-t border-white/[0.06]">
         <div className="w-full">
           <NotificationBell
             panelClass="absolute left-full ml-2.5 bottom-0"
-            buttonClass={`apple-press h-10 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-10 mx-auto justify-center'}`}
+            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-10 mx-auto justify-center'}`}
             label={sidebarOpen ? 'Notifications' : undefined}
             showProjectName={projects.length > 1}
             onOpen={openFromBell}
@@ -1136,6 +1230,51 @@ export default function App() {
         </div>
         </div>
       </aside>
+      {railHover && !sidebarOpen && (
+        <div
+          role={railHover.items ? 'menu' : 'tooltip'}
+          onMouseEnter={cancelRailHide}
+          onMouseLeave={hideRailSoon}
+          style={{ top: railHover.top, left: railHover.left }}
+          className={`rail-pop fixed z-[60] hidden md:block ${
+            railHover.items
+              ? 'w-48 p-1.5 rounded-2xl bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]'
+              : 'pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#2a2a2e] border border-white/[0.08] shadow-lg text-xs font-medium text-white whitespace-nowrap'
+          }`}
+        >
+          {railHover.items ? (
+            <>
+              <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                {railHover.label}
+              </div>
+              {railHover.items.map((sub) => {
+                const SubIcon = sub.icon;
+                return (
+                  <button
+                    key={sub.label}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      sub.go();
+                      setRailHover(null);
+                    }}
+                    className={`w-full px-2.5 py-1.5 rounded-xl flex items-center gap-2.5 text-sm text-left transition-colors apple-press ${
+                      sub.active
+                        ? 'bg-white/[0.08] text-white font-medium'
+                        : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <SubIcon className="w-4 h-4 shrink-0" />
+                    <span className="whitespace-nowrap">{sub.label}</span>
+                  </button>
+                );
+              })}
+            </>
+          ) : (
+            railHover.label
+          )}
+        </div>
+      )}
 
       <NotificationPrompt />
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
