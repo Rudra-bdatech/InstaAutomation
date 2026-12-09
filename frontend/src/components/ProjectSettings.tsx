@@ -601,7 +601,7 @@ function cleanProactiveRules(list: ProactiveRule[]): ProactiveRule[] {
 function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
   const [src, setSrc] = useState('');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
-  const [previewMode, setPreviewMode] = useState<'home' | 'chat' | 'launcher'>('home');
+  const [previewMode, setPreviewMode] = useState<'home' | 'messages' | 'chat' | 'launcher'>('home');
   const [hostTheme, setHostTheme] = useState<'dark' | 'light'>(() =>
     document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
@@ -670,7 +670,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       values.botBubbleColor !== prev.botBubbleColor ||
       values.csatPrompt !== prev.csatPrompt;
 
-    if (launcherChanged) setPreviewMode('launcher');
+    if (values.headerUnderline !== prev.headerUnderline) setPreviewMode('messages');
+    else if (values.headerUnderlineHome !== prev.headerUnderlineHome) setPreviewMode('home');
+    else if (launcherChanged) setPreviewMode('launcher');
     else if (homeChanged) setPreviewMode('home');
     else if (chatChanged) setPreviewMode('chat');
     else if (previewModeRef.current === 'launcher') setPreviewMode('home');
@@ -688,7 +690,7 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
         key: widgetKey,
         embedded: 'true',
         open: String(previewMode !== 'launcher'),
-        view: previewMode === 'home' ? 'home' : 'chat',
+        view: previewMode === 'home' ? 'home' : previewMode === 'messages' ? 'messages' : 'chat',
         host_theme: hostTheme,
       });
       if (values?.title) params.set('title', values.title);
@@ -828,6 +830,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
           <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview state">
             <button type="button" onClick={() => setPreviewMode('home')} className={previewToggleCls(previewMode === 'home')}>
               Home
+            </button>
+            <button type="button" onClick={() => setPreviewMode('messages')} className={previewToggleCls(previewMode === 'messages')}>
+              Messages
             </button>
             <button type="button" onClick={() => setPreviewMode('chat')} className={previewToggleCls(previewMode === 'chat')}>
               Chat

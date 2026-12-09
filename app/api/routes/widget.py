@@ -530,7 +530,7 @@ async def widget_test_page(
     if embedded:
         if open:
             attrs.append("data-open='1'")
-            if view in {"home", "chat"}:
+            if view in {"home", "messages", "chat"}:
                 attrs.append(f"data-view='{view}'")
         body = (
             "<p style='font-size:13px;color:#6b7280'>Live preview. Chats you send here are "

@@ -3008,7 +3008,7 @@
       renderBubbleContent(true);
       bubble.setAttribute('aria-label', 'Close chat');
       var previewView = script.getAttribute('data-view');
-      setView(previewView === 'home' ? 'home' : 'chat');
+      setView(previewView === 'home' ? 'home' : previewView === 'messages' ? 'messages' : 'chat');
     }
   }
 })();
