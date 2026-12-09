@@ -72,6 +72,9 @@ _CHAT_EDITOR_KEYS = frozenset(
         "show_powered_by",
         "powered_by_text",
         "powered_by_url",
+        "hide_on_paths",
+        "show_only_on_paths",
+        "show_on_mobile",
     }
 )
 
@@ -106,6 +109,25 @@ def clean_proactive_rules(raw: Any) -> list[dict[str, Any]]:
             }
         )
     return cleaned
+
+
+MAX_PATH_RULES = 30
+
+
+def clean_path_rules(raw: Any) -> list[str]:
+    """Page rules like "/checkout" or "/account/*": one per entry, no blanks or repeats."""
+    if isinstance(raw, str):
+        raw = raw.splitlines()
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        rule = str(item or "").strip()[:120]
+        if rule and rule not in out:
+            out.append(rule)
+        if len(out) >= MAX_PATH_RULES:
+            break
+    return out
 
 
 def clean_home_links(raw: Any) -> list[dict[str, Any]]:
@@ -392,6 +414,10 @@ async def update_chat_editor(
                 merged[k] = clean_home_links(v)
             elif k == "proactive_rules":
                 merged[k] = clean_proactive_rules(v)
+            elif k in ("hide_on_paths", "show_only_on_paths"):
+                merged[k] = clean_path_rules(v)
+            elif k == "show_on_mobile":
+                merged[k] = bool(v)
             else:
                 merged[k] = v
         elif k == "team_chat_editor" and user.get("role") == "admin":
@@ -445,6 +471,11 @@ async def update_project(
             ws["home_links"] = clean_home_links(ws["home_links"])
         if "proactive_rules" in ws:
             ws["proactive_rules"] = clean_proactive_rules(ws["proactive_rules"])
+        for key in ("hide_on_paths", "show_only_on_paths"):
+            if key in ws:
+                ws[key] = clean_path_rules(ws[key])
+        if "show_on_mobile" in ws:
+            ws["show_on_mobile"] = bool(ws["show_on_mobile"])
         if "chatbot_rules" in ws:
             ws["chatbot_rules"] = clean_chatbot_rules(ws["chatbot_rules"])
         ws.pop("sla_settings", None)  # retired: replaced by the overdue alert

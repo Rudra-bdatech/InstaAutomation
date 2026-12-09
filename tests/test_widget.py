@@ -671,3 +671,42 @@ async def test_inbox_tags_and_bulk_actions(
     assert by_sub2[sub1]["assigned_to"] == s.ADMIN_USERNAME
     assert by_sub2[sub1]["conversation_status"] == "closed"
     assert by_sub2[sub2]["conversation_status"] == "closed"
+
+
+async def test_where_to_show_rules_reach_the_widget(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    from app.api.routes.projects import clean_path_rules
+
+    # Blank lines, repeats and over-long lists are cleaned up; text with lines also works.
+    assert clean_path_rules(["/checkout", " ", "/checkout", "/login "]) == ["/checkout", "/login"]
+    assert clean_path_rules("/a\n\n/b") == ["/a", "/b"]
+    assert len(clean_path_rules([f"/p{i}" for i in range(50)])) == 30
+    assert clean_path_rules(None) == []
+
+    # Defaults: shown everywhere, phones included.
+    cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
+    assert cfg["show_on_mobile"] is True
+    assert cfg["hide_on_paths"] == [] and cfg["show_only_on_paths"] == []
+
+    site_project.widget_settings = {
+        **(site_project.widget_settings or {}),
+        "show_on_mobile": False,
+        "hide_on_paths": ["/checkout", "", "/checkout"],
+        "show_only_on_paths": ["/shop/*"],
+    }
+    await db_session.commit()
+    cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
+    assert cfg["show_on_mobile"] is False
+    assert cfg["hide_on_paths"] == ["/checkout"]
+    assert cfg["show_only_on_paths"] == ["/shop/*"]
+
+
+async def test_dashboard_preview_ignores_page_rules(
+    api_client: AsyncClient, site_project: Project
+) -> None:
+    resp = await api_client.get("/widget/test?key=key123")
+    assert "data-preview='1'" in resp.text

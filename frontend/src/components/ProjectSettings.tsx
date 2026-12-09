@@ -580,6 +580,19 @@ const LAUNCHER_ICONS: { id: LauncherIcon; label: string }[] = [
   { id: 'logo', label: 'Logo' },
 ];
 
+// Page rules are edited as one rule per line and saved as a list.
+function listToLines(list: unknown): string {
+  return Array.isArray(list) ? list.map((x) => String(x)).join('\n') : '';
+}
+function linesToList(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    const rule = line.trim();
+    if (rule && !out.includes(rule)) out.push(rule);
+  }
+  return out.slice(0, 30);
+}
+
 function cleanProactiveRules(list: ProactiveRule[]): ProactiveRule[] {
   return list
     .map((r): ProactiveRule | null => {
@@ -1158,6 +1171,9 @@ function ChatEditorSettings({
   const [visitorBubbleColor, setVisitorBubbleColor] = useState(ws.visitor_bubble_color ?? '');
   const [botBubbleColor, setBotBubbleColor] = useState(ws.bot_bubble_color ?? '');
   const [showPoweredBy, setShowPoweredBy] = useState(Boolean(ws.show_powered_by));
+  const [showOnMobile, setShowOnMobile] = useState(ws.show_on_mobile !== false);
+  const [hideOnPaths, setHideOnPaths] = useState(listToLines(ws.hide_on_paths));
+  const [showOnlyOnPaths, setShowOnlyOnPaths] = useState(listToLines(ws.show_only_on_paths));
   const [poweredByText, setPoweredByText] = useState(ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist');
   const [poweredByUrl, setPoweredByUrl] = useState(ws.powered_by_url ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -1339,6 +1355,9 @@ function ChatEditorSettings({
       visitor_bubble_color: visitorBubbleColor.trim(),
       bot_bubble_color: botBubbleColor.trim(),
       show_powered_by: showPoweredBy,
+      show_on_mobile: showOnMobile,
+      hide_on_paths: linesToList(hideOnPaths),
+      show_only_on_paths: linesToList(showOnlyOnPaths),
       powered_by_text: poweredByText.trim() || 'Powered by HelpAssist',
       powered_by_url: poweredByUrl.trim(),
     },
@@ -1448,6 +1467,9 @@ function ChatEditorSettings({
     JSON.stringify(cleanProactiveRules(proactiveRules)) !==
     JSON.stringify(cleanProactiveRules(ws.proactive_rules ?? [])) ||
     awayText !== (ws.away_text ?? '') ||
+    showOnMobile !== (ws.show_on_mobile !== false) ||
+    JSON.stringify(linesToList(hideOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.hide_on_paths))) ||
+    JSON.stringify(linesToList(showOnlyOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.show_only_on_paths))) ||
     csatPrompt !== (ws.csat_prompt ?? '');
 
   const isBrandingDefault =
@@ -2334,6 +2356,47 @@ function ChatEditorSettings({
               </div>
             </div>
           )}
+        </div>
+        <div className="space-y-3 pt-2 border-t border-white/[0.06]">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
+            <span>Where to show the chat</span>
+            <InfoTip text="Choose which pages of your website show the chat button. The live preview here always shows it." />
+          </div>
+          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+            <span className="flex items-center gap-1.5">
+              <span>Show on phones</span>
+              <InfoTip text="On phones the chat opens full screen, like an app. Turn off to hide the chat button on small screens." />
+            </span>
+            <Switch checked={showOnMobile} onChange={setShowOnMobile} label="Show on phones" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <label className="text-xs text-zinc-400">Hide on these pages</label>
+                <InfoTip text="One page per line. /checkout also hides /checkout/payment. Use * as a wildcard, e.g. /account/*/orders. / means the home page only." />
+              </div>
+              <textarea
+                value={hideOnPaths}
+                onChange={(e) => setHideOnPaths(e.target.value)}
+                placeholder={'/checkout\n/login'}
+                rows={3}
+                className={`${inputCls} resize-y font-mono text-[12px]`}
+              />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <label className="text-xs text-zinc-400">Show only on these pages</label>
+                <InfoTip text="Optional. Leave empty to show on every page. If filled, the chat shows only on these pages (minus any hidden ones)." />
+              </div>
+              <textarea
+                value={showOnlyOnPaths}
+                onChange={(e) => setShowOnlyOnPaths(e.target.value)}
+                placeholder="Every page"
+                rows={3}
+                className={`${inputCls} resize-y font-mono text-[12px]`}
+              />
+            </div>
+          </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
           <div>

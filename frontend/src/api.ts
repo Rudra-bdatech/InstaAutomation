@@ -115,6 +115,9 @@ export interface ProjectDetail extends ProjectSummary {
     visitor_bubble_color?: string;
     bot_bubble_color?: string;
     show_powered_by?: boolean;
+    show_on_mobile?: boolean;
+    hide_on_paths?: string[];
+    show_only_on_paths?: string[];
     powered_by_text?: string;
     powered_by_url?: string;
     team_chat_editor?: boolean;

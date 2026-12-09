@@ -41,6 +41,9 @@ from app.api.routes.projects import (
     clean_home_links as _clean_home_links_for_widget,
 )
 from app.api.routes.projects import (
+    clean_path_rules,
+)
+from app.api.routes.projects import (
     clean_proactive_rules as _clean_proactive_rules_for_widget,
 )
 from app.core.client_ip import client_ip
@@ -424,7 +427,8 @@ async def widget_test_page(
     """
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid widget key")
-    attrs = [f"data-key='{key}'"]
+    # data-preview: the dashboard preview always shows, whatever the page and phone rules say.
+    attrs = [f"data-key='{key}'", "data-preview='1'"]
     if title.strip():
         attrs.append(f"data-title='{html.escape(title.strip()[:60], quote=True)}'")
     if re.fullmatch(r"#[0-9a-fA-F]{3,8}", color):
@@ -674,6 +678,10 @@ async def widget_config(
         "proactive_message": str(ws.get("proactive_message") or "Need help? Ask us anything!")[:160],
         "proactive_delay_seconds": _clamp_offset(ws.get("proactive_delay_seconds"), 5),
         "proactive_rules": _clean_proactive_rules_for_widget(ws.get("proactive_rules")),
+        # Where the launcher shows: page rules and phones (the preview ignores these).
+        "hide_on_paths": clean_path_rules(ws.get("hide_on_paths")),
+        "show_only_on_paths": clean_path_rules(ws.get("show_only_on_paths")),
+        "show_on_mobile": ws.get("show_on_mobile") is not False,
         "away_text": str(ws.get("away_text") or "").strip()[:120],
         "csat_prompt": str(ws.get("csat_prompt") or "").strip()[:120],
         "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],

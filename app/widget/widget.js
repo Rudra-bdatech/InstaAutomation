@@ -498,7 +498,10 @@
       '@media (prefers-reduced-motion:reduce){.status-fold,.status-fold-inner,.live-dot{transition:none!important}}',
       '.home-status{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--sub)}',
       '.home-status:empty{display:none}',
-      '@media (max-width:480px){.bubble{width:46px;height:46px;' + pos + ':14px;bottom:14px}.bubble.pill{width:auto;height:42px;padding:0 14px}.bubble svg{width:22px;height:22px}.panel,.panel.expanded{right:8px;left:8px;width:auto;max-width:none;bottom:70px;height:calc(100vh - 86px);transform-origin:bottom center}.expand-item{display:none}}',
+      '@media (max-width:480px){.bubble{width:46px;height:46px;' + pos + ':14px;bottom:14px}.bubble.pill{width:auto;height:42px;padding:0 14px}.bubble svg{width:22px;height:22px}.panel,.panel.expanded{top:0;right:0;left:0;bottom:0;width:100%;max-width:none;height:100%;max-height:none;border-radius:0;border:0;box-shadow:none;transform-origin:bottom center;transform:translate3d(0,24px,0);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}.panel.open{transform:none}.expand-item{display:none}.input{font-size:16px}:host([data-open]) .bubble,:host([data-open]) .np,:host([data-open]) .unread-badge{display:none!important}}',
+      '.m-close{display:none}',
+      '@media (max-width:480px){.m-close{display:flex;position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:10px;z-index:30;width:34px;height:34px;border:0;border-radius:50%;align-items:center;justify-content:center;cursor:pointer;background:rgba(0,0,0,.28);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}.m-close svg{width:18px;height:18px}}',
+      ':host([data-hidden]) .bubble,:host([data-hidden]) .np,:host([data-hidden]) .unread-badge{display:none!important}',
       // iMessage-style conversation (kept last so it wins over the rules above)
       ':host{--im-gray:#e9e9eb}',
       ':host([data-theme=dark]){--im-gray:#2c2c2e}',
@@ -2553,8 +2556,24 @@
       }
     }
 
+    var phoneQuery = window.matchMedia ? window.matchMedia('(max-width: 480px)') : null;
+    var savedOverflow = null;
+    function lockPage(lock) {
+      var docEl = document.documentElement;
+      if (lock && savedOverflow === null) {
+        savedOverflow = docEl.style.overflow;
+        docEl.style.overflow = 'hidden';
+      } else if (!lock && savedOverflow !== null) {
+        docEl.style.overflow = savedOverflow;
+        savedOverflow = null;
+      }
+    }
     function toggle(open) {
       panel.classList.toggle('open', open);
+      if (open) host.setAttribute('data-open', '');
+      else host.removeAttribute('data-open');
+      lockPage(open && !!(phoneQuery && phoneQuery.matches));
+      if (!open) openedByApi = false;
       if (open) proactiveBubble.classList.remove('show');
       renderBubbleContent(open);
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
@@ -2572,6 +2591,67 @@
     }
 
     bubble.addEventListener('click', function () { toggle(!panel.classList.contains('open')); });
+    // Phones: the chat covers the launcher, so it gets its own close button.
+    var mobileClose = el('button', 'm-close');
+    mobileClose.type = 'button';
+    mobileClose.setAttribute('aria-label', 'Close chat');
+    mobileClose.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    mobileClose.addEventListener('click', function () { toggle(false); });
+    panel.appendChild(mobileClose);
+
+    // --- Where the launcher shows --------------------------------------------------------------
+    var isPreview = script.getAttribute('data-preview') === '1';
+    var cleanRules = function (list) {
+      return Array.isArray(list) ? list.map(function (r) { return String(r || '').trim().toLowerCase(); }).filter(Boolean) : [];
+    };
+    var hideRules = cleanRules(config.hide_on_paths);
+    var onlyRules = cleanRules(config.show_only_on_paths);
+    var showOnMobile = config.show_on_mobile !== false;
+    function pageMatches(rule) {
+      var path = (window.location.pathname || '/').toLowerCase();
+      var hay = rule.indexOf('://') !== -1 ? String(window.location.href).toLowerCase() : path;
+      if (rule.indexOf('*') !== -1) {
+        var pattern = rule.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+        try { return new RegExp('^' + pattern + '$').test(hay); } catch (e) { return false; }
+      }
+      // "/checkout" covers /checkout and everything under it, like /checkout/payment.
+      if (hay !== path) return hay.indexOf(rule) === 0;  // a full address: that page and below
+      var base = rule.length > 1 ? rule.replace(/\/+$/, '') : rule;
+      if (base === '/') return path === '/';  // "/" means the home page only
+      return path === base || path.indexOf(base + '/') === 0;
+    }
+    function launcherAllowed() {
+      if (isPreview) return true;
+      if (!showOnMobile && phoneQuery && phoneQuery.matches) return false;
+      if (onlyRules.length && !onlyRules.some(pageMatches)) return false;
+      return !hideRules.some(pageMatches);
+    }
+    var openedByApi = false;
+    function applyVisibility() {
+      var allowed = launcherAllowed();
+      if (allowed) host.removeAttribute('data-hidden');
+      else host.setAttribute('data-hidden', '');
+      // Leaving for a hidden page closes the chat, unless the website opened it on purpose.
+      if (!allowed && panel.classList.contains('open') && !openedByApi) toggle(false);
+    }
+    if (!isPreview && (hideRules.length || onlyRules.length || !showOnMobile)) {
+      ['pushState', 'replaceState'].forEach(function (name) {
+        var original = window.history[name];
+        if (typeof original !== 'function') return;
+        window.history[name] = function () {
+          var result = original.apply(this, arguments);
+          setTimeout(applyVisibility, 0);
+          return result;
+        };
+      });
+      window.addEventListener('popstate', applyVisibility);
+      window.addEventListener('hashchange', applyVisibility);
+      if (phoneQuery) {
+        if (phoneQuery.addEventListener) phoneQuery.addEventListener('change', applyVisibility);
+        else if (phoneQuery.addListener) phoneQuery.addListener(applyVisibility);
+      }
+    }
+    applyVisibility();
 
     // --- Unread replies ------------------------------------------------------------------------
     // A reply that arrives while the visitor isn't looking at the chat (closed, on Home, or on
@@ -2996,7 +3076,7 @@
         log.textContent = '';
         if (panel.classList.contains('open')) start();
       },
-      open: function () { toggle(true); },
+      open: function () { openedByApi = true; toggle(true); },
       close: function () { toggle(false); },
     };
     window.HelpAssistChat = window.HelpAssistChat = api;
