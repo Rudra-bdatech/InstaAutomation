@@ -105,8 +105,8 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/40 backdrop-blur-[2px] apple-backdrop" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="h-full w-full max-w-[440px] bg-[#141518] border-l border-white/[0.08] flex flex-col shadow-2xl apple-drawer-right">
+    <div className="fixed inset-0 z-[80] flex justify-end p-1.5 bg-black/40 backdrop-blur-[2px] apple-backdrop" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="h-full w-full max-w-[440px] bg-[#141416] border border-[#262629] rounded-xl overflow-hidden flex flex-col shadow-2xl apple-drawer-right">
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
           <p className="text-sm font-semibold text-white">Help site settings</p>
           <button type="button" onClick={onClose} className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]"><X size={16} /></button>
