@@ -13,6 +13,7 @@ from app.api.deps import get_current_admin
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.services.account_email import send_invite, send_reset
@@ -207,8 +208,17 @@ async def update_teammate(
         user.is_active = body.is_active
     if body.project_ids is not None:
         await db.execute(delete(ProjectMember).where(ProjectMember.user_id == user.id))
-        for pid in await _valid_project_ids(db, body.project_ids):
+        kept = await _valid_project_ids(db, body.project_ids)
+        for pid in kept:
             db.add(ProjectMember(user_id=user.id, project_id=pid))
+        if not user.is_admin:
+            # Their bell shouldn't keep previews of chats in projects they've left.
+            await db.execute(
+                delete(Notification).where(
+                    Notification.username == user.username,
+                    Notification.project_id.not_in(kept),
+                )
+            )
     await db.commit()
     await db.refresh(user)
     return await _member_out(db, user)
@@ -254,6 +264,8 @@ async def delete_teammate(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You can't delete your own account. Ask another admin.",
         )
+    # A future account with the same username must not inherit these.
+    await db.execute(delete(Notification).where(Notification.username == user.username))
     await db.delete(user)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

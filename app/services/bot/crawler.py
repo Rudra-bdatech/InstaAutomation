@@ -66,6 +66,12 @@ class _TextExtractor(HTMLParser):
         return re.sub(r"\n{3,}", "\n\n", joined).strip()
 
 
+def _blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    # is_global is False for private, loopback, link-local (cloud metadata), reserved, etc.
+    mapped = getattr(ip, "ipv4_mapped", None)
+    return not (mapped or ip).is_global
+
+
 def validate_public_url(raw: str) -> str:
     """Validate an http(s) URL and block localhost / private-network SSRF targets."""
     url = raw.strip()
@@ -73,16 +79,32 @@ def validate_public_url(raw: str) -> str:
     if parts.scheme not in ("http", "https") or not parts.netloc or not parts.hostname:
         raise ValueError("Enter a valid http:// or https:// URL.")
     host = parts.hostname.lower()
-    if host in ("localhost", "127.0.0.1", "::1") or host.endswith(".local"):
+    if host == "localhost" or host.endswith((".local", ".localhost", ".internal")):
         raise ValueError("Local or internal URLs can't be crawled from the server.")
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            raise ValueError("Private IP addresses can't be crawled.")
-    except ValueError as exc:
-        if "can't be crawled" in str(exc):
-            raise
+    except ValueError:
+        return url  # a name; checked again after DNS lookup in fetch_url_text
+    if _blocked_ip(ip):
+        raise ValueError("Private IP addresses can't be crawled.")
     return url
+
+
+async def _check_resolves_public(url: str) -> None:
+    """Reject names that point at internal machines (e.g. "postgres", or DNS to 10.x)."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port)
+    except OSError as exc:
+        raise IngestError(f"Could not reach URL: {exc}") from exc
+    for info in infos:
+        if _blocked_ip(ipaddress.ip_address(info[4][0])):
+            raise IngestError("This URL points to an internal address and can't be crawled.")
+
+
+MAX_REDIRECTS = 5
 
 
 def extract_url_text(content_type: str, raw: bytes) -> str:
@@ -99,20 +121,42 @@ def extract_url_text(content_type: str, raw: bytes) -> str:
 
 async def fetch_url_text(url: str) -> str:
     """Fetch `url` and return clean readable text, or raise IngestError."""
+    body = b""
+    content_type = ""
     try:
         async with httpx.AsyncClient(
             timeout=15.0,
-            follow_redirects=True,
+            follow_redirects=False,  # each hop is checked below
             headers={"User-Agent": "InstaFlowBot/1.0 (+https://instaflow)"},
         ) as client:
-            resp = await client.get(url)
+            for _hop in range(MAX_REDIRECTS + 1):
+                try:
+                    url = validate_public_url(url)
+                except ValueError as exc:
+                    raise IngestError(str(exc)) from exc
+                await _check_resolves_public(url)
+                async with client.stream("GET", url) as resp:
+                    if resp.is_redirect and resp.headers.get("location"):
+                        url = str(resp.url.join(resp.headers["location"]))
+                        continue
+                    if resp.status_code >= 400:
+                        raise IngestError(f"URL returned HTTP {resp.status_code}.")
+                    content_type = resp.headers.get("content-type", "")
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in resp.aiter_bytes():
+                        chunks.append(chunk)
+                        size += len(chunk)
+                        if size >= MAX_FETCH_BYTES:
+                            break  # stop downloading huge pages
+                    body = b"".join(chunks)
+                    break
+            else:
+                raise IngestError("Too many redirects.")
     except httpx.HTTPError as exc:
         raise IngestError(f"Could not reach URL: {exc}") from exc
 
-    if resp.status_code >= 400:
-        raise IngestError(f"URL returned HTTP {resp.status_code}.")
-
-    text = extract_url_text(resp.headers.get("content-type", ""), resp.content)
+    text = extract_url_text(content_type, body)
     if len(text.strip()) < MIN_TEXT_CHARS:
         raise IngestError(
             "Couldn't read text from this page (may require login or client-side JS) "

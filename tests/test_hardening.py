@@ -70,3 +70,15 @@ async def test_password_change_signs_out_other_sessions(api_client: AsyncClient)
     assert (await api_client.get("/api/auth/me")).status_code == 200  # this device stays in
     api_client.cookies.set("instaflow_session", old_cookie or "")
     assert (await api_client.get("/api/auth/me")).status_code == 401  # the old cookie is dead
+
+
+async def test_crawler_refuses_internal_hosts() -> None:
+    from app.services.bot.crawler import fetch_url_text, validate_public_url
+    from app.services.bot.ingest import IngestError
+
+    for bad in ("http://169.254.169.254/", "http://10.0.0.5/", "http://[::ffff:127.0.0.1]/"):
+        with pytest.raises(ValueError):
+            validate_public_url(bad)
+    # "localhost.localdomain"-style names pass the text check but resolve to loopback.
+    with pytest.raises(IngestError):
+        await fetch_url_text("http://127.0.0.1.nip.io.invalid.localhost/")
