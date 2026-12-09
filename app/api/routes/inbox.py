@@ -45,7 +45,14 @@ from app.services.geo import locate_ip
 from app.services.meta.client import MetaAPIError, send_dm
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.push import send_mention_push
-from app.services.tickets import mark_offline, mark_online, on_agent_reply, ticket_settings
+from app.services.tickets import (
+    mark_offline,
+    mark_online,
+    on_agent_reply,
+    ticket_settings,
+    within_working_hours,
+    working_ms_between,
+)
 
 router = APIRouter(tags=["inbox"])
 
@@ -249,6 +256,7 @@ async def list_threads(
     )
     now_ms = int(time.time() * 1000)
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
+    hours_open = within_working_hours(project, now_ms)
     tag_rows = (
         await db.execute(
             select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
@@ -266,6 +274,8 @@ async def list_threads(
             .limit(1)
         )
         meta = lead.metadata_json or {}
+        since = await waiting_since(db, project, lead, now_ms)
+        waited = working_ms_between(project, since, now_ms) if since else 0
         threads.append(
             {
                 "subscriber_id": lead.subscriber_id,
@@ -283,7 +293,11 @@ async def list_threads(
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
-                "waiting_since_ms": await waiting_since(db, project, lead, now_ms),
+                "waiting_since_ms": since,
+                # The reply clock only runs in working hours: the screen counts on from
+                # wait_clock_ms, or shows wait_paused_ms frozen while the team is off.
+                "wait_clock_ms": now_ms - waited if since and hours_open else None,
+                "wait_paused_ms": waited if since and not hours_open else None,
                 "reply_target_min": reply_target_min,
                 "tags": tags_by_sub.get(lead.subscriber_id, []),
                 "current_user": user["sub"],

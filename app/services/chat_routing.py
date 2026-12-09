@@ -20,7 +20,12 @@ from app.models.project import Project
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.conversations import BLOCKED, OPEN
 from app.services.notifications import add_notifications, contact_name, project_usernames
-from app.services.tickets import online_usernames, ticket_settings, within_working_hours
+from app.services.tickets import (
+    online_usernames,
+    ticket_settings,
+    within_working_hours,
+    working_ms_between,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +158,7 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
                 )
                 done["assigned"] += 1
 
-        waited_min = (now_ms - since) // 60000
+        waited_min = working_ms_between(project, since, now_ms) // 60000
         if overdue_alert and waited_min >= target and meta.get("overdue_alerted") != since:
             assignee = meta.get("assigned_to")
             who = [assignee] if assignee in team else team

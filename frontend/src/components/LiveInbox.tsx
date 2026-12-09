@@ -137,6 +137,8 @@ interface ThreadItem {
   assigned_to?: string | null;
   mentioned_me?: boolean;
   waiting_since_ms?: number | null;
+  wait_clock_ms?: number | null;
+  wait_paused_ms?: number | null;
   reply_target_min?: number;
   tags?: string[];
   current_user?: string;
@@ -251,11 +253,22 @@ type ConversationStatus = 'open' | 'snoozed' | 'closed';
 type InboxFilter = ConversationStatus | 'mine' | 'unassigned' | 'overdue' | 'blocked';
 
 /** How long the customer has waited for a person, and whether that's past the target. */
-function waitOf(t: { waiting_since_ms?: number | null; reply_target_min?: number }, now: number) {
+function waitOf(
+  t: {
+    waiting_since_ms?: number | null;
+    wait_clock_ms?: number | null;
+    wait_paused_ms?: number | null;
+    reply_target_min?: number;
+  },
+  now: number,
+) {
   if (!t.waiting_since_ms) return null;
-  const mins = Math.max(0, Math.floor((now - t.waiting_since_ms) / 60000));
+  // Outside working hours the clock stands still (the server sends the frozen time).
+  const paused = t.wait_paused_ms != null;
+  const ms = paused ? t.wait_paused_ms! : now - (t.wait_clock_ms ?? t.waiting_since_ms);
+  const mins = Math.max(0, Math.floor(ms / 60000));
   const target = t.reply_target_min ?? 0;
-  return { mins, overdue: target > 0 && mins >= target };
+  return { mins, paused, overdue: target > 0 && mins >= target };
 }
 
 function formatWait(mins: number): string {
@@ -1986,9 +1999,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       {wait && (
                         <span
                           title={
-                            wait.overdue
+                            (wait.overdue
                               ? `Waiting ${formatWait(wait.mins)} for a reply (target ${t.reply_target_min} min)`
-                              : `Waiting ${formatWait(wait.mins)} for a reply`
+                              : `Waiting ${formatWait(wait.mins)} for a reply`) +
+                            (wait.paused ? ' (clock paused outside working hours)' : '')
                           }
                           className={`inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[9.5px] font-medium ${
                             wait.overdue

@@ -112,6 +112,35 @@ def within_working_hours(project: Project, at_ms: int) -> bool:
     return bool(s["start"] <= local.strftime("%H:%M") < s["end"])
 
 
+def working_ms_between(project: Project, start_ms: int, end_ms: int) -> int:
+    """Time between two moments that falls inside working hours (all of it if hours are off).
+
+    The chat reply clock uses this, so a message sent at night doesn't count as hours of waiting.
+    """
+    if end_ms <= start_ms:
+        return 0
+    s = ticket_settings(project)
+    if not s["hours_enabled"]:
+        return end_ms - start_ms
+    offset = timedelta(minutes=s["tz_offset_minutes"])
+    sh, sm = (int(x) for x in s["start"].split(":"))
+    eh, em = (int(x) for x in s["end"].split(":"))
+    day = (datetime.fromtimestamp(start_ms / 1000, UTC) + offset).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    last = datetime.fromtimestamp(end_ms / 1000, UTC) + offset
+    total = 0
+    for _ in range(400):  # a chat waiting over a year is not worth counting precisely
+        if day > last:
+            break
+        if day.weekday() in s["days"]:
+            open_ms = int((day.replace(hour=sh, minute=sm) - offset).timestamp() * 1000)
+            close_ms = int((day.replace(hour=eh, minute=em) - offset).timestamp() * 1000)
+            total += max(0, min(close_ms, end_ms) - max(open_ms, start_ms))
+        day += timedelta(days=1)
+    return total
+
+
 def _presence_key(project_id: int) -> str:
     return f"instaflow:{project_id}:presence"
 
