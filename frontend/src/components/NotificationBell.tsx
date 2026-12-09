@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
+import { AtSign, Bell, Clock, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
@@ -21,6 +21,7 @@ const KIND_ICON = {
   mention: { Icon: AtSign, cls: 'text-amber-300 bg-amber-500/15' },
   chat: { Icon: UserCheck, cls: 'text-emerald-300 bg-emerald-500/15' },
   ticket: { Icon: Ticket, cls: 'text-violet-300 bg-violet-500/15' },
+  overdue: { Icon: Clock, cls: 'text-rose-300 bg-rose-500/15' },
 } as const;
 
 function timeAgo(ms: number): string {

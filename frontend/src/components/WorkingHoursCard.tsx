@@ -47,6 +47,8 @@ export function WorkingHoursCard({
     s.end !== project.ticket_settings.end ||
     s.tz_offset_minutes !== project.ticket_settings.tz_offset_minutes ||
     s.reply_target_min !== project.ticket_settings.reply_target_min ||
+    Boolean(s.auto_assign) !== Boolean(project.ticket_settings.auto_assign) ||
+    Boolean(s.overdue_alert) !== Boolean(project.ticket_settings.overdue_alert) ||
     [...s.days].sort().join(',') !== [...project.ticket_settings.days].sort().join(',');
 
   return (
@@ -135,6 +137,36 @@ export function WorkingHoursCard({
               value: String(m),
               label: m === 0 ? 'Off' : m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`,
             }))}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06]">
+          <span className="text-sm text-zinc-200">
+            Auto-assign waiting chats
+            <span className="block text-xs text-zinc-500">
+              When a customer needs a person, give the chat to the next teammate with the Inbox open,
+              in turn. Nobody online? It waits until someone is.
+            </span>
+          </span>
+          <Switch
+            checked={Boolean(s.auto_assign)}
+            onChange={(v) => setS({ ...s, auto_assign: v })}
+            label="Auto-assign waiting chats"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.06]">
+          <span className={`text-sm ${s.reply_target_min ? 'text-zinc-200' : 'text-zinc-500'}`}>
+            Alert when a chat is overdue
+            <span className="block text-xs text-zinc-500">
+              {s.reply_target_min
+                ? 'Bell and phone alert to the assigned teammate (or everyone, if no one is assigned) once a chat passes the reply target.'
+                : 'Set a reply target above to use this.'}
+            </span>
+          </span>
+          <Switch
+            checked={Boolean(s.overdue_alert) && s.reply_target_min > 0}
+            onChange={(v) => setS({ ...s, overdue_alert: v })}
+            label="Alert when a chat is overdue"
+            disabled={!s.reply_target_min}
           />
         </div>
         <div className="flex flex-wrap items-center gap-3">

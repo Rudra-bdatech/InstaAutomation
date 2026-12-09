@@ -27,6 +27,7 @@ from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.chat_routing import waiting_since
 from app.services.chat_summary import summarize_chat
 from app.services.conversations import (
     BLOCKED,
@@ -149,37 +150,6 @@ def _preview(message: Message) -> str:
         if isinstance(item, dict) and item.get("type") in ("file", "video"):
             return f"📄 {item.get('name') or 'File'}"
     return message.text or ""
-
-
-async def _waiting_since(
-    db: AsyncSession, project: Project, lead: Lead, now_ms: int
-) -> int | None:
-    """When the customer started waiting for a person, or None if nobody owes them a reply.
-
-    While the chatbot is handling a chat nobody is waiting. Once it hands over (or is paused
-    or switched off), the clock starts at the customer's first message after the team's
-    last reply.
-    """
-    if lead.conversation_status != OPEN or lead.status == BLOCKED:
-        return None
-    bot_handling = project.ai_enabled and _bot_paused_until(lead, now_ms) is None
-    if bot_handling and not lead.needs_human:
-        return None
-    rows = (
-        await db.execute(
-            select(Message.role, Message.created_at_ms)
-            .where(Message.project_id == project.id, Message.subscriber_id == lead.subscriber_id)
-            .order_by(desc(Message.id))
-            .limit(40)
-        )
-    ).all()
-    since: int | None = None
-    for role, at in rows:
-        if role == "agent":
-            break
-        if role == "lead":
-            since = at
-    return since
 
 
 def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
@@ -314,7 +284,7 @@ async def list_threads(
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
-                "waiting_since_ms": await _waiting_since(db, project, lead, now_ms),
+                "waiting_since_ms": await waiting_since(db, project, lead, now_ms),
                 "reply_target_min": reply_target_min,
                 "tags": tags_by_sub.get(lead.subscriber_id, []),
                 "current_user": user["sub"],

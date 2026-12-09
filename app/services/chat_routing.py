@@ -1,0 +1,189 @@
+"""Round-robin auto-assignment and overdue alerts for Inbox chats (both opt-in per project).
+
+A cron runs this every minute. It only looks at chats where a customer is waiting for a
+person (see `waiting_since`), so it covers every way a chat reaches the team: the bot handing
+over, the bot being paused or switched off, a photo the bot can't read, and so on.
+"""
+
+import logging
+import os
+from typing import Any
+from urllib.parse import urlencode
+
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.redis import get_redis, publish_inbox_event
+from app.models.lead import Lead
+from app.models.message import Message
+from app.models.project import Project
+from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.conversations import BLOCKED, OPEN
+from app.services.notifications import add_notifications, contact_name, project_usernames
+from app.services.tickets import online_usernames, ticket_settings, within_working_hours
+
+logger = logging.getLogger(__name__)
+
+MAX_CHATS_PER_RUN = 500
+
+
+def bot_paused_until(lead: Lead, now_ms: int) -> int | None:
+    """When the bot resumes after a teammate's reply, or None if it isn't paused."""
+    if not lead.bot_paused_at:
+        return None
+    until = lead.bot_paused_at + BOT_PAUSE_MS
+    return until if until > now_ms else None
+
+
+async def waiting_since(db: AsyncSession, project: Project, lead: Lead, now_ms: int) -> int | None:
+    """When the customer started waiting for a person, or None if nobody owes them a reply.
+
+    While the chatbot is handling a chat nobody is waiting. Once it hands over (or is paused
+    or switched off), the clock starts at the customer's first message after the team's
+    last reply.
+    """
+    if lead.conversation_status != OPEN or lead.status == BLOCKED:
+        return None
+    bot_handling = project.ai_enabled and bot_paused_until(lead, now_ms) is None
+    if bot_handling and not lead.needs_human:
+        return None
+    rows = (
+        await db.execute(
+            select(Message.role, Message.created_at_ms)
+            .where(Message.project_id == project.id, Message.subscriber_id == lead.subscriber_id)
+            .order_by(desc(Message.id))
+            .limit(40)
+        )
+    ).all()
+    since: int | None = None
+    for role, at in rows:
+        if role == "agent":
+            break
+        if role == "lead":
+            since = at
+    return since
+
+
+def _rr_key(project_id: int) -> str:
+    return f"instaflow:{project_id}:rr-last"
+
+
+async def next_assignee(project: Project, candidates: list[str]) -> str | None:
+    """The next teammate in turn (alphabetical rotation, remembered per project)."""
+    if not candidates:
+        return None
+    ordered = sorted(candidates, key=str.lower)
+    r = get_redis()
+    last = await r.get(_rr_key(project.id))
+    last = last.decode() if isinstance(last, bytes) else last
+    pick = next((u for u in ordered if last is None or u.lower() > str(last).lower()), ordered[0])
+    await r.set(_rr_key(project.id), pick)
+    return pick
+
+
+async def _push(
+    project: Project, subscriber_id: str, usernames: list[str], title: str, body: str
+) -> None:
+    if os.getenv("PYTEST_CURRENT_TEST") or not usernames:
+        return
+    from app.models.push import PushSubscription
+    from app.services.push import deliver_to_subs
+
+    try:
+        from app.core.database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            subs = list(
+                (
+                    await db.scalars(
+                        select(PushSubscription).where(PushSubscription.username.in_(usernames))
+                    )
+                ).all()
+            )
+            if subs:
+                url = "/inbox?" + urlencode({"project_id": str(project.id), "sub": subscriber_id})
+                await deliver_to_subs(db, subs, title, body, f"ha-route-{subscriber_id}", url)
+    except Exception as exc:
+        logger.debug("Routing push skipped: %s", exc)
+
+
+async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict[str, int]:
+    settings = ticket_settings(project)
+    auto_assign = bool(settings.get("auto_assign"))
+    target = int(settings.get("reply_target_min") or 0)
+    overdue_alert = bool(settings.get("overdue_alert")) and target > 0
+    done = {"assigned": 0, "alerted": 0}
+    if not (auto_assign or overdue_alert):
+        return done
+
+    team = await project_usernames(db, project.id)
+    online = await online_usernames(project.id) if auto_assign else set()
+    # Hand chats only to teammates with the Inbox open (and only in working hours).
+    candidates = (
+        [u for u in team if u in online] if within_working_hours(project, now_ms) else []
+    )
+    leads = (
+        await db.scalars(
+            select(Lead)
+            .where(Lead.project_id == project.id, Lead.conversation_status == OPEN)
+            .order_by(Lead.last_inbound_at)
+            .limit(MAX_CHATS_PER_RUN)
+        )
+    ).all()
+    pushes: list[tuple[str, list[str], str, str]] = []
+    for lead in leads:
+        since = await waiting_since(db, project, lead, now_ms)
+        if since is None:
+            continue
+        meta: dict[str, Any] = dict(lead.metadata_json or {})
+        name = contact_name(lead)
+
+        if auto_assign and not meta.get("assigned_to"):
+            pick = await next_assignee(project, candidates)
+            if pick:
+                meta["assigned_to"] = pick
+                lead.metadata_json = meta
+                await add_notifications(
+                    db, project.id, [pick], "chat", lead.subscriber_id,
+                    "New chat assigned to you", name,
+                )
+                pushes.append((lead.subscriber_id, [pick], "New chat assigned to you", name))
+                await publish_inbox_event(
+                    project.id, lead.subscriber_id, "lead.updated", {"assigned_to": pick}
+                )
+                done["assigned"] += 1
+
+        waited_min = (now_ms - since) // 60000
+        if overdue_alert and waited_min >= target and meta.get("overdue_alerted") != since:
+            assignee = meta.get("assigned_to")
+            who = [assignee] if assignee in team else team
+            title = f"Overdue: {name} waiting {waited_min} min"
+            body = "Assigned to you" if assignee in team else "No one is assigned to this chat"
+            await add_notifications(db, project.id, who, "overdue", lead.subscriber_id, title, body)
+            pushes.append((lead.subscriber_id, who, title, body))
+            meta["overdue_alerted"] = since
+            lead.metadata_json = meta
+            done["alerted"] += 1
+
+    await db.commit()
+    for sid, who, title, body in pushes:
+        await _push(project, sid, who, title, body)
+    return done
+
+
+async def run_chat_routing(db: AsyncSession, now_ms: int) -> dict[str, int]:
+    """Cron entry point: every project that turned either option on."""
+    total = {"assigned": 0, "alerted": 0}
+    for project in (await db.scalars(select(Project))).all():
+        s = ticket_settings(project)
+        if not (s.get("auto_assign") or s.get("overdue_alert")):
+            continue
+        try:
+            got = await route_project(db, project, now_ms)
+        except Exception:
+            logger.exception("Chat routing failed for project %s", project.id)
+            await db.rollback()
+            continue
+        total["assigned"] += got["assigned"]
+        total["alerted"] += got["alerted"]
+    return total

@@ -52,6 +52,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "end": "19:00",
     "tz_offset_minutes": 330,  # IST
     "reply_target_min": 15,  # 0 turns the chat reply clock off
+    "auto_assign": False,  # round-robin waiting chats to teammates with the Inbox open
+    "overdue_alert": False,  # bell + push when a chat passes the reply target
 }
 
 
@@ -95,6 +97,8 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(target, int) or not 0 <= target <= 1440:
         raise ValueError("Reply target must be between 0 and 1440 minutes.")
     out["reply_target_min"] = target
+    out["auto_assign"] = bool(raw.get("auto_assign", False))
+    out["overdue_alert"] = bool(raw.get("overdue_alert", False))
     return out
 
 

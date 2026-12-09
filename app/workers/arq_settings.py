@@ -19,6 +19,7 @@ from app.workers.tasks import (
     ingest_document_job,
     process_webhook_payload,
     refresh_meta_tokens,
+    route_chats,
     run_delayed_flow,
     suggest_answer_job,
     suggest_reply_job,
@@ -57,6 +58,7 @@ class WorkerSettings:
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
         cron(wake_snoozed_conversations, minute=set(range(60))),
         cron(check_sla_breaches, minute=set(range(60))),
+        cron(route_chats, minute=set(range(60))),
         cron(close_resolved_tickets, minute={0, 15, 30, 45}),
         cron(analyze_tickets, minute=set(range(60)), timeout=300),
     ]

@@ -132,6 +132,8 @@ export interface TicketSettings {
   end: string;
   tz_offset_minutes: number;
   reply_target_min: number;
+  auto_assign?: boolean;
+  overdue_alert?: boolean;
 }
 
 function readStoredProjectId(): number | null {

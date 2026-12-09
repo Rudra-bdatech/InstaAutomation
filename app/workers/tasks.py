@@ -549,6 +549,14 @@ async def check_sla_breaches(ctx: dict[str, Any]) -> None:
         await run_sla_checks(db, int(time.time() * 1000))
 
 
+async def route_chats(ctx: dict[str, Any]) -> None:
+    """Cron: round-robin assign waiting chats and alert on overdue ones (opt-in per project)."""
+    from app.services.chat_routing import run_chat_routing
+
+    async with AsyncSessionLocal() as db:
+        await run_chat_routing(db, int(time.time() * 1000))
+
+
 async def suggest_answer_job(ctx: dict[str, Any], project_id: int, question: str) -> dict[str, Any]:
     """Draft an answer for an unanswered question from the project's knowledge."""
     async with AsyncSessionLocal() as db:
