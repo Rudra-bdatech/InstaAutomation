@@ -40,6 +40,7 @@ import {
   type HomeLink,
   type HomeLinkIcon,
   type HomeLogoPosition,
+  type HeaderAlign,
   type LauncherIcon,
   type LauncherStyle,
   type ProactiveRule,
@@ -515,6 +516,9 @@ interface PreviewValues {
   homeHeadlineColor: string;
   homeSubtitleColor: string;
   homeLogoPosition: HomeLogoPosition;
+  headerAlign: HeaderAlign;
+  headerUnderline: boolean;
+  headerUnderlineHome: boolean;
   starterPrompts: string[];
   homeLinks: HomeLink[];
   responseTimeText: string;
@@ -551,6 +555,12 @@ const GRADIENT_TYPES: { id: HeaderGradientType; label: string }[] = [
 const HOME_LOGO_POSITIONS: { id: HomeLogoPosition; label: string }[] = [
   { id: 'left', label: 'Top-left' },
   { id: 'center', label: 'Centered' },
+];
+
+const HEADER_ALIGNS: { id: HeaderAlign; label: string }[] = [
+  { id: 'left', label: 'Top-left' },
+  { id: 'center', label: 'Top-middle' },
+  { id: 'right', label: 'Top-right' },
 ];
 
 const POSITIONS: { id: WidgetPosition; label: string }[] = [
@@ -640,6 +650,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       values.homeHeadlineColor !== prev.homeHeadlineColor ||
       values.homeSubtitleColor !== prev.homeSubtitleColor ||
       values.homeLogoPosition !== prev.homeLogoPosition ||
+      values.headerAlign !== prev.headerAlign ||
+      values.headerUnderline !== prev.headerUnderline ||
+      values.headerUnderlineHome !== prev.headerUnderlineHome ||
       values.responseTimeText !== prev.responseTimeText ||
       JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
       JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks);
@@ -713,6 +726,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       if (values?.homeHeadlineColor) params.set('home_headline_color', values.homeHeadlineColor);
       if (values?.homeSubtitleColor) params.set('home_subtitle_color', values.homeSubtitleColor);
       if (values?.homeLogoPosition) params.set('home_logo_position', values.homeLogoPosition);
+      if (values?.headerAlign) params.set('header_align', values.headerAlign);
+      if (values?.headerUnderline !== undefined) params.set('header_underline', String(values.headerUnderline));
+      if (values?.headerUnderlineHome !== undefined) params.set('header_underline_home', String(values.headerUnderlineHome));
       if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
       if (values?.homeLinks?.length) params.set('home_links', JSON.stringify(values.homeLinks));
       if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
@@ -764,6 +780,9 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
     values?.homeHeadlineColor,
     values?.homeSubtitleColor,
     values?.homeLogoPosition,
+    values?.headerAlign,
+    values?.headerUnderline,
+    values?.headerUnderlineHome,
     values?.starterPrompts,
     values?.homeLinks,
     values?.responseTimeText,
@@ -1117,6 +1136,10 @@ function ChatEditorSettings({
   const [homeLogoPosition, setHomeLogoPosition] = useState<HomeLogoPosition>(
     ws.home_logo_position ?? 'left',
   );
+  const [headerAlign, setHeaderAlign] = useState<HeaderAlign>(ws.header_align ?? 'left');
+  const [headerUnderline, setHeaderUnderline] = useState<boolean>(Boolean(ws.header_underline));
+  const [headerUnderlineHome, setHeaderUnderlineHome] = useState<boolean>(Boolean(ws.header_underline_home));
+  const [layoutTab, setLayoutTab] = useState<'logo' | 'align' | 'underline'>('logo');
   const [starterPrompts, setStarterPrompts] = useState<string[]>(
     Array.isArray(ws.starter_prompts) ? ws.starter_prompts.slice(0, 4) : [],
   );
@@ -1196,6 +1219,9 @@ function ChatEditorSettings({
       homeHeadlineColor: homeHeadlineColor.trim(),
       homeSubtitleColor: homeSubtitleColor.trim(),
       homeLogoPosition,
+      headerAlign,
+      headerUnderline,
+      headerUnderlineHome,
       starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       homeLinks: cleanHomeLinks(homeLinks),
       responseTimeText: responseTimeText.trim(),
@@ -1242,6 +1268,9 @@ function ChatEditorSettings({
     homeHeadlineColor,
     homeSubtitleColor,
     homeLogoPosition,
+    headerAlign,
+    headerUnderline,
+    headerUnderlineHome,
     starterPrompts,
     homeLinks,
     responseTimeText,
@@ -1293,6 +1322,9 @@ function ChatEditorSettings({
       home_headline_color: homeHeadlineColor.trim(),
       home_subtitle_color: homeSubtitleColor.trim(),
       home_logo_position: homeLogoPosition,
+      header_align: headerAlign,
+      header_underline: headerUnderline,
+      header_underline_home: headerUnderlineHome,
       starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       home_links: cleanHomeLinks(homeLinks),
       response_time_text: responseTimeText.trim(),
@@ -1390,6 +1422,9 @@ function ChatEditorSettings({
     homeHeadlineColor !== (ws.home_headline_color ?? '') ||
     homeSubtitleColor !== (ws.home_subtitle_color ?? '') ||
     homeLogoPosition !== (ws.home_logo_position ?? 'left') ||
+    headerAlign !== (ws.header_align ?? 'left') ||
+    headerUnderline !== Boolean(ws.header_underline) ||
+    headerUnderlineHome !== Boolean(ws.header_underline_home) ||
     responseTimeText !== (ws.response_time_text ?? '') ||
     JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
     JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
@@ -1545,8 +1580,17 @@ function ChatEditorSettings({
           )}
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Greeting</label>
-          <input value={greeting} onChange={(e) => setGreeting(e.target.value)} placeholder="Hi! How can we help you today?" maxLength={200} className={inputCls} />
+          <label className="block text-xs text-zinc-400 mb-1">
+            Greeting <span className="text-zinc-500 font-normal">· each new line creates a separate bubble</span>
+          </label>
+          <textarea
+            rows={3}
+            value={greeting}
+            onChange={(e) => setGreeting(e.target.value)}
+            placeholder={'Hi! How can we help you today?\nAsk me anything.'}
+            maxLength={500}
+            className={`${inputCls} resize-y min-h-[72px]`}
+          />
         </div>
         <div>
           <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
@@ -1854,21 +1898,77 @@ function ChatEditorSettings({
           </div>
         </div>
         <div>
-          <label className="block text-xs text-zinc-400 mb-1">Logo position on Home</label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Home logo position">
-            {HOME_LOGO_POSITIONS.map((lp) => (
+          <div className="flex items-center gap-4 border-b border-white/[0.08] mb-2.5" role="tablist">
+            {(
+              [
+                { id: 'logo', label: 'Logo position' },
+                { id: 'align', label: 'Heading alignment' },
+                { id: 'underline', label: 'Heading underline' },
+              ] as const
+            ).map((t) => (
               <button
-                key={lp.id}
+                key={t.id}
                 type="button"
-                role="radio"
-                aria-checked={homeLogoPosition === lp.id}
-                onClick={() => setHomeLogoPosition(lp.id)}
-                className={chipBtn(homeLogoPosition === lp.id)}
+                role="tab"
+                aria-selected={layoutTab === t.id}
+                onClick={() => setLayoutTab(t.id)}
+                className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                  layoutTab === t.id
+                    ? 'border-white text-white'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
               >
-                {lp.label}
+                {t.label}
               </button>
             ))}
           </div>
+
+          {layoutTab === 'logo' && (
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Home logo position">
+              {HOME_LOGO_POSITIONS.map((lp) => (
+                <button
+                  key={lp.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={homeLogoPosition === lp.id}
+                  onClick={() => setHomeLogoPosition(lp.id)}
+                  className={chipBtn(homeLogoPosition === lp.id)}
+                >
+                  {lp.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {layoutTab === 'align' && (
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Heading alignment">
+              {HEADER_ALIGNS.map((ha) => (
+                <button
+                  key={ha.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={headerAlign === ha.id}
+                  onClick={() => setHeaderAlign(ha.id)}
+                  className={chipBtn(headerAlign === ha.id)}
+                >
+                  {ha.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {layoutTab === 'underline' && (
+            <div className="flex flex-wrap items-center gap-5 py-0.5">
+              <div className="flex items-center gap-2">
+                <Switch checked={headerUnderlineHome} onChange={setHeaderUnderlineHome} label="Home underline" />
+                <span className="text-xs text-zinc-300">Home</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch checked={headerUnderline} onChange={setHeaderUnderline} label="Messages and Tickets underline" />
+                <span className="text-xs text-zinc-300">Messages &amp; Tickets</span>
+              </div>
+            </div>
+          )}
         </div>
         <div>
           <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">

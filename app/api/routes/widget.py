@@ -398,6 +398,9 @@ async def widget_test_page(
     home_headline_color: str = "",
     home_subtitle_color: str = "",
     home_logo_position: str = "",
+    header_align: str = "",
+    header_underline: str = "",
+    header_underline_home: str = "",
     starter_prompts: str = "",
     home_links: str = "",
     response_time_text: str = "",
@@ -493,6 +496,12 @@ async def widget_test_page(
         attrs.append(f"data-home-subtitle-color='{clean_sub_color}'")
     if home_logo_position in {"left", "center"}:
         attrs.append(f"data-home-logo-position='{home_logo_position}'")
+    if header_align in {"left", "center", "right"}:
+        attrs.append(f"data-header-align='{header_align}'")
+    if header_underline in {"true", "false"}:
+        attrs.append(f"data-header-underline='{header_underline}'")
+    if header_underline_home in {"true", "false"}:
+        attrs.append(f"data-header-underline-home='{header_underline_home}'")
     if starter_prompts.strip():
         attrs.append(f"data-starter-prompts='{html.escape(starter_prompts.strip()[:500], quote=True)}'")
     if home_links.strip():
@@ -672,6 +681,9 @@ async def widget_config(
         "home_headline_color": _clean_hex(ws.get("home_headline_color")),
         "home_subtitle_color": _clean_hex(ws.get("home_subtitle_color")),
         "home_logo_position": "center" if ws.get("home_logo_position") == "center" else "left",
+        "header_align": ws.get("header_align") if ws.get("header_align") in {"left", "center", "right"} else "left",
+        "header_underline": bool(ws.get("header_underline")),
+        "header_underline_home": bool(ws.get("header_underline_home")),
         "starter_prompts": [
             str(p).strip()[:60] for p in (ws.get("starter_prompts") or []) if str(p).strip()
         ][:4],

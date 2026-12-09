@@ -83,7 +83,7 @@
     })
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -147,6 +147,9 @@
     var headerGradientType = ['diagonal', 'vertical', 'horizontal', 'glow', 'custom'].indexOf(config.header_gradient_type) >= 0 ? config.header_gradient_type : 'glow';
     var headerGradientAngle = Math.max(0, Math.min(360, Number.isFinite(Number(config.header_gradient_angle)) ? Number(config.header_gradient_angle) : 135));
     var homeLogoPosition = config.home_logo_position === 'center' ? 'center' : 'left';
+    var headerAlign = ['left', 'center', 'right'].indexOf(config.header_align) >= 0 ? config.header_align : 'left';
+    var headerUnderline = config.header_underline === true || config.header_underline === 'true';
+    var headerUnderlineHome = config.header_underline_home === true || config.header_underline_home === 'true';
     var inputPlaceholder = String(config.input_placeholder || 'Ask a question…').slice(0, 80);
     var showAttachments = config.show_attachments !== false;
     var showEmoji = config.show_emoji !== false;
@@ -577,7 +580,7 @@
       '.msg-group:not(.me):not(.has-next) .msg.img-only,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child,.msg-group:not(.me):not(.has-next) .msg.img-only>:last-child .msg-img{border-bottom-left-radius:6px}',
       '.msg-group.me:not(.has-next) .msg.img-only,.msg-group.me:not(.has-next) .msg.img-only>:last-child,.msg-group.me:not(.has-next) .msg.img-only>:last-child .msg-img{border-bottom-right-radius:6px}',
       // iMessage-style conversation list ("Messages" view)
-      '.msgs-head{text-align:left;font-size:26px;font-weight:700;letter-spacing:-.02em;padding:18px 20px 8px;border-bottom:0}',
+      '.msgs-head{text-align:' + headerAlign + ';font-size:26px;font-weight:700;letter-spacing:-.02em;padding:18px 20px ' + (headerUnderline ? '12px;border-bottom:1px solid var(--line);margin-bottom:4px' : '8px;border-bottom:0') + '}',
       '.thread-row{position:relative;border-bottom:0}',
       '.thread-row+.thread-row::before{content:"";position:absolute;top:0;left:74px;right:0;border-top:1px solid var(--line)}',
       '.thread{gap:12px;padding:11px 8px 11px 18px}',
@@ -621,8 +624,8 @@
       '.typing-col{align-self:flex-start;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:90%;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       '.typing-label{font-size:11px;color:var(--muted);padding-left:34px;line-height:1.1}',
       '.home-hi{margin:0;font-size:17px;font-weight:600;color:var(--muted);line-height:1.3}',
-      '.home-hero{display:flex;flex-direction:column;align-items:' + (homeLogoPosition === 'center' ? 'center;text-align:center' : 'flex-start;text-align:left') + '}',
-      '.home-hero .avatar{margin-bottom:14px}',
+      '.home-hero{display:flex;flex-direction:column;align-items:stretch;text-align:' + headerAlign + (headerUnderlineHome ? ';border-bottom:1px solid var(--line);padding-bottom:14px' : '') + '}',
+      '.home-hero .avatar{margin-bottom:14px;align-self:' + (homeLogoPosition === 'center' ? 'center' : 'flex-start') + '}',
       homeHeadlineColor ? '.home-hi{color:' + homeHeadlineColor + '!important}' : '',
       homeSubtitleColor ? '.home-title{color:' + homeSubtitleColor + '!important}' : '',
       '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
@@ -1627,6 +1630,7 @@
 
     function setView(name) {
       activeView = name;
+      if (name !== 'chat') setExpanded(false);
       homeView.classList.toggle('active', name === 'home');
       msgsView.classList.toggle('active', name === 'messages');
       ticketsView.classList.toggle('active', name === 'tickets');
@@ -2445,7 +2449,9 @@
       log.textContent = '';
       setLastTicket(data.last_ticket);
       state.replaying = true;
-      add('bot', config.greeting, null, null);
+      var greetingLines = String(config.greeting || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (greetingLines.length === 0 && config.greeting) greetingLines = [config.greeting];
+      greetingLines.forEach(function (line) { add('bot', line, null, null); });
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
       state.replaying = false;
       renderAgentSeen();

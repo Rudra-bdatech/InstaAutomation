@@ -17,6 +17,7 @@ export type LauncherIcon = 'robot' | 'chat' | 'sparkles' | 'logo';
 export type HeaderStyle = 'default' | 'solid' | 'gradient';
 export type HeaderGradientType = 'glow' | 'diagonal' | 'vertical' | 'horizontal' | 'custom';
 export type HomeLogoPosition = 'left' | 'center';
+export type HeaderAlign = 'left' | 'center' | 'right';
 export type HomeLinkIcon = 'book' | 'calendar' | 'sparkles' | 'tag' | 'globe' | 'link';
 export type ChatWallpaper = 'none' | 'dots' | 'grid' | 'waves' | 'mesh';
 export type BubbleStyle = 'rounded' | 'compact' | 'pill';
@@ -102,6 +103,9 @@ export interface ProjectDetail extends ProjectSummary {
     home_headline_color?: string;
     home_subtitle_color?: string;
     home_logo_position?: HomeLogoPosition;
+    header_align?: HeaderAlign;
+    header_underline?: boolean;
+    header_underline_home?: boolean;
     starter_prompts?: string[];
     home_links?: HomeLink[];
     response_time_text?: string;
