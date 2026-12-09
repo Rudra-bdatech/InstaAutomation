@@ -637,6 +637,18 @@ async def send_manual_reply(
                 )
         except MetaAPIError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    elif lead.channel == "email":
+        from app.services.email_channel import MailboxError
+        from app.services.email_inbox import send_email_reply
+
+        if not text and attachment is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is empty")
+        try:
+            mid = await send_email_reply(
+                db, project, lead, text, automated=False, attachment=attachment
+            )
+        except MailboxError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     # Website chats need no send call: the visitor's widget receives the inbox event below.
 
     db.add(

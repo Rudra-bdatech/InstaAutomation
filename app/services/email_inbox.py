@@ -1,0 +1,293 @@
+"""Email channel <-> Inbox: turn new emails into conversations, send replies as emails."""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.redis import publish_inbox_event
+from app.models.lead import Lead
+from app.models.message import Message
+from app.models.project import Project
+from app.models.setting import ErrorLog
+from app.services import email_channel as mail
+from app.services import tickets as ticket_svc
+from app.services.conversations import publish_status, reopen_on_message
+from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
+
+logger = logging.getLogger(__name__)
+
+SUBSCRIBER_PREFIX = "email:"
+
+
+def subscriber_id_for(address: str) -> str:
+    return SUBSCRIBER_PREFIX + address.strip().lower()[:240]
+
+
+def mailbox_connected(project: Project) -> bool:
+    es = project.email_settings or {}
+    return bool(project.email_address and es.get("password_enc") and es.get("status") != "off")
+
+
+def _set_status(project: Project, status: str, error: str = "") -> None:
+    es = dict(project.email_settings or {})
+    es["status"] = status
+    es["error"] = error[:300]
+    es["checked_at_ms"] = int(time.time() * 1000)
+    project.email_settings = es
+
+
+async def _record_error(db: AsyncSession, project: Project, detail: str) -> None:
+    """Show the problem in Settings once (not every minute) and keep a log line."""
+    was_ok = (project.email_settings or {}).get("status") != "error"
+    _set_status(project, "error", detail)
+    if was_ok:
+        db.add(
+            ErrorLog(
+                project_id=project.id,
+                kind="email",
+                ref=project.email_address or "",
+                detail=detail[:500],
+                created_at_ms=int(time.time() * 1000),
+            )
+        )
+    await db.commit()
+
+
+# --- Reading --------------------------------------------------------------------------------------
+
+
+async def check_mailbox(db: AsyncSession, project: Project) -> int:
+    """Import new emails from the project's label. Returns how many became messages."""
+    if not mailbox_connected(project):
+        return 0
+    es = dict(project.email_settings or {})
+    try:
+        cfg = mail.config_from_settings(str(project.email_address), es)
+        result = await mail.fetch_new(
+            cfg, int(es.get("last_uid") or 0), int(es.get("uidvalidity") or 0)
+        )
+    except mail.MailboxError as exc:
+        await _record_error(db, project, str(exc))
+        return 0
+    es = dict(project.email_settings or {})
+    es["uidvalidity"] = result.uidvalidity
+    es["last_uid"] = result.last_uid
+    project.email_settings = es
+    _set_status(project, "connected")
+    await db.commit()
+
+    imported = 0
+    for _uid, raw in result.raws:
+        parsed = mail.parse_email(raw)
+        if parsed is None or parsed.from_email == str(project.email_address).lower():
+            continue  # our own sent replies, or an unreadable email
+        try:
+            if await import_email(db, project, parsed, bot_on=bool(es.get("bot_enabled"))):
+                imported += 1
+        except Exception:  # noqa: BLE001 - one bad email must not block the rest
+            await db.rollback()
+            logger.exception("Importing an email failed (project %s)", project.id)
+    return imported
+
+
+async def _store_attachments(
+    project: Project, files: list[tuple[str, str, bytes]]
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for name, ctype, data in files:
+        kind = "file"
+        if ctype.startswith(("image/", "video/")):
+            kind = ctype.split("/", 1)[0]
+        try:
+            url = await upload_bytes_to_cloudinary(
+                data,
+                folder=f"instaflow/email/{project.id}",
+                resource_type="image" if kind == "image" else "video" if kind == "video" else "raw",
+                public_id=None if kind != "file" else f"{uuid.uuid4().hex[:10]}-{name[-80:]}",
+            )
+        except Exception:  # noqa: BLE001 - keep the email even if a file can't be saved
+            logger.warning("Email attachment upload failed (project %s)", project.id)
+            continue
+        out.append({"type": kind, "url": url, "name": name[:200], "size": len(data)})
+    return out
+
+
+async def import_email(
+    db: AsyncSession, project: Project, mail_in: mail.InboundEmail, bot_on: bool
+) -> bool:
+    """Save one email as a customer message (and let the bot answer). False if skipped."""
+    if mail_in.message_id:
+        dup = await db.scalar(
+            select(Message.id).where(
+                Message.project_id == project.id, Message.mid == mail_in.message_id[:256]
+            )
+        )
+        if dup is not None:
+            return False
+    now_ms = int(time.time() * 1000)
+    subscriber_id = subscriber_id_for(mail_in.from_email)
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
+    )
+    if lead is None:
+        lead = Lead(
+            project_id=project.id,
+            subscriber_id=subscriber_id,
+            channel="email",
+            first_name=mail_in.from_name or mail_in.from_email.split("@", 1)[0],
+            email=mail_in.from_email,
+        )
+        db.add(lead)
+    elif mail_in.from_name and (not lead.first_name or lead.first_name == lead.email):
+        lead.first_name = mail_in.from_name
+
+    meta = dict(lead.metadata_json or {})
+    thread = dict(meta.get("email_thread") or {})
+    old_subject = mail.reply_subject(str(thread.get("subject") or "")).lower()
+    this_subject = mail.reply_subject(mail_in.subject).lower()
+    new_subject = bool(mail_in.subject) and this_subject != old_subject
+    if mail_in.subject and (new_subject or not thread.get("subject")):
+        thread["subject"] = mail_in.subject
+    # A brand-new email (new subject, not a reply) is a fresh request: the bot may answer it,
+    # even if a teammate recently answered this person about something else.
+    known_ids = set(thread.get("refs") or [])
+    is_reply = bool(mail_in.in_reply_to and mail_in.in_reply_to in known_ids)
+    if new_subject and not is_reply and lead.subscriber_id and thread.get("refs"):
+        lead.bot_paused_at = None
+        lead.needs_human = False
+    if mail_in.message_id:
+        thread["last_id"] = mail_in.message_id
+        refs = [r for r in (mail_in.references or []) if r]
+        refs.append(mail_in.message_id)
+        thread["refs"] = refs[-20:]
+    meta["email_thread"] = thread
+    meta.setdefault("entry_source", "Email")
+    lead.metadata_json = meta
+
+    text = mail_in.text
+    if new_subject and mail_in.subject:
+        text = f"Subject: {mail_in.subject}\n\n{text}".strip()
+    if mail_in.too_large:
+        text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
+    attachments = await _store_attachments(project, mail_in.attachments)
+
+    lead.last_inbound_at = now_ms
+    reopened = reopen_on_message(lead, now_ms)
+    ticket_changed = await ticket_svc.on_customer_message(db, project.id, subscriber_id, now_ms)
+    prior = await db.scalar(
+        select(Message.id).where(
+            Message.project_id == project.id,
+            Message.subscriber_id == subscriber_id,
+            Message.role == "lead",
+        )
+    )
+    db.add(
+        Message(
+            project_id=project.id,
+            subscriber_id=subscriber_id,
+            role="lead",
+            text=text,
+            mid=mail_in.message_id[:256] or None,
+            attachments=attachments,
+            created_at_ms=now_ms,
+        )
+    )
+    if mail_in.automated or (attachments and not mail_in.text):
+        lead.needs_human = True  # an auto-reply or a photo-only email: a person should look
+    await db.commit()
+    await publish_inbox_event(
+        project.id,
+        subscriber_id,
+        "message.created",
+        {"role": "lead", "text": text, "created_at_ms": now_ms, "attachments": attachments},
+    )
+    if reopened:
+        await publish_status(lead)
+    if ticket_changed is not None:
+        await ticket_svc.publish(ticket_changed)
+
+    if mail_in.automated:
+        return True  # never answer auto-replies or newsletters
+    from app.services.chatbot_rules import apply_chatbot_rules
+
+    skip_ai = False
+    if prior is None:
+        r_first = await apply_chatbot_rules(
+            db, project, lead, trigger="first_message", text=mail_in.text, now_ms=now_ms
+        )
+        skip_ai = bool(r_first.get("skip_ai"))
+    if mail_in.text:
+        r_kw = await apply_chatbot_rules(
+            db, project, lead, trigger="message_contains", text=mail_in.text, now_ms=now_ms
+        )
+        skip_ai = skip_ai or bool(r_kw.get("skip_ai"))
+    if bot_on and lead.status == "active" and mail_in.text and not skip_ai:
+        from app.services.bot.respond import run_bot
+
+        await run_bot(db, project, lead, mail_in.text, now_ms)
+    return True
+
+
+# --- Sending --------------------------------------------------------------------------------------
+
+
+def email_text(text: str, sources: list[dict[str, Any]] | None = None) -> str:
+    """The bot's answer plus its help-article links (chat buttons don't exist in email)."""
+    links = [
+        f"- {s.get('label') or 'Read more'}: {s['url']}"
+        for s in (sources or [])
+        if s.get("type") == "source" and s.get("url")
+    ]
+    if links:
+        text = text.rstrip() + "\n\nMore help:\n" + "\n".join(links[:5])
+    return text
+
+
+async def send_email_reply(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    text: str,
+    automated: bool,
+    attachment: dict[str, Any] | None = None,
+) -> str:
+    """Email `text` to the contact in the same thread. Returns the new Message-ID."""
+    if not mailbox_connected(project):
+        raise mail.MailboxError("The support mailbox isn't connected.")
+    to = (lead.email or lead.subscriber_id.removeprefix(SUBSCRIBER_PREFIX)).strip()
+    if "@" not in to:
+        raise mail.MailboxError("This contact has no email address.")
+    if attachment and attachment.get("url"):
+        label = attachment.get("name") or "Attachment"
+        text = f"{text}\n\n{label}: {attachment['url']}".strip()
+    meta = dict(lead.metadata_json or {})
+    thread = dict(meta.get("email_thread") or {})
+    cfg = mail.config_from_settings(str(project.email_address), project.email_settings or {})
+    if not cfg.from_name:
+        cfg.from_name = project.name
+    msg = mail.build_reply(
+        cfg,
+        to,
+        str(thread.get("subject") or f"Your message to {project.name}"),
+        text,
+        str(thread.get("last_id") or ""),
+        list(thread.get("refs") or []),
+        automated,
+    )
+    try:
+        await mail.send(cfg, msg)
+    except mail.MailboxError as exc:
+        await _record_error(db, project, str(exc))
+        raise
+    sent_id = str(msg["Message-ID"])
+    thread["last_id"] = sent_id
+    thread["refs"] = [*list(thread.get("refs") or []), sent_id][-20:]
+    meta["email_thread"] = thread
+    lead.metadata_json = meta
+    return sent_id

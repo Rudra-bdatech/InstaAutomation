@@ -69,6 +69,11 @@ class Project(Base):
     help_settings: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )
+    # Email channel: the connected support mailbox (login details encrypted in email_settings).
+    email_address: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
+    email_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONVariant, default=dict, nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

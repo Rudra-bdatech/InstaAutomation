@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { EmailSettingsCard } from './EmailSettingsCard';
 import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
@@ -311,7 +312,7 @@ export function ProjectSettings({
             <header>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
               <p className="text-xs text-zinc-500 mt-1">
-                Instagram connection, AI replies, team availability, and website chat setup.
+                Instagram and email connections, AI replies, team availability, and website chat setup.
               </p>
             </header>
 
@@ -391,6 +392,8 @@ export function ProjectSettings({
                     </div>
                   </details>
                 </div>
+
+                <EmailSettingsCard projectId={projectId} />
 
                 <SectionTitle
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}

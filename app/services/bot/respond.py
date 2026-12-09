@@ -121,6 +121,16 @@ async def deliver_bot_message(
             await db.commit()
             await record_send_failure(str(exc), project.name)
             return False
+    elif lead.channel == "email":
+        from app.services.email_channel import MailboxError
+        from app.services.email_inbox import email_text, send_email_reply
+
+        try:
+            mid = await send_email_reply(
+                db, project, lead, email_text(text, sources), automated=True
+            )
+        except MailboxError:
+            return False
 
     db.add(
         Message(
@@ -162,6 +172,8 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
     if lead.channel == "instagram" and (
         not project.ig_connected or not is_within_24h_window(lead, now_ms)
     ):
+        return
+    if lead.channel == "email" and not (project.email_settings or {}).get("bot_enabled"):
         return
 
     from app.services.bot.ticket_flow import ticket_status_reply

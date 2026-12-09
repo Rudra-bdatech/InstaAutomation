@@ -277,7 +277,7 @@ function formatWait(mins: number): string {
   if (mins < 1440) return `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim();
   return `${Math.floor(mins / 1440)}d`;
 }
-type ChannelFilter = 'all' | 'web' | 'instagram' | 'whatsapp';
+type ChannelFilter = 'all' | 'web' | 'instagram' | 'email' | 'whatsapp';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
   return t.conversation_status ?? 'open';
@@ -1327,7 +1327,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     const roleLabel: Record<string, string> = { lead: who, bot: 'Bot', agent: 'Team' };
     const lines = [
       `Conversation with ${who}${leadDetails.email ? ` <${leadDetails.email}>` : ''}`,
-      `Channel: ${leadDetails.channel === 'web' ? 'Website' : 'Instagram'}`,
+      `Channel: ${leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : 'Instagram'}`,
       `Exported: ${new Date().toLocaleString()}`,
       '',
       ...messages.map(
@@ -1406,7 +1406,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     return filter === 'blocked' ? t.status === 'blocked' : t.status !== 'blocked' && statusOf(t) === filter;
   };
   const channelOf = (t: { channel?: string }): ChannelFilter =>
-    t.channel === 'web' ? 'web' : t.channel === 'whatsapp' ? 'whatsapp' : 'instagram';
+    t.channel === 'web' ? 'web' : t.channel === 'email' ? 'email' : t.channel === 'whatsapp' ? 'whatsapp' : 'instagram';
   const inChannel = (t: ThreadItem) => channelFilter === 'all' || channelOf(t) === channelFilter;
 
   const allTags = Array.from(
@@ -1479,6 +1479,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     { id: 'all', label: 'All channels', icon: <Inbox className="w-3.5 h-3.5 text-zinc-400" /> },
     { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-3.5 h-3.5 text-pink-400" /> },
+    { id: 'email', label: 'Email', icon: <Mail className="w-3.5 h-3.5 text-sky-400" /> },
     { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />, soon: true },
   ];
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
@@ -1879,7 +1880,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       <div className="w-8 h-8 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
                         {initialsOf(r.username || r.first_name)}
                       </div>
-                      <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'whatsapp' ? 'whatsapp' : 'web'} />
+                      <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'email' ? 'email' : r.channel === 'whatsapp' ? 'whatsapp' : 'web'} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -2125,11 +2126,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 truncate">
                     {leadDetails?.channel === 'web' ? (
                       <BotGlyph className="w-3 h-3 shrink-0" />
+                    ) : leadDetails?.channel === 'email' ? (
+                      <Mail className="w-3 h-3 text-sky-400 shrink-0" />
                     ) : (
                       <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
                     )}
                     <span className="truncate">
-                      {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : 'Instagram DM')}
+                      {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : 'Instagram DM')}
                     </span>
                     {leadDetails?.assigned_to && (
                       <span className="shrink-0 text-[10px] text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-px rounded-full">
@@ -2874,7 +2877,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     placeholder={
                       isInternalNote
                         ? 'Write an internal note (never shown to visitor). Type @ to mention a teammate...'
-                        : 'Reply to visitor, / for quick replies...'
+                        : leadDetails?.channel === 'email'
+                          ? 'Reply by email, / for quick replies...'
+                          : 'Reply to visitor, / for quick replies...'
                     }
                     className="w-full bg-transparent text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none min-h-[40px] max-h-[160px]"
                   />
@@ -3183,7 +3188,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         </button>
                       </div>
                       <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                        {leadDetails.channel === 'web' ? 'Website visitor' : 'Instagram DM'}
+                        {leadDetails.channel === 'web' ? 'Website visitor' : leadDetails.channel === 'email' ? 'Email' : 'Instagram DM'}
                       </div>
                     </div>
                   </div>
@@ -3320,7 +3325,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                               ? leadDetails.page_url.replace(/^https?:\/\//, '')
                               : leadDetails.channel === 'web'
                                 ? 'Website widget'
-                                : 'Instagram DM')}
+                                : leadDetails.channel === 'email'
+                                  ? 'Email'
+                                  : 'Instagram DM')}
                         </span>
                       </div>
 
@@ -3449,10 +3456,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         <span className="inline-flex items-center gap-1.5 text-zinc-100 font-medium">
                           {leadDetails.channel === 'web' ? (
                             <BotGlyph className="w-3.5 h-3.5 shrink-0" />
+                          ) : leadDetails.channel === 'email' ? (
+                            <Mail className="w-3.5 h-3.5 text-sky-400" />
                           ) : (
                             <Instagram className="w-3.5 h-3.5 text-pink-400" />
                           )}
-                          {leadDetails.channel === 'web' ? 'Website' : 'Instagram'}
+                          {leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : 'Instagram'}
                         </span>
                       </div>
                       <div className="py-2.5 flex items-start justify-between gap-2">
@@ -3460,7 +3469,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         <div className="text-right min-w-0">
                           <div className="text-zinc-100 font-medium truncate">
                             {leadDetails.entry_source?.label ||
-                              (leadDetails.channel === 'web' ? 'Website widget' : 'Instagram DM')}
+                              (leadDetails.channel === 'web' ? 'Website widget' : leadDetails.channel === 'email' ? 'Email' : 'Instagram DM')}
                           </div>
                           {(leadDetails.entry_source?.utm_source ||
                             leadDetails.entry_source?.keyword ||
@@ -3999,13 +4008,20 @@ function BotGlyph({ className }: { className?: string }) {
 }
 
 /** Small channel mark on the corner of a contact's avatar. */
-function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'whatsapp' }) {
+function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' }) {
   const base =
     'absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-[#141416] flex items-center justify-center';
   if (channel === 'instagram') {
     return (
       <span title="Instagram" className={`${base} bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600`}>
         <Instagram className="w-2 h-2 text-white" strokeWidth={3} />
+      </span>
+    );
+  }
+  if (channel === 'email') {
+    return (
+      <span title="Email" className={`${base} bg-sky-500`}>
+        <Mail className="w-2 h-2 text-white" strokeWidth={3} />
       </span>
     );
   }

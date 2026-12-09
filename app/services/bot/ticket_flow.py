@@ -42,6 +42,10 @@ CHOICE_LABELS = {
 
 SOLVED_REPLY = "Great, glad I could help! 😊"
 NO_TICKET_REPLY = "No problem! Ask me anything else."
+EMAIL_AWAY_REPLY = (
+    "Thanks for your email. Our team is away right now and will reply here "
+    f"within {svc.REPLY_WITHIN_HOURS} hours."
+)
 AWAY_REPLY = (
     "Our team is away right now. Do you want to raise a ticket? "
     f"We'll reply within {svc.REPLY_WITHIN_HOURS} hours."
@@ -66,6 +70,13 @@ async def handoff_reply(
     db: AsyncSession, project: Project, lead: Lead, at_ms: int, already_handed_off: bool
 ) -> tuple[str | None, list[dict[str, Any]]]:
     """What the bot says when it can't help. None means say nothing (already said it)."""
+    if lead.channel == "email":
+        # The email itself is the request: no ticket buttons, just say who will answer.
+        if already_handed_off:
+            return None, []
+        if await svc.team_live(project, at_ms):
+            return project.handoff_message, []
+        return EMAIL_AWAY_REPLY, []
     ticket = await svc.active_ticket(db, project.id, lead.subscriber_id)
     if ticket is not None:
         return (None if already_handed_off else active_reply(ticket)), []

@@ -14,6 +14,7 @@ from app.api.routes import (
     analytics,
     auth,
     email_links,
+    email_settings,
     exports,
     flows,
     health,
@@ -120,6 +121,7 @@ def create_app() -> FastAPI:
     app.include_router(saved_replies.router)
     app.include_router(notifications.router)
     app.include_router(exports.router)
+    app.include_router(email_settings.router)
     app.include_router(help_admin.router)
     app.include_router(help_public.router)
     app.include_router(tickets.router)

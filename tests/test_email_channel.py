@@ -1,0 +1,275 @@
+"""Email channel: reading only new, real customer emails; replying in the same thread."""
+
+from email.message import EmailMessage
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+import fakeredis.aioredis
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.lead import Lead
+from app.models.message import Message
+from app.models.project import Project
+from app.services import email_channel as mail
+from app.services import email_inbox
+from app.services.bot.respond import deliver_bot_message
+
+SUPPORT = "support@shop.example.com"
+
+
+def _raw(
+    sender: str = "Asha <asha@gmail.com>",
+    subject: str = "Where is my order?",
+    body: str = "Hi, my order #4521 hasn't arrived.",
+    msg_id: str = "<m1@gmail.com>",
+    **headers: str,
+) -> bytes:
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = SUPPORT
+    msg["Subject"] = subject
+    msg["Message-ID"] = msg_id
+    for k, v in headers.items():
+        msg[k.replace("_", "-")] = v
+    msg.set_content(body)
+    return bytes(msg)
+
+
+async def _project(db: AsyncSession, bot: bool = False) -> Project:
+    p = Project(
+        name="Shop",
+        ai_enabled=True,
+        email_address=SUPPORT,
+        email_settings={
+            "provider": "gmail",
+            "username": SUPPORT,
+            "imap_host": "imap.gmail.com",
+            "imap_port": 993,
+            "smtp_host": "smtp.gmail.com",
+            "smtp_port": 465,
+            "folder": "HelpAssist",
+            "password_enc": mail.encrypt_password("app-pass"),
+            "status": "connected",
+            "bot_enabled": bot,
+            "last_uid": 0,
+        },
+    )
+    db.add(p)
+    await db.commit()
+    return p
+
+
+def test_password_is_encrypted_and_readable_back() -> None:
+    token = mail.encrypt_password("abcd efgh ijkl mnop")
+    assert "abcd" not in token
+    assert mail.decrypt_password(token) == "abcd efgh ijkl mnop"
+
+
+def test_parsing_keeps_only_the_new_reply_and_spots_robots() -> None:
+    quoted = (
+        "Thanks, that works!\n\n"
+        "On Mon, 7 Dec 2026 at 10:00, Shop <support@shop.example.com> wrote:\n"
+        "> Your order ships today."
+    )
+    parsed = mail.parse_email(
+        _raw(body=quoted, In_Reply_To="<a@shop>", References="<x@y> <a@shop>")
+    )
+    assert parsed is not None
+    assert parsed.text == "Thanks, that works!"
+    assert parsed.from_email == "asha@gmail.com" and parsed.from_name == "Asha"
+    assert parsed.in_reply_to == "<a@shop>" and parsed.references == ["<x@y>", "<a@shop>"]
+    assert parsed.automated is False
+
+    assert mail.parse_email(_raw(Auto_Submitted="auto-replied")).automated  # type: ignore[union-attr]
+    assert mail.parse_email(_raw(List_Unsubscribe="<https://x>")).automated  # type: ignore[union-attr]
+    assert mail.parse_email(_raw(sender="noreply@courier.com")).automated  # type: ignore[union-attr]
+    assert mail.reply_subject("Re: Hi") == "Re: Hi" and mail.reply_subject("Hi") == "Re: Hi"
+
+
+async def test_email_becomes_a_conversation_once(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session)
+    parsed = mail.parse_email(_raw())
+    assert parsed is not None
+    assert await email_inbox.import_email(db_session, p, parsed, bot_on=False)
+    assert not await email_inbox.import_email(db_session, p, parsed, bot_on=False)  # same email
+
+    lead = await db_session.scalar(select(Lead).where(Lead.subscriber_id == "email:asha@gmail.com"))
+    assert lead is not None and lead.channel == "email" and lead.email == "asha@gmail.com"
+    assert lead.first_name == "Asha"
+    assert lead.metadata_json["email_thread"]["subject"] == "Where is my order?"
+    msgs = (await db_session.scalars(select(Message).where(Message.project_id == p.id))).all()
+    assert len(msgs) == 1
+    assert msgs[0].text.startswith("Subject: Where is my order?")
+    assert "#4521" in msgs[0].text
+
+
+async def test_bot_answers_new_emails_but_never_robots(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    with patch("app.services.bot.respond.run_bot", new=AsyncMock()) as run_bot:
+        out_of_office = mail.parse_email(_raw(msg_id="<ooo@x>", Auto_Submitted="auto-replied"))
+        assert out_of_office is not None
+        await email_inbox.import_email(db_session, p, out_of_office, bot_on=True)
+        run_bot.assert_not_called()
+
+        real = mail.parse_email(_raw(msg_id="<real@x>"))
+        assert real is not None
+        await email_inbox.import_email(db_session, p, real, bot_on=True)
+        run_bot.assert_awaited_once()
+
+
+async def test_bot_reply_goes_out_by_email_in_the_same_thread(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    parsed = mail.parse_email(_raw(References="<older@gmail.com>"))
+    assert parsed is not None
+    await email_inbox.import_email(db_session, p, parsed, bot_on=False)
+    lead = await db_session.scalar(select(Lead).where(Lead.channel == "email"))
+    assert lead is not None
+
+    sent: list[Any] = []
+    with patch.object(mail, "send", new=AsyncMock(side_effect=lambda cfg, msg: sent.append(msg))):
+        ok = await deliver_bot_message(
+            db_session, p, lead, "It ships tomorrow.", 1,
+            sources=[{"type": "source", "label": "Shipping", "url": "https://shop/help/1"},
+                     {"type": "actions", "kind": "solved"}],
+        )
+    assert ok and len(sent) == 1
+    msg = sent[0]
+    assert msg["To"] == "asha@gmail.com"
+    assert msg["From"].endswith(SUPPORT + ">")
+    assert msg["Subject"] == "Re: Where is my order?"
+    assert msg["In-Reply-To"] == "<m1@gmail.com>"
+    assert "<older@gmail.com>" in msg["References"]
+    assert msg["Auto-Submitted"] == "auto-replied"
+    body = msg.get_body(preferencelist=("plain",)).get_content()
+    assert "It ships tomorrow." in body and "Shipping: https://shop/help/1" in body
+    bot_msg = await db_session.scalar(select(Message).where(Message.role == "bot"))
+    assert bot_msg is not None and bot_msg.mid == msg["Message-ID"]
+
+
+async def test_agent_reply_is_emailed(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session)
+    parsed = mail.parse_email(_raw())
+    assert parsed is not None
+    await email_inbox.import_email(db_session, p, parsed, bot_on=False)
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(p.id)
+
+    sent: list[Any] = []
+    with patch.object(mail, "send", new=AsyncMock(side_effect=lambda cfg, msg: sent.append(msg))):
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply", json={"text": "Checking now!"}
+        )
+    assert r.status_code == 200, r.text
+    assert len(sent) == 1 and sent[0]["Auto-Submitted"] is None
+    assert "Checking now!" in sent[0].get_body(preferencelist=("plain",)).get_content()
+
+    with patch.object(mail, "send", new=AsyncMock(side_effect=mail.MailboxError("Reconnect"))):
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply", json={"text": "Again"}
+        )
+    assert r.status_code == 502 and "Reconnect" in r.text
+
+
+async def test_connect_mailbox_checks_login_and_starts_from_now(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = Project(name="Shop")
+    other = Project(name="Other", email_address="taken@x.com", email_settings={})
+    db_session.add_all([p, other])
+    await db_session.commit()
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(p.id)
+
+    bad = AsyncMock(side_effect=mail.MailboxError("The mailbox rejected the login."))
+    with patch.object(mail, "check_connection", new=bad):
+        r = await api_client.put(
+            "/api/email/settings", json={"address": SUPPORT, "password": "wrong"}
+        )
+    assert r.status_code == 400 and "rejected" in r.text
+
+    r = await api_client.put(
+        "/api/email/settings", json={"address": "taken@x.com", "password": "x"}
+    )
+    assert r.status_code == 409
+
+    with patch.object(mail, "check_connection", new=AsyncMock(return_value=(7, 42))):
+        r = await api_client.put(
+            "/api/email/settings",
+            json={"address": SUPPORT, "password": "abcd efgh", "bot_enabled": True},
+        )
+    assert r.status_code == 200, r.text
+    view = r.json()
+    assert view["connected"] and view["bot_enabled"] and view["folder"] == "HelpAssist"
+    assert "password" not in str(view).lower().replace("password_enc", "")
+    await db_session.refresh(p)
+    assert p.email_settings["last_uid"] == 41  # emails already in the label are skipped
+    assert "abcd" not in str(p.email_settings)
+
+    # Turning the bot off needs no new password and no new login.
+    with patch.object(mail, "check_connection", new=AsyncMock()) as check:
+        r = await api_client.put(
+            "/api/email/settings", json={"address": SUPPORT, "bot_enabled": False}
+        )
+    assert r.status_code == 200 and r.json()["bot_enabled"] is False
+    check.assert_not_called()
+
+    r = await api_client.delete("/api/email/settings")
+    assert r.json()["connected"] is False
+    await db_session.refresh(p)
+    assert p.email_address is None and p.email_settings == {}
+
+
+async def test_new_topic_email_lets_the_bot_answer_again(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    first = mail.parse_email(_raw())
+    assert first is not None
+    await email_inbox.import_email(db_session, p, first, bot_on=False)
+    lead = await db_session.scalar(select(Lead).where(Lead.channel == "email"))
+    assert lead is not None
+    lead.bot_paused_at = 123  # a teammate replied
+    await db_session.commit()
+
+    with patch("app.services.bot.respond.run_bot", new=AsyncMock()):
+        reply = mail.parse_email(
+            _raw(subject="Re: Where is my order?", msg_id="<r2@x>", In_Reply_To="<m1@gmail.com>")
+        )
+        assert reply is not None
+        await email_inbox.import_email(db_session, p, reply, bot_on=True)
+        assert lead.bot_paused_at == 123  # a reply in the same thread: the human keeps it
+
+        new_topic = mail.parse_email(_raw(subject="Return policy", msg_id="<n3@x>"))
+        assert new_topic is not None
+        await email_inbox.import_email(db_session, p, new_topic, bot_on=True)
+        assert lead.bot_paused_at is None
+
+
+def test_chat_formatting_becomes_clean_email() -> None:
+    t = "Policy:\n\n* **Returns within 30 days** are accepted."
+    assert mail.plain_text(t) == "Policy:\n\n• Returns within 30 days are accepted."
+    msg = mail.build_reply(
+        mail.MailboxConfig("a@b.co", "a@b.co", "p", "i", 993, "s", 465), "c@d.co", "Hi", t,
+        "", [], automated=True,
+    )
+    assert "**" not in msg.get_body(preferencelist=("plain",)).get_content()
+    assert "<strong>Returns within 30 days</strong>" in msg.get_body(
+        preferencelist=("html",)
+    ).get_content()

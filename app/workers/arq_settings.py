@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.workers.tasks import (
     analyze_tickets,
     backfill_missed_comments,
+    check_mailboxes,
     close_resolved_tickets,
     delete_media_job,
     drain_queued_comments,
@@ -59,6 +60,7 @@ class WorkerSettings:
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
         cron(wake_snoozed_conversations, minute=set(range(60))),
         cron(route_chats, minute=set(range(60))),
+        cron(check_mailboxes, minute=set(range(60)), timeout=240),
         cron(close_resolved_tickets, minute={0, 15, 30, 45}),
         cron(analyze_tickets, minute=set(range(60)), timeout=300),
     ]

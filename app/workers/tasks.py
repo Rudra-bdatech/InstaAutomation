@@ -592,3 +592,28 @@ async def delete_media_job(ctx: dict[str, Any], urls: list[str]) -> int:
     """Delete a deleted chat's / project's files from Cloudinary, if nothing still uses them."""
     async with AsyncSessionLocal() as db:
         return await delete_unused_media(db, urls)
+
+
+async def check_mailboxes(ctx: dict[str, Any]) -> None:
+    """Cron: import new emails from every connected support mailbox."""
+    from app.core.redis import get_redis
+    from app.services.email_inbox import check_mailbox
+
+    redis = get_redis()
+    # A slow mailbox can take longer than a minute: never check the same one twice at once.
+    if not await redis.set("instaflow:email:check-lock", "1", nx=True, ex=240):
+        return
+    try:
+        async with AsyncSessionLocal() as db:
+            projects = (
+                await db.scalars(select(Project).where(Project.email_address.is_not(None)))
+            ).all()
+            for project in projects:
+                try:
+                    await check_mailbox(db, project)
+                except Exception:  # noqa: BLE001 - one mailbox must not stop the others
+                    await db.rollback()
+                    logger.exception("Checking mailbox failed (project %s)", project.id)
+    finally:
+        await redis.delete("instaflow:email:check-lock")
+
