@@ -29,6 +29,7 @@ from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.conversations import (
     BLOCKED,
+    OPEN,
     SNOOZED,
     STATUSES,
     apply_status,
@@ -43,7 +44,7 @@ from app.services.geo import locate_ip
 from app.services.meta.client import MetaAPIError, send_dm
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.push import send_mention_push
-from app.services.tickets import mark_offline, mark_online, on_agent_reply
+from app.services.tickets import mark_offline, mark_online, on_agent_reply, ticket_settings
 
 router = APIRouter(tags=["inbox"])
 
@@ -149,6 +150,37 @@ def _preview(message: Message) -> str:
     return message.text or ""
 
 
+async def _waiting_since(
+    db: AsyncSession, project: Project, lead: Lead, now_ms: int
+) -> int | None:
+    """When the customer started waiting for a person, or None if nobody owes them a reply.
+
+    While the chatbot is handling a chat nobody is waiting. Once it hands over (or is paused
+    or switched off), the clock starts at the customer's first message after the team's
+    last reply.
+    """
+    if lead.conversation_status != OPEN or lead.status == BLOCKED:
+        return None
+    bot_handling = project.ai_enabled and _bot_paused_until(lead, now_ms) is None
+    if bot_handling and not lead.needs_human:
+        return None
+    rows = (
+        await db.execute(
+            select(Message.role, Message.created_at_ms)
+            .where(Message.project_id == project.id, Message.subscriber_id == lead.subscriber_id)
+            .order_by(desc(Message.id))
+            .limit(40)
+        )
+    ).all()
+    since: int | None = None
+    for role, at in rows:
+        if role == "agent":
+            break
+        if role == "lead":
+            since = at
+    return since
+
+
 def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
     if lead.channel != "instagram":
         return WINDOW_24H_MS  # Only Instagram enforces Meta's 24-hour messaging window.
@@ -246,6 +278,7 @@ async def list_threads(
         ).all()
     )
     now_ms = int(time.time() * 1000)
+    reply_target_min = int(ticket_settings(project)["reply_target_min"])
     tag_rows = (
         await db.execute(
             select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
@@ -280,6 +313,8 @@ async def list_threads(
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
+                "waiting_since_ms": await _waiting_since(db, project, lead, now_ms),
+                "reply_target_min": reply_target_min,
                 "tags": tags_by_sub.get(lead.subscriber_id, []),
                 "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
@@ -384,17 +419,17 @@ async def search_conversations(
 
     results: list[dict[str, Any]] = []
     for sid, hit in hits.items():
-        lead = leads.get(sid)
-        if lead is None:
+        found = leads.get(sid)
+        if found is None:
             continue
         results.append(
             {
                 **hit,
-                "username": lead.username,
-                "first_name": lead.first_name,
-                "email": lead.email,
-                "channel": lead.channel,
-                "conversation_status": lead.conversation_status,
+                "username": found.username,
+                "first_name": found.first_name,
+                "email": found.email,
+                "channel": found.channel,
+                "conversation_status": found.conversation_status,
             }
         )
     results.sort(key=lambda r: r["at_ms"] or 0, reverse=True)

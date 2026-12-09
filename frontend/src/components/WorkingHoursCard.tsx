@@ -15,6 +15,8 @@ const ZONES = [
   { label: 'US Pacific (UTC−8)', value: -480 },
 ];
 
+const REPLY_TARGETS = [0, 5, 10, 15, 30, 60, 120, 240];
+
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 const inputCls =
   'bg-black/20 border border-white/[0.08] rounded-xl px-3 py-1.5 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.2]';
@@ -44,6 +46,7 @@ export function WorkingHoursCard({
     s.start !== project.ticket_settings.start ||
     s.end !== project.ticket_settings.end ||
     s.tz_offset_minutes !== project.ticket_settings.tz_offset_minutes ||
+    s.reply_target_min !== project.ticket_settings.reply_target_min ||
     [...s.days].sort().join(',') !== [...project.ticket_settings.days].sort().join(',');
 
   return (
@@ -116,6 +119,24 @@ export function WorkingHoursCard({
             </div>
           </div>
         )}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-white/[0.06]">
+          <span className="text-sm text-zinc-200">
+            Reply to chats within
+            <span className="block text-xs text-zinc-500">
+              Chats turn red in the Inbox when a customer waits longer.
+            </span>
+          </span>
+          <DarkSelect
+            ariaLabel="Reply target"
+            className="w-full sm:w-auto min-w-[140px]"
+            value={String(s.reply_target_min)}
+            onChange={(val) => setS({ ...s, reply_target_min: Number(val) })}
+            options={REPLY_TARGETS.map((m) => ({
+              value: String(m),
+              label: m === 0 ? 'Off' : m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`,
+            }))}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             disabled={!dirty}

@@ -51,6 +51,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "start": "10:00",
     "end": "19:00",
     "tz_offset_minutes": 330,  # IST
+    "reply_target_min": 15,  # 0 turns the chat reply clock off
 }
 
 
@@ -90,6 +91,10 @@ def clean_settings(raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(offset, int) or not -720 <= offset <= 840:
         raise ValueError("Unknown time zone.")
     out["tz_offset_minutes"] = offset
+    target = raw.get("reply_target_min", DEFAULT_SETTINGS["reply_target_min"])
+    if not isinstance(target, int) or not 0 <= target <= 1440:
+        raise ValueError("Reply target must be between 0 and 1440 minutes.")
+    out["reply_target_min"] = target
     return out
 
 

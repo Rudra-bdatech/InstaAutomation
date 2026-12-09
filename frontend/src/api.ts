@@ -131,6 +131,7 @@ export interface TicketSettings {
   start: string;
   end: string;
   tz_offset_minutes: number;
+  reply_target_min: number;
 }
 
 function readStoredProjectId(): number | null {

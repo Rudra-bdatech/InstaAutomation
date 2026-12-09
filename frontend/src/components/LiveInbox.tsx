@@ -132,6 +132,8 @@ interface ThreadItem {
   stage?: string;
   assigned_to?: string | null;
   mentioned_me?: boolean;
+  waiting_since_ms?: number | null;
+  reply_target_min?: number;
   tags?: string[];
   current_user?: string;
   entry_source?: EntrySource | null;
@@ -242,7 +244,22 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus | 'mine' | 'unassigned' | 'blocked';
+type InboxFilter = ConversationStatus | 'mine' | 'unassigned' | 'overdue' | 'blocked';
+
+/** How long the customer has waited for a person, and whether that's past the target. */
+function waitOf(t: { waiting_since_ms?: number | null; reply_target_min?: number }, now: number) {
+  if (!t.waiting_since_ms) return null;
+  const mins = Math.max(0, Math.floor((now - t.waiting_since_ms) / 60000));
+  const target = t.reply_target_min ?? 0;
+  return { mins, overdue: target > 0 && mins >= target };
+}
+
+function formatWait(mins: number): string {
+  if (mins < 1) return '<1m';
+  if (mins < 60) return `${mins}m`;
+  if (mins < 1440) return `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim();
+  return `${Math.floor(mins / 1440)}d`;
+}
 type ChannelFilter = 'all' | 'web' | 'instagram' | 'whatsapp';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
@@ -458,6 +475,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [searching, setSearching] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
@@ -1103,6 +1125,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       const owner = t.current_user || effectiveCurrentUser;
       return t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
     }
+    if (filter === 'overdue') {
+      return t.status !== 'blocked' && Boolean(waitOf(t, nowTick)?.overdue);
+    }
     if (filter === 'unassigned') {
       return t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to;
     }
@@ -1169,6 +1194,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     const owner = t.current_user || effectiveCurrentUser;
     return inChannel(t) && t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
   }).length;
+  const overdueCount = threads.filter(
+    (t) => inChannel(t) && t.status !== 'blocked' && Boolean(waitOf(t, nowTick)?.overdue),
+  ).length;
   const unassignedCount = threads.filter(
     (t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to,
   ).length;
@@ -1185,6 +1213,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
     { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: unassignedCount },
+    { id: 'overdue', label: 'Overdue', shortLabel: 'Overdue', count: overdueCount },
     { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
     { id: 'closed', label: 'Closed', shortLabel: 'Closed', count: countIn('closed') },
     {
@@ -1515,6 +1544,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
             const isUnread = Boolean(unreadSubs[t.subscriber_id]);
+            const wait = waitOf(t, nowTick);
             return (
               <div
                 key={t.subscriber_id}
@@ -1570,6 +1600,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           title="Unread message"
                           className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0"
                         />
+                      )}
+                      {wait && (
+                        <span
+                          title={
+                            wait.overdue
+                              ? `Waiting ${formatWait(wait.mins)} for a reply (target ${t.reply_target_min} min)`
+                              : `Waiting ${formatWait(wait.mins)} for a reply`
+                          }
+                          className={`inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[9.5px] font-medium ${
+                            wait.overdue
+                              ? 'bg-rose-950 border border-rose-900 text-rose-300'
+                              : 'text-zinc-400'
+                          }`}
+                        >
+                          <Clock className="w-2.5 h-2.5" />
+                          {formatWait(wait.mins)}
+                        </span>
                       )}
                       {t.channel !== 'web' && (
                         <span className="text-[10px] text-zinc-500">
