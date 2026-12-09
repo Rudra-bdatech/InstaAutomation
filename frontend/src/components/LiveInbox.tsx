@@ -52,6 +52,7 @@ import {
   Sparkles,
   AtSign,
   Eye,
+  ScrollText,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -490,6 +491,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const [replyText, setReplyText] = useState('');
   const [suggesting, setSuggesting] = useState(false);
+  const [summary, setSummary] = useState<
+    { subId: string; loading: boolean; problem?: string; done?: string; waiting?: string; note?: string } | null
+  >(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const draftsRef = useRef<Record<string, string>>({});
   const [sending, setSending] = useState(false);
@@ -652,6 +656,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     } finally {
       setSuggesting(false);
     }
+  };
+
+  const summarize = async () => {
+    const subId = activeSubId;
+    if (!subId) return;
+    setSummary({ subId, loading: true });
+    const res = await api(`/api/inbox/threads/${subId}/summary`, { method: 'POST' });
+    const data = await res.json().catch(() => null);
+    let next: NonNullable<typeof summary> = { subId, loading: false };
+    if (res.ok && data?.status === 'ok') {
+      next = { ...next, problem: data.problem, done: data.done, waiting: data.waiting };
+    } else if (data?.status === 'too_short') {
+      next.note = "The customer hasn't written anything yet.";
+    } else if (data?.status === 'no_ai') {
+      next.note = 'AI is not set up on this server.';
+    } else {
+      next.note = typeof data?.detail === 'string' ? data.detail : "Couldn't summarise this chat. Try again.";
+    }
+    setSummary((cur) => (cur?.subId === subId ? next : cur));
   };
 
   const openThread = async (subId: string) => {
@@ -2224,6 +2247,45 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
             {/* Message Stream */}
             <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto bg-[#0b0c0e]">
               <div className="max-w-3xl mx-auto w-full space-y-4">
+                {summary && summary.subId === activeSubId && (
+                  <div className="sticky top-0 z-10 rounded-2xl border border-violet-400/25 bg-[#17151f]/95 backdrop-blur-md px-4 py-3 text-[13px] shadow-lg">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                        <Sparkles className="w-3 h-3" /> AI summary
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSummary(null)}
+                        aria-label="Close summary"
+                        className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {summary.loading ? (
+                      <div className="flex items-center gap-2 text-zinc-400">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the chat…
+                      </div>
+                    ) : summary.note ? (
+                      <p className="text-zinc-400">{summary.note}</p>
+                    ) : (
+                      <dl className="space-y-1">
+                        {(
+                          [
+                            ['Problem', summary.problem],
+                            ['Done so far', summary.done],
+                            ['Waiting on', summary.waiting],
+                          ] as const
+                        ).map(([label, value]) => (
+                          <div key={label} className="flex gap-2">
+                            <dt className="w-24 shrink-0 text-zinc-500">{label}</dt>
+                            <dd className="text-zinc-100">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                )}
                 {(() => {
                   const timelineItems = [
                     ...messages.map((m) => ({
@@ -2823,6 +2885,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           <Sparkles className="w-3 h-3 text-violet-300" />
                         )}
                         <span>Suggest reply</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!activeSubId || (summary?.loading && summary.subId === activeSubId)}
+                        onClick={() => void summarize()}
+                        title="Summarise this chat: the problem, what's been done, and what it's waiting on"
+                        className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
+                      >
+                        <ScrollText className="w-3 h-3 text-violet-300" />
+                        <span>Summarize</span>
                       </button>
                       {leadDetails && leadDetails.status !== 'blocked' && (
                         <button

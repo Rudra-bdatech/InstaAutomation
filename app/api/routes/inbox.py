@@ -17,7 +17,7 @@ from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_projec
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
-from app.core.redis import inbox_project_channel, publish_inbox_event
+from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
@@ -27,6 +27,7 @@ from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.chat_summary import summarize_chat
 from app.services.conversations import (
     BLOCKED,
     OPEN,
@@ -1100,6 +1101,31 @@ async def delete_note(
     lead.metadata_json = meta
     await db.commit()
     return {"status": "ok"}
+
+
+SUMMARIES_PER_MINUTE = 10
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/summary")
+async def summarize_thread(
+    subscriber_id: str,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """AI summary of this chat for a teammate taking it over (nothing is stored or sent)."""
+    lead = await _get_lead(db, project, subscriber_id)
+    r = get_redis()
+    key = f"instaflow:summary:{user['sub']}:{int(time.time() // 60)}"
+    count = int(await r.incr(key))
+    if count == 1:
+        await r.expire(key, 60)
+    if count > SUMMARIES_PER_MINUTE:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many summaries. Try again in a minute.",
+        )
+    return await summarize_chat(db, lead)
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/mentions/seen")
