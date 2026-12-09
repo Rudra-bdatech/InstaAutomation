@@ -1,21 +1,53 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Tag, Trash2, UserCheck, X, Zap } from 'lucide-react';
 import { api, jsonBody } from '../api';
+
+type MacroStatus = 'open' | 'closed' | 'snoozed_1h' | 'snoozed_24h';
 
 interface SavedReply {
   id: number;
   title: string;
   text: string;
+  add_tags: string[];
+  assign_to: string | null;
+  set_status: MacroStatus | null;
+  auto_send: boolean;
 }
+
+interface ReplyFormState {
+  title: string;
+  text: string;
+  tagsText: string;
+  assign_to: string; // '__keep__' | '__me__' | '__unassign__' | username
+  set_status: string; // '' | MacroStatus
+  auto_send: boolean;
+}
+
+const EMPTY_FORM: ReplyFormState = {
+  title: '',
+  text: '',
+  tagsText: '',
+  assign_to: '__keep__',
+  set_status: '',
+  auto_send: false,
+};
+
+const STATUS_LABELS: Record<MacroStatus, string> = {
+  open: 'Reopen',
+  closed: 'Close',
+  snoozed_1h: 'Snooze 1h',
+  snoozed_24h: 'Snooze 24h',
+};
 
 const inputCls =
   'w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 
 export function SavedRepliesCard({ projectId }: { projectId: number }) {
   const [replies, setReplies] = useState<SavedReply[]>([]);
+  const [team, setTeam] = useState<{ username: string; display_name: string }[]>([]);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState({ title: '', text: '' });
+  const [form, setForm] = useState<ReplyFormState>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -25,20 +57,33 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
     if (res.ok) setReplies(await res.json());
   };
 
-  useEffect(() => { void load(); }, [projectId]);
+  useEffect(() => {
+    void load();
+    void api('/api/inbox/team')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: { username: string; display_name: string }[]) => setTeam(list))
+      .catch(() => {});
+  }, [projectId]);
 
   useEffect(() => {
     if (adding || editingId !== null) titleRef.current?.focus();
   }, [adding, editingId]);
 
   const startAdd = () => {
-    setForm({ title: '', text: '' });
+    setForm(EMPTY_FORM);
     setEditingId(null);
     setAdding(true);
   };
 
   const startEdit = (r: SavedReply) => {
-    setForm({ title: r.title, text: r.text });
+    setForm({
+      title: r.title,
+      text: r.text,
+      tagsText: (r.add_tags || []).join(', '),
+      assign_to: r.assign_to === null ? '__keep__' : r.assign_to === '' ? '__unassign__' : r.assign_to,
+      set_status: r.set_status || '',
+      auto_send: Boolean(r.auto_send),
+    });
     setEditingId(r.id);
     setAdding(false);
   };
@@ -48,10 +93,27 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   const save = async () => {
     if (!form.title.trim() || !form.text.trim()) return;
     setBusy(true);
+    const parsedTags = form.tagsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const payload = {
+      title: form.title.trim(),
+      text: form.text.trim(),
+      add_tags: parsedTags.length > 0 ? parsedTags : [],
+      assign_to:
+        form.assign_to === '__keep__'
+          ? null
+          : form.assign_to === '__unassign__'
+            ? ''
+            : form.assign_to,
+      set_status: (form.set_status || null) as MacroStatus | null,
+      auto_send: form.auto_send,
+    };
     if (editingId !== null) {
       const res = await api(`/api/saved-replies/${editingId}?project_id=${projectId}`, {
         method: 'PATCH',
-        ...jsonBody({ title: form.title.trim(), text: form.text.trim() }),
+        ...jsonBody(payload),
       });
       if (res.ok) {
         const updated: SavedReply = await res.json();
@@ -61,7 +123,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
     } else {
       const res = await api(`/api/saved-replies?project_id=${projectId}`, {
         method: 'POST',
-        ...jsonBody({ title: form.title.trim(), text: form.text.trim() }),
+        ...jsonBody(payload),
       });
       if (res.ok) {
         const created: SavedReply = await res.json();
@@ -95,6 +157,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
       {adding && (
         <ReplyForm
           form={form}
+          team={team}
           onChange={setForm}
           onSave={save}
           onCancel={cancel}
@@ -117,6 +180,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
             <ReplyForm
               key={r.id}
               form={form}
+              team={team}
               onChange={setForm}
               onSave={save}
               onCancel={cancel}
@@ -130,8 +194,42 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
               className="group flex items-start gap-3 rounded-xl px-3 py-2.5 bg-white/[0.03] border border-white/[0.05] hover:bg-white/[0.05] transition-colors"
             >
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-zinc-100 truncate">{r.title}</div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-medium text-zinc-100 truncate">{r.title}</span>
+                  {r.auto_send && (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-emerald-500/15 border border-emerald-500/25 text-[10px] font-medium text-emerald-300">
+                      <Zap className="w-2.5 h-2.5" /> 1-click
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-zinc-400 mt-0.5 line-clamp-2 leading-relaxed">{r.text}</div>
+                {((r.add_tags && r.add_tags.length > 0) || r.assign_to !== null || r.set_status) && (
+                  <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                    {r.add_tags?.map((t) => (
+                      <span
+                        key={t}
+                        className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-white/[0.05] border border-white/[0.08] text-[10px] text-zinc-300"
+                      >
+                        <Tag className="w-2.5 h-2.5 text-sky-400" /> {t}
+                      </span>
+                    ))}
+                    {r.assign_to !== null && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-white/[0.05] border border-white/[0.08] text-[10px] text-zinc-300">
+                        <UserCheck className="w-2.5 h-2.5 text-violet-400" />
+                        {r.assign_to === ''
+                          ? 'Unassign'
+                          : r.assign_to === '__me__'
+                            ? 'Assign to me'
+                            : `@${r.assign_to}`}
+                      </span>
+                    )}
+                    {r.set_status && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-white/[0.05] border border-white/[0.08] text-[10px] text-amber-300">
+                        {STATUS_LABELS[r.set_status]}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                 <button
@@ -180,6 +278,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
 function ReplyForm({
   form,
+  team,
   onChange,
   onSave,
   onCancel,
@@ -187,8 +286,9 @@ function ReplyForm({
   titleRef,
   label,
 }: {
-  form: { title: string; text: string };
-  onChange: (f: { title: string; text: string }) => void;
+  form: ReplyFormState;
+  team: { username: string; display_name: string }[];
+  onChange: (f: ReplyFormState) => void;
   onSave: () => void;
   onCancel: () => void;
   busy: boolean;
@@ -196,24 +296,70 @@ function ReplyForm({
   label: string;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5 rounded-xl p-3 bg-white/[0.02] border border-white/[0.07]">
       <input
         ref={titleRef}
         type="text"
-        placeholder="Title (e.g. Pricing info)"
+        placeholder="Title (e.g. Refund approved)"
         maxLength={128}
         value={form.title}
         onChange={(e) => onChange({ ...form, title: e.target.value })}
         className={inputCls}
       />
       <textarea
-        placeholder="Reply text…"
+        placeholder="Reply text… (supports {{first_name}}, {{name}}, {{email}})"
         maxLength={4000}
         rows={3}
         value={form.text}
         onChange={(e) => onChange({ ...form, text: e.target.value })}
         className={`${inputCls} resize-none`}
       />
+      <div className="pt-1 border-t border-white/[0.06] space-y-2">
+        <div className="text-[11px] font-medium text-zinc-400">Macro actions (optional)</div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input
+            type="text"
+            placeholder="Add tags (comma-separated)"
+            value={form.tagsText}
+            onChange={(e) => onChange({ ...form, tagsText: e.target.value })}
+            className={inputCls}
+          />
+          <select
+            value={form.assign_to}
+            onChange={(e) => onChange({ ...form, assign_to: e.target.value })}
+            className={inputCls}
+          >
+            <option value="__keep__" className="bg-[#16171b]">Assign: Don&apos;t change</option>
+            <option value="__me__" className="bg-[#16171b]">Assign to me</option>
+            <option value="__unassign__" className="bg-[#16171b]">Unassign</option>
+            {team.map((m) => (
+              <option key={m.username} value={m.username} className="bg-[#16171b]">
+                Assign: {m.display_name} (@{m.username})
+              </option>
+            ))}
+          </select>
+          <select
+            value={form.set_status}
+            onChange={(e) => onChange({ ...form, set_status: e.target.value })}
+            className={inputCls}
+          >
+            <option value="" className="bg-[#16171b]">Status: Don&apos;t change</option>
+            <option value="closed" className="bg-[#16171b]">Close conversation</option>
+            <option value="snoozed_1h" className="bg-[#16171b]">Snooze 1 hour</option>
+            <option value="snoozed_24h" className="bg-[#16171b]">Snooze 24 hours</option>
+            <option value="open" className="bg-[#16171b]">Reopen conversation</option>
+          </select>
+        </div>
+        <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none pt-0.5">
+          <input
+            type="checkbox"
+            checked={form.auto_send}
+            onChange={(e) => onChange({ ...form, auto_send: e.target.checked })}
+            className="accent-emerald-400"
+          />
+          <span>Send reply and run actions immediately (1-click macro)</span>
+        </label>
+      </div>
       <div className="flex gap-2 justify-end">
         <button
           type="button"

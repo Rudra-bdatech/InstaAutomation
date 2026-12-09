@@ -530,7 +530,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   };
   const activeSubRef = useRef<string | null>(null);
   const [slashIndex, setSlashIndex] = useState(0);
-  const [savedReplies, setSavedReplies] = useState<{ cmd: string; label: string; text: string }[]>([]);
+  type MacroStatus = 'open' | 'closed' | 'snoozed_1h' | 'snoozed_24h';
+  interface QuickReplyMacro {
+    id?: number;
+    cmd: string;
+    label: string;
+    text: string;
+    add_tags?: string[];
+    assign_to?: string | null;
+    set_status?: MacroStatus | null;
+    auto_send?: boolean;
+  }
+  const [savedReplies, setSavedReplies] = useState<QuickReplyMacro[]>([]);
+  const [pendingMacro, setPendingMacro] = useState<QuickReplyMacro | null>(null);
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -668,8 +680,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     if (initialSubscriberId) void openThread(initialSubscriberId);
     api(`/api/saved-replies?project_id=${projectId}`)
       .then((r) => r.ok ? r.json() : [])
-      .then((list: { id: number; title: string; text: string }[]) =>
-        setSavedReplies(list.map((r) => ({ cmd: `/${r.title.toLowerCase().replace(/\s+/g, '-')}`, label: r.title, text: r.text })))
+      .then((list: {
+        id: number;
+        title: string;
+        text: string;
+        add_tags?: string[];
+        assign_to?: string | null;
+        set_status?: MacroStatus | null;
+        auto_send?: boolean;
+      }[]) =>
+        setSavedReplies(
+          list.map((r) => ({
+            id: r.id,
+            cmd: `/${r.title.toLowerCase().replace(/\s+/g, '-')}`,
+            label: r.title,
+            text: r.text,
+            add_tags: r.add_tags ?? [],
+            assign_to: r.assign_to ?? null,
+            set_status: r.set_status ?? null,
+            auto_send: Boolean(r.auto_send),
+          })),
+        ),
       );
   }, [initialSubscriberId]);
 
@@ -971,8 +1002,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         }),
       });
       if (res.ok) {
+        const subId = activeSubId;
+        const macroToRun = pendingMacro;
         setReplyText('');
-        await openThread(activeSubId);
+        setPendingMacro(null);
+        if (macroToRun) {
+          await executeMacroActions(subId, macroToRun);
+        } else {
+          await openThread(subId);
+        }
       }
     } finally {
       setSending(false);
@@ -981,6 +1019,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
   useEffect(() => {
     activeSubRef.current = activeSubId;
+    setPendingMacro(null);
   }, [activeSubId]);
 
   const updateUpload = (id: string, patch: Partial<PendingUpload>) =>
@@ -1392,7 +1431,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
   const slashQuery = replyText.startsWith('/') ? replyText.slice(1).trim().toLowerCase() : '';
   const slashOpen = replyText.startsWith('/') && !replyText.includes('\n');
-  const allReplies = [...savedReplies, ...QUICK_REPLIES];
+  const allReplies: QuickReplyMacro[] = [...savedReplies, ...QUICK_REPLIES];
   const slashMatches = slashOpen
     ? allReplies.filter(
         (q) =>
@@ -1422,9 +1461,108 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const applyQuickReply = (text: string) => {
-    setReplyText(text);
+  const interpolateMacroText = (raw: string) => {
+    const fullName = leadDetails?.first_name?.trim() || leadDetails?.username?.trim() || 'there';
+    const firstName = fullName.split(/\s+/)[0] || 'there';
+    const email = leadDetails?.email?.trim() || '';
+    return raw
+      .replace(/\{\{\s*first_name\s*\}\}/gi, firstName)
+      .replace(/\{\{\s*name\s*\}\}/gi, fullName)
+      .replace(/\{\{\s*email\s*\}\}/gi, email);
+  };
+
+  const executeMacroActions = async (subId: string, macro: QuickReplyMacro) => {
+    const existingTags = new Set(leadDetails?.tags ?? []);
+    const ops: Promise<unknown>[] = [];
+    for (const tag of macro.add_tags ?? []) {
+      if (!existingTags.has(tag)) {
+        ops.push(
+          api(`/api/inbox/threads/${subId}/tags`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tag }),
+          }),
+        );
+      }
+    }
+    if (macro.assign_to !== undefined && macro.assign_to !== null) {
+      const targetUser =
+        macro.assign_to === '__me__' ? effectiveCurrentUser || null : macro.assign_to || null;
+      ops.push(
+        api(`/api/inbox/threads/${subId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ assigned_to: targetUser }),
+        }),
+      );
+    }
+    if (macro.set_status) {
+      const statusMap: Record<MacroStatus, { status: ConversationStatus; snoozed_until: number | null }> = {
+        open: { status: 'open', snoozed_until: null },
+        closed: { status: 'closed', snoozed_until: null },
+        snoozed_1h: { status: 'snoozed', snoozed_until: Date.now() + 3600_000 },
+        snoozed_24h: { status: 'snoozed', snoozed_until: Date.now() + 86400_000 },
+      };
+      const payload = statusMap[macro.set_status];
+      ops.push(
+        api(`/api/inbox/threads/${subId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      );
+    }
+    if (ops.length > 0) await Promise.all(ops);
+    await loadThreads();
+    await openThread(subId);
+  };
+
+  const hasMacroActions = (q: QuickReplyMacro) =>
+    Boolean((q.add_tags && q.add_tags.length > 0) || (q.assign_to !== undefined && q.assign_to !== null) || q.set_status);
+
+  const formatMacroBadges = (q: QuickReplyMacro): string[] => {
+    const out: string[] = [];
+    if (q.add_tags?.length) out.push(...q.add_tags.map((t) => `+${t}`));
+    if (q.assign_to !== undefined && q.assign_to !== null) {
+      out.push(q.assign_to === '' ? 'Unassign' : q.assign_to === '__me__' ? 'Assign me' : `@${q.assign_to}`);
+    }
+    if (q.set_status) {
+      out.push(
+        q.set_status === 'closed'
+          ? 'Close'
+          : q.set_status === 'open'
+            ? 'Reopen'
+            : q.set_status === 'snoozed_1h'
+              ? 'Snooze 1h'
+              : 'Snooze 24h',
+      );
+    }
+    return out;
+  };
+
+  const applyQuickReply = async (q: QuickReplyMacro) => {
+    const text = interpolateMacroText(q.text);
     setSlashIndex(0);
+    if (q.auto_send && activeSubId && !isInternalNote && !sending) {
+      setSending(true);
+      try {
+        const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.trim() || ' ' }),
+        });
+        if (res.ok) {
+          setReplyText('');
+          setPendingMacro(null);
+          await executeMacroActions(activeSubId, q);
+        }
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+    setReplyText(text);
+    setPendingMacro(hasMacroActions(q) ? q : null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
@@ -2406,22 +2544,40 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       <span>↑↓ to select · Enter to insert</span>
                     </div>
                     <div className="py-1 max-h-52 overflow-y-auto">
-                      {slashMatches.map((q, i) => (
-                        <button
-                          key={q.cmd}
-                          type="button"
-                          onClick={() => applyQuickReply(q.text)}
-                          className={`w-full text-left px-3 py-2 flex items-start gap-3 transition-colors ${
-                            i === slashIndex ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
-                          }`}
-                        >
-                          <span className="text-xs font-mono text-emerald-400 shrink-0 mt-0.5">{q.cmd}</span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-zinc-200">{q.label}</div>
-                            <div className="text-[11px] text-zinc-500 truncate">{q.text}</div>
-                          </div>
-                        </button>
-                      ))}
+                      {slashMatches.map((q, i) => {
+                        const badges = formatMacroBadges(q);
+                        return (
+                          <button
+                            key={q.id ? `saved-${q.id}` : q.cmd}
+                            type="button"
+                            onClick={() => void applyQuickReply(q)}
+                            className={`w-full text-left px-3 py-2 flex items-start gap-3 transition-colors ${
+                              i === slashIndex ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
+                            }`}
+                          >
+                            <span className="text-xs font-mono text-emerald-400 shrink-0 mt-0.5">{q.cmd}</span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-medium text-zinc-200">{q.label}</span>
+                                {q.auto_send && (
+                                  <span className="px-1.5 py-px rounded bg-emerald-500/15 border border-emerald-500/25 text-[9.5px] font-medium text-emerald-300">
+                                    1-click
+                                  </span>
+                                )}
+                                {badges.map((b) => (
+                                  <span
+                                    key={b}
+                                    className="px-1.5 py-px rounded bg-white/[0.06] border border-white/[0.08] text-[9.5px] text-zinc-300"
+                                  >
+                                    {b}
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="text-[11px] text-zinc-500 truncate">{q.text}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -2508,6 +2664,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </button>
                     </div>
                   )}
+                  {pendingMacro && !isInternalNote && (
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-emerald-400/15 text-[11px] text-emerald-200">
+                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          On send: {formatMacroBadges(pendingMacro).join(' · ')}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingMacro(null)}
+                        aria-label="Clear macro actions"
+                        className="text-emerald-300/70 hover:text-white shrink-0"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     ref={textareaRef}
                     rows={1}
@@ -2559,7 +2733,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         if (e.key === 'Enter' || e.key === 'Tab') {
                           e.preventDefault();
                           const pick = slashMatches[slashIndex] ?? slashMatches[0];
-                          if (pick) applyQuickReply(pick.text);
+                          if (pick) void applyQuickReply(pick);
                           return;
                         }
                         if (e.key === 'Escape') {
@@ -3400,7 +3574,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
 
                       {addingNote && (
                         <form onSubmit={handleAddNote} className="space-y-2">
-                          <textarea
+                          {pendingMacro && !isInternalNote && (
+                    <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-emerald-400/15 text-[11px] text-emerald-200">
+                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          On send: {formatMacroBadges(pendingMacro).join(' · ')}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPendingMacro(null)}
+                        aria-label="Clear macro actions"
+                        className="text-emerald-300/70 hover:text-white shrink-0"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                  <textarea
                             rows={2}
                             autoFocus
                             value={noteText}

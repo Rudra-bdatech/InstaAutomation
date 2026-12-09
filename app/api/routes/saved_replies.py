@@ -1,6 +1,6 @@
 """Saved replies (canned responses) — admin manages, all agents can read."""
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -14,18 +14,50 @@ from app.models.saved_reply import SavedReply
 router = APIRouter(prefix="/api/saved-replies", tags=["saved-replies"])
 
 
+MacroStatus = Literal["open", "closed", "snoozed_1h", "snoozed_24h"]
+
+
+def _clean_tags(tags: list[str] | None) -> list[str] | None:
+    if not tags:
+        return None
+    seen: list[str] = []
+    for raw in tags:
+        t = str(raw).strip()[:32]
+        if t and t not in seen:
+            seen.append(t)
+        if len(seen) >= 10:
+            break
+    return seen or None
+
+
 class ReplyCreate(BaseModel):
     title: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=4000)
+    add_tags: list[str] | None = None
+    assign_to: str | None = Field(default=None, max_length=64)
+    set_status: MacroStatus | None = None
+    auto_send: bool = False
 
 
 class ReplyUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=128)
     text: str | None = Field(default=None, min_length=1, max_length=4000)
+    add_tags: list[str] | None = None
+    assign_to: str | None = Field(default=None, max_length=64)
+    set_status: MacroStatus | None = None
+    auto_send: bool | None = None
 
 
 def _out(r: SavedReply) -> dict[str, Any]:
-    return {"id": r.id, "title": r.title, "text": r.text}
+    return {
+        "id": r.id,
+        "title": r.title,
+        "text": r.text,
+        "add_tags": list(r.add_tags or []),
+        "assign_to": r.assign_to,
+        "set_status": r.set_status,
+        "auto_send": bool(r.auto_send),
+    }
 
 
 @router.get("")
@@ -58,6 +90,10 @@ async def create_reply(
         project_id=project_id,
         title=body.title.strip(),
         text=body.text.strip(),
+        add_tags=_clean_tags(body.add_tags),
+        assign_to=body.assign_to.strip() if isinstance(body.assign_to, str) and body.assign_to.strip() != "" else ("" if body.assign_to == "" else None),
+        set_status=body.set_status,
+        auto_send=bool(body.auto_send),
     )
     db.add(reply)
     await db.commit()
@@ -82,6 +118,18 @@ async def update_reply(
         reply.title = body.title.strip()
     if body.text is not None:
         reply.text = body.text.strip()
+    if "add_tags" in body.model_fields_set:
+        reply.add_tags = _clean_tags(body.add_tags)
+    if "assign_to" in body.model_fields_set:
+        reply.assign_to = (
+            ""
+            if body.assign_to == ""
+            else (body.assign_to.strip() if body.assign_to and body.assign_to.strip() else None)
+        )
+    if "set_status" in body.model_fields_set:
+        reply.set_status = body.set_status
+    if body.auto_send is not None:
+        reply.auto_send = body.auto_send
     await db.commit()
     await db.refresh(reply)
     return _out(reply)
