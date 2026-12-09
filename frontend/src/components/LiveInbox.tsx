@@ -51,6 +51,7 @@ import {
   MoreHorizontal,
   Sparkles,
   AtSign,
+  Eye,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -496,6 +497,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   // Chats where the website visitor is typing right now (never what they type).
   const [typingSubs, setTypingSubs] = useState<Record<string, true>>({});
   const typingTimersRef = useRef<Record<string, number>>({});
+  // Other teammates currently viewing or typing in each thread (collision detection).
+  const [peerPresence, setPeerPresence] = useState<
+    Record<string, Record<string, { username: string; name: string; avatar_url?: string | null; typing: boolean }>>
+  >({});
+  const peerViewTimersRef = useRef<Record<string, number>>({});
+  const peerTypeTimersRef = useRef<Record<string, number>>({});
+  const currentUserRef = useRef<string | null>(null);
   const unreadStorageKey = `instaflow:inbox_unread:${projectId}`;
   const [unreadSubs, setUnreadSubs] = useState<Record<string, true>>(() => {
     try {
@@ -693,7 +701,103 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         setTypingSubs((cur) => (cur[subId] ? cur : { ...cur, [subId]: true }));
         return;
       }
-      if (event.type === 'agent.typing') return;
+      if (event.type === 'agent.viewing' && subId) {
+        const d = event.data as
+          | { username?: string; name?: string; avatar_url?: string | null; viewing?: boolean }
+          | undefined;
+        const uname = d?.username || '';
+        if (uname && uname !== currentUserRef.current) {
+          const key = `${subId}:${uname}`;
+          if (d?.viewing === false) {
+            window.clearTimeout(peerViewTimersRef.current[key]);
+            window.clearTimeout(peerTypeTimersRef.current[key]);
+            delete peerViewTimersRef.current[key];
+            delete peerTypeTimersRef.current[key];
+            setPeerPresence((cur) => {
+              if (!cur[subId]?.[uname]) return cur;
+              const nextSub = { ...cur[subId] };
+              delete nextSub[uname];
+              const next = { ...cur };
+              if (Object.keys(nextSub).length === 0) delete next[subId];
+              else next[subId] = nextSub;
+              return next;
+            });
+          } else {
+            window.clearTimeout(peerViewTimersRef.current[key]);
+            peerViewTimersRef.current[key] = window.setTimeout(() => {
+              setPeerPresence((cur) => {
+                if (!cur[subId]?.[uname]) return cur;
+                const nextSub = { ...cur[subId] };
+                delete nextSub[uname];
+                const next = { ...cur };
+                if (Object.keys(nextSub).length === 0) delete next[subId];
+                else next[subId] = nextSub;
+                return next;
+              });
+            }, 16_000);
+            setPeerPresence((cur) => ({
+              ...cur,
+              [subId]: {
+                ...(cur[subId] || {}),
+                [uname]: {
+                  username: uname,
+                  name: d?.name || uname,
+                  avatar_url: d?.avatar_url,
+                  typing: cur[subId]?.[uname]?.typing ?? false,
+                },
+              },
+            }));
+          }
+        }
+        return;
+      }
+      if (event.type === 'agent.typing' && subId) {
+        const d = event.data as
+          | { username?: string; name?: string; team_name?: string; avatar_url?: string | null }
+          | undefined;
+        const uname = d?.username || '';
+        if (uname && uname !== currentUserRef.current) {
+          const key = `${subId}:${uname}`;
+          window.clearTimeout(peerViewTimersRef.current[key]);
+          peerViewTimersRef.current[key] = window.setTimeout(() => {
+            setPeerPresence((cur) => {
+              if (!cur[subId]?.[uname]) return cur;
+              const nextSub = { ...cur[subId] };
+              delete nextSub[uname];
+              const next = { ...cur };
+              if (Object.keys(nextSub).length === 0) delete next[subId];
+              else next[subId] = nextSub;
+              return next;
+            });
+          }, 16_000);
+          window.clearTimeout(peerTypeTimersRef.current[key]);
+          peerTypeTimersRef.current[key] = window.setTimeout(() => {
+            setPeerPresence((cur) => {
+              if (!cur[subId]?.[uname]?.typing) return cur;
+              return {
+                ...cur,
+                [subId]: {
+                  ...cur[subId],
+                  [uname]: { ...cur[subId][uname], typing: false },
+                },
+              };
+            });
+          }, 5000);
+          setPeerPresence((cur) => ({
+            ...cur,
+            [subId]: {
+              ...(cur[subId] || {}),
+              [uname]: {
+                username: uname,
+                name: d?.team_name || d?.name || uname,
+                avatar_url: d?.avatar_url,
+                typing: true,
+              },
+            },
+          }));
+        }
+        return;
+      }
       if (event.type === 'conversation.rated' && subId) {
         if (subId === activeSubId && event.data) {
           const rated = event.data as unknown as NonNullable<LeadDetails['conversation_rating']>;
@@ -714,6 +818,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
       }
       if (event.type === 'message.created' && subId) {
         stopTyping(subId);
+        if (event.data?.role === 'agent') {
+          setPeerPresence((cur) => {
+            const subPeers = cur[subId];
+            if (!subPeers) return cur;
+            let changed = false;
+            const nextSub = { ...subPeers };
+            for (const u of Object.keys(nextSub)) {
+              if (nextSub[u].typing) {
+                nextSub[u] = { ...nextSub[u], typing: false };
+                changed = true;
+              }
+            }
+            return changed ? { ...cur, [subId]: nextSub } : cur;
+          });
+        }
         if (event.data?.role === 'lead') {
           if (subId === activeSubId) {
             void api(`/api/inbox/threads/${encodeURIComponent(subId)}/seen`, { method: 'POST' });
@@ -1119,6 +1238,53 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   };
 
   const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
+  currentUserRef.current = effectiveCurrentUser;
+
+  useEffect(() => {
+    if (!activeSubId) return;
+    const subId = activeSubId;
+    const sendViewing = (viewing: boolean) => {
+      void api(`/api/inbox/threads/${encodeURIComponent(subId)}/viewing`, {
+        method: 'POST',
+        ...jsonBody({ viewing }),
+        keepalive: !viewing,
+      });
+    };
+    sendViewing(true);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') sendViewing(true);
+    }, 10_000);
+    const onVis = () => {
+      sendViewing(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      sendViewing(false);
+    };
+  }, [activeSubId]);
+
+  const activePeers = activeSubId ? Object.values(peerPresence[activeSubId] || {}) : [];
+  const typingPeers = activePeers.filter((p) => p.typing);
+  const viewingPeers = activePeers.filter((p) => !p.typing);
+  const formatPeerNames = (names: string[]) => {
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} and ${names[1]}`;
+    return `${names[0]}, ${names[1]} and ${names.length - 2} ${names.length - 2 === 1 ? 'other' : 'others'}`;
+  };
+  const collisionInfo =
+    typingPeers.length > 0
+      ? {
+          typing: true,
+          text: `${formatPeerNames(typingPeers.map((p) => p.name))} ${typingPeers.length === 1 ? 'is' : 'are'} typing a reply...`,
+        }
+      : viewingPeers.length > 0
+        ? {
+            typing: false,
+            text: `${formatPeerNames(viewingPeers.map((p) => p.name))} ${viewingPeers.length === 1 ? 'is' : 'are'} viewing`,
+          }
+        : null;
 
   const inStatusFilter = (t: ThreadItem) => {
     if (filter === 'mine') {
@@ -1585,6 +1751,29 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           @{t.assigned_to}
                         </span>
                       )}
+                      {(() => {
+                        const peers = Object.values(peerPresence[t.subscriber_id] || {});
+                        if (peers.length === 0) return null;
+                        const anyTyping = peers.some((p) => p.typing);
+                        const names = peers.map((p) => p.name).join(', ');
+                        return (
+                          <span
+                            title={anyTyping ? `${names} typing a reply` : `${names} viewing`}
+                            className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-px rounded border text-[9px] font-medium ${
+                              anyTyping
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                            }`}
+                          >
+                            {anyTyping ? (
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                            ) : (
+                              <Eye className="w-2.5 h-2.5 text-zinc-400" />
+                            )}
+                            <span className="truncate max-w-[60px]">{peers[0].name.split(' ')[0]}</span>
+                          </span>
+                        );
+                      })()}
                     </span>
                     <span className="flex items-center gap-1.5 shrink-0">
                       {t.mentioned_me && (
@@ -1744,6 +1933,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {collisionInfo && (
+                  <span
+                    title={collisionInfo.text}
+                    className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-medium ${
+                      collisionInfo.typing
+                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                        : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                    }`}
+                  >
+                    {collisionInfo.typing ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    ) : (
+                      <Eye className="w-3 h-3 text-zinc-400 shrink-0" />
+                    )}
+                    <span className="max-w-[190px] truncate">{collisionInfo.text}</span>
+                  </span>
+                )}
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
@@ -2243,6 +2449,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {collisionInfo && (
+                  <div
+                    className={`mb-2 px-3 py-1.5 rounded-xl border flex items-center gap-2 text-[11.5px] ${
+                      collisionInfo.typing
+                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-300'
+                    }`}
+                  >
+                    {collisionInfo.typing ? (
+                      <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    )}
+                    <span className="truncate">{collisionInfo.text}</span>
                   </div>
                 )}
 
