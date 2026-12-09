@@ -13,9 +13,11 @@ import contextlib
 import hashlib
 import html
 import imaplib
+import ipaddress
 import logging
 import re
 import smtplib
+import socket
 import ssl
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
@@ -110,11 +112,28 @@ def config_from_settings(address: str, es: dict[str, Any]) -> MailboxConfig:
 # --- IMAP (reading) -----------------------------------------------------------------------------
 
 
+def assert_public_host(host: str, port: int) -> None:
+    """Mail servers must be on the internet, never inside our own network.
+
+    Stops the "Other" server option from being pointed at our database, Redis or cloud
+    metadata addresses.
+    """
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except (OSError, UnicodeError) as exc:
+        raise MailboxError(f"The mail server {host} doesn't exist.") from exc
+    for info in infos:
+        ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+        if not ip.is_global or ip.is_multicast:
+            raise MailboxError(f"The mail server {host} isn't a public internet address.")
+
+
 def _quote_folder(name: str) -> str:
     return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _imap_login(cfg: MailboxConfig) -> imaplib.IMAP4_SSL:
+    assert_public_host(cfg.imap_host, cfg.imap_port)
     try:
         imap = imaplib.IMAP4_SSL(
             cfg.imap_host, cfg.imap_port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT
@@ -251,6 +270,8 @@ class InboundEmail:
     attachments: list[tuple[str, str, bytes]]  # (filename, content type, bytes)
     automated: bool
     too_large: bool = False
+    unverified: bool = False  # failed the mailbox's sender checks: may be a fake sender
+    blocked_files: list[str] = field(default_factory=list)  # attachments left out for safety
 
 
 _NOREPLY = re.compile(r"^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce)", re.I)
@@ -276,6 +297,23 @@ def _is_automated(msg: Any, sender: str) -> bool:
     return bool(_NOREPLY.match(sender.split("@", 1)[0]))
 
 
+def _failed_sender_checks(msg: Any) -> bool:
+    """True when the receiving mail server says the From address is probably fake.
+
+    Gmail, Zoho, Outlook and others add an Authentication-Results header with the results
+    of their SPF, DKIM and DMARC checks. The top one is from the brand's own mail server.
+    """
+    header = msg.get("Authentication-Results")
+    if not header:
+        return False  # no verdict: don't guess
+    text = str(header).lower()
+    if re.search(r"\bdmarc=fail", text):
+        return True
+    spf_bad = re.search(r"\bspf=(fail|softfail)", text) is not None
+    dkim_ok = re.search(r"\bdkim=pass", text) is not None
+    return spf_bad and not dkim_ok
+
+
 def strip_quoted(text: str) -> str:
     """Keep only what the customer just wrote, not the earlier emails quoted below it."""
     text = text.replace("\r\n", "\n")
@@ -294,6 +332,33 @@ def _ids(value: Any) -> list[str]:
     return re.findall(r"<[^<>\s]+>", str(value or ""))
 
 
+# Files customers may send. Anything else (programs, scripts, web pages, SVG images, archives)
+# stays in the mailbox: it could be harmful, and it would be hosted on our Cloudinary.
+SAFE_EXTENSIONS = {
+    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp",
+    "mp4", "mov", "webm", "m4v",
+    "pdf", "txt", "csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
+    "odp", "mp3", "m4a", "wav", "ogg",
+}
+
+
+def safe_filename(name: str) -> str:
+    """A tidy file name: letters, digits, dots, dashes and underscores only."""
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("._")
+    if "." in base:
+        stem, ext = base.rsplit(".", 1)
+        base = f"{stem[:70]}.{ext[:8]}"
+    return base[:80] or "attachment"
+
+
+def attachment_allowed(filename: str, content_type: str) -> bool:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in SAFE_EXTENSIONS:
+        return False
+    return "svg" not in content_type.lower() and "html" not in content_type.lower()
+
+
 def parse_email(raw: bytes) -> InboundEmail | None:
     try:
         msg = message_from_bytes(raw, policy=policy.default)
@@ -305,6 +370,7 @@ def parse_email(raw: bytes) -> InboundEmail | None:
         return None
     body_text = ""
     attachments: list[tuple[str, str, bytes]] = []
+    blocked: list[str] = []
     too_large = False
     if msg.is_multipart() or msg.get_content_maintype() == "text":
         body = msg.get_body(preferencelist=("plain", "html"))
@@ -321,6 +387,10 @@ def parse_email(raw: bytes) -> InboundEmail | None:
         for part in msg.iter_attachments():
             if len(attachments) >= MAX_ATTACHMENTS:
                 break
+            filename = safe_filename(str(part.get_filename() or "attachment"))
+            if not attachment_allowed(filename, part.get_content_type()):
+                blocked.append(filename)
+                continue
             try:
                 payload = part.get_payload(decode=True)
                 data = payload if isinstance(payload, bytes) else b""
@@ -332,9 +402,7 @@ def parse_email(raw: bytes) -> InboundEmail | None:
             is_logo = part.get_content_maintype() == "image" and len(data) < 20_000
             if part.get("Content-ID") and is_logo:
                 continue
-            attachments.append(
-                (str(part.get_filename() or "attachment"), part.get_content_type(), data)
-            )
+            attachments.append((filename, part.get_content_type(), data))
     else:
         too_large = True
     message_id = (_ids(msg.get("Message-ID")) or [""])[0]
@@ -348,6 +416,8 @@ def parse_email(raw: bytes) -> InboundEmail | None:
         references=_ids(msg.get("References"))[-20:],
         attachments=attachments,
         automated=_is_automated(msg, addr),
+        unverified=_failed_sender_checks(msg),
+        blocked_files=blocked[:10],
         too_large=too_large or (not body_text and not attachments and not msg.is_multipart()
                                 and len(raw) >= MAX_EMAIL_BYTES),
     )
@@ -357,6 +427,7 @@ def parse_email(raw: bytes) -> InboundEmail | None:
 
 
 def _smtp(cfg: MailboxConfig) -> smtplib.SMTP:
+    assert_public_host(cfg.smtp_host, cfg.smtp_port)
     context = ssl.create_default_context()
     smtp: smtplib.SMTP
     if cfg.smtp_port == 465:

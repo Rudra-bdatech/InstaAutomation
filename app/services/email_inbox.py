@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.redis import publish_inbox_event
+from app.core.redis import get_redis, publish_inbox_event
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -23,6 +23,30 @@ from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
 logger = logging.getLogger(__name__)
 
 SUBSCRIBER_PREFIX = "email:"
+# The bot answers at most this many emails, so a flood (or fake senders) can't make it
+# spam people from the brand's mailbox or use up its daily sending limit.
+BOT_REPLIES_PER_SENDER_PER_HOUR = 5
+BOT_REPLIES_PER_MAILBOX_PER_DAY = 200
+UNVERIFIED_NOTE = (
+    "⚠ Unverified sender: this email failed the mailbox's sender checks and may not really "
+    "be from this address. The bot did not reply."
+)
+
+
+async def bot_reply_allowed(project_id: int, sender: str) -> bool:
+    """Count one bot email reply; False once the hourly or daily cap is reached."""
+    redis = get_redis()
+    keys = (
+        (f"instaflow:email:bot:{project_id}:{sender}", 3600, BOT_REPLIES_PER_SENDER_PER_HOUR),
+        (f"instaflow:email:bot:{project_id}", 86400, BOT_REPLIES_PER_MAILBOX_PER_DAY),
+    )
+    for key, ttl, limit in keys:
+        count = int(await redis.incr(key))
+        if count == 1:
+            await redis.expire(key, ttl)
+        if count > limit:
+            return False
+    return True
 
 
 def subscriber_id_for(address: str) -> str:
@@ -173,6 +197,13 @@ async def import_email(
     text = mail_in.text
     if new_subject and mail_in.subject:
         text = f"Subject: {mail_in.subject}\n\n{text}".strip()
+    if mail_in.unverified:
+        text = f"{UNVERIFIED_NOTE}\n\n{text}".strip()
+    if mail_in.blocked_files:
+        text = (
+            text + "\n\n(Not imported for safety, open it in the mailbox: "
+            + ", ".join(mail_in.blocked_files) + ")"
+        ).strip()
     if mail_in.too_large:
         text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
     attachments = await _store_attachments(project, mail_in.attachments)
@@ -198,7 +229,7 @@ async def import_email(
             created_at_ms=now_ms,
         )
     )
-    if mail_in.automated or (attachments and not mail_in.text):
+    if mail_in.automated or mail_in.unverified or (attachments and not mail_in.text):
         lead.needs_human = True  # an auto-reply or a photo-only email: a person should look
     await db.commit()
     await publish_inbox_event(
@@ -212,8 +243,8 @@ async def import_email(
     if ticket_changed is not None:
         await ticket_svc.publish(ticket_changed)
 
-    if mail_in.automated:
-        return True  # never answer auto-replies or newsletters
+    if mail_in.automated or mail_in.unverified:
+        return True  # never answer auto-replies, newsletters or possibly fake senders
     from app.services.chatbot_rules import apply_chatbot_rules
 
     skip_ai = False
@@ -227,7 +258,13 @@ async def import_email(
             db, project, lead, trigger="message_contains", text=mail_in.text, now_ms=now_ms
         )
         skip_ai = skip_ai or bool(r_kw.get("skip_ai"))
-    if bot_on and lead.status == "active" and mail_in.text and not skip_ai:
+    if (
+        bot_on
+        and lead.status == "active"
+        and mail_in.text
+        and not skip_ai
+        and await bot_reply_allowed(project.id, mail_in.from_email)
+    ):
         from app.services.bot.respond import run_bot
 
         await run_bot(db, project, lead, mail_in.text, now_ms)

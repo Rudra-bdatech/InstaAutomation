@@ -273,3 +273,65 @@ def test_chat_formatting_becomes_clean_email() -> None:
     assert "<strong>Returns within 30 days</strong>" in msg.get_body(
         preferencelist=("html",)
     ).get_content()
+
+
+async def test_fake_senders_are_flagged_and_never_answered(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    fake = mail.parse_email(
+        _raw(Authentication_Results="mx.google.com; spf=fail smtp.mailfrom=x; dmarc=fail")
+    )
+    real = mail.parse_email(
+        _raw(msg_id="<ok@x>", Authentication_Results="mx.google.com; dkim=pass; spf=pass")
+    )
+    assert fake is not None and fake.unverified
+    assert real is not None and not real.unverified
+    assert mail.parse_email(_raw(msg_id="<n@x>")).unverified is False  # type: ignore[union-attr]
+
+    with patch("app.services.bot.respond.run_bot", new=AsyncMock()) as run_bot:
+        await email_inbox.import_email(db_session, p, fake, bot_on=True)
+        run_bot.assert_not_called()
+    msg = await db_session.scalar(select(Message).where(Message.role == "lead"))
+    assert msg is not None and msg.text.startswith("⚠ Unverified sender")
+
+
+async def test_bot_email_replies_are_capped(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    with patch("app.services.bot.respond.run_bot", new=AsyncMock()) as run_bot:
+        for i in range(8):
+            parsed = mail.parse_email(_raw(subject=f"Question {i}", msg_id=f"<q{i}@x>"))
+            assert parsed is not None
+            await email_inbox.import_email(db_session, p, parsed, bot_on=True)
+    assert run_bot.await_count == email_inbox.BOT_REPLIES_PER_SENDER_PER_HOUR
+    # Every email still reaches the team.
+    count = len((await db_session.scalars(select(Message).where(Message.role == "lead"))).all())
+    assert count == 8
+
+
+def test_unsafe_attachments_stay_out() -> None:
+    msg = EmailMessage()
+    msg["From"] = "asha@gmail.com"
+    msg["Subject"] = "Files"
+    msg["Message-ID"] = "<f@x>"
+    msg.set_content("See attached")
+    msg.add_attachment(b"%PDF-1.4 " * 3000, maintype="application", subtype="pdf",
+                       filename="../../Invoice #1.pdf")
+    msg.add_attachment(b"MZ" * 3000, maintype="application", subtype="octet-stream",
+                       filename="setup.exe")
+    msg.add_attachment(b"<svg onload=alert(1)>" * 1000, maintype="image", subtype="svg+xml",
+                       filename="logo.svg")
+    parsed = mail.parse_email(bytes(msg))
+    assert parsed is not None
+    assert [a[0] for a in parsed.attachments] == ["Invoice_1.pdf"]
+    assert parsed.blocked_files == ["setup.exe", "logo.svg"]
+
+
+def test_mail_servers_must_be_public() -> None:
+    import pytest
+
+    for host in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "localhost"):
+        with pytest.raises(mail.MailboxError):
+            mail.assert_public_host(host, 993)
