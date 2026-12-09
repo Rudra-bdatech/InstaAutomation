@@ -52,6 +52,9 @@ const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 const primaryBtn =
   'apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full transition-colors disabled:bg-white/[0.08] disabled:text-zinc-500 disabled:hover:bg-white/[0.08] disabled:cursor-not-allowed';
+// Default footer text saved by projects before the rename; shown as the new default.
+const LEGACY_POWERED_BY = 'Powered by InstaFlow';
+
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 space-y-4';
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
@@ -911,10 +914,10 @@ user_hash = hmac.new(
 <script src="${origin}/widget.js" data-key="${key}" async></script>
 
 // 2. After login (your API computes the hash on the server, never in the browser):
-window.InstaFlowChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi });
+window.HelpAssistChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi });
 
 // 3. After logout, so the next person on this browser starts a fresh chat:
-window.InstaFlowChat.reset();`;
+window.HelpAssistChat.reset();`;
   }
 }
 
@@ -955,12 +958,12 @@ function buildAiPrompt(opts: {
       (site) => !allowedSites.includes(site),
     ) ?? 'http://127.0.0.1:3000';
   const lines: string[] = [
-    'Add the InstaFlow chat widget to this website.',
+    'Add the HelpAssist chat widget to this website.',
     '',
     '## 1. Settings go in environment variables, not in code',
-    'The InstaFlow address and widget key differ between local development and production, so never hard-code them.',
+    'The HelpAssist address and widget key differ between local development and production, so never hard-code them.',
     'Add these two public settings (they are not secret) using the convention this project already uses:',
-    `- InstaFlow address: ${origin}`,
+    `- HelpAssist address: ${origin}`,
     `- Widget key: ${widgetKey}`,
     'Names to use:',
     '- Next.js: NEXT_PUBLIC_INSTAFLOW_URL and NEXT_PUBLIC_INSTAFLOW_WIDGET_KEY',
@@ -968,7 +971,7 @@ function buildAiPrompt(opts: {
     '- Server-rendered sites (PHP, Laravel, Django, Flask, Rails, WordPress): INSTAFLOW_URL and INSTAFLOW_WIDGET_KEY',
     'Put the values above in the local env file (.env.local or .env), add the names with empty values to .env.example if it exists,',
     'and if this project already loads the widget from a hard-coded address, replace that with these variables.',
-    'Tell me at the end that the same variables must be set in the production hosting settings, with the production InstaFlow address and key.',
+    'Tell me at the end that the same variables must be set in the production hosting settings, with the production HelpAssist address and key.',
     '',
     '## 2. Load the widget on every page',
     'Add the script once, in the shared root layout/template (not on individual pages), just before </body>:',
@@ -991,7 +994,7 @@ function buildAiPrompt(opts: {
     lines.push(
       '',
       '## 3. Tell the widget who is logged in (required)',
-      'When a user is logged in, the widget must receive their name, email and a signature, so InstaFlow shows their real name with a "Verified" badge.',
+      'When a user is logged in, the widget must receive their name, email and a signature, so HelpAssist shows their real name with a "Verified" badge.',
       '',
       'a) Find how this project already gets the logged-in user (for example NextAuth getServerSession, Clerk currentUser, Supabase auth, a session cookie, Django request.user, Laravel Auth::user()). Use that; do not add a new login system.',
       'b) On the server only, compute the signature:',
@@ -1002,13 +1005,13 @@ function buildAiPrompt(opts: {
       'c) Send it to the widget. Pick the approach that matches this project:',
       '',
       '   Next.js, React, Vue and other JavaScript apps (keeps pages static and cacheable):',
-      '   - Add a server endpoint, e.g. GET /api/instaflow/identity, that returns { name, email, hash } for the logged-in user,',
+      '   - Add a server endpoint, e.g. GET /api/helpassist/identity, that returns { name, email, hash } for the logged-in user,',
       '     returns 401 when nobody is logged in, and sends Cache-Control: no-store.',
       '   - Add a small client component (or app start-up code) that calls this endpoint once the page loads and, if it succeeds, calls',
-      '     window.InstaFlowChat.identify({ name, email, hash }). The widget script loads asynchronously, so wait until',
-      '     window.InstaFlowChat exists (check every few hundred milliseconds, give up after about 10 seconds).',
+      '     window.HelpAssistChat.identify({ name, email, hash }). The widget script loads asynchronously, so wait until',
+      '     window.HelpAssistChat exists (check every few hundred milliseconds, give up after about 10 seconds).',
       '     In Next.js, render this client component from the root layout; the layout itself stays static.',
-      '   - Call window.InstaFlowChat.identify again after a successful login, and window.InstaFlowChat.reset() after logout.',
+      '   - Call window.HelpAssistChat.identify again after a successful login, and window.HelpAssistChat.reset() after logout.',
       '',
       '   Server-rendered templates (PHP, Laravel, Django, Flask, Rails, WordPress), where pages are built per request anyway:',
       '   - Add these attributes to the script tag when a user is logged in, and leave all three out when nobody is:',
@@ -1042,14 +1045,14 @@ function buildAiPrompt(opts: {
   );
   if (mode === 'login') {
     lines.push(
-      '- Logged in: send a chat message, then check that the InstaFlow Inbox shows your real name with a "Verified" badge.',
+      '- Logged in: send a chat message, then check that the HelpAssist Inbox shows your real name with a "Verified" badge.',
       '- Logged out: the chat still works.',
       '- Next.js: public pages that were static before are still static in the build output.',
     );
   }
   lines.push(
-    `- The chat only loads on websites allowed in InstaFlow. Currently allowed: ${sites}.`,
-    `  If you test on an address that isn't listed (for example ${exampleDevSite}), tell me so I can add it in InstaFlow under Settings, Website Chat Widget, step 1.`,
+    `- The chat only loads on websites allowed in HelpAssist. Currently allowed: ${sites}.`,
+    `  If you test on an address that isn't listed (for example ${exampleDevSite}), tell me so I can add it in HelpAssist under Settings, Website Chat Widget, step 1.`,
     '',
     'When you are done, list the files you changed and the environment variables I need to set in production.',
   );
@@ -1127,7 +1130,7 @@ function ChatEditorSettings({
   const [visitorBubbleColor, setVisitorBubbleColor] = useState(ws.visitor_bubble_color ?? '');
   const [botBubbleColor, setBotBubbleColor] = useState(ws.bot_bubble_color ?? '');
   const [showPoweredBy, setShowPoweredBy] = useState(Boolean(ws.show_powered_by));
-  const [poweredByText, setPoweredByText] = useState(ws.powered_by_text ?? 'Powered by InstaFlow');
+  const [poweredByText, setPoweredByText] = useState(ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist');
   const [poweredByUrl, setPoweredByUrl] = useState(ws.powered_by_url ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -1202,7 +1205,7 @@ function ChatEditorSettings({
       visitorBubbleColor: visitorBubbleColor.trim(),
       botBubbleColor: botBubbleColor.trim(),
       showPoweredBy,
-      poweredByText: poweredByText.trim() || 'Powered by InstaFlow',
+      poweredByText: poweredByText.trim() || 'Powered by HelpAssist',
       poweredByUrl: poweredByUrl.trim(),
     });
   }, [
@@ -1299,7 +1302,7 @@ function ChatEditorSettings({
       visitor_bubble_color: visitorBubbleColor.trim(),
       bot_bubble_color: botBubbleColor.trim(),
       show_powered_by: showPoweredBy,
-      powered_by_text: poweredByText.trim() || 'Powered by InstaFlow',
+      powered_by_text: poweredByText.trim() || 'Powered by HelpAssist',
       powered_by_url: poweredByUrl.trim(),
     },
   });
@@ -1414,7 +1417,7 @@ function ChatEditorSettings({
     visitorBubbleColor === '' &&
     botBubbleColor === '' &&
     !showPoweredBy &&
-    poweredByText === 'Powered by InstaFlow' &&
+    poweredByText === 'Powered by HelpAssist' &&
     poweredByUrl === '';
 
   const resetBrandingDefaults = () => {
@@ -1424,7 +1427,7 @@ function ChatEditorSettings({
     setVisitorBubbleColor('');
     setBotBubbleColor('');
     setShowPoweredBy(false);
-    setPoweredByText('Powered by InstaFlow');
+    setPoweredByText('Powered by HelpAssist');
     setPoweredByUrl('');
   };
 
@@ -1435,7 +1438,7 @@ function ChatEditorSettings({
     visitorBubbleColor !== (ws.visitor_bubble_color ?? '') ||
     botBubbleColor !== (ws.bot_bubble_color ?? '') ||
     showPoweredBy !== Boolean(ws.show_powered_by) ||
-    poweredByText !== (ws.powered_by_text ?? 'Powered by InstaFlow') ||
+    poweredByText !== (ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist') ||
     poweredByUrl !== (ws.powered_by_url ?? '');
 
   const saveCard = (label: string) => () => onSave(buildPayload(), label);
@@ -2406,7 +2409,7 @@ function ChatEditorSettings({
                 <input
                   value={poweredByText}
                   onChange={(e) => setPoweredByText(e.target.value)}
-                  placeholder="Powered by InstaFlow"
+                  placeholder="Powered by HelpAssist"
                   maxLength={60}
                   className={inputCls}
                 />

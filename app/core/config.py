@@ -18,7 +18,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "InstaFlow"
+    APP_NAME: str = "HelpAssist"
     ENV: str = "production"
     DEBUG: bool = False
     BASE_URL: str = "http://localhost:8000"

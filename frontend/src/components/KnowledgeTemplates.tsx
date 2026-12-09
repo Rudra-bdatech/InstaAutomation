@@ -138,7 +138,7 @@ export function KnowledgeTemplates({
         <div className="space-y-3">
           <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
             <li>Open your website’s project in your editor with its AI agent (Claude Code, Cursor, Copilot, Antigravity…).</li>
-            <li>Copy the prompt below and paste it to the AI. It reads your project and creates <code className="text-zinc-100">instaflow-knowledge.md</code>.</li>
+            <li>Copy the prompt below and paste it to the AI. It reads your project and creates <code className="text-zinc-100">helpassist-knowledge.md</code>.</li>
             <li>Check the file, copy everything in it, then paste it here with Bulk paste.</li>
           </ol>
           <div>

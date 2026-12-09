@@ -127,7 +127,7 @@ async def fetch_url_text(url: str) -> str:
         async with httpx.AsyncClient(
             timeout=15.0,
             follow_redirects=False,  # each hop is checked below
-            headers={"User-Agent": "InstaFlowBot/1.0 (+https://instaflow)"},
+            headers={"User-Agent": "HelpAssistBot/1.0"},
         ) as client:
             for _hop in range(MAX_REDIRECTS + 1):
                 try:

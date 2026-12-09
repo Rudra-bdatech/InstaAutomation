@@ -1,16 +1,17 @@
-/* InstaFlow website chat widget.
+/* HelpAssist website chat widget.
  *
  * Basic embed (anyone can chat):
  *   <script src="https://YOUR-INSTAFLOW/widget.js" data-key="WIDGET_KEY" async></script>
  *
- * Logged-in users (their name/email appear in the InstaFlow inbox, marked Verified):
+ * Logged-in users (their name/email appear in the HelpAssist inbox, marked Verified):
  *   <script src="..." data-key="WIDGET_KEY"
  *           data-user-name="Asha Rao" data-user-email="asha@example.com"
  *           data-user-hash="HMAC_SHA256(widget secret, lower-cased email), made on your server"
  *           async></script>
  *
  * Single-page apps can also call, after login / logout:
- *   InstaFlowChat.identify({ name, email, hash });   InstaFlowChat.reset();
+ *   HelpAssistChat.identify({ name, email, hash });   HelpAssistChat.reset();
+ *   (window.HelpAssistChat still works for sites set up before the rename.)
  */
 (function () {
   'use strict';
@@ -20,7 +21,7 @@
 
   var key = script.getAttribute('data-key');
   if (!key) {
-    console.warn('[InstaFlow widget] missing data-key attribute');
+    console.warn('[HelpAssist widget] missing data-key attribute');
     return;
   }
   var base = new URL(script.src).origin;
@@ -73,7 +74,7 @@
   ['identify', 'reset', 'open', 'close'].forEach(function (name) {
     api[name] = function () { api._queue.push([name, arguments]); };
   });
-  window.InstaFlowChat = api;
+  window.HelpAssistChat = window.HelpAssistChat = api;
 
   fetch(base + '/api/widget/' + encodeURIComponent(key) + '/config')
     .then(function (r) {
@@ -122,7 +123,7 @@
       render(config);
     })
     .catch(function (err) {
-      console.warn('[InstaFlow widget] not shown:', err.message,
+      console.warn('[HelpAssist widget] not shown:', err.message,
         '- is this website listed in the project\'s Widget settings?');
     });
 
@@ -204,7 +205,7 @@
     var visitorBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.visitor_bubble_color) ? config.visitor_bubble_color : '';
     var botBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.bot_bubble_color) ? config.bot_bubble_color : '';
     var showPoweredBy = Boolean(config.show_powered_by);
-    var poweredByText = String(config.powered_by_text || 'Powered by InstaFlow').trim().slice(0, 60) || 'Powered by InstaFlow';
+    var poweredByText = String(config.powered_by_text || 'Powered by HelpAssist').trim().slice(0, 60) || 'Powered by HelpAssist';
     var rawPoweredByUrl = String(config.powered_by_url || '').trim().slice(0, 300);
     var poweredByUrl = (/^https?:\/\//i.test(rawPoweredByUrl) || rawPoweredByUrl.charAt(0) === '/') ? rawPoweredByUrl : '';
     if ((fontFamilyKey === 'inter' || fontFamilyKey === 'poppins') && document.head && !document.getElementById('if-gfont-' + fontFamilyKey)) {
@@ -2992,7 +2993,7 @@
       open: function () { toggle(true); },
       close: function () { toggle(false); },
     };
-    window.InstaFlowChat = api;
+    window.HelpAssistChat = window.HelpAssistChat = api;
     queued.forEach(function (call) { api[call[0]].apply(null, call[1]); });
     if (state.token && !state.started) start();
     if (script.getAttribute('data-open') === '1') {

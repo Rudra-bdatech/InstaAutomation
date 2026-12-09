@@ -374,7 +374,7 @@ async def refresh_meta_tokens(ctx: dict[str, Any]) -> None:
                 await send_alert(
                     f"token_refresh:{project.id}",
                     "Instagram token refresh failed",
-                    f"InstaFlow couldn't renew the Instagram access token for project "
+                    f"HelpAssist couldn't renew the Instagram access token for project "
                     f"{project.name}. If this keeps happening, log in with Meta again from "
                     "that project's settings before it expires.",
                 )

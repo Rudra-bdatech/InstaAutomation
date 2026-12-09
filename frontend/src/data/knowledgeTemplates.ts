@@ -364,13 +364,13 @@ export const KNOWLEDGE_TEMPLATES: KnowledgeTemplate[] = [
 /** The template as a Q:/Also:/A: file that Bulk paste reads back. Empty answers are skipped. */
 export function templateToText(template: KnowledgeTemplate, answers: Record<number, string> = {}): string {
   const header = [
-    `# InstaFlow knowledge template: ${template.name}`,
+    `# HelpAssist knowledge template: ${template.name}`,
     '#',
     '# How to use:',
     '# 1. Write your answer after each "A:". It can be several lines long.',
     '# 2. Leave A: empty for questions that don’t apply to you. They are skipped.',
     '# 3. Add more phrasings after "Also:", separated by |, if customers ask it other ways.',
-    '# 4. In InstaFlow, open Knowledge, click Bulk paste, and paste this whole file.',
+    '# 4. In HelpAssist, open Knowledge, click Bulk paste, and paste this whole file.',
     '#',
     '# Tips: keep answers short and specific (exact prices, times, links).',
     '# Put long documents (full policies, manuals) under Documents instead.',
@@ -395,7 +395,7 @@ export function templateToText(template: KnowledgeTemplate, answers: Record<numb
  */
 export function buildKnowledgePrompt(projectName: string, template: KnowledgeTemplate | null): string {
   const lines = [
-    `Write a customer-support knowledge file for "${projectName}" from this project, for an AI chatbot (InstaFlow).`,
+    `Write a customer-support knowledge file for "${projectName}" from this project, for an AI chatbot (HelpAssist).`,
     '',
     '## 1. Read the project first',
     'Look through everything a customer might ask about, for example:',
@@ -407,7 +407,7 @@ export function buildKnowledgePrompt(projectName: string, template: KnowledgeTem
     '- transactional email templates (welcome, receipt, reminders)',
     'Use only what the project actually says. Never invent prices, dates, policies, links or contact details.',
     '',
-    '## 2. Create the file instaflow-knowledge.md in the project root',
+    '## 2. Create the file helpassist-knowledge.md in the project root',
     'Use exactly this plain-text format (no code fences), one block per question:',
     '',
     '---',

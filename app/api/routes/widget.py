@@ -1,7 +1,7 @@
 """Public website chat widget: embed script, visitor sessions, messages, and live replies.
 
 These endpoints are called from other websites, so every request is checked against the
-project's allowed websites (plus InstaFlow's own origin, for testing) and rate-limited.
+project's allowed websites (plus HelpAssist's own origin, for testing) and rate-limited.
 Visitors are identified only by a signed token their browser keeps; it grants access to
 their own conversation and nothing else.
 
@@ -264,7 +264,7 @@ def _check_origin(project: Project, origin: str | None) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This website isn't allowed to use this chat widget. Add it under the "
-            "project's Widget settings in InstaFlow.",
+            "project's Widget settings in HelpAssist.",
         )
 
 
@@ -276,6 +276,13 @@ def _request_origin(request: Request) -> str | None:
     referer = urlsplit(request.headers.get("referer", ""))
     return f"{referer.scheme}://{referer.netloc}" if referer.scheme and referer.netloc else None
 
+
+def _powered_by(ws: dict[str, Any]) -> str:
+    text = str(ws.get("powered_by_text") or "").strip()
+    # Projects saved before the rename still hold the old default.
+    if not text or text == "Powered by InstaFlow":
+        text = "Powered by HelpAssist"
+    return text[:60]
 
 async def _rate_limit(scope: str, ident: str, per_minute: int) -> None:
     key = f"instaflow:widget:rl:{scope}:{ident}:{int(time.time() // 60)}"
@@ -676,7 +683,7 @@ async def widget_config(
         "visitor_bubble_color": _clean_hex(ws.get("visitor_bubble_color")),
         "bot_bubble_color": _clean_hex(ws.get("bot_bubble_color")),
         "show_powered_by": bool(ws.get("show_powered_by")),
-        "powered_by_text": str(ws.get("powered_by_text") or "Powered by InstaFlow").strip()[:60],
+        "powered_by_text": _powered_by(ws),
         "powered_by_url": (
             str(ws.get("powered_by_url") or "").strip()[:300]
             if str(ws.get("powered_by_url") or "").strip().startswith(("https://", "http://", "/"))
