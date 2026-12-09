@@ -64,6 +64,12 @@ class Project(Base):
         JSONVariant, default=dict, nullable=False
     )
 
+    # Help Center: the part after /help/ in the public address, and its look (logo, colours...).
+    help_slug: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    help_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONVariant, default=dict, nullable=False
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

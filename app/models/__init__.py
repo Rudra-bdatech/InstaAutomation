@@ -2,13 +2,14 @@
 
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
+from app.models.help import HelpArticle, HelpArticleVersion, HelpCollection, HelpSearch
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import MediaCache, Message
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.push import PushSubscription
-from app.models.notification import Notification
 from app.models.saved_reply import SavedReply
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
@@ -25,6 +26,10 @@ __all__ = [
     "FlowSend",
     "FlowStart",
     "FlowTap",
+    "HelpArticle",
+    "HelpArticleVersion",
+    "HelpCollection",
+    "HelpSearch",
     "KnowledgeDoc",
     "KnowledgeItem",
     "Lead",

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
 from app.core.database import get_db
+from app.models.help import HelpArticle
 from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot.crawler import validate_public_url
@@ -225,6 +226,10 @@ async def delete_qa(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# Knowledge docs that belong to Help Center articles (edited and removed from the Help Center).
+_HELP_DOCS = select(HelpArticle.knowledge_doc_id).where(HelpArticle.knowledge_doc_id.is_not(None))
+
+
 def _doc_out(doc: KnowledgeDoc) -> dict[str, Any]:
     return {
         "id": doc.id,
@@ -244,7 +249,7 @@ async def list_docs(
 ) -> list[dict[str, Any]]:
     docs = await db.scalars(
         select(KnowledgeDoc)
-        .where(KnowledgeDoc.project_id == project.id)
+        .where(KnowledgeDoc.project_id == project.id, KnowledgeDoc.id.not_in(_HELP_DOCS))
         .order_by(desc(KnowledgeDoc.id))
     )
     return [_doc_out(d) for d in docs]
@@ -332,7 +337,9 @@ async def sync_doc_now(
 ) -> dict[str, Any]:
     doc = await db.scalar(
         select(KnowledgeDoc).where(
-            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+            KnowledgeDoc.id == doc_id,
+            KnowledgeDoc.project_id == project.id,
+            KnowledgeDoc.id.not_in(_HELP_DOCS),  # Help Center articles are managed there
         )
     )
     if doc is None or not doc.source_url:
@@ -356,7 +363,9 @@ async def replace_doc(
 ) -> dict[str, Any]:
     doc = await db.scalar(
         select(KnowledgeDoc).where(
-            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+            KnowledgeDoc.id == doc_id,
+            KnowledgeDoc.project_id == project.id,
+            KnowledgeDoc.id.not_in(_HELP_DOCS),  # Help Center articles are managed there
         )
     )
     if doc is None or doc.source_url:
@@ -397,7 +406,9 @@ async def delete_doc(
 ) -> Response:
     doc = await db.scalar(
         select(KnowledgeDoc).where(
-            KnowledgeDoc.id == doc_id, KnowledgeDoc.project_id == project.id
+            KnowledgeDoc.id == doc_id,
+            KnowledgeDoc.project_id == project.id,
+            KnowledgeDoc.id.not_in(_HELP_DOCS),  # Help Center articles are managed there
         )
     )
     if doc is None:

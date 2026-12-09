@@ -35,6 +35,7 @@ from app.services.flow.engine import (
     start_flow_for_lead,
 )
 from app.services.flow.matcher import match_dm_flow
+from app.services.help_center import help_doc_ids, sync_article_to_bot
 from app.services.media.cleanup import delete_unused_media
 from app.services.meta.client import (
     MetaAPIError,
@@ -455,11 +456,19 @@ async def sync_url_doc_job(ctx: dict[str, Any], doc_id: int) -> None:
         await sync_url_doc(db, doc_id)
 
 
+async def sync_help_article_job(ctx: dict[str, Any], article_id: int) -> None:
+    """Give the chatbot the published text of a Help Center article."""
+    async with AsyncSessionLocal() as db:
+        await sync_article_to_bot(db, article_id)
+
+
 async def sync_all_url_docs(ctx: dict[str, Any]) -> None:
     """Daily cron: refresh any URL knowledge sources whose content has changed."""
     async with AsyncSessionLocal() as db:
         stmt = select(KnowledgeDoc.id).where(KnowledgeDoc.source_url.is_not(None))
-        doc_ids = list((await db.scalars(stmt)).all())
+        # Help Center articles live here already; they update when published, not by crawling.
+        skip = await help_doc_ids(db)
+        doc_ids = [d for d in (await db.scalars(stmt)).all() if d not in skip]
     for doc_id in doc_ids:
         async with AsyncSessionLocal() as db:
             await sync_url_doc(db, doc_id)

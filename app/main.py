@@ -17,6 +17,8 @@ from app.api.routes import (
     exports,
     flows,
     health,
+    help_admin,
+    help_public,
     inbox,
     knowledge,
     legal,
@@ -118,6 +120,8 @@ def create_app() -> FastAPI:
     app.include_router(saved_replies.router)
     app.include_router(notifications.router)
     app.include_router(exports.router)
+    app.include_router(help_admin.router)
+    app.include_router(help_public.router)
     app.include_router(tickets.router)
     app.include_router(widget.router)
     app.include_router(legal.router)

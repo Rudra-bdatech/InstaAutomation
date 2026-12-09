@@ -1,0 +1,285 @@
+"""Help Center: safe HTML, drafts vs published, versions, and the chatbot's copy."""
+
+from typing import Any
+
+import numpy as np
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.help import HelpArticle
+from app.models.knowledge import KnowledgeDoc, KnowledgeItem
+from app.models.project import Project
+from app.services import help_center as hc
+from app.services.bot import embedder as embedder_mod
+
+
+class OnesEmbedder:
+    def embed(self, texts: list[str], kind: str) -> np.ndarray:
+        return np.ones((len(texts), 4), dtype=np.float32)
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder() -> Any:
+    embedder_mod.set_embedder(OnesEmbedder())
+    yield
+    embedder_mod.set_embedder(None)
+
+
+async def _login(api_client: AsyncClient, project: Project) -> None:
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(project.id)
+
+
+def test_clean_html_keeps_formatting_and_drops_danger() -> None:
+    dirty = (
+        '<h2>Returns</h2><p onclick="steal()">Hi <strong>there</strong>'
+        '<script>alert(1)</script></p><a href="javascript:alert(1)">x</a>'
+        '<img src="http://insecure/x.png"><img src="https://cdn.x/y.png" alt="ok">'
+        '<iframe src="https://evil.com/x"></iframe>'
+        '<iframe src="https://www.youtube.com/embed/abc"></iframe>'
+        '<div data-callout="tip">Tip</div><div data-callout="evil">x</div>'
+    )
+    out = hc.clean_html(dirty)
+    assert "<h2>Returns</h2>" in out and "<strong>there</strong>" in out
+    assert "script" not in out and "onclick" not in out and "javascript" not in out
+    assert "insecure" not in out and 'src="https://cdn.x/y.png"' in out
+    assert "evil.com" not in out and "youtube.com/embed/abc" in out
+    assert 'data-callout="tip"' in out and 'data-callout="evil"' not in out
+
+
+def test_text_and_slugs() -> None:
+    assert hc.html_to_text("<h2>A</h2><p>b c</p><ul><li>d</li></ul>") == "A\n\nb c\n- d"
+    assert hc.slugify("How do I return an order?") == "how-do-i-return-an-order"
+    assert hc.slugify("रिफंड") == "article"
+
+
+async def test_article_lifecycle(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    shop = Project(name="Acme Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+
+    col = (await api_client.post("/api/help/collections", json={"title": "Returns"})).json()
+    assert col["slug"] == "returns"
+    art = (
+        await api_client.post(
+            "/api/help/articles", json={"title": "How to return", "collection_id": col["id"]}
+        )
+    ).json()
+    assert art["status"] == "draft" and art["slug"] == "how-to-return"
+
+    # Publishing an empty article is refused.
+    assert (await api_client.post(f"/api/help/articles/{art['id']}/publish")).status_code == 400
+
+    r = await api_client.patch(
+        f"/api/help/articles/{art['id']}",
+        json={"body_html": "<p>Send it back within 30 days.<script>x</script></p>"},
+    )
+    assert r.json()["body_html"] == "<p>Send it back within 30 days.</p>"
+
+    r = await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    pub = r.json()
+    assert pub["status"] == "published" and not pub["has_unpublished_changes"]
+    assert pub["url"].endswith(f"/help/acme-shop/articles/{art['id']}-how-to-return")
+
+    # The worker gives the bot a copy whose source link is the public article.
+    assert await hc.sync_article_to_bot(db_session, art["id"])
+    article = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == art["id"]))
+    assert article is not None
+    doc = await db_session.scalar(
+        select(KnowledgeDoc).where(KnowledgeDoc.id == article.knowledge_doc_id)
+    )
+    assert doc is not None and doc.source_url == pub["url"] and doc.filename == "How to return"
+    chunks = (
+        await db_session.scalars(select(KnowledgeItem.text).where(KnowledgeItem.doc_id == doc.id))
+    ).all()
+    assert any("30 days" in c for c in chunks)
+    assert doc.id in await hc.help_doc_ids(db_session)
+
+    # Edits stay private until published again; the slug of a live article doesn't move.
+    r = await api_client.patch(
+        f"/api/help/articles/{art['id']}", json={"title": "Returning an order"}
+    )
+    assert r.json()["has_unpublished_changes"] and r.json()["slug"] == "how-to-return"
+    r = await api_client.post(f"/api/help/articles/{art['id']}/discard")
+    assert r.json()["title"] == "How to return" and not r.json()["has_unpublished_changes"]
+
+    # Versions: one per publish, and restoring puts it back in the editor.
+    await api_client.patch(f"/api/help/articles/{art['id']}", json={"body_html": "<p>v2</p>"})
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    versions = (await api_client.get(f"/api/help/articles/{art['id']}/versions")).json()
+    assert [v["body_html"] for v in versions] == [
+        "<p>v2</p>", "<p>Send it back within 30 days.</p>"
+    ]
+    r = await api_client.post(
+        f"/api/help/articles/{art['id']}/versions/{versions[1]['id']}/restore"
+    )
+    assert "30 days" in r.json()["body_html"] and r.json()["has_unpublished_changes"]
+
+    # Unpublishing removes the bot's copy.
+    r = await api_client.post(f"/api/help/articles/{art['id']}/unpublish")
+    assert r.json()["status"] == "draft" and not r.json()["in_bot"]
+    assert await db_session.scalar(select(KnowledgeDoc).where(KnowledgeDoc.id == doc.id)) is None
+
+    # Deleting a collection keeps its articles.
+    assert (await api_client.delete(f"/api/help/collections/{col['id']}")).status_code == 204
+    overview = (await api_client.get("/api/help")).json()
+    assert overview["collections"] == [] and overview["articles"][0]["collection_id"] is None
+
+
+async def test_projects_are_separate(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    a, b = Project(name="A"), Project(name="B")
+    db_session.add_all([a, b])
+    await db_session.commit()
+    await _login(api_client, a)
+    art = (await api_client.post("/api/help/articles", json={"title": "Secret"})).json()
+    api_client.headers["X-Project-Id"] = str(b.id)
+    assert (await api_client.get(f"/api/help/articles/{art['id']}")).status_code == 404
+    assert (await api_client.get("/api/help")).json()["articles"] == []
+
+
+# --- public help site --------------------------------------------------------------------
+
+
+def test_search_ranks_titles_and_forgives_typos() -> None:
+    from app.services.help_site import search
+
+    def art(i: int, title: str, body: str) -> HelpArticle:
+        return HelpArticle(
+            id=i, project_id=1, slug=f"a{i}", position=i, published_title=title,
+            published_description="", published_body_html=f"<p>{body}</p>",
+        )
+
+    arts = [
+        art(1, "Payment methods", "We accept UPI, cards and net banking."),
+        art(2, "How long does delivery take?", "Orders arrive in 3 to 5 days."),
+        art(3, "Returns", "Returns are free. Delivery partner collects the parcel."),
+    ]
+    assert [h.article.id for h in search(arts, "delivery")][:2] == [2, 3]
+    assert search(arts, "delivry time")[0].article.id == 2  # typo
+    assert search(arts, "upi")[0].article.id == 1
+    assert "UPI" in search(arts, "upi")[0].snippet
+    assert search(arts, "zzzz") == []
+
+
+def test_heading_ids_for_table_of_contents() -> None:
+    from app.services.help_site import with_heading_ids
+
+    body, toc = with_heading_ids("<h2>Steps</h2><p>x</p><h3>Step <b>one</b></h3><h2>Steps</h2>")
+    assert '<h2 id="steps">' in body and '<h3 id="step-one">' in body and 'id="steps-2"' in body
+    assert [t["id"] for t in toc] == ["steps", "step-one", "steps-2"]
+
+
+async def test_public_site(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    shop = Project(name="Acme Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    col = (
+        await api_client.post("/api/help/collections", json={"title": "Shipping", "icon": "truck"})
+    ).json()
+    art = (
+        await api_client.post(
+            "/api/help/articles", json={"title": "Delivery times", "collection_id": col["id"]}
+        )
+    ).json()
+    draft = (await api_client.post("/api/help/articles", json={"title": "Secret draft"})).json()
+    await api_client.patch(
+        f"/api/help/articles/{art['id']}",
+        json={"body_html": "<h2>Metro</h2><p>2 days</p><h2>Rest</h2><p>5 days</p>",
+              "description": "How long it takes"},
+    )
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    await api_client.patch(f"/api/help/articles/{draft['id']}", json={"body_html": "<p>x</p>"})
+
+    home = await api_client.get("/help/acme-shop")
+    assert home.status_code == 200 and "Acme Shop Help Center" in home.text
+    assert "Shipping" in home.text and "Secret draft" not in home.text
+
+    url = f"/help/acme-shop/articles/{art['id']}-delivery-times"
+    page = await api_client.get(url)
+    assert page.status_code == 200
+    assert '<h2 id="metro">' in page.text and "On this page" in page.text
+    assert '"@type": "Article"' in page.text and 'rel="canonical"' in page.text
+    # Old or shortened links redirect to the current address.
+    r = await api_client.get(f"/help/acme-shop/articles/{art['id']}")
+    assert r.status_code == 301 and r.headers["location"].endswith(url)
+    assert (await api_client.get(f"/help/acme-shop/articles/{draft['id']}")).status_code == 404
+    assert (await api_client.get("/help/nope")).status_code == 404
+
+    found = (await api_client.get("/api/help-site/acme-shop/search?q=metro")).json()
+    assert [f["title"] for f in found] == ["Delivery times"]
+    assert (await api_client.get("/help/acme-shop/search?q=metro")).status_code == 200
+    sitemap = (await api_client.get("/help/acme-shop/sitemap.xml")).text
+    assert url in sitemap and "Secret" not in sitemap
+    assert "Sitemap:" in (await api_client.get("/robots.txt")).text
+
+    # Views count once per visitor; votes can be changed.
+    api_client.cookies.clear()
+    base = f"/api/help-site/acme-shop/articles/{art['id']}"
+    for _ in range(2):
+        assert (await api_client.post(f"{base}/view")).status_code == 204
+    await api_client.post(f"{base}/feedback", json={"helpful": False})
+    await api_client.post(f"{base}/feedback", json={"helpful": True, "previous": False})
+    article = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == art["id"]))
+    assert article is not None
+    await db_session.refresh(article)
+    assert (article.views, article.helpful, article.not_helpful) == (1, 1, 0)
+
+    # Turning the site off hides it.
+    await _login(api_client, shop)
+    s = (await api_client.get("/api/help/settings")).json()
+    r = await api_client.put(
+        "/api/help/settings", json={"settings": {**s, "enabled": False}, "slug": "acme"}
+    )
+    assert r.status_code == 200 and r.json()["slug"] == "acme"
+    assert (await api_client.get("/help/acme")).status_code == 404
+
+
+async def test_search_stats(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    shop = Project(name="Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Refunds"})).json()
+    await api_client.patch(f"/api/help/articles/{art['id']}", json={"body_html": "<p>5 days</p>"})
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+
+    for q in ["refund", "Refund ", "gift card", "refunds"]:
+        await api_client.get(f"/api/help-site/shop/search?q={q}&log=1")
+    await api_client.get("/api/help-site/shop/search?q=nothing")  # typing, not logged
+
+    stats = (await api_client.get("/api/help/stats?days=7")).json()
+    assert stats["searches"] == 4 and stats["no_result_searches"] == 1
+    assert stats["top_searches"][0]["count"] == 2
+    assert [m["query"] for m in stats["missing"]] == ["gift card"]
+    assert stats["top_articles"][0]["title"] == "Refunds"
+
+
+async def test_preview_shows_unpublished_copy_to_team_only(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    shop = Project(name="Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Draft one"})).json()
+    await api_client.patch(
+        f"/api/help/articles/{art['id']}", json={"body_html": "<p>Not live yet</p>"}
+    )
+    page = await api_client.get(f"/help-preview/{art['id']}")
+    assert page.status_code == 200 and "Not live yet" in page.text
+    assert "Preview" in page.text and 'content="noindex"' in page.text
+    assert page.headers["cache-control"] == "no-store"
+    article = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == art["id"]))
+    assert article is not None
+    await db_session.refresh(article)
+    assert article.published_body_html is None  # previewing never publishes
+    api_client.cookies.clear()
+    assert (await api_client.get(f"/help-preview/{art['id']}")).status_code == 401

@@ -1,0 +1,18 @@
+{% extends "help/base.html" %}
+{% from "help/_icons.html" import chevron %}
+{% block title %}{{ 'Search: ' ~ q if q else 'Search' }} | {{ s.title }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block hero_class %} compact{% endblock %}
+{% block main %}
+<nav class="crumbs"><a href="{{ home_url }}">All collections</a><span class="sep">›</span><span>Search</span></nav>
+{% if not q %}
+  <div class="empty-state">Type what you're looking for in the search box above.</div>
+{% elif results %}
+  <h2 class="section" style="margin-top:0">{{ results|length }} result{{ '' if results|length == 1 else 's' }} for “{{ q }}”</h2>
+  <div class="list">
+    {% for a in results %}<a href="{{ a.url }}"><div><b>{{ a.title }}</b><small>{{ a.snippet or a.description }}</small></div>{{ chevron() }}</a>{% endfor %}
+  </div>
+{% else %}
+  <div class="empty-state">No articles match “{{ q }}”. Try different words{% if s.show_chat %}, or ask us in the chat{% endif %}.</div>
+{% endif %}
+{% endblock %}

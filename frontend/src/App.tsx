@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import Lenis from 'lenis';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
@@ -23,6 +23,7 @@ import {
   PanelLeftClose,
   FolderKanban,
   BookOpen,
+  LifeBuoy,
   Ticket as TicketIcon,
   UserCog,
   Sun,
@@ -44,6 +45,10 @@ import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { Switch } from './components/SettingsUi';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
+// The article editor is large, so it loads only when the Help Center is opened.
+const HelpCenterPage = lazy(() =>
+  import('./components/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage })),
+);
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
@@ -65,6 +70,7 @@ type Tab =
   | 'tickets'
   | 'contacts'
   | 'knowledge'
+  | 'help-center'
   | 'projects'
   | 'team'
   | 'settings';
@@ -79,6 +85,7 @@ const VALID_TABS: readonly Tab[] = [
   'tickets',
   'contacts',
   'knowledge',
+  'help-center',
   'projects',
   'team',
   'settings',
@@ -562,6 +569,7 @@ export default function App() {
         { id: 'reports', label: 'Reports', icon: BarChart3 },
         { id: 'contacts', label: 'Contacts', icon: Users },
         { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
+        { id: 'help-center', label: 'Help Center', icon: LifeBuoy },
         { id: 'projects', label: 'Projects', icon: FolderKanban },
         { id: 'team', label: 'Team', icon: UserCog },
         { id: 'settings', label: 'Settings', icon: SettingsIcon },
@@ -1355,6 +1363,12 @@ export default function App() {
             )}
 
             {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
+
+            {role === 'admin' && tab === 'help-center' && (
+              <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
+                <HelpCenterPage projectId={projectId} />
+              </Suspense>
+            )}
 
             {role === 'admin' && tab === 'reports' && <ReportsPage projectId={projectId} />}
 

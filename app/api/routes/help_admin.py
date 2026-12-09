@@ -1,0 +1,550 @@
+"""Help Center editing for the dashboard: collections, articles, publishing and versions."""
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin, get_project
+from app.core.database import get_db
+from app.models.help import HelpArticle, HelpArticleVersion, HelpCollection, HelpSearch
+from app.models.project import Project
+from app.services import help_center as hc
+from app.services import help_site as site
+
+router = APIRouter(prefix="/api/help", tags=["help-center"])
+
+ICONS = {
+    "book", "rocket", "truck", "rotate", "card", "shield", "user", "settings", "message",
+    "sparkles", "box", "tag", "gift", "wrench", "globe", "heart", "bell", "lock", "phone",
+    "file",
+}
+
+
+async def _queue_bot_sync(request: Request, article_id: int) -> None:
+    """Ask the worker to refresh the chatbot's copy. Publishing still works if it's down."""
+    pool = getattr(request.app.state, "arq", None)
+    if pool is not None:
+        await pool.enqueue_job("sync_help_article_job", article_id)
+
+
+def _collection_out(c: HelpCollection, count: int = 0) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "title": c.title,
+        "slug": c.slug,
+        "description": c.description,
+        "icon": c.icon,
+        "position": c.position,
+        "article_count": count,
+    }
+
+
+def _article_out(project: Project, a: HelpArticle, full: bool = False) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": a.id,
+        "collection_id": a.collection_id,
+        "slug": a.slug,
+        "title": a.title,
+        "description": a.description,
+        "position": a.position,
+        "status": "published" if hc.is_published(a) else "draft",
+        "has_unpublished_changes": hc.has_unpublished_changes(a),
+        "author": a.author,
+        "views": a.views,
+        "helpful": a.helpful,
+        "not_helpful": a.not_helpful,
+        "in_bot": a.knowledge_doc_id is not None,
+        "published_at_ms": a.published_at_ms,
+        "updated_at_ms": a.updated_at_ms,
+        "url": hc.article_url(project, a) if project.help_slug and hc.is_published(a) else None,
+    }
+    if full:
+        out["body_html"] = a.body_html
+    return out
+
+
+async def _article(db: AsyncSession, project: Project, article_id: int) -> HelpArticle:
+    a = await db.scalar(
+        select(HelpArticle).where(
+            HelpArticle.id == article_id, HelpArticle.project_id == project.id
+        )
+    )
+    if a is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    return a
+
+
+async def _collection(db: AsyncSession, project: Project, cid: int | None) -> HelpCollection | None:
+    if cid is None:
+        return None
+    c = await db.scalar(
+        select(HelpCollection).where(
+            HelpCollection.id == cid, HelpCollection.project_id == project.id
+        )
+    )
+    if c is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Collection not found")
+    return c
+
+
+# --- overview ------------------------------------------------------------------------------
+
+
+@router.get("")
+async def overview(
+    project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    counts = await hc.article_counts(db, project.id)
+    collections = (
+        await db.scalars(
+            select(HelpCollection)
+            .where(HelpCollection.project_id == project.id)
+            .order_by(HelpCollection.position, HelpCollection.id)
+        )
+    ).all()
+    articles = (
+        await db.scalars(
+            select(HelpArticle)
+            .where(HelpArticle.project_id == project.id)
+            .order_by(HelpArticle.position, HelpArticle.id)
+        )
+    ).all()
+    return {
+        "help_url": hc.help_home_url(project) if project.help_slug else None,
+        "collections": [_collection_out(c, counts.get(c.id, 0)) for c in collections],
+        "articles": [_article_out(project, a) for a in articles],
+    }
+
+
+# --- help site settings -------------------------------------------------------------------
+
+
+def _settings_out(project: Project) -> dict[str, Any]:
+    return {
+        **site.site_settings(project),
+        "slug": project.help_slug,
+        "help_url": hc.help_home_url(project) if project.help_slug else None,
+        "defaults": {"title": f"{project.name} Help Center"},
+        "raw": project.help_settings or {},
+    }
+
+
+@router.get("/settings")
+async def get_site_settings(
+    project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    if not project.help_slug:
+        await hc.ensure_help_slug(db, project)
+        await db.commit()
+    return _settings_out(project)
+
+
+class SiteSettingsIn(BaseModel):
+    settings: dict[str, Any]
+    slug: str | None = Field(default=None, max_length=64)
+
+
+@router.put("/settings")
+async def save_site_settings(
+    body: SiteSettingsIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        project.help_settings = site.clean_site_settings(body.settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    moved = False
+    if body.slug is not None:
+        wanted = hc.slugify(body.slug, "")[:40]
+        if len(wanted) < 2:
+            raise HTTPException(status_code=400, detail="The address needs at least 2 letters.")
+        if wanted != project.help_slug:
+            taken = await db.scalar(
+                select(Project.id).where(Project.help_slug == wanted, Project.id != project.id)
+            )
+            if taken is not None:
+                raise HTTPException(status_code=400, detail="That address is already taken.")
+            project.help_slug = wanted
+            moved = True
+    await db.commit()
+    if moved:  # the bot's links point at the old address
+        for aid in (
+            await db.scalars(
+                select(HelpArticle.id).where(
+                    HelpArticle.project_id == project.id, HelpArticle.knowledge_doc_id.is_not(None)
+                )
+            )
+        ).all():
+            await _queue_bot_sync(request, aid)
+    return _settings_out(project)
+
+
+# --- collections ---------------------------------------------------------------------------
+
+
+class CollectionIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=400)
+    icon: str = Field(default="book", max_length=32)
+
+
+@router.post("/collections", status_code=status.HTTP_201_CREATED)
+async def create_collection(
+    body: CollectionIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    at = hc.now_ms()
+    last = await db.scalar(
+        select(HelpCollection.position)
+        .where(HelpCollection.project_id == project.id)
+        .order_by(HelpCollection.position.desc())
+        .limit(1)
+    )
+    c = HelpCollection(
+        project_id=project.id,
+        title=body.title.strip(),
+        slug=await hc.unique_slug(db, HelpCollection, project.id, hc.slugify(body.title, "topic")),
+        description=body.description.strip(),
+        icon=body.icon if body.icon in ICONS else "book",
+        position=(last or 0) + 1,
+        created_at_ms=at,
+        updated_at_ms=at,
+    )
+    db.add(c)
+    await db.commit()
+    return _collection_out(c)
+
+
+@router.patch("/collections/{cid}")
+async def update_collection(
+    cid: int,
+    body: CollectionIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    c = await _collection(db, project, cid)
+    assert c is not None
+    if body.title.strip() != c.title:
+        c.slug = await hc.unique_slug(
+            db, HelpCollection, project.id, hc.slugify(body.title, "topic"), c.id
+        )
+    c.title = body.title.strip()
+    c.description = body.description.strip()
+    c.icon = body.icon if body.icon in ICONS else "book"
+    c.updated_at_ms = hc.now_ms()
+    await db.commit()
+    return _collection_out(c)
+
+
+@router.delete("/collections/{cid}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_collection(
+    cid: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> None:
+    """Deletes the collection only; its articles move to "No collection"."""
+    c = await _collection(db, project, cid)
+    for a in (
+        await db.scalars(select(HelpArticle).where(HelpArticle.collection_id == cid))
+    ).all():
+        a.collection_id = None
+    await db.delete(c)
+    await db.commit()
+
+
+class OrderIn(BaseModel):
+    ids: list[int] = Field(max_length=2000)
+
+
+@router.put("/collections/order")
+async def order_collections(
+    body: OrderIn, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, bool]:
+    rows = {
+        c.id: c
+        for c in (
+            await db.scalars(select(HelpCollection).where(HelpCollection.project_id == project.id))
+        ).all()
+    }
+    for pos, cid in enumerate(body.ids):
+        if cid in rows:
+            rows[cid].position = pos
+    await db.commit()
+    return {"ok": True}
+
+
+class ArticleOrderIn(BaseModel):
+    collection_id: int | None = None
+    ids: list[int] = Field(max_length=2000)
+
+
+@router.put("/articles/order")
+async def order_articles(
+    body: ArticleOrderIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    """Sets the order inside one collection; articles dragged in from elsewhere move here."""
+    await _collection(db, project, body.collection_id)
+    rows = {
+        a.id: a
+        for a in (
+            await db.scalars(
+                select(HelpArticle).where(
+                    HelpArticle.project_id == project.id, HelpArticle.id.in_(body.ids)
+                )
+            )
+        ).all()
+    }
+    for pos, aid in enumerate(body.ids):
+        if aid in rows:
+            rows[aid].position = pos
+            rows[aid].collection_id = body.collection_id
+    await db.commit()
+    return {"ok": True}
+
+
+# --- articles ------------------------------------------------------------------------------
+
+
+class ArticleCreate(BaseModel):
+    title: str = Field(default="", max_length=200)
+    collection_id: int | None = None
+
+
+@router.post("/articles", status_code=status.HTTP_201_CREATED)
+async def create_article(
+    body: ArticleCreate,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    await _collection(db, project, body.collection_id)
+    at = hc.now_ms()
+    title = body.title.strip()
+    a = HelpArticle(
+        project_id=project.id,
+        collection_id=body.collection_id,
+        slug=await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(title)),
+        title=title,
+        author=str(admin.get("sub") or ""),
+        position=hc.now_ms() // 1000,  # new articles go last
+        created_at_ms=at,
+        updated_at_ms=at,
+    )
+    db.add(a)
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
+@router.get("/articles/{article_id}")
+async def get_article(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return _article_out(project, await _article(db, project, article_id), full=True)
+
+
+class ArticleUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=300)
+    body_html: str | None = Field(default=None, max_length=hc.MAX_BODY_CHARS)
+    collection_id: int | None = None
+    move: bool = False  # True: apply collection_id (None = "No collection")
+    slug: str | None = Field(default=None, max_length=160)
+
+
+@router.patch("/articles/{article_id}")
+async def update_article(
+    article_id: int,
+    body: ArticleUpdate,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Autosave of the working copy. The live page doesn't change until Publish."""
+    a = await _article(db, project, article_id)
+    if body.title is not None:
+        a.title = body.title.strip()
+        if not hc.is_published(a) and body.slug is None:
+            a.slug = await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(a.title), a.id)
+    if body.description is not None:
+        a.description = body.description.strip()
+    if body.body_html is not None:
+        a.body_html = hc.clean_html(body.body_html)
+    if body.slug is not None:
+        a.slug = await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(body.slug), a.id)
+    if body.move:
+        await _collection(db, project, body.collection_id)
+        a.collection_id = body.collection_id
+    a.updated_at_ms = hc.now_ms()
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
+@router.post("/articles/{article_id}/publish")
+async def publish_article(
+    article_id: int,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    a = await _article(db, project, article_id)
+    if not a.title.strip():
+        raise HTTPException(status_code=400, detail="Give the article a title first.")
+    if not hc.html_to_text(a.body_html):
+        raise HTTPException(status_code=400, detail="The article is empty.")
+    await hc.publish(db, project, a, str(admin.get("sub") or ""))
+    await db.commit()
+    await _queue_bot_sync(request, a.id)
+    return _article_out(project, a, full=True)
+
+
+@router.post("/articles/{article_id}/unpublish")
+async def unpublish_article(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    a = await _article(db, project, article_id)
+    a.published_title = a.published_description = a.published_body_html = None
+    a.published_at_ms = None
+    await hc.drop_from_bot(db, project, a)
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
+@router.post("/articles/{article_id}/discard")
+async def discard_changes(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Throw away unpublished edits and go back to the live version."""
+    a = await _article(db, project, article_id)
+    if hc.is_published(a):
+        a.title = a.published_title or ""
+        a.description = a.published_description or ""
+        a.body_html = a.published_body_html or ""
+        await db.commit()
+    return _article_out(project, a, full=True)
+
+
+@router.delete("/articles/{article_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_article(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> None:
+    a = await _article(db, project, article_id)
+    await hc.drop_from_bot(db, project, a)
+    await db.delete(a)
+    await db.commit()
+
+
+@router.get("/articles/{article_id}/versions")
+async def list_versions(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> list[dict[str, Any]]:
+    await _article(db, project, article_id)
+    rows = (
+        await db.scalars(
+            select(HelpArticleVersion)
+            .where(HelpArticleVersion.article_id == article_id)
+            .order_by(HelpArticleVersion.id.desc())
+        )
+    ).all()
+    return [
+        {
+            "id": v.id,
+            "title": v.title,
+            "description": v.description,
+            "body_html": v.body_html,
+            "author": v.author,
+            "created_at_ms": v.created_at_ms,
+        }
+        for v in rows
+    ]
+
+
+@router.post("/articles/{article_id}/versions/{version_id}/restore")
+async def restore_version(
+    article_id: int,
+    version_id: int,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Copies an old version into the editor. It goes live only when published again."""
+    a = await _article(db, project, article_id)
+    v = await db.scalar(
+        select(HelpArticleVersion).where(
+            HelpArticleVersion.id == version_id, HelpArticleVersion.article_id == a.id
+        )
+    )
+    if v is None:
+        raise HTTPException(status_code=404, detail="Version not found")
+    a.title, a.description, a.body_html = v.title, v.description, v.body_html
+    a.updated_at_ms = hc.now_ms()
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
+# --- stats ---------------------------------------------------------------------------------
+
+
+@router.get("/stats")
+async def help_stats(
+    days: int = 30,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """What people search for (and don't find), and how articles are doing."""
+    days = max(1, min(days, 365))
+    since = hc.now_ms() - days * 86_400_000
+    rows = (
+        await db.execute(
+            select(HelpSearch.query_key, HelpSearch.query, HelpSearch.results)
+            .where(HelpSearch.project_id == project.id, HelpSearch.created_at_ms >= since)
+            .order_by(HelpSearch.id.desc())
+            .limit(20_000)
+        )
+    ).all()
+    groups: dict[str, dict[str, Any]] = {}
+    for key, query, results in rows:
+        g = groups.setdefault(key, {"query": query, "count": 0, "results": results})
+        g["count"] += 1
+    ranked = sorted(groups.values(), key=lambda g: -g["count"])
+    articles = (
+        await db.scalars(
+            select(HelpArticle).where(
+                HelpArticle.project_id == project.id,
+                HelpArticle.published_body_html.is_not(None),
+            )
+        )
+    ).all()
+
+    def card(a: HelpArticle) -> dict[str, Any]:
+        rated = a.helpful + a.not_helpful
+        return {
+            "id": a.id,
+            "title": a.published_title,
+            "views": a.views,
+            "helpful": a.helpful,
+            "not_helpful": a.not_helpful,
+            "helpful_pct": round(100 * a.helpful / rated) if rated else None,
+        }
+
+    rated = [a for a in articles if a.helpful + a.not_helpful >= 3]
+    return {
+        "days": days,
+        "searches": len(rows),
+        "no_result_searches": sum(1 for r in rows if r[2] == 0),
+        "views": sum(a.views for a in articles),
+        "helpful": sum(a.helpful for a in articles),
+        "not_helpful": sum(a.not_helpful for a in articles),
+        "top_searches": ranked[:15],
+        "missing": [g for g in ranked if g["results"] == 0][:15],
+        "top_articles": [card(a) for a in sorted(articles, key=lambda a: -a.views)[:8]],
+        "needs_work": [
+            card(a)
+            for a in sorted(rated, key=lambda a: a.helpful / (a.helpful + a.not_helpful))[:8]
+            if a.not_helpful > 0
+        ],
+    }

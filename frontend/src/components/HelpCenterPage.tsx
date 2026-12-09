@@ -1,0 +1,580 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bell,
+  BookOpen,
+  Box,
+  CreditCard,
+  ExternalLink,
+  FileText,
+  Gift,
+  Globe,
+  GripVertical,
+  Heart,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Pencil,
+  Phone,
+  Plus,
+  Rocket,
+  RotateCcw,
+  Search,
+  Settings,
+  Shield,
+  Sparkles,
+  Tag,
+  Trash2,
+  Truck,
+  User,
+  Wrench,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { api, jsonBody } from '../api';
+import { ConfirmDialog } from './ConfirmDialog';
+import { HelpArticleEditor, type HelpArticle, type HelpCollection } from './HelpArticleEditor';
+import { HelpSiteSettings } from './HelpSiteSettings';
+import { HelpInsights } from './HelpInsights';
+
+export const COLLECTION_ICONS: Record<string, LucideIcon> = {
+  book: BookOpen,
+  rocket: Rocket,
+  truck: Truck,
+  rotate: RotateCcw,
+  card: CreditCard,
+  shield: Shield,
+  user: User,
+  settings: Settings,
+  message: MessageCircle,
+  sparkles: Sparkles,
+  box: Box,
+  tag: Tag,
+  gift: Gift,
+  wrench: Wrench,
+  globe: Globe,
+  heart: Heart,
+  bell: Bell,
+  lock: Lock,
+  phone: Phone,
+  file: FileText,
+};
+
+interface Overview {
+  help_url: string | null;
+  collections: HelpCollection[];
+  articles: HelpArticle[];
+}
+
+type Filter = 'all' | 'none' | number;
+
+async function errorText(res: Response): Promise<string> {
+  const data = await res.json().catch(() => null);
+  return typeof data?.detail === 'string' ? data.detail : 'Something went wrong';
+}
+
+function ago(ms: number): string {
+  const d = Date.now() - ms;
+  if (d < 60_000) return 'just now';
+  if (d < 3_600_000) return `${Math.floor(d / 60_000)}m ago`;
+  if (d < 86_400_000) return `${Math.floor(d / 3_600_000)}h ago`;
+  if (d < 30 * 86_400_000) return `${Math.floor(d / 86_400_000)}d ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function CollectionDialog({
+  initial,
+  onClose,
+  onSaved,
+}: {
+  initial: HelpCollection | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [title, setTitle] = useState(initial?.title ?? '');
+  const [description, setDescription] = useState(initial?.description ?? '');
+  const [icon, setIcon] = useState(initial?.icon ?? 'book');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    if (!title.trim()) return;
+    setSaving(true);
+    const res = await api(initial ? `/api/help/collections/${initial.id}` : '/api/help/collections', {
+      method: initial ? 'PATCH' : 'POST',
+      ...jsonBody({ title, description, icon }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    onSaved();
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4 apple-backdrop" onClick={onClose}>
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+        className="w-full max-w-md rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-5 space-y-4 shadow-2xl apple-enter"
+      >
+        <p className="text-base font-semibold text-white">{initial ? 'Edit collection' : 'New collection'}</p>
+        <div className="space-y-1.5">
+          <label className="text-xs text-zinc-400">Name</label>
+          <input
+            autoFocus
+            value={title}
+            maxLength={120}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Shipping & delivery"
+            className="w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs text-zinc-400">Description</label>
+          <textarea
+            value={description}
+            maxLength={400}
+            rows={2}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="One line about what's inside"
+            className="w-full resize-none bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-xs text-zinc-400">Icon</label>
+          <div className="grid grid-cols-10 gap-1">
+            {Object.entries(COLLECTION_ICONS).map(([key, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                title={key}
+                onClick={() => setIcon(key)}
+                className={`h-8 rounded-lg flex items-center justify-center ${
+                  icon === key ? 'bg-white text-[#0a0a0a]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                }`}
+              >
+                <Icon size={15} />
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && <p className="text-xs text-rose-300">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07]">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving || !title.trim()}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
+          >
+            {saving && <Loader2 size={14} className="animate-spin" />}
+            {initial ? 'Save' : 'Create'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function HelpCenterPage({ projectId }: { projectId: number }) {
+  const [data, setData] = useState<Overview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'any' | 'published' | 'draft'>('any');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [collectionDialog, setCollectionDialog] = useState<HelpCollection | 'new' | null>(null);
+  const [deleteCollection, setDeleteCollection] = useState<HelpCollection | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [siteOpen, setSiteOpen] = useState(false);
+  const [view, setView] = useState<'articles' | 'insights'>('articles');
+  const [dragCol, setDragCol] = useState<number | null>(null);
+  const [dragArticle, setDragArticle] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const res = await api('/api/help');
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    setData(await res.json());
+  }, []);
+
+  useEffect(() => {
+    setData(null);
+    setEditingId(null);
+    setFilter('all');
+    void load();
+  }, [projectId, load]);
+
+  const newArticle = async (title = '') => {
+    setCreating(true);
+    const res = await api('/api/help/articles', {
+      method: 'POST',
+      ...jsonBody({ title, collection_id: typeof filter === 'number' ? filter : null }),
+    });
+    setCreating(false);
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    const a: HelpArticle = await res.json();
+    setEditingId(a.id);
+  };
+
+  const removeCollection = async (c: HelpCollection) => {
+    setDeleteCollection(null);
+    const res = await api(`/api/help/collections/${c.id}`, { method: 'DELETE' });
+    if (!res.ok) setError(await errorText(res));
+    if (filter === c.id) setFilter('all');
+    void load();
+  };
+
+  const reorderCollections = async (fromId: number, toId: number) => {
+    if (!data || fromId === toId) return;
+    const ids = data.collections.map((c) => c.id);
+    ids.splice(ids.indexOf(fromId), 1);
+    ids.splice(ids.indexOf(toId), 0, fromId);
+    setData({ ...data, collections: ids.map((id) => data.collections.find((c) => c.id === id)!) });
+    await api('/api/help/collections/order', { method: 'PUT', ...jsonBody({ ids }) });
+  };
+
+  /** Drop an article onto a collection (moves it to the end), or onto another article (before it). */
+  const dropArticle = async (articleId: number, collectionId: number | null, beforeId: number | null) => {
+    if (!data) return;
+    const inTarget = data.articles
+      .filter((a) => a.collection_id === collectionId && a.id !== articleId)
+      .map((a) => a.id);
+    const at = beforeId == null ? inTarget.length : Math.max(0, inTarget.indexOf(beforeId));
+    inTarget.splice(at, 0, articleId);
+    const res = await api('/api/help/articles/order', {
+      method: 'PUT',
+      ...jsonBody({ collection_id: collectionId, ids: inTarget }),
+    });
+    if (!res.ok) setError(await errorText(res));
+    void load();
+  };
+
+  const visible = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    return data.articles.filter((a) => {
+      if (filter === 'none' && a.collection_id != null) return false;
+      if (typeof filter === 'number' && a.collection_id !== filter) return false;
+      if (statusFilter !== 'any' && a.status !== statusFilter) return false;
+      if (q && !`${a.title} ${a.description}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [data, filter, query, statusFilter]);
+
+  if (editingId != null && data) {
+    // A portal: the page transition wrapper would otherwise trap a fixed layer inside it.
+    return createPortal(
+      <div className="fixed inset-0 z-[60] bg-[#0f1013] flex flex-col apple-enter">
+        <HelpArticleEditor
+          key={editingId}
+          articleId={editingId}
+          collections={data.collections}
+          articles={data.articles}
+          onClose={() => setEditingId(null)}
+          onChanged={() => void load()}
+        />
+      </div>,
+      document.body,
+    );
+  }
+
+  const colName = (id: number | null) =>
+    id == null ? 'No collection' : (data?.collections.find((c) => c.id === id)?.title ?? '');
+  const published = data?.articles.filter((a) => a.status === 'published').length ?? 0;
+  const noneCount = data?.articles.filter((a) => a.collection_id == null).length ?? 0;
+  const heading =
+    filter === 'all' ? 'All articles' : filter === 'none' ? 'No collection' : colName(filter);
+
+  const navRow = (key: string, active: boolean, children: React.ReactNode, onClick: () => void, drop?: number | null) => (
+    <button
+      key={key}
+      type="button"
+      onClick={onClick}
+      onDragOver={(e) => {
+        if (dragArticle != null && drop !== undefined) {
+          e.preventDefault();
+          setDropTarget(key);
+        }
+      }}
+      onDragLeave={() => setDropTarget((t) => (t === key ? null : t))}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDropTarget(null);
+        if (dragArticle != null && drop !== undefined) void dropArticle(dragArticle, drop, null);
+        setDragArticle(null);
+      }}
+      className={`w-full flex items-center gap-2.5 h-9 px-3 rounded-xl text-sm transition-colors ${
+        dropTarget === key ? 'bg-[#0a84ff]/25 ring-1 ring-[#0a84ff]' : active ? 'bg-white/[0.09] text-white' : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
+      }`}
+    >
+      {children}
+    </button>
+  );
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-5">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[200px]">
+          <h1 className="text-2xl font-semibold text-white tracking-tight">Help Center</h1>
+          <p className="text-sm text-zinc-400 mt-1">
+            Articles your customers can read on their own. The chatbot answers from published articles and links to them.
+          </p>
+        </div>
+        {data?.help_url && (
+          <a
+            href={data.help_url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
+          >
+            <ExternalLink size={14} /> View help site
+          </a>
+        )}
+        <button
+          type="button"
+          onClick={() => setSiteOpen(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
+        >
+          <Settings size={14} /> Site settings
+        </button>
+        <button
+          type="button"
+          onClick={() => void newArticle()}
+          disabled={creating || !data}
+          className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50"
+        >
+          {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} New article
+        </button>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-sm text-rose-200">
+          <span className="flex-1">{error}</span>
+          <button type="button" onClick={() => setError(null)}><X size={14} /></button>
+        </div>
+      )}
+
+      <div className="flex items-center gap-1 rounded-full bg-white/[0.05] p-1 w-fit">
+        {(['articles', 'insights'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setView(v)}
+            className={`px-4 py-1.5 rounded-full text-sm transition-colors ${view === v ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'}`}
+          >
+            {v === 'articles' ? 'Articles' : 'Insights'}
+          </button>
+        ))}
+      </div>
+
+      {view === 'insights' ? (
+        <HelpInsights
+          projectId={projectId}
+          onOpenArticle={(id) => setEditingId(id)}
+          onWrite={(title) => void newArticle(title.charAt(0).toUpperCase() + title.slice(1))}
+        />
+      ) : !data ? (
+        <div className="flex items-center gap-2 text-sm text-zinc-500 py-10 justify-center">
+          <Loader2 size={16} className="animate-spin" /> Loading…
+        </div>
+      ) : (
+        <div className="grid md:grid-cols-[240px_1fr] gap-5 items-start">
+          {/* Collections */}
+          <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-2 space-y-0.5 md:sticky md:top-4">
+            {navRow('all', filter === 'all', <><FileText size={15} /> <span className="flex-1 text-left">All articles</span><span className="text-xs text-zinc-500">{data.articles.length}</span></>, () => setFilter('all'))}
+            <div className="flex items-center justify-between px-3 pt-3 pb-1">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Collections</p>
+              <button type="button" title="New collection" onClick={() => setCollectionDialog('new')} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.07]">
+                <Plus size={14} />
+              </button>
+            </div>
+            {data.collections.length === 0 && (
+              <p className="px-3 py-2 text-xs text-zinc-500">Group articles into sections like "Shipping" or "Returns".</p>
+            )}
+            {data.collections.map((c) => {
+              const Icon = COLLECTION_ICONS[c.icon] ?? BookOpen;
+              const key = `c${c.id}`;
+              return (
+                <div
+                  key={c.id}
+                  draggable
+                  onDragStart={(e) => {
+                    setDragCol(c.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => setDragCol(null)}
+                  onDragOver={(e) => {
+                    if (dragCol != null) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    if (dragCol != null) {
+                      e.preventDefault();
+                      void reorderCollections(dragCol, c.id);
+                      setDragCol(null);
+                    }
+                  }}
+                  className={`group relative ${dragCol === c.id ? 'opacity-40' : ''}`}
+                >
+                  {navRow(
+                    key,
+                    filter === c.id,
+                    <>
+                      <GripVertical size={12} className="-ml-2 text-zinc-600 opacity-0 group-hover:opacity-100 cursor-grab" />
+                      <Icon size={15} />
+                      <span className="flex-1 text-left truncate">{c.title}</span>
+                      <span className="text-xs text-zinc-500 group-hover:opacity-0">{c.article_count}</span>
+                    </>,
+                    () => setFilter(c.id),
+                    c.id,
+                  )}
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden group-hover:flex items-center">
+                    <button type="button" title="Edit" onClick={() => setCollectionDialog(c)} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Pencil size={12} /></button>
+                    <button type="button" title="Delete" onClick={() => setDeleteCollection(c)} className="p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-white/[0.08]"><Trash2 size={12} /></button>
+                  </div>
+                </div>
+              );
+            })}
+            {navRow('none', filter === 'none', <><span className="w-[15px]" /><span className="flex-1 text-left">No collection</span><span className="text-xs text-zinc-500">{noneCount}</span></>, () => setFilter('none'), null)}
+          </div>
+
+          {/* Articles */}
+          <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 p-4 border-b border-white/[0.05]">
+              <p className="text-sm font-semibold text-white mr-auto">
+                {heading}
+                <span className="ml-2 text-xs font-normal text-zinc-500">{published} published · {data.articles.length - published} draft</span>
+              </p>
+              <div className="flex items-center gap-1 rounded-full bg-black/20 p-0.5">
+                {(['any', 'published', 'draft'] as const).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStatusFilter(s)}
+                    className={`px-3 py-1 rounded-full text-xs ${statusFilter === s ? 'bg-white/[0.12] text-white' : 'text-zinc-400 hover:text-white'}`}
+                  >
+                    {s === 'any' ? 'All' : s === 'published' ? 'Published' : 'Drafts'}
+                  </button>
+                ))}
+              </div>
+              <div className="relative">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search articles"
+                  className="w-48 bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+                />
+              </div>
+            </div>
+
+            {visible.length === 0 ? (
+              <div className="py-16 text-center space-y-3">
+                <BookOpen size={28} className="mx-auto text-zinc-600" />
+                <p className="text-sm text-zinc-400">
+                  {data.articles.length === 0 ? 'No articles yet. Write your first one.' : 'No articles match.'}
+                </p>
+                {data.articles.length === 0 && (
+                  <button type="button" onClick={() => void newArticle()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200">
+                    <Plus size={14} /> New article
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.04]">
+                {visible.map((a) => {
+                  const rated = a.helpful + a.not_helpful;
+                  return (
+                    <div
+                      key={a.id}
+                      draggable={typeof filter === 'number' || filter === 'none'}
+                      onDragStart={(e) => {
+                        setDragArticle(a.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDragArticle(null);
+                        setDropTarget(null);
+                      }}
+                      onDragOver={(e) => {
+                        if (dragArticle != null && dragArticle !== a.id && filter !== 'all') e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        if (dragArticle != null && filter !== 'all') {
+                          e.preventDefault();
+                          void dropArticle(dragArticle, a.collection_id, a.id);
+                          setDragArticle(null);
+                        }
+                      }}
+                      onClick={() => setEditingId(a.id)}
+                      className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''}`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
+                        <p className="text-xs text-zinc-500 truncate mt-0.5">
+                          {filter === 'all' && <span>{colName(a.collection_id)} · </span>}
+                          {a.description || `Edited ${ago(a.updated_at_ms)}`}
+                        </p>
+                      </div>
+                      <div className="hidden sm:flex items-center gap-5 text-xs text-zinc-400 shrink-0">
+                        <span className="w-14 text-right" title="Views">{a.status === 'published' ? a.views.toLocaleString() : ''}</span>
+                        <span className="w-12 text-right" title="Found it helpful">
+                          {rated ? `${Math.round((a.helpful / rated) * 100)}%` : a.status === 'published' ? '—' : ''}
+                        </span>
+                      </div>
+                      <span
+                        className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                          a.status === 'draft'
+                            ? 'bg-white/[0.07] text-zinc-300'
+                            : a.has_unpublished_changes
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {siteOpen &&
+        createPortal(
+          <HelpSiteSettings onClose={() => setSiteOpen(false)} onSaved={() => void load()} />,
+          document.body,
+        )}
+      {collectionDialog && createPortal(
+        <CollectionDialog
+          initial={collectionDialog === 'new' ? null : collectionDialog}
+          onClose={() => setCollectionDialog(null)}
+          onSaved={() => void load()}
+        />,
+        document.body,
+      )}
+      <ConfirmDialog
+        open={deleteCollection != null}
+        title={`Delete "${deleteCollection?.title ?? ''}"?`}
+        message="Its articles aren't deleted: they move to No collection."
+        onConfirm={() => deleteCollection && void removeCollection(deleteCollection)}
+        onCancel={() => setDeleteCollection(null)}
+      />
+    </div>
+  );
+}

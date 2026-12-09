@@ -1,0 +1,36 @@
+{% extends "help/base.html" %}
+{% from "help/_icons.html" import icon, chevron %}
+{% block head %}<link rel="canonical" href="{{ home_url }}">{% endblock %}
+{% block hero %}<h1>{{ s.hero_title }}</h1>{% endblock %}
+{% block main %}
+{% if total == 0 %}
+  <div class="empty-state">Articles are on their way. Check back soon.</div>
+{% else %}
+  {% if collections %}
+  <div class="grid">
+    {% for item in collections %}
+    <a class="card" href="{{ item.url }}">
+      <div class="icon">{{ icon(item.c.icon) }}</div>
+      <div>
+        <h3>{{ item.c.title }}</h3>
+        {% if item.c.description %}<p>{{ item.c.description }}</p>{% endif %}
+        <div class="meta">{{ item.count }} article{{ '' if item.count == 1 else 's' }}</div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if popular and total > 3 %}
+  <h2 class="section">Popular articles</h2>
+  <div class="list">
+    {% for a in popular %}<a href="{{ a.url }}"><div><b>{{ a.title }}</b>{% if a.description %}<small>{{ a.description }}</small>{% endif %}</div>{{ chevron() }}</a>{% endfor %}
+  </div>
+  {% endif %}
+  {% if loose %}
+  <h2 class="section">{{ 'More articles' if collections else 'Articles' }}</h2>
+  <div class="list">
+    {% for a in loose %}<a href="{{ a.url }}"><div><b>{{ a.title }}</b>{% if a.description %}<small>{{ a.description }}</small>{% endif %}</div>{{ chevron() }}</a>{% endfor %}
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

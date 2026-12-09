@@ -1,0 +1,89 @@
+{% extends "help/base.html" %}
+{% from "help/_icons.html" import chevron %}
+{% block title %}{{ a.published_title }} | {{ s.title }}{% endblock %}
+{% block description %}{{ a.published_description or s.meta_description }}{% endblock %}
+{% block og_type %}article{% endblock %}
+{% block head %}{% if preview %}<meta name="robots" content="noindex">{% else %}<script type="application/ld+json">{{ json_ld|safe }}</script>{% endif %}{% endblock %}
+{% block hero_class %} compact{% endblock %}
+{% block main %}
+{% if preview %}
+<div style="position:sticky;top:12px;z-index:30;margin-bottom:18px;display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:14px;background:#fff7e6;border:1px solid #f5c26b;color:#6b4500;font-size:14.5px;box-shadow:var(--shadow)">
+  <b>Preview</b><span>This is how the article will look. Customers can't see it until you publish.</span>
+</div>
+{% endif %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ home_url }}">All collections</a>
+  {% if col %}<span class="sep">›</span><a href="{{ col_url }}">{{ col.title }}</a>{% endif %}
+  <span class="sep">›</span><span>{{ a.published_title }}</span>
+</nav>
+<div class="layout">
+  <div>
+    <article class="paper">
+      <h1>{{ a.published_title }}</h1>
+      {% if a.published_description %}<p class="lead">{{ a.published_description }}</p>{% endif %}
+      <div class="byline">
+        {% if a.author %}<span>Written by {{ a.author }}</span>{% endif %}
+        <span>Updated {{ updated }}</span>
+        <span>{{ minutes }} min read</span>
+      </div>
+      <div class="prose">{{ body|safe }}</div>
+      <div class="feedback" id="feedback">
+        <p>Did this answer your question?</p>
+        <button type="button" data-v="1" aria-label="Yes, it helped">😃</button>
+        <button type="button" data-v="0" aria-label="No, it didn't help">😞</button>
+        <div class="thanks" id="thanks" hidden></div>
+      </div>
+    </article>
+    {% if widget_key %}
+    <div class="contact">
+      <div><b>Still need help?</b><span>Our team is happy to answer your question.</span></div>
+      <button class="btn" type="button" id="chat">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/></svg>
+        Chat with us
+      </button>
+    </div>
+    {% endif %}
+    {% if related %}
+    <section class="related">
+      <h2>Related articles</h2>
+      <div class="list">
+        {% for r in related %}<a href="{{ r.url }}"><div><b>{{ r.title }}</b></div>{{ chevron() }}</a>{% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </div>
+  {% if toc %}
+  <nav class="toc" aria-label="On this page">
+    <p>On this page</p>
+    {% for h in toc %}<a href="#{{ h.id }}" class="{{ h.level }}">{{ h.text }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var base={{ api_base|tojson }},key='ha-help-vote-{{ a.id }}',preview={{ 'true' if preview else 'false' }};
+  if(!preview)try{navigator.sendBeacon?navigator.sendBeacon(base+'/view'):fetch(base+'/view',{method:'POST',keepalive:true})}catch(e){}
+  var box=document.getElementById('feedback'),thanks=document.getElementById('thanks');
+  var prev=null;try{var p=localStorage.getItem(key);prev=p===null?null:p==='1'}catch(e){}
+  function show(v){box.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',b.dataset.v===(v?'1':'0'))});
+    thanks.hidden=false;thanks.textContent=v?'Thanks! Glad it helped.':'Thanks for telling us. We\'ll work on improving this article.'}
+  if(prev!==null)show(prev);
+  box.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var v=b.dataset.v==='1';if(v===prev)return;if(preview){show(v);return}
+    fetch(base+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({helpful:v,previous:prev})});
+    prev=v;try{localStorage.setItem(key,v?'1':'0')}catch(e){}show(v)});
+  var links=Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+  if(links.length&&'IntersectionObserver' in window){
+    var heads=links.map(function(l){return document.getElementById(l.getAttribute('href').slice(1))}).filter(Boolean);
+    var io=new IntersectionObserver(function(){var cur=heads[0];heads.forEach(function(h){if(h.getBoundingClientRect().top<120)cur=h});
+      links.forEach(function(l){l.classList.toggle('on',l.getAttribute('href')==='#'+cur.id)})},{rootMargin:'0px 0px -60% 0px'});
+    heads.forEach(function(h){io.observe(h)});
+  }
+})();
+</script>
+{% if widget_key %}
+<script src="/widget.js" data-key="{{ widget_key }}" async></script>
+<script>document.getElementById('chat').addEventListener('click',function(e){e.stopPropagation();setTimeout(function(){if(window.HelpAssistChat)window.HelpAssistChat.open()},0)});</script>
+{% endif %}
+{% endblock %}

@@ -22,6 +22,7 @@ from app.workers.tasks import (
     run_delayed_flow,
     suggest_answer_job,
     suggest_reply_job,
+    sync_help_article_job,
     sync_url_doc_job,
     test_bot_answer,
     wake_snoozed_conversations,
@@ -50,6 +51,7 @@ class WorkerSettings:
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),
         func(sync_url_doc_job, timeout=300),
+        func(sync_help_article_job, timeout=300),
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),
