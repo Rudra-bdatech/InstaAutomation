@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Bot, Clock, MessageSquare, Star, Users } from 'lucide-react';
-import { api } from '../api';
+import { BarChart3, Bot, Clock, Download, Loader2, MessageSquare, Star, Users } from 'lucide-react';
+import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
 
 interface ReportData {
@@ -64,6 +64,13 @@ function formatDuration(ms: number | null): string {
 
 export function ReportsPage({ projectId }: { projectId: number }) {
   const [days, setDays] = useState<number>(7);
+  const [exporting, setExporting] = useState(false);
+  const exportChats = async () => {
+    setExporting(true);
+    const error = await downloadFile(`/api/exports/chats.csv?days=${days}&tz_offset_min=${TZ_OFFSET_MIN}`);
+    setExporting(false);
+    if (error) window.alert(error);
+  };
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -97,6 +104,17 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             Volume, speed, team performance, customer satisfaction, and bot health.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void exportChats()}
+          disabled={exporting}
+          title="Download every chat from this period as a CSV file for Excel"
+          className="apple-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
+        >
+          {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+          Export chats
+        </button>
         <div className="inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
           {RANGES.map((r) => (
             <button
@@ -110,6 +128,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               {r} days
             </button>
           ))}
+        </div>
         </div>
       </div>
 

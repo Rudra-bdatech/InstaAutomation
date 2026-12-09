@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ChevronRight, Globe, Instagram, Search, Users } from 'lucide-react';
+import { ChevronRight, Download, Globe, Instagram, Loader2, Search, Users } from 'lucide-react';
+import { downloadFile, TZ_OFFSET_MIN } from '../api';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -60,6 +61,14 @@ export function ContactsPage({
   onOpen: (subscriberId: string) => void;
 }) {
   const [channel, setChannel] = useState<ChannelFilter>('all');
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    const params = new URLSearchParams({ q: search, channel, tz_offset_min: String(TZ_OFFSET_MIN) });
+    const error = await downloadFile(`/api/exports/contacts.csv?${params}`);
+    setExporting(false);
+    if (error) window.alert(error);
+  };
   const counts = {
     all: contacts.length,
     web: contacts.filter((c) => c.channel !== 'instagram').length,
@@ -80,6 +89,7 @@ export function ContactsPage({
         <div>
           <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
         </div>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
         <label className="relative w-full sm:w-72">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -90,6 +100,17 @@ export function ContactsPage({
             className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
           />
         </label>
+        <button
+          type="button"
+          onClick={() => void exportCsv()}
+          disabled={exporting}
+          title="Download the contacts shown (search and channel apply) as a CSV file for Excel"
+          className="apple-press inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
+        >
+          {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+          Export
+        </button>
+        </div>
       </header>
 
       <div className="inline-flex rounded-xl bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">

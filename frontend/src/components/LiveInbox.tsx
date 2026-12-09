@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
-import { api, getProjectId, jsonBody } from '../api';
+import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -2257,6 +2257,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   )}
                 </div>
 
+                <button
+                  type="button"
+                  aria-label="Download this chat"
+                  title="Download this chat as a text file (internal notes are left out)"
+                  onClick={async () => {
+                    if (!activeSubId) return;
+                    const error = await downloadFile(
+                      `/api/exports/transcript/${encodeURIComponent(activeSubId)}.txt?tz_offset_min=${TZ_OFFSET_MIN}`,
+                    );
+                    if (error) window.alert(error);
+                  }}
+                  className="apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300 hover:text-white"
+                >
+                  <Download className="w-4 h-4" />
+                </button>
                 <button
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
