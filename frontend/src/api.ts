@@ -47,12 +47,6 @@ export interface ChatbotRule {
   internal_note: string;
 }
 
-export interface SlaSettings {
-  enabled: boolean;
-  minutes: number;
-  add_tag: string;
-  notify_team: boolean;
-}
 
 export interface ProactiveRule {
   match: string;
@@ -103,7 +97,6 @@ export interface ProjectDetail extends ProjectSummary {
     away_text?: string;
     csat_prompt?: string;
     chatbot_rules?: ChatbotRule[];
-    sla_settings?: SlaSettings;
     home_headline?: string;
     home_subtitle?: string;
     home_headline_color?: string;

@@ -1,17 +1,16 @@
-"""Chatbot & Live Inbox automation rules: auto-tagging, assignment, handoff, auto-reply, and SLA alerts."""
+"""Chatbot & Live Inbox automation rules: auto-tagging, assignment, handoff and auto-reply."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import publish_inbox_event
 from app.models.lead import Lead, LeadTag
-from app.models.message import Message
 from app.models.project import Project
 from app.services.bot.respond import deliver_bot_message
 
@@ -61,23 +60,6 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
             }
         )
     return cleaned
-
-
-def clean_sla_settings(raw: Any) -> dict[str, Any]:
-    """Sanitize per-project SLA unanswered conversation alert settings."""
-    if not isinstance(raw, dict):
-        return {"enabled": False, "minutes": 120, "add_tag": "sla-overdue", "notify_team": True}
-    try:
-        minutes = max(1, min(10080, int(raw.get("minutes") or 120)))
-    except (TypeError, ValueError):
-        minutes = 120
-    add_tag = str(raw.get("add_tag") or "").strip()[:48]
-    return {
-        "enabled": bool(raw.get("enabled")),
-        "minutes": minutes,
-        "add_tag": add_tag,
-        "notify_team": True if raw.get("notify_team") is None else bool(raw.get("notify_team")),
-    }
 
 
 def _matches_keywords(text: str, keywords_raw: str, match_mode: str) -> bool:
@@ -186,74 +168,3 @@ async def apply_chatbot_rules(
     await publish_inbox_event(project.id, lead.subscriber_id, "lead.updated", event_payload)
 
     return {"matched": matched_ids, "skip_ai": skip_ai}
-
-
-async def run_sla_checks(db: AsyncSession, now_ms: int) -> int:
-    """Cron: tag and notify Inbox on open website conversations unanswered past SLA threshold."""
-    projects = (await db.scalars(select(Project))).all()
-    alerted = 0
-    for project in projects:
-        sla = clean_sla_settings((project.widget_settings or {}).get("sla_settings"))
-        if not sla["enabled"]:
-            continue
-        cutoff_ms = now_ms - sla["minutes"] * 60 * 1000
-        leads = (
-            await db.scalars(
-                select(Lead).where(
-                    Lead.project_id == project.id,
-                    Lead.channel == "website",
-                    Lead.conversation_status == "open",
-                    Lead.last_inbound_at.is_not(None),
-                    Lead.last_inbound_at <= cutoff_ms,
-                )
-            )
-        ).all()
-        for lead in leads:
-            meta = dict(lead.metadata_json or {})
-            if meta.get("sla_alerted_at") == lead.last_inbound_at:
-                continue
-            # Only breach if no human/agent reply happened after the visitor's last message.
-            last_agent_ms = await db.scalar(
-                select(func.max(Message.created_at_ms)).where(
-                    Message.project_id == project.id,
-                    Message.subscriber_id == lead.subscriber_id,
-                    Message.role == "agent",
-                )
-            )
-            if last_agent_ms is not None and lead.last_inbound_at is not None and last_agent_ms >= lead.last_inbound_at:
-                continue
-
-            if sla["add_tag"]:
-                await _ensure_tag(db, project.id, lead.subscriber_id, sla["add_tag"])
-            lead.needs_human = True
-            if sla["notify_team"]:
-                notes = list(meta.get("notes") or [])
-                notes.insert(
-                    0,
-                    {
-                        "id": uuid.uuid4().hex[:12],
-                        "author": "SLA Alert",
-                        "text": f"Unanswered for over {sla['minutes']} min.",
-                        "created_at_ms": now_ms,
-                    },
-                )
-                meta["notes"] = notes[:100]
-            meta["sla_alerted_at"] = lead.last_inbound_at
-            lead.metadata_json = meta
-            await db.commit()
-
-            tags = (
-                await db.scalars(
-                    select(LeadTag.tag).where(
-                        LeadTag.project_id == project.id, LeadTag.subscriber_id == lead.subscriber_id
-                    )
-                )
-            ).all()
-            await publish_inbox_event(
-                project.id,
-                lead.subscriber_id,
-                "lead.updated",
-                {"needs_human": True, "tags": list(tags)},
-            )
-            alerted += 1
-    return alerted

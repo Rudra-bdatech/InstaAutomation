@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  Bell,
   Camera,
   Check,
-  Clock,
   FlaskConical,
   MessageSquare,
   Plus,
@@ -18,7 +16,6 @@ import {
   type ChatbotRule,
   type ChatbotTrigger,
   type ProjectDetail,
-  type SlaSettings,
 } from '../api';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 
@@ -29,13 +26,6 @@ interface AgentOption {
 }
 
 export type AutomationsSection = 'chatbot' | 'instagram';
-
-const DEFAULT_SLA: SlaSettings = {
-  enabled: false,
-  minutes: 120,
-  add_tag: 'sla-overdue',
-  notify_team: true,
-};
 
 const card = 'bg-[#1a1a1d] border border-white/[0.06] rounded-2xl p-5 space-y-4';
 const inputCls =
@@ -77,8 +67,7 @@ export function ChatbotAutomationsPage({
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [rules, setRules] = useState<ChatbotRule[]>([]);
-  const [sla, setSla] = useState<SlaSettings>(DEFAULT_SLA);
-  const [saved, setSaved] = useState<'rules' | 'sla' | null>(null);
+  const [saved, setSaved] = useState<'rules' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Live simulator
@@ -104,10 +93,6 @@ export function ChatbotAutomationsPage({
           setProject(proj);
           const ws = proj.widget_settings || {};
           setRules(Array.isArray(ws.chatbot_rules) ? ws.chatbot_rules : []);
-          setSla({
-            ...DEFAULT_SLA,
-            ...(ws.sla_settings || {}),
-          });
         } else {
           setError('Could not load chatbot automation settings.');
         }
@@ -121,7 +106,7 @@ export function ChatbotAutomationsPage({
     };
   }, [projectId]);
 
-  const saveSettings = async (kind: 'rules' | 'sla') => {
+  const saveSettings = async (kind: 'rules') => {
     if (!project) return;
     setError(null);
     const res = await api(`/api/projects/${projectId}`, {
@@ -129,7 +114,7 @@ export function ChatbotAutomationsPage({
       ...jsonBody({
         widget_settings: {
           ...project.widget_settings,
-          ...(kind === 'rules' ? { chatbot_rules: rules } : { sla_settings: sla }),
+          chatbot_rules: rules,
         },
       }),
     });
@@ -141,8 +126,7 @@ export function ChatbotAutomationsPage({
     const updated: ProjectDetail = await res.json();
     setProject(updated);
     const ws = updated.widget_settings || {};
-    if (kind === 'rules') setRules(Array.isArray(ws.chatbot_rules) ? ws.chatbot_rules : []);
-    if (kind === 'sla') setSla({ ...DEFAULT_SLA, ...(ws.sla_settings || {}) });
+    setRules(Array.isArray(ws.chatbot_rules) ? ws.chatbot_rules : []);
     setSaved(kind);
     setTimeout(() => setSaved((cur) => (cur === kind ? null : cur)), 2500);
   };
@@ -151,12 +135,6 @@ export function ChatbotAutomationsPage({
     ? project.widget_settings.chatbot_rules
     : [];
   const rulesDirty = JSON.stringify(rules) !== JSON.stringify(savedRules);
-
-  const savedSla: SlaSettings = {
-    ...DEFAULT_SLA,
-    ...(project?.widget_settings?.sla_settings || {}),
-  };
-  const slaDirty = JSON.stringify(sla) !== JSON.stringify(savedSla);
 
   const matchedPreview = rules.filter((r) => {
     if (!r.enabled || r.trigger !== testTrigger) return false;
@@ -207,7 +185,7 @@ export function ChatbotAutomationsPage({
         <div>
           <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
           <p className="text-xs text-zinc-400 mt-1">
-            Auto-tag, route to teammates, reply instantly, and trigger SLA alerts on live website chats.
+            Auto-tag, route to teammates, and reply instantly on live website chats.
           </p>
         </div>
         <button
@@ -473,87 +451,6 @@ export function ChatbotAutomationsPage({
             ))}
           </div>
         )}
-      </div>
-
-      <SectionTitle
-        icon={<Clock className="w-4 h-4 text-amber-300" />}
-        tint="bg-amber-500/15"
-        title="SLA Unanswered Alerts"
-        info="Automatically flag open website chats that have no team reply within your target time"
-      />
-      <div className={card}>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium text-white">Enable SLA alerts</div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Checked every minute by the background worker for open website conversations.
-            </p>
-          </div>
-          <Switch
-            checked={sla.enabled}
-            onChange={(val) => setSla((cur) => ({ ...cur, enabled: val }))}
-            label="Enable SLA alerts"
-          />
-        </div>
-        {sla.enabled && (
-          <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">Alert after unanswered for (minutes)</label>
-              <div className="flex flex-wrap items-center gap-2">
-                {[2, 15, 60, 120, 240].map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => setSla((cur) => ({ ...cur, minutes: mins }))}
-                    className={chipBtn(sla.minutes === mins)}
-                  >
-                    {mins >= 60 ? `${mins / 60}h` : `${mins}m`}
-                  </button>
-                ))}
-                <input
-                  type="number"
-                  min={1}
-                  max={10080}
-                  value={sla.minutes}
-                  onChange={(e) => setSla((cur) => ({ ...cur, minutes: Math.max(1, Number(e.target.value) || 1) }))}
-                  className="w-24 rounded-xl bg-white/[0.04] border border-white/[0.08] px-3 py-1.5 text-sm text-white"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Tag to apply on breach</label>
-                <input
-                  value={sla.add_tag}
-                  onChange={(e) => setSla((cur) => ({ ...cur, add_tag: e.target.value }))}
-                  placeholder="sla-overdue"
-                  maxLength={48}
-                  className={inputCls}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2.5">
-                <span className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
-                  <Bell className="w-3.5 h-3.5 text-amber-300" /> Add SLA internal note
-                </span>
-                <Switch
-                  checked={sla.notify_team}
-                  onChange={(val) => setSla((cur) => ({ ...cur, notify_team: val }))}
-                  label="Add SLA internal note"
-                />
-              </div>
-            </div>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!slaDirty} onClick={() => saveSettings('sla')} className={primaryBtn}>
-            Save SLA
-          </button>
-          {saved === 'sla' && (
-            <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-              <Check className="w-3.5 h-3.5" /> Saved
-            </span>
-          )}
-        </div>
       </div>
     </div>
   );
