@@ -39,8 +39,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.routes.projects import (
     clean_home_links as _clean_home_links_for_widget,
+)
+from app.api.routes.projects import (
     clean_proactive_rules as _clean_proactive_rules_for_widget,
 )
+from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
@@ -272,11 +275,6 @@ def _request_origin(request: Request) -> str | None:
         return origin
     referer = urlsplit(request.headers.get("referer", ""))
     return f"{referer.scheme}://{referer.netloc}" if referer.scheme and referer.netloc else None
-
-
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "?")
 
 
 async def _rate_limit(scope: str, ident: str, per_minute: int) -> None:
@@ -694,7 +692,7 @@ async def widget_session(
     """Start or resume a visitor's conversation. No contact is created until they write."""
     project = await _project_by_key(db, key)
     _check_origin(project, _request_origin(request))
-    await _rate_limit("session-ip", _client_ip(request), IP_SESSIONS_PER_MINUTE)
+    await _rate_limit("session-ip", client_ip(request), IP_SESSIONS_PER_MINUTE)
 
     current = verify_widget_token(body.token) if body.token else None
     if current is not None and current.project_id != project.id:
@@ -848,7 +846,7 @@ async def widget_presence(
     """Is the team online right now? The open widget asks every 30 seconds."""
     project = await _project_by_key(db, key)
     _check_origin(project, _request_origin(request))
-    await _rate_limit("presence-ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
+    await _rate_limit("presence-ip", client_ip(request), IP_MESSAGES_PER_MINUTE)
     now_ms = int(time.time() * 1000)
     return {
         "team_live": await ticket_svc.team_live(project, now_ms),
@@ -1009,7 +1007,7 @@ async def widget_tickets(
         return {"tickets": []}
     project, _ = await _visitor(db, body.tokens[0])
     _check_origin(project, _request_origin(request))
-    await _rate_limit("presence-ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
+    await _rate_limit("presence-ip", client_ip(request), IP_MESSAGES_PER_MINUTE)
     token_by_sub: dict[str, str] = {}
     for token in body.tokens:
         visitor = verify_widget_token(token)
@@ -1060,7 +1058,7 @@ async def widget_message(
             detail="Please share your name and email first.",
         )
     await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
-    await _rate_limit("ip", _client_ip(request), IP_MESSAGES_PER_MINUTE)
+    await _rate_limit("ip", client_ip(request), IP_MESSAGES_PER_MINUTE)
 
     text = body.text.strip()
     attachment = _visitor_attachment(body.attachment)
@@ -1084,7 +1082,7 @@ async def widget_message(
     reopened = reopen_on_message(lead, now_ms)
     ticket_changed = await ticket_svc.on_customer_message(db, project.id, subscriber_id, now_ms)
     meta = dict(lead.metadata_json or {})
-    ip = _client_ip(request)
+    ip = client_ip(request)
     ua = request.headers.get("user-agent")
     if ip:
         meta["ip"] = ip
@@ -1200,7 +1198,7 @@ async def widget_upload(
             detail="Please share your name and email first.",
         )
     await _rate_limit("upload", visitor.visitor_id, VISITOR_UPLOADS_PER_MINUTE)
-    await _rate_limit("upload-ip", _client_ip(request), IP_UPLOADS_PER_MINUTE)
+    await _rate_limit("upload-ip", client_ip(request), IP_UPLOADS_PER_MINUTE)
     content = await file.read(VISITOR_UPLOAD_BYTES + 1)
     try:
         stored = await store_attachment(

@@ -61,7 +61,25 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version="1.0.0",
         lifespan=lifespan,
+        # The API reference would map every endpoint for an attacker; keep it on laptops only.
+        docs_url=None if settings.is_public else "/docs",
+        redoc_url=None if settings.is_public else "/redoc",
+        openapi_url=None if settings.is_public else "/openapi.json",
     )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next: Any) -> Response:
+        """Browser protections on every response (the widget renders on the host page itself)."""
+        response: Response = await call_next(request)
+        headers = response.headers
+        # Only this site may frame its pages (the Chat Editor previews /widget/test).
+        headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if settings.is_public:
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return response
 
     @app.middleware("http")
     async def widget_cors(request: Request, call_next: Any) -> Response:
@@ -108,12 +126,15 @@ def create_app() -> FastAPI:
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
+        static_root = STATIC_DIR.resolve()
+
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str) -> FileResponse:
-            target = STATIC_DIR / full_path
-            if target.is_file():
+            # Never serve anything outside the built site, e.g. "/..%2f..%2fapp/core/config.py".
+            target = (static_root / full_path).resolve()
+            if target.is_relative_to(static_root) and target.is_file():
                 return FileResponse(target)
-            return FileResponse(STATIC_DIR / "index.html")
+            return FileResponse(static_root / "index.html")
 
     return app
 

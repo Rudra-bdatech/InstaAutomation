@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_current_user, load_project
+from app.api.deps import get_current_admin, get_current_user, get_inbox_project, load_project
 from app.core.database import get_db
 from app.models.saved_reply import SavedReply
 
@@ -32,9 +32,10 @@ def _out(r: SavedReply) -> dict[str, Any]:
 async def list_replies(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _user: dict[str, Any] = Depends(get_current_user),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    await load_project(db, project_id)
+    # Same rule as the Inbox: agents only see projects they're assigned to.
+    await get_inbox_project(str(project_id), db, user)
     rows = (
         await db.scalars(
             select(SavedReply)

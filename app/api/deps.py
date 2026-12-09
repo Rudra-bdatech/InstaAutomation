@@ -1,5 +1,6 @@
 """FastAPI dependencies for authentication, database access, and the selected project."""
 
+import hmac
 from typing import Any
 
 from fastapi import Cookie, Depends, Header, HTTPException, status
@@ -7,8 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import verify_session_token
+from app.core.security import password_fingerprint, verify_session_token
 from app.models.project import Project
+from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 
 SESSION_COOKIE_NAME = "instaflow_session"
@@ -46,11 +48,32 @@ async def get_current_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Account disabled or not found",
             )
+        if not _same_password(payload, user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Password changed, please sign in again",
+            )
         if payload.get("role") == "admin" and not user.is_admin:
             payload = {**payload, "role": "agent"}
         elif payload.get("role") == "agent" and user.is_admin:
             payload = {**payload, "role": "admin"}
+    else:
+        # The main admin: their password hash lives in the settings table.
+        row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
+        if row is not None and row.value and not _same_password(payload, row.value):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Password changed, please sign in again",
+            )
     return payload
+
+
+ADMIN_HASH_KEY = "admin_password_hash"
+
+
+def _same_password(payload: dict[str, Any], password_hash: str) -> bool:
+    fp = payload.get("fp")
+    return isinstance(fp, str) and hmac.compare_digest(fp, password_fingerprint(password_hash))
 
 
 async def get_current_admin(

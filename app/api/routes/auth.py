@@ -23,7 +23,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
-from app.core.config import get_settings
+from app.core.client_ip import client_ip
+from app.core.config import DEFAULT_ADMIN_PASSWORD, get_settings
 from app.core.database import get_db
 from app.core.redis import get_redis
 from app.core.security import (
@@ -54,24 +55,27 @@ class LoginRequest(BaseModel):
 
 
 ADMIN_HASH_KEY = "admin_password_hash"  # same key app/cli.py resets
-MAX_FAILED_LOGINS = 5  # per username, before it's locked for LOCKOUT_SECONDS
+MAX_FAILED_LOGINS = 5  # per username from one IP, before that IP is locked out of it
 MAX_FAILED_LOGINS_PER_IP = 30  # stops one machine guessing across many usernames
+# Across all IPs: only a large spread-out attack locks the account itself, so a stranger
+# can't keep the real admin out with a few wrong guesses.
+MAX_FAILED_LOGINS_PER_USER = 100
 LOCKOUT_SECONDS = 15 * 60
+_DUMMY_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKcEeO7l2wGHsJmFxHXV8HfI4nRcT6c5Su/hS"
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "?")
-
-
-def _fail_keys(uname: str, ip: str) -> tuple[str, str]:
-    return (f"instaflow:login-fail:user:{uname.lower()}", f"instaflow:login-fail:ip:{ip}")
+def _fail_limits(uname: str, ip: str) -> tuple[tuple[str, int], ...]:
+    user = uname.lower()
+    return (
+        (f"instaflow:login-fail:user-ip:{user}:{ip}", MAX_FAILED_LOGINS),
+        (f"instaflow:login-fail:ip:{ip}", MAX_FAILED_LOGINS_PER_IP),
+        (f"instaflow:login-fail:user:{user}", MAX_FAILED_LOGINS_PER_USER),
+    )
 
 
 async def _check_lockout(uname: str, ip: str) -> None:
     r = get_redis()
-    user_key, ip_key = _fail_keys(uname, ip)
-    for key, limit in ((user_key, MAX_FAILED_LOGINS), (ip_key, MAX_FAILED_LOGINS_PER_IP)):
+    for key, limit in _fail_limits(uname, ip):
         if int(await r.get(key) or 0) >= limit:
             wait = max(int(await r.ttl(key)), 60)
             minutes = (wait + 59) // 60
@@ -84,7 +88,7 @@ async def _check_lockout(uname: str, ip: str) -> None:
 
 async def _record_failure(uname: str, ip: str) -> None:
     r = get_redis()
-    for key in _fail_keys(uname, ip):
+    for key, _limit in _fail_limits(uname, ip):
         if int(await r.incr(key)) == 1:
             await r.expire(key, LOCKOUT_SECONDS)
 
@@ -98,7 +102,10 @@ async def _admin_password_ok(db: AsyncSession, password: str) -> bool:
     row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
     if row is not None and row.value:
         return verify_password(password, row.value)
-    env_password = get_settings().ADMIN_PASSWORD
+    settings = get_settings()
+    env_password = settings.ADMIN_PASSWORD
+    if settings.is_public and env_password == DEFAULT_ADMIN_PASSWORD:
+        return False  # the well-known default never opens a live site
     if not env_password or not verify_password(password, env_password):
         return False
     db.add(AppSetting(key=ADMIN_HASH_KEY, value=hash_password(password)))
@@ -116,18 +123,22 @@ async def login(
     """Authenticate admin or teammate and issue HTTP-only signed session cookie."""
     settings = get_settings()
     uname = body.username.strip()
-    ip = _client_ip(request)
+    ip = client_ip(request)
     await _check_lockout(uname, ip)
     role = "admin"
     user_id: int | None = None
+    password_hash: str | None = None
 
     if uname == settings.ADMIN_USERNAME and await _admin_password_ok(db, body.password):
-        pass
+        row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
+        password_hash = row.value if row is not None else None
     else:
         member = await db.scalar(
             select(TeamUser).where(TeamUser.username == uname, TeamUser.is_active.is_(True))
         )
-        if member is None or not verify_password(body.password, member.password_hash):
+        # Check a dummy hash for unknown usernames so both cases take the same time.
+        stored = member.password_hash if member is not None else _DUMMY_HASH
+        if not verify_password(body.password, stored) or member is None:
             await _record_failure(uname, ip)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -135,19 +146,24 @@ async def login(
             )
         role = "admin" if member.is_admin else "agent"
         user_id = member.id
+        password_hash = member.password_hash
 
-    await get_redis().delete(_fail_keys(uname, ip)[0])
+    await get_redis().delete(_fail_limits(uname, ip)[0][0])
+    _set_session_cookie(response, uname, role, user_id, password_hash)
+    return {"status": "ok", "username": uname, "role": role}
 
-    token = create_session_token(uname, role=role, user_id=user_id)
+
+def _set_session_cookie(
+    response: Response, uname: str, role: str, user_id: int | None, password_hash: str | None
+) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
-        value=token,
+        value=create_session_token(uname, role=role, user_id=user_id, password_hash=password_hash),
         httponly=True,
         samesite="lax",
-        secure=settings.BASE_URL.startswith("https://"),
+        secure=get_settings().is_public,
         max_age=60 * 60 * 24 * 7,
     )
-    return {"status": "ok", "username": uname, "role": role}
 
 
 @router.post("/api/auth/logout")
@@ -166,12 +182,13 @@ class PasswordChange(BaseModel):
 async def change_password(
     body: PasswordChange,
     request: Request,
+    response: Response,
     user: dict[str, Any] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Change your own password (the main admin's is kept hashed in the database)."""
     username = str(user["sub"])
-    ip = _client_ip(request)
+    ip = client_ip(request)
     await _check_lockout(username, ip)
     uid = user.get("uid")
     if uid is None:
@@ -200,6 +217,8 @@ async def change_password(
         else:
             row.value = new_hash
     await db.commit()
+    # Every other device is now signed out; keep this one signed in with the new password.
+    _set_session_cookie(response, username, str(user["role"]), uid, new_hash)
     return {"status": "ok"}
 
 
@@ -242,7 +261,7 @@ async def forgot_password(
             detail="Password reset by email isn't set up. Ask your admin to reset it.",
         )
     login = body.login.strip()
-    if not await _under_limit(f"instaflow:forgot:ip:{_client_ip(request)}", FORGOT_LIMIT_PER_IP):
+    if not await _under_limit(f"instaflow:forgot:ip:{client_ip(request)}", FORGOT_LIMIT_PER_IP):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Try again in 15 minutes.",

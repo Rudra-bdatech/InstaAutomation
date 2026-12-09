@@ -2,7 +2,11 @@
 
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_SESSION_SECRET = "dev-insecure-secret-change-in-production"
+DEFAULT_ADMIN_PASSWORD = "admin123"
 
 
 class Settings(BaseSettings):
@@ -18,12 +22,14 @@ class Settings(BaseSettings):
     ENV: str = "production"
     DEBUG: bool = False
     BASE_URL: str = "http://localhost:8000"
+    # How many proxies in front of the app add to X-Forwarded-For (Coolify's Traefik = 1).
+    TRUSTED_PROXY_HOPS: int = 1
     PORT: int = 8000
 
     # Security
-    SESSION_SECRET: str = "dev-insecure-secret-change-in-production"
+    SESSION_SECRET: str = DEFAULT_SESSION_SECRET
     ADMIN_USERNAME: str = "admin"
-    ADMIN_PASSWORD: str = "admin123"
+    ADMIN_PASSWORD: str = DEFAULT_ADMIN_PASSWORD
 
     # PostgreSQL (Async)
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/instaflow"
@@ -69,6 +75,23 @@ class Settings(BaseSettings):
     SMTP_PASS: str = ""
     SES_FROM_EMAIL: str = ""
     REPLY_EMAIL_DELAY_SECONDS: int = 180
+
+    @property
+    def is_public(self) -> bool:
+        """Running on a real https domain (not a laptop or the test suite)."""
+        return self.BASE_URL.startswith("https://")
+
+    @model_validator(mode="after")
+    def _require_real_secret(self) -> "Settings":
+        # Everyone can read the default secret here, and it signs admin logins.
+        if self.is_public and (
+            self.SESSION_SECRET == DEFAULT_SESSION_SECRET or len(self.SESSION_SECRET) < 32
+        ):
+            raise ValueError(
+                "SESSION_SECRET must be set to a random value of at least 32 characters "
+                "in production (e.g. `openssl rand -hex 32`)."
+            )
+        return self
 
 
 @lru_cache

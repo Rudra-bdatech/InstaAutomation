@@ -55,12 +55,19 @@ def create_session_token(
     username: str,
     role: str = "admin",
     user_id: int | None = None,
+    password_hash: str | None = None,
 ) -> str:
-    """Create a signed session cookie token."""
+    """Create a signed session cookie token.
+
+    It carries a fingerprint of the password hash, so changing or resetting the password
+    signs out every older session (including a stolen cookie).
+    """
     serializer = _get_serializer()
     payload: dict[str, Any] = {"sub": username, "role": role}
     if user_id is not None:
         payload["uid"] = user_id
+    if password_hash:
+        payload["fp"] = password_fingerprint(password_hash)
     return serializer.dumps(payload)
 
 
@@ -71,10 +78,12 @@ def verify_session_token(token: str) -> dict[str, Any] | None:
         data = serializer.loads(token, max_age=SESSION_MAX_AGE_SECONDS)
         if isinstance(data, dict) and "sub" in data:
             uid = data.get("uid")
+            fp = data.get("fp")
             return {
                 "sub": str(data["sub"]),
                 "role": str(data.get("role", "admin")),
                 "uid": uid if isinstance(uid, int) else None,
+                "fp": fp if isinstance(fp, str) else None,
             }
         return None
     except (BadSignature, SignatureExpired):
@@ -111,7 +120,7 @@ def _password_link_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-password-link")
 
 
-def _password_fingerprint(password_hash: str) -> str:
+def password_fingerprint(password_hash: str) -> str:
     return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
 
 
@@ -121,7 +130,7 @@ def create_password_link_token(user_id: int, password_hash: str, purpose: str) -
     It carries a fingerprint of the current password hash, so it stops working once used.
     """
     return _password_link_serializer().dumps(
-        {"uid": user_id, "fp": _password_fingerprint(password_hash), "p": purpose}
+        {"uid": user_id, "fp": password_fingerprint(password_hash), "p": purpose}
     )
 
 
@@ -145,7 +154,7 @@ def read_password_link_token(token: str) -> tuple[int, str, str] | None:
 
 
 def password_link_matches(fingerprint: str, password_hash: str) -> bool:
-    return hmac.compare_digest(fingerprint, _password_fingerprint(password_hash))
+    return hmac.compare_digest(fingerprint, password_fingerprint(password_hash))
 
 
 def _widget_serializer() -> URLSafeTimedSerializer:
