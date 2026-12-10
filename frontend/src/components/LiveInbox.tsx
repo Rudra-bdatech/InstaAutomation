@@ -248,6 +248,10 @@ interface LeadDetails {
 interface LiveInboxProps {
   projectId: number;
   initialSubscriberId?: string | null;
+  /** Set when another page (Tickets, Contacts…) opened this chat: phone Back returns there. */
+  backTo?: { label: string; go: () => void } | null;
+  /** Called when the teammate leaves a chat for the Inbox list (the page link no longer applies). */
+  onBackToList?: () => void;
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
@@ -485,7 +489,7 @@ function fileExt(name: string): string {
   return ext && ext.length <= 5 && ext !== name.toUpperCase() ? ext : 'File';
 }
 
-export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [filter, setFilter] = useState<InboxFilter>('open');
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
@@ -2105,10 +2109,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
-                  aria-label="Back to conversations"
+                  aria-label={backTo ? `Back to ${backTo.label}` : 'Back to conversations'}
+                  title={backTo ? `Back to ${backTo.label}` : 'Back to conversations'}
                   onClick={() => {
-                    setActiveSubId(null);
                     setShowDetails(false);
+                    if (backTo) {
+                      backTo.go();
+                      return;
+                    }
+                    setActiveSubId(null);
+                    onBackToList?.();
                   }}
                   className="md:hidden min-w-[36px] min-h-[36px] shrink-0 rounded-lg bg-[#1c1d21] hover:bg-[#25262b] border border-white/[0.08] flex items-center justify-center text-zinc-300"
                 >

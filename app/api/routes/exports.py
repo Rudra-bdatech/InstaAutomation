@@ -25,7 +25,7 @@ MAX_CONTACTS = 50_000
 MAX_REPORT_MESSAGES = 200_000
 MAX_TRANSCRIPT_MESSAGES = 5_000
 WHO = {"lead": "Customer", "bot": "Bot", "agent": "Team"}
-CHANNEL = {"web": "Chatbot", "instagram": "Instagram", "whatsapp": "WhatsApp"}
+CHANNEL = {"web": "Chatbot", "instagram": "Instagram", "email": "Email", "whatsapp": "WhatsApp"}
 
 
 def _cell(value: Any) -> str:
@@ -89,7 +89,7 @@ def _rating(lead: Lead) -> tuple[Any, Any]:
 @router.get("/contacts.csv")
 async def export_contacts(
     q: str = "",
-    channel: Literal["all", "web", "instagram"] = "all",
+    channel: Literal["all", "web", "instagram", "email"] = "all",
     tz_offset_min: int = Query(default=330, ge=-720, le=840),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
@@ -105,10 +105,10 @@ async def export_contacts(
                 Lead.email.ilike(pattern),
             )
         )
-    if channel == "instagram":
-        stmt = stmt.where(Lead.channel == "instagram")
+    if channel in ("instagram", "email"):
+        stmt = stmt.where(Lead.channel == channel)
     elif channel == "web":
-        stmt = stmt.where(Lead.channel != "instagram")
+        stmt = stmt.where(Lead.channel.not_in(["instagram", "email"]))
     leads = (await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(MAX_CONTACTS))).all()
     tags = await _tags(db, project.id)
     rows = [

@@ -164,7 +164,7 @@ export function TicketsPage({
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-lg bg-[#141416] border border-[#262629] p-0.5 overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-lg bg-[#141416] border border-[#262629] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
           {FILTERS.map((f) => (
             <button
               key={f.id || 'all'}
@@ -183,7 +183,7 @@ export function TicketsPage({
         <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={toggle(overdue)}>
           Overdue
         </button>
-        <label className="relative flex-1 min-w-[180px] sm:max-w-xs sm:ml-auto">
+        <label className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             value={q}

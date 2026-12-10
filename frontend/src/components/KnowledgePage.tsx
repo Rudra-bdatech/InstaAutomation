@@ -336,7 +336,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
               aria-expanded={qasExpanded}
               className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 text-left group"
             >
-              <span className="truncate">Questions &amp; answers ({qas.length})</span>
+              <span className="truncate"><span className="sm:hidden">Q&amp;A</span><span className="hidden sm:inline">Questions &amp; answers</span> ({qas.length})</span>
               <span className="w-6 h-6 rounded-full bg-white/[0.06] group-hover:bg-white/[0.12] flex items-center justify-center shrink-0 transition-colors">
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-zinc-300 transition-transform duration-200 ${qasExpanded ? 'rotate-180' : ''}`}
@@ -344,7 +344,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
               </span>
             </button>
           ) : (
-            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate">Questions &amp; answers ({qas.length})</div>
+            <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate"><span className="sm:hidden">Q&amp;A</span><span className="hidden sm:inline">Questions &amp; answers</span> ({qas.length})</div>
           )}
           {editingId === null && !bulkOpen && (
             <div className="flex items-center gap-1.5 shrink-0">
@@ -548,7 +548,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
             <input
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://yoursite.com/help-knowledge-base.txt or URL"
+              placeholder="https://yoursite.com/help"
               maxLength={1024}
               className={`${input} min-w-0 flex-1`}
             />

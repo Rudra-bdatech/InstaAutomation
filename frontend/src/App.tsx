@@ -38,7 +38,7 @@ import {
   MessageSquare,
   SlidersHorizontal,
   Trash2,
-  LayoutGrid,
+  MoreHorizontal,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
@@ -211,10 +211,15 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
+  // The page that opened a chat, so Back on a phone returns there (not to the Inbox list).
+  const [inboxBackTo, setInboxBackTo] = useState<{ tab: Tab; label: string } | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('sub');
   });
+  useEffect(() => {
+    if (tab !== 'inbox') setInboxBackTo(null);
+  }, [tab]);
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
@@ -1303,7 +1308,13 @@ export default function App() {
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       {/* Main Content Area */}
       {tab === 'inbox' ? (
-        <LiveInbox key={projectId} projectId={projectId} initialSubscriberId={selectedContactId} />
+        <LiveInbox
+          key={projectId}
+          projectId={projectId}
+          initialSubscriberId={selectedContactId}
+          backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => { const t = inboxBackTo.tab; setInboxBackTo(null); setTab(t); } } : null}
+          onBackToList={() => setInboxBackTo(null)}
+        />
       ) : (role === 'admin' || canAgentChatEditor) && tab === 'settings' && (role === 'agent' || settingsSection === 'chat-editor') ? (
         <ProjectSettings
           projectId={projectId}
@@ -1321,6 +1332,7 @@ export default function App() {
                 summary={summary}
                 onOpenThread={(subId) => {
                   setSelectedContactId(subId);
+                  setInboxBackTo({ tab: 'dashboard', label: 'Dashboard' });
                   setTab('inbox');
                 }}
                 onNavigate={(nextTab) => setTab(nextTab)}
@@ -1372,6 +1384,7 @@ export default function App() {
                 onSearch={setContactSearch}
                 onOpen={(id) => {
                   setSelectedContactId(id);
+                  setInboxBackTo({ tab: 'contacts', label: 'Contacts' });
                   setTab('inbox');
                 }}
               />
@@ -1393,6 +1406,7 @@ export default function App() {
                 projectId={projectId}
                 onOpenChat={(subscriberId) => {
                   setSelectedContactId(subscriberId);
+                  setInboxBackTo({ tab: 'tickets', label: 'Tickets' });
                   setTab('inbox');
                 }}
               />
@@ -1476,7 +1490,7 @@ export default function App() {
               aria-expanded={mobileMoreOpen}
               className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${moreActive ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
-              {moreActive && MoreActiveIcon ? <MoreActiveIcon className="w-4 h-4 shrink-0" /> : <LayoutGrid className="w-4 h-4 shrink-0" />}
+              {moreActive && MoreActiveIcon ? <MoreActiveIcon className="w-4 h-4 shrink-0" /> : <MoreHorizontal className="w-4 h-4 shrink-0" />}
               <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">{moreActive && moreActiveItem ? moreActiveItem.label : 'More'}</span>
             </button>
           )}

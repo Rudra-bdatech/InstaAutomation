@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, Download, Globe, Instagram, Loader2, Search, Users } from 'lucide-react';
+import { ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Users } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 
 export interface ContactItem {
@@ -13,7 +13,10 @@ export interface ContactItem {
   created_at: string;
 }
 
-type ChannelFilter = 'all' | 'web' | 'instagram';
+type ChannelFilter = 'all' | 'web' | 'instagram' | 'email';
+
+const channelOf = (c: { channel?: string }): 'web' | 'instagram' | 'email' =>
+  c.channel === 'instagram' ? 'instagram' : c.channel === 'email' ? 'email' : 'web';
 
 const AVATAR_TINTS = [
   'bg-violet-500/20 text-violet-200',
@@ -27,7 +30,7 @@ const AVATAR_TINTS = [
 function displayName(c: ContactItem): string {
   if (c.first_name) return c.first_name;
   if (c.username) return `@${c.username}`;
-  return c.channel === 'instagram' ? 'Instagram user' : 'Website visitor';
+  return c.channel === 'instagram' ? 'Instagram user' : c.channel === 'email' ? 'Email contact' : 'Website visitor';
 }
 
 /** The second line: something a person recognises, never an internal ID. */
@@ -71,16 +74,16 @@ export function ContactsPage({
   };
   const counts = {
     all: contacts.length,
-    web: contacts.filter((c) => c.channel !== 'instagram').length,
-    instagram: contacts.filter((c) => c.channel === 'instagram').length,
+    web: contacts.filter((c) => channelOf(c) === 'web').length,
+    instagram: contacts.filter((c) => channelOf(c) === 'instagram').length,
+    email: contacts.filter((c) => channelOf(c) === 'email').length,
   };
-  const shown = contacts.filter((c) =>
-    channel === 'all' ? true : channel === 'instagram' ? c.channel === 'instagram' : c.channel !== 'instagram',
-  );
+  const shown = contacts.filter((c) => channel === 'all' || channelOf(c) === channel);
   const filters: { id: ChannelFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'web', label: 'Chatbot' },
     { id: 'instagram', label: 'Instagram' },
+    ...(counts.email > 0 || channel === 'email' ? [{ id: 'email' as const, label: 'Email' }] : []),
   ];
 
   return (
@@ -113,19 +116,19 @@ export function ContactsPage({
         </div>
       </header>
 
-      <div className="inline-flex rounded-xl bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+      <div className="flex w-full sm:inline-flex sm:w-auto rounded-xl bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
         {filters.map((f) => (
           <button
             key={f.id}
             role="tab"
             aria-selected={channel === f.id}
             onClick={() => setChannel(f.id)}
-            className={`apple-press whitespace-nowrap px-3.5 py-1.5 rounded-[10px] text-[13px] transition-colors ${
+            className={`apple-press flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-[10px] text-[12.5px] sm:text-[13px] transition-colors ${
               channel === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             {f.label}
-            <span className={`ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
+            <span className={`ml-1 sm:ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
               {counts[f.id]}
             </span>
           </button>
@@ -147,6 +150,7 @@ export function ContactsPage({
           {shown.map((c) => {
             const name = displayName(c);
             const instagram = c.channel === 'instagram';
+            const isEmail = c.channel === 'email';
             return (
               <li key={c.subscriber_id} className="border-t border-white/[0.05] first:border-t-0">
                 <button
@@ -172,12 +176,12 @@ export function ContactsPage({
                     {c.stage}
                   </span>
                   <span
-                    title={instagram ? 'Instagram' : 'Chatbot'}
+                    title={instagram ? 'Instagram' : isEmail ? 'Email' : 'Chatbot'}
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                      instagram ? 'bg-pink-500/10 text-pink-300' : 'bg-sky-500/10 text-sky-300'
+                      instagram ? 'bg-pink-500/10 text-pink-300' : isEmail ? 'bg-indigo-500/10 text-indigo-300' : 'bg-sky-500/10 text-sky-300'
                     }`}
                   >
-                    {instagram ? <Instagram className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                    {instagram ? <Instagram className="w-3.5 h-3.5" /> : isEmail ? <Mail className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
                   </span>
                   <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
                 </button>

@@ -25,6 +25,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [brokenPhotos, setBrokenPhotos] = useState<Set<number>>(() => new Set());
   const [editing, setEditing] = useState<number | 'new' | null>(null);
 
   const [username, setUsername] = useState('');
@@ -396,10 +397,11 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
           return (
             <div key={m.id} className="p-4 flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
-                {m.avatar_url ? (
+                {m.avatar_url && !brokenPhotos.has(m.id) ? (
                   <img
                     src={m.avatar_url}
                     alt={m.display_name}
+                    onError={() => setBrokenPhotos((prev) => new Set(prev).add(m.id))}
                     className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0 mt-0.5"
                   />
                 ) : (
