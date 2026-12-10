@@ -310,7 +310,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <div className="flex items-center gap-1.5 mb-1">
+                <div className="flex items-center gap-1.5 h-5 mb-1">
                   <label className="text-xs text-zinc-400">{isOutlook ? 'Folder to read' : 'Label to read'}</label>
                   <InfoTip
                     text={
@@ -323,7 +323,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="HelpAssist" className={inputCls} />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Sender name (optional)</label>
+                <label className="flex items-center h-5 mb-1 text-xs text-zinc-400">Sender name (optional)</label>
                 <input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="Your brand's name" maxLength={80} className={inputCls} />
               </div>
             </div>
@@ -344,7 +344,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                     </a>
                   ) : (
                     <p className="text-xs text-amber-300 bg-amber-950/30 border border-amber-900/40 rounded-xl px-3 py-2">
-                      Microsoft sign-in isn&apos;t set up on this server yet. Ask your HelpAssist admin to add it.
+                      Outlook sign-in needs a one-time setup on this server (a free Microsoft app registration). Until then, use another provider.
                     </p>
                   )}
                   {signedInWithMicrosoft && (

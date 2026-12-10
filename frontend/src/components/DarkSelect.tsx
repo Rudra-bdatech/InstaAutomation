@@ -18,6 +18,9 @@ interface DarkSelectProps {
   menuClassName?: string;
   /** 'md' matches the app's full-size form inputs (email settings and similar forms). */
   size?: 'sm' | 'md';
+  /** Shown when no option matches `value` (e.g. an "Assign…" action picker). */
+  placeholder?: string;
+  disabled?: boolean;
 }
 
 export function DarkSelect({
@@ -30,6 +33,8 @@ export function DarkSelect({
   className = '',
   menuClassName = '',
   size = 'sm',
+  placeholder = 'Select',
+  disabled = false,
 }: DarkSelectProps) {
   const md = size === 'md';
   const [open, setOpen] = useState(false);
@@ -62,8 +67,9 @@ export function DarkSelect({
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center justify-between gap-1.5 transition-colors focus:outline-none focus:border-white/25 ${
+        className={`w-full flex items-center justify-between gap-1.5 transition-colors focus:outline-none focus:border-white/25 disabled:opacity-40 disabled:cursor-not-allowed ${
           md
             ? 'min-h-[44px] md:min-h-0 bg-black/20 hover:bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white'
             : 'bg-[#1a1b20] hover:bg-[#22232a] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200'
@@ -71,7 +77,7 @@ export function DarkSelect({
       >
         <span className="flex items-center gap-1.5 min-w-0 truncate">
           {icon}
-          <span className="truncate">{current?.label ?? (value || 'Select')}</span>
+          <span className="truncate">{current?.label ?? placeholder}</span>
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}

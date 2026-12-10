@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DarkSelect } from './DarkSelect';
 import { api } from '../api';
 import {
   ReactFlow,
@@ -527,20 +528,22 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Trigger Type</label>
-                  <select
+                  <DarkSelect
+                    size="md"
+                    ariaLabel="Trigger"
                     value={triggerType}
-                    onChange={(e) => {
-                      setTriggerType(e.target.value);
-                      updateSelectedNodeData({ triggerType: e.target.value });
+                    onChange={(v) => {
+                      setTriggerType(v);
+                      updateSelectedNodeData({ triggerType: v });
                     }}
-                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
-                  >
-                    <option value="comment">Post / Reel Comment</option>
-                    <option value="story_reply">Story Reply</option>
-                    <option value="story_mention">Story Mention</option>
-                    <option value="dm_keyword">DM Keyword</option>
-                    <option value="welcome">First Message (Welcome)</option>
-                  </select>
+                    options={[
+                      { value: 'comment', label: 'Post / Reel Comment' },
+                      { value: 'story_reply', label: 'Story Reply' },
+                      { value: 'story_mention', label: 'Story Mention' },
+                      { value: 'dm_keyword', label: 'DM Keyword' },
+                      { value: 'welcome', label: 'First Message (Welcome)' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1">Trigger Keyword(s)</label>

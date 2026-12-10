@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DarkSelect } from './DarkSelect';
 import { Check, Pencil, Plus, Tag, Trash2, UserCheck, X, Zap } from 'lucide-react';
 import { api, jsonBody } from '../api';
 
@@ -324,31 +325,34 @@ function ReplyForm({
             onChange={(e) => onChange({ ...form, tagsText: e.target.value })}
             className={inputCls}
           />
-          <select
+          <DarkSelect
+            size="md"
+            ariaLabel="Assign"
             value={form.assign_to}
-            onChange={(e) => onChange({ ...form, assign_to: e.target.value })}
-            className={inputCls}
-          >
-            <option value="__keep__" className="bg-[#16171b]">Assign: Don&apos;t change</option>
-            <option value="__me__" className="bg-[#16171b]">Assign to me</option>
-            <option value="__unassign__" className="bg-[#16171b]">Unassign</option>
-            {team.map((m) => (
-              <option key={m.username} value={m.username} className="bg-[#16171b]">
-                Assign: {m.display_name} (@{m.username})
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={(v) => onChange({ ...form, assign_to: v })}
+            options={[
+              { value: '__keep__', label: "Assign: Don't change" },
+              { value: '__me__', label: 'Assign to me' },
+              { value: '__unassign__', label: 'Unassign' },
+              ...team.map((m) => ({
+                value: m.username,
+                label: `Assign: ${m.display_name} (@${m.username})`,
+              })),
+            ]}
+          />
+          <DarkSelect
+            size="md"
+            ariaLabel="Status"
             value={form.set_status}
-            onChange={(e) => onChange({ ...form, set_status: e.target.value })}
-            className={inputCls}
-          >
-            <option value="" className="bg-[#16171b]">Status: Don&apos;t change</option>
-            <option value="closed" className="bg-[#16171b]">Close conversation</option>
-            <option value="snoozed_1h" className="bg-[#16171b]">Snooze 1 hour</option>
-            <option value="snoozed_24h" className="bg-[#16171b]">Snooze 24 hours</option>
-            <option value="open" className="bg-[#16171b]">Reopen conversation</option>
-          </select>
+            onChange={(v) => onChange({ ...form, set_status: v })}
+            options={[
+              { value: '', label: "Status: Don't change" },
+              { value: 'closed', label: 'Close conversation' },
+              { value: 'snoozed_1h', label: 'Snooze 1 hour' },
+              { value: 'snoozed_24h', label: 'Snooze 24 hours' },
+              { value: 'open', label: 'Reopen conversation' },
+            ]}
+          />
         </div>
         <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none pt-0.5">
           <input

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DarkSelect } from './DarkSelect';
 import {
   Camera,
   Check,
@@ -325,22 +326,21 @@ export function ChatbotAutomationsPage({
                         <UserPlus className="w-3 h-3" /> Assign to teammate
                       </span>
                     </label>
-                    <select
+                    <DarkSelect
+                      size="md"
+                      ariaLabel="Assign to"
                       value={rule.assign_to}
-                      onChange={(e) =>
-                        setRules((cur) => cur.map((r, i) => (i === idx ? { ...r, assign_to: e.target.value } : r)))
+                      onChange={(v) =>
+                        setRules((cur) => cur.map((r, i) => (i === idx ? { ...r, assign_to: v } : r)))
                       }
-                      className={inputCls}
-                    >
-                      <option value="" className="bg-[#18181b]">
-                        Do not assign
-                      </option>
-                      {agents.map((a) => (
-                        <option key={a.username} value={a.username} className="bg-[#18181b]">
-                          {a.display_name || a.username} ({a.role})
-                        </option>
-                      ))}
-                    </select>
+                      options={[
+                        { value: '', label: 'Do not assign' },
+                        ...agents.map((a) => ({
+                          value: a.username,
+                          label: `${a.display_name || a.username} (${a.role})`,
+                        })),
+                      ]}
+                    />
                   </div>
                 </div>
 

@@ -1823,31 +1823,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 >
                   Close
                 </button>
-                <select
-                  aria-label="Bulk assign"
+                <DarkSelect
+                  ariaLabel="Bulk assign"
+                  placeholder="Assign…"
+                  align="right"
                   disabled={selectedSubs.length === 0 || bulkBusy}
                   value=""
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (!val) return;
+                  onChange={(val) => {
                     if (val === '__unassign__') void runBulk('unassign');
                     else void runBulk('assign', val);
                   }}
-                  className="bg-[#141416] border border-[#262629] rounded px-1.5 py-0.5 text-[11px] text-zinc-200 disabled:opacity-40"
-                >
-                  <option value="">Assign…</option>
-                  <option value="__unassign__">Unassign</option>
-                  {effectiveCurrentUser && (
-                    <option value={effectiveCurrentUser}>{effectiveCurrentUser}</option>
-                  )}
-                  {teamMembers
-                    .filter((m) => m.username !== effectiveCurrentUser)
-                    .map((m) => (
-                      <option key={m.username} value={m.username}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                </select>
+                  options={[
+                    { value: '__unassign__', label: 'Unassign' },
+                    ...(effectiveCurrentUser
+                      ? [{ value: effectiveCurrentUser, label: effectiveCurrentUser }]
+                      : []),
+                    ...teamMembers
+                      .filter((m) => m.username !== effectiveCurrentUser)
+                      .map((m) => ({ value: m.username, label: m.display_name })),
+                  ]}
+                />
               </div>
             </div>
           )}
