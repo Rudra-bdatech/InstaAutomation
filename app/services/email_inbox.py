@@ -155,6 +155,11 @@ async def import_email(
         if dup is not None:
             return False
     now_ms = int(time.time() * 1000)
+    mailbox = str(project.email_address or "").lower()
+    # Someone copied on a conversation answered: keep it in that conversation.
+    participant_of = await _conversation_replied_to(db, project, mail_in)
+    if participant_of is not None:
+        return await _import_participant_reply(db, project, participant_of, mail_in, now_ms)
     subscriber_id = subscriber_id_for(mail_in.from_email)
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
@@ -190,6 +195,14 @@ async def import_email(
         refs = [r for r in (mail_in.references or []) if r]
         refs.append(mail_in.message_id)
         thread["refs"] = refs[-20:]
+    # People the customer copied stay copied on our replies (a new topic starts afresh).
+    copied = mail.clean_cc(mail_in.others, {mailbox, mail_in.from_email})
+    if new_subject and not is_reply:
+        thread["cc"] = copied
+    else:
+        thread["cc"] = mail.clean_cc(
+            [*list(thread.get("cc") or []), *copied], {mailbox, mail_in.from_email}
+        )
     meta["email_thread"] = thread
     meta.setdefault("entry_source", "Email")
     lead.metadata_json = meta
@@ -201,8 +214,10 @@ async def import_email(
         text = f"{UNVERIFIED_NOTE}\n\n{text}".strip()
     if mail_in.blocked_files:
         text = (
-            text + "\n\n(Not imported for safety, open it in the mailbox: "
-            + ", ".join(mail_in.blocked_files) + ")"
+            text
+            + "\n\n(Not imported for safety, open it in the mailbox: "
+            + ", ".join(mail_in.blocked_files)
+            + ")"
         ).strip()
     if mail_in.too_large:
         text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
@@ -293,8 +308,13 @@ async def send_email_reply(
     text: str,
     automated: bool,
     attachment: dict[str, Any] | None = None,
+    sender_name: str | None = None,
 ) -> str:
-    """Email `text` to the contact in the same thread. Returns the new Message-ID."""
+    """Email `text` to the contact in the same thread. Returns the new Message-ID.
+
+    Teammate replies keep everyone copied (Cc). Bot replies go to the contact only, so the
+    bot can never be used to send automatic emails to other addresses.
+    """
     if not mailbox_connected(project):
         raise mail.MailboxError("The support mailbox isn't connected.")
     to = (lead.email or lead.subscriber_id.removeprefix(SUBSCRIBER_PREFIX)).strip()
@@ -308,6 +328,8 @@ async def send_email_reply(
     cfg = mail.config_from_settings(str(project.email_address), project.email_settings or {})
     if not cfg.from_name:
         cfg.from_name = project.name
+    signature = str((project.email_settings or {}).get("signature") or "")
+    text = mail.with_signature(text, signature, sender_name or cfg.from_name)
     msg = mail.build_reply(
         cfg,
         to,
@@ -316,6 +338,7 @@ async def send_email_reply(
         str(thread.get("last_id") or ""),
         list(thread.get("refs") or []),
         automated,
+        cc=[] if automated else list(thread.get("cc") or []),
     )
     try:
         await mail.send(cfg, msg)
@@ -328,3 +351,86 @@ async def send_email_reply(
     meta["email_thread"] = thread
     lead.metadata_json = meta
     return sent_id
+
+
+async def _conversation_replied_to(
+    db: AsyncSession, project: Project, mail_in: mail.InboundEmail
+) -> Lead | None:
+    """The conversation this email answers, when it comes from someone other than its contact.
+
+    Found by the Message-IDs it replies to: only people who received the thread know them.
+    """
+    ids = [i[:256] for i in [mail_in.in_reply_to, *reversed(mail_in.references or [])] if i]
+    if not ids:
+        return None
+    row = await db.scalar(
+        select(Message.subscriber_id)
+        .where(Message.project_id == project.id, Message.mid.in_(ids[:20]))
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    if row is None or row == subscriber_id_for(mail_in.from_email):
+        return None
+    if not str(row).startswith(SUBSCRIBER_PREFIX):
+        return None
+    return await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == row)
+    )
+
+
+async def _import_participant_reply(
+    db: AsyncSession, project: Project, lead: Lead, mail_in: mail.InboundEmail, now_ms: int
+) -> bool:
+    """A copied person's reply: added to the conversation for the team; the bot stays out."""
+    meta = dict(lead.metadata_json or {})
+    thread = dict(meta.get("email_thread") or {})
+    contact = (lead.email or lead.subscriber_id.removeprefix(SUBSCRIBER_PREFIX)).lower()
+    mailbox = str(project.email_address or "").lower()
+    thread["cc"] = mail.clean_cc(
+        [*list(thread.get("cc") or []), mail_in.from_email, *mail_in.others], {mailbox, contact}
+    )
+    if mail_in.message_id:
+        thread["last_id"] = mail_in.message_id
+        thread["refs"] = [*list(thread.get("refs") or []), mail_in.message_id][-20:]
+    meta["email_thread"] = thread
+    lead.metadata_json = meta
+    who = f"{mail_in.from_name} <{mail_in.from_email}>" if mail_in.from_name else mail_in.from_email
+    text = f"From {who} (copied on this email):\n\n{mail_in.text}".strip()
+    if mail_in.unverified:
+        text = f"{UNVERIFIED_NOTE}\n\n{text}"
+    attachments = await _store_attachments(project, mail_in.attachments)
+    db.add(
+        Message(
+            project_id=project.id,
+            subscriber_id=lead.subscriber_id,
+            role="lead",
+            text=text[: mail.MAX_TEXT + 300],
+            mid=mail_in.message_id[:256] or None,
+            attachments=attachments,
+            created_at_ms=now_ms,
+        )
+    )
+    lead.needs_human = True
+    lead.last_inbound_at = now_ms
+    reopened = reopen_on_message(lead, now_ms)
+    ticket_changed = await ticket_svc.on_customer_message(
+        db, project.id, lead.subscriber_id, now_ms
+    )
+    await db.commit()
+    await publish_inbox_event(
+        project.id,
+        lead.subscriber_id,
+        "message.created",
+        {
+            "role": "lead",
+            "text": text,
+            "mid": mail_in.message_id,
+            "created_at_ms": now_ms,
+            "attachments": attachments,
+        },
+    )
+    if reopened:
+        await publish_status(lead)
+    if ticket_changed is not None:
+        await ticket_svc.publish(ticket_changed)
+    return True

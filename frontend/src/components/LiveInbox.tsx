@@ -208,6 +208,7 @@ function VisitorLocation({ place }: { place: VisitorPlace }) {
 
 interface LeadDetails {
   subscriber_id: string;
+  email_cc?: string[];
   username: string | null;
   first_name: string | null;
   email?: string | null;
@@ -505,6 +506,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const [replyText, setReplyText] = useState('');
+  // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
+  const [ccList, setCcList] = useState<string[]>([]);
+  const [ccEdited, setCcEdited] = useState(false);
+  const [ccInput, setCcInput] = useState('');
+  const [ccOpen, setCcOpen] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [summary, setSummary] = useState<
     { subId: string; loading: boolean; problem?: string; done?: string; waiting?: string; note?: string } | null
@@ -1065,9 +1071,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
         body: JSON.stringify({
           text: replyText.trim() || ' ',
           attachment_url: attachmentUrl,
+          ...(ccEdited && leadDetails?.channel === 'email' ? { cc: ccList } : {}),
         }),
       });
       if (res.ok) {
+        setCcEdited(false);
+        setCcInput('');
+        setCcOpen(false);
         const subId = activeSubId;
         const macroToRun = pendingMacro;
         setReplyText('');
@@ -1087,7 +1097,31 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
   useEffect(() => {
     activeSubRef.current = activeSubId;
     setPendingMacro(null);
+    setCcEdited(false);
   }, [activeSubId]);
+
+  // Load who is copied whenever an email conversation opens or reloads (unless being edited).
+  const ccKey = `${leadDetails?.subscriber_id ?? ''}|${(leadDetails?.email_cc ?? []).join(',')}`;
+  useEffect(() => {
+    if (ccEdited) return;
+    setCcList(leadDetails?.email_cc ?? []);
+    setCcOpen(false);
+    setCcInput('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ccKey]);
+
+  const addCc = () => {
+    const parts = ccInput.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const valid = parts.filter((x) => /^[^@\s<>"(),;:]+@[^@\s.]+(\.[^@\s.]+)+$/.test(x));
+    if (!valid.length) return;
+    setCcList((cur) => [...cur, ...valid.filter((x) => !cur.includes(x))].slice(0, 10));
+    setCcEdited(true);
+    setCcInput(parts.filter((x) => !valid.includes(x)).join(', '));
+  };
+  const removeCc = (addr: string) => {
+    setCcList((cur) => cur.filter((x) => x !== addr));
+    setCcEdited(true);
+  };
 
   const updateUpload = (id: string, patch: Partial<PendingUpload>) =>
     setPendingUploads((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
@@ -2087,7 +2121,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[13.5px] font-semibold text-white truncate">{displayName}</span>
                     <span
-                      className={`shrink-0 inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-full font-medium border ${
+                      title={activeStatus === 'closed' ? 'Closed' : activeStatus === 'snoozed' ? 'Snoozed' : 'Open'}
+                      className={`shrink-0 inline-flex items-center gap-1.5 text-[10px] p-1 sm:px-2 sm:py-0.5 rounded-full font-medium border ${
                         activeStatus === 'closed'
                           ? 'bg-zinc-900/90 text-zinc-400 border-white/[0.08]'
                           : activeStatus === 'snoozed'
@@ -2104,11 +2139,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                               : 'bg-emerald-400'
                         }`}
                       />
-                      {activeStatus === 'closed'
-                        ? 'Closed'
-                        : activeStatus === 'snoozed'
-                          ? `Snoozed${leadDetails?.snoozed_until ? ` until ${formatWhen(leadDetails.snoozed_until)}` : ''}`
-                          : 'Open'}
+                      <span className="hidden sm:inline">
+                        {activeStatus === 'closed'
+                          ? 'Closed'
+                          : activeStatus === 'snoozed'
+                            ? `Snoozed${leadDetails?.snoozed_until ? ` until ${formatWhen(leadDetails.snoozed_until)}` : ''}`
+                            : 'Open'}
+                      </span>
                     </span>
                     {leadDetails?.conversation_rating && (
                       <span
@@ -2135,7 +2172,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : 'Instagram DM')}
                     </span>
                     {leadDetails?.assigned_to && (
-                      <span className="shrink-0 text-[10px] text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-px rounded-full">
+                      <span className="hidden sm:inline shrink-0 text-[10px] text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-px rounded-full">
                         @{leadDetails.assigned_to}
                       </span>
                     )}
@@ -2172,7 +2209,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   <button
                     onClick={() => setConversationStatus('closed')}
                     title="Close: mark this conversation as done"
-                    className="apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
+                    className="apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Close</span>
@@ -2186,7 +2223,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                     aria-haspopup="menu"
                     aria-expanded={snoozeOpen}
                     aria-label="More conversation actions"
-                    title="Assign & Snooze"
+                    title="Assign, snooze, download"
                     className={`apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
                       snoozeOpen
                         ? 'bg-white/[0.14] border-white/[0.2] text-white'
@@ -2270,25 +2307,30 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           ))}
                         </div>
                       )}
+
+                      <div className="py-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          title="A text file of this chat (internal notes are left out)"
+                          onClick={async () => {
+                            setSnoozeOpen(false);
+                            if (!activeSubId) return;
+                            const error = await downloadFile(
+                              `/api/exports/transcript/${encodeURIComponent(activeSubId)}.txt?tz_offset_min=${TZ_OFFSET_MIN}`,
+                            );
+                            if (error) window.alert(error);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                        >
+                          <Download className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Download transcript</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  aria-label="Download this chat"
-                  title="Download this chat as a text file (internal notes are left out)"
-                  onClick={async () => {
-                    if (!activeSubId) return;
-                    const error = await downloadFile(
-                      `/api/exports/transcript/${encodeURIComponent(activeSubId)}.txt?tz_offset_min=${TZ_OFFSET_MIN}`,
-                    );
-                    if (error) window.alert(error);
-                  }}
-                  className="apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300 hover:text-white"
-                >
-                  <Download className="w-4 h-4" />
-                </button>
                 <button
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
@@ -2790,6 +2832,45 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                       </button>
                     </div>
                   )}
+                  {leadDetails?.channel === 'email' && !isInternalNote && (ccList.length > 0 || ccOpen) && (
+                    <div className="flex flex-wrap items-center gap-1.5 pb-1.5 mb-1 border-b border-white/[0.06] text-[11px]">
+                      <span className="text-zinc-500 font-medium mr-0.5" title="People copied on this email conversation">CC</span>
+                      {ccList.map((addr) => (
+                        <span key={addr} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-white/[0.07] text-zinc-200">
+                          {addr}
+                          <button
+                            type="button"
+                            onClick={() => removeCc(addr)}
+                            aria-label={`Stop copying ${addr}`}
+                            title="Stop copying this person"
+                            className="w-4 h-4 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.1] flex items-center justify-center"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      {ccList.length < 10 && (
+                        <input
+                          value={ccInput}
+                          autoFocus={ccOpen && ccList.length === 0}
+                          onChange={(e) => setCcInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ',' || e.key === 'Tab') {
+                              if (ccInput.trim()) {
+                                e.preventDefault();
+                                addCc();
+                              }
+                            } else if (e.key === 'Backspace' && !ccInput && ccList.length) {
+                              removeCc(ccList[ccList.length - 1]);
+                            }
+                          }}
+                          onBlur={() => ccInput.trim() && addCc()}
+                          placeholder={ccList.length ? 'Add…' : 'Add an email address, then Enter'}
+                          className="flex-1 min-w-[140px] bg-transparent text-zinc-200 placeholder-zinc-500 focus:outline-none py-0.5"
+                        />
+                      )}
+                    </div>
+                  )}
                   {pendingMacro && !isInternalNote && (
                     <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-emerald-400/15 text-[11px] text-emerald-200">
                       <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
@@ -2885,41 +2966,48 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                   />
 
                   <div className="flex items-center justify-between pt-2 gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
-                      <label
-                        title="Attach a photo, video or file (PDF, Word, Excel…)"
-                        className="apple-press w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.07)] text-zinc-300 hover:text-white cursor-pointer flex items-center justify-center shrink-0"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-wrap">
+                      <label className="group relative apple-press w-7 sm:w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
+                        <Paperclip className="w-4 h-4" />
+                        <ToolTip align="left">Attach a photo, video or file</ToolTip>
                         <input
                           type="file"
                           multiple
                           accept={ATTACH_ACCEPT}
                           className="hidden"
+                          aria-label="Attach a photo, video or file"
                           onChange={(e) => {
                             Array.from(e.target.files ?? []).forEach((f) => handleUploadAttachment(f));
                             e.target.value = '';
                           }}
                         />
                       </label>
-                      <button
-                        type="button"
+                      {leadDetails?.channel === 'email' && !isInternalNote && (
+                        <ToolBtn
+                          label="Copy someone on this email (CC)"
+                          align="left"
+                          active={ccList.length > 0 || ccOpen}
+                          onClick={() => setCcOpen(true)}
+                        >
+                          <span className="text-[10.5px] font-semibold tracking-wide">CC</span>
+                        </ToolBtn>
+                      )}
+                      <ToolBtn
+                        label={isInternalNote ? 'Back to replying to the customer' : 'Internal note: only your team sees it'}
+                        align="left"
+                        active={isInternalNote}
+                        tone="amber"
                         onClick={() => {
                           setIsInternalNote((v) => !v);
                           requestAnimationFrame(() => textareaRef.current?.focus());
                         }}
-                        title="Toggle internal note (never shown to visitor)"
-                        className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
-                          isInternalNote
-                            ? 'bg-amber-500/20 border-amber-400/35 text-amber-100'
-                            : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
-                        }`}
                       >
-                        <Lock className={`w-3 h-3 ${isInternalNote ? 'text-amber-300' : 'text-amber-400/90'}`} />
-                        <span>Internal note</span>
-                      </button>
-                      <button
-                        type="button"
+                        <Lock className="w-4 h-4" />
+                        {isInternalNote && <span className="text-[11px] font-medium pr-0.5">Note</span>}
+                      </ToolBtn>
+                      <ToolBtn
+                        label="Quick replies (type /)"
+                        active={slashOpen}
                         onClick={() => {
                           if (slashOpen) {
                             setReplyText('');
@@ -2930,56 +3018,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                             requestAnimationFrame(() => textareaRef.current?.focus());
                           }
                         }}
-                        title="Quick replies (/)"
-                        className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
-                          slashOpen
-                            ? 'bg-white/[0.15] border-white/[0.2] text-white'
-                            : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
-                        }`}
                       >
-                        <Zap className="w-3 h-3 text-emerald-400/90" />
-                        <span>Quick replies</span>
-                      </button>
-                      <button
-                        type="button"
+                        <Zap className="w-4 h-4" />
+                      </ToolBtn>
+                      <span className="w-px h-4 bg-white/[0.1] mx-0.5 sm:mx-1 shrink-0" aria-hidden />
+                      <ToolBtn
+                        label="Suggest a reply from your Knowledge"
+                        tone="violet"
                         disabled={suggesting || !activeSubId}
                         onClick={() => void suggestReply()}
-                        title="Draft a reply to the customer's latest question from your Knowledge"
-                        className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 bg-violet-500/10 hover:bg-violet-500/20 border-violet-400/25 text-violet-100 disabled:opacity-50"
                       >
-                        {suggesting ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-violet-300" />
-                        ) : (
-                          <Sparkles className="w-3 h-3 text-violet-300" />
-                        )}
-                        <span>Suggest reply</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!activeSubId || (summary?.loading && summary.subId === activeSubId)}
-                        onClick={() => void summarize()}
-                        title="Summarise this chat: the problem, what's been done, and what it's waiting on"
-                        className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
-                      >
-                        <ScrollText className="w-3 h-3 text-violet-300" />
-                        <span>Summarize</span>
-                      </button>
+                        {suggesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      </ToolBtn>
                       <div className="relative shrink-0">
-                        <button
-                          type="button"
+                        <ToolBtn
+                          label={replyText.trim() ? 'Rewrite your draft' : 'Rewrite: write a draft first'}
+                          tone="violet"
+                          active={rewriteOpen}
                           disabled={!replyText.trim() || rewriting}
                           onClick={() => setRewriteOpen((v) => !v)}
-                          aria-expanded={rewriteOpen}
-                          title="Rewrite your draft: friendlier, shorter, more formal, or just fix the grammar"
-                          className="apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white disabled:opacity-50"
                         >
-                          {rewriting ? (
-                            <Loader2 className="w-3 h-3 animate-spin text-violet-300" />
-                          ) : (
-                            <Wand2 className="w-3 h-3 text-violet-300" />
-                          )}
-                          <span>Rewrite</span>
-                        </button>
+                          {rewriting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                        </ToolBtn>
                         {rewriteOpen && (
                           <>
                             <div className="fixed inset-0 z-30" onClick={() => setRewriteOpen(false)} />
@@ -3009,6 +3069,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           </>
                         )}
                       </div>
+                      <ToolBtn
+                        label="Summarize this conversation"
+                        tone="violet"
+                        disabled={!activeSubId || Boolean(summary?.loading && summary.subId === activeSubId)}
+                        onClick={() => void summarize()}
+                      >
+                        <ScrollText className="w-4 h-4" />
+                      </ToolBtn>
                       {rewriteUndo !== null && (
                         <button
                           type="button"
@@ -3024,45 +3092,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null }: LiveInboxPr
                           <span>Undo</span>
                         </button>
                       )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {leadDetails && leadDetails.channel === 'instagram' && (
+                        <span
+                          className={`text-[11px] tabular-nums px-1 ${leadDetails.window_remaining_ms > 0 ? 'text-zinc-500' : 'text-rose-300'}`}
+                          title="Instagram only lets you reply within 24 hours of the customer's last message"
+                        >
+                          {leadDetails.window_remaining_ms > 0
+                            ? `${Math.max(1, Math.ceil(leadDetails.window_remaining_ms / 3_600_000))}h left`
+                            : 'Window closed'}
+                        </span>
+                      )}
                       {leadDetails && leadDetails.status !== 'blocked' && (
-                        <button
-                          type="button"
+                        <ToolBtn
+                          label={
+                            leadDetails.status === 'paused'
+                              ? 'Bot is paused here. Click to let it reply again'
+                              : 'Bot replies automatically here. Click to pause it'
+                          }
+                          align="right"
                           onClick={async () => {
                             const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
                               method: 'POST',
                             });
                             if (res.ok && activeSubId) await openThread(activeSubId);
                           }}
-                          title="Toggle automatic AI bot replies for this conversation"
-                          className={`apple-press inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[-0.01em] border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md shrink-0 ${
-                            leadDetails.status === 'paused'
-                              ? 'bg-amber-500/15 border-amber-400/30 text-amber-100 hover:bg-amber-500/20'
-                              : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-200'
-                          }`}
                         >
-                          <Bot
-                            className={`w-3 h-3 ${
-                              leadDetails.status === 'paused' ? 'text-amber-400' : 'text-emerald-400'
-                            }`}
-                          />
-                          <span>{leadDetails.status === 'paused' ? 'Bot paused' : 'Auto-reply on'}</span>
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              leadDetails.status === 'paused'
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
-                            }`}
-                          />
-                        </button>
+                          <span className="relative">
+                            <Bot className={`w-4 h-4 ${leadDetails.status === 'paused' ? 'text-zinc-500' : 'text-zinc-200'}`} />
+                            <span
+                              className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full ring-2 ring-[#1c1c1f] ${
+                                leadDetails.status === 'paused'
+                                  ? 'bg-amber-400'
+                                  : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                              }`}
+                            />
+                          </span>
+                        </ToolBtn>
                       )}
-                      {leadDetails && leadDetails.channel !== 'web' && (
-                        <span className="text-[10.5px] text-zinc-500 shrink-0 hidden md:inline pl-1">
-                          24h window: {formatWindow(leadDetails.window_remaining_ms)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         disabled={!replyText.trim() || sending || savingNote}
@@ -4039,3 +4108,58 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
   );
 }
 
+/** A small text label that appears above a toolbar icon on hover or keyboard focus. */
+function ToolTip({ children, align = 'center' }: { children: ReactNode; align?: 'center' | 'left' | 'right' }) {
+  return (
+    <span
+      role="tooltip"
+      className={`pointer-events-none absolute bottom-full mb-2 z-50 whitespace-nowrap rounded-lg bg-[#2a2a2e] border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:opacity-100 ${
+        align === 'right' ? 'right-0' : align === 'left' ? 'left-0' : 'left-1/2 -translate-x-1/2'
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Icon-only toolbar button with a hover label (the label is also its accessible name). */
+function ToolBtn({
+  label,
+  onClick,
+  children,
+  active = false,
+  disabled = false,
+  tone = 'plain',
+  align = 'center',
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+  active?: boolean;
+  disabled?: boolean;
+  tone?: 'plain' | 'violet' | 'amber';
+  align?: 'center' | 'left' | 'right';
+}) {
+  const idle = tone === 'violet' ? 'text-violet-300 hover:text-violet-100' : 'text-zinc-400 hover:text-white';
+  const on =
+    tone === 'amber'
+      ? 'bg-amber-500/20 text-amber-200'
+      : tone === 'violet'
+        ? 'bg-violet-500/20 text-violet-100'
+        : 'bg-white/[0.12] text-white';
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active || undefined}
+      disabled={disabled}
+      onClick={onClick}
+      className={`group relative apple-press h-8 min-w-7 sm:min-w-8 px-1.5 sm:px-2 rounded-full inline-flex items-center justify-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+        active ? on : `${idle} hover:bg-white/[0.08]`
+      }`}
+    >
+      {children}
+      <ToolTip align={align}>{label}</ToolTip>
+    </button>
+  );
+}

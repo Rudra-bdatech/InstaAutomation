@@ -35,6 +35,7 @@ def _view(project: Project) -> dict[str, Any]:
         "folder": es.get("folder") or mail.DEFAULT_FOLDER,
         "bot_enabled": bool(es.get("bot_enabled")),
         "from_name": es.get("from_name") or "",
+        "signature": es.get("signature") or "",
         "status": es.get("status") or ("connected" if mailbox_connected(project) else "off"),
         "error": es.get("error") or "",
         "checked_at_ms": es.get("checked_at_ms"),
@@ -42,6 +43,11 @@ def _view(project: Project) -> dict[str, Any]:
             {"id": key, "label": p["label"]} for key, p in mail.PROVIDERS.items()
         ] + [{"id": "custom", "label": "Other (enter servers)"}],
     }
+
+
+def clean_signature(text: str) -> str:
+    """Trim the signature and each of its lines (blank lines inside are kept)."""
+    return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
 class EmailSettingsIn(BaseModel):
@@ -56,6 +62,7 @@ class EmailSettingsIn(BaseModel):
     folder: str = Field(default=mail.DEFAULT_FOLDER, max_length=120)
     bot_enabled: bool = False
     from_name: str = Field(default="", max_length=80)
+    signature: str = Field(default="", max_length=mail.MAX_SIGNATURE)
 
 
 @router.get("/settings")
@@ -118,9 +125,10 @@ async def save_email_settings(
         "folder": folder,
         "bot_enabled": body.bot_enabled,
         "from_name": " ".join(body.from_name.split()),
+        "signature": clean_signature(body.signature),
         "password_enc": password_enc,
     }
-    # Only the bot switch or sender name changed: no need to log in again.
+    # Only the bot switch, sender name or signature changed: no need to log in again.
     needs_test = not (
         same_mailbox
         and not body.password

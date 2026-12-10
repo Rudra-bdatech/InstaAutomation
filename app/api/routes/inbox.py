@@ -67,6 +67,8 @@ class ManualReplyRequest(BaseModel):
     attachment_type: str | None = None  # image | video | file
     attachment_name: str | None = Field(default=None, max_length=200)
     attachment_size: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)
+    # Email only: who is copied on this reply (None = keep the conversation's list).
+    cc: list[str] | None = Field(default=None, max_length=20)
 
 
 class StatusRequest(BaseModel):
@@ -498,6 +500,9 @@ async def get_thread(
             "status": lead.status,
             "stage": lead.stage,
             "needs_human": lead.needs_human,
+            "email_cc": list((meta.get("email_thread") or {}).get("cc") or [])
+            if lead.channel == "email"
+            else [],
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,
             "created_at_ms": int(lead.created_at.timestamp() * 1000) if lead.created_at else None,
@@ -643,9 +648,32 @@ async def send_manual_reply(
 
         if not text and attachment is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is empty")
+        from app.services.email_channel import clean_cc
+
+        if body.cc is not None:
+            contact = (lead.email or subscriber_id.removeprefix("email:")).lower()
+            mailbox = str(project.email_address or "").lower()
+            typed = [c.strip().lower() for c in body.cc if c.strip()]
+            cc = clean_cc(typed, {contact, mailbox})
+            bad = [c for c in typed if c not in cc and c not in {contact, mailbox}]
+            if bad:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Not a valid email address: {bad[0][:80]}",
+                )
+            meta = dict(lead.metadata_json or {})
+            meta["email_thread"] = {**dict(meta.get("email_thread") or {}), "cc": cc}
+            lead.metadata_json = meta
+        signer = (await _agent_profile_from_user(db, user))["name"]
         try:
             mid = await send_email_reply(
-                db, project, lead, text, automated=False, attachment=attachment
+                db,
+                project,
+                lead,
+                text,
+                automated=False,
+                attachment=attachment,
+                sender_name=None if signer == "Team" else signer,
             )
         except MailboxError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc

@@ -22,7 +22,7 @@ import ssl
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid, parseaddr
+from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -37,21 +37,38 @@ MAX_EMAIL_BYTES = 15 * 1024 * 1024
 MAX_ATTACHMENTS = 5
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 MAX_TEXT = 6000
+MAX_CC = 10  # people copied on one conversation
+MAX_SIGNATURE = 500
 TIMEOUT = 25
 
 # Ready-made server settings, so a brand only types its address and app password.
 PROVIDERS: dict[str, dict[str, Any]] = {
-    "gmail": {"label": "Gmail / Google Workspace", "imap": ("imap.gmail.com", 993),
-              "smtp": ("smtp.gmail.com", 465)},
+    "gmail": {
+        "label": "Gmail / Google Workspace",
+        "imap": ("imap.gmail.com", 993),
+        "smtp": ("smtp.gmail.com", 465),
+    },
     "zoho": {"label": "Zoho Mail", "imap": ("imap.zoho.com", 993), "smtp": ("smtp.zoho.com", 465)},
-    "zoho_in": {"label": "Zoho Mail (India)", "imap": ("imap.zoho.in", 993),
-                "smtp": ("smtp.zoho.in", 465)},
-    "yahoo": {"label": "Yahoo Mail", "imap": ("imap.mail.yahoo.com", 993),
-              "smtp": ("smtp.mail.yahoo.com", 465)},
-    "hostinger": {"label": "Hostinger Email", "imap": ("imap.hostinger.com", 993),
-                  "smtp": ("smtp.hostinger.com", 465)},
-    "outlook": {"label": "Outlook / Microsoft 365", "imap": ("outlook.office365.com", 993),
-                "smtp": ("smtp.office365.com", 587)},
+    "zoho_in": {
+        "label": "Zoho Mail (India)",
+        "imap": ("imap.zoho.in", 993),
+        "smtp": ("smtp.zoho.in", 465),
+    },
+    "yahoo": {
+        "label": "Yahoo Mail",
+        "imap": ("imap.mail.yahoo.com", 993),
+        "smtp": ("smtp.mail.yahoo.com", 465),
+    },
+    "hostinger": {
+        "label": "Hostinger Email",
+        "imap": ("imap.hostinger.com", 993),
+        "smtp": ("smtp.hostinger.com", 465),
+    },
+    "outlook": {
+        "label": "Outlook / Microsoft 365",
+        "imap": ("outlook.office365.com", 993),
+        "smtp": ("smtp.office365.com", 587),
+    },
 }
 
 
@@ -272,6 +289,8 @@ class InboundEmail:
     too_large: bool = False
     unverified: bool = False  # failed the mailbox's sender checks: may be a fake sender
     blocked_files: list[str] = field(default_factory=list)  # attachments left out for safety
+    # Everyone else on the email (To + Cc), lower-cased, without the sender.
+    others: list[str] = field(default_factory=list)
 
 
 _NOREPLY = re.compile(r"^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce)", re.I)
@@ -290,8 +309,13 @@ def _is_automated(msg: Any, sender: str) -> bool:
         return True
     if str(msg.get("Precedence") or "").strip().lower() in {"bulk", "list", "junk", "auto_reply"}:
         return True
-    for header in ("List-Id", "List-Unsubscribe", "X-Autoreply", "X-Autorespond",
-                   "X-Auto-Response-Suppress"):
+    for header in (
+        "List-Id",
+        "List-Unsubscribe",
+        "X-Autoreply",
+        "X-Autorespond",
+        "X-Auto-Response-Suppress",
+    ):
         if msg.get(header):
             return True
     return bool(_NOREPLY.match(sender.split("@", 1)[0]))
@@ -335,10 +359,35 @@ def _ids(value: Any) -> list[str]:
 # Files customers may send. Anything else (programs, scripts, web pages, SVG images, archives)
 # stays in the mailbox: it could be harmful, and it would be hosted on our Cloudinary.
 SAFE_EXTENSIONS = {
-    "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp",
-    "mp4", "mov", "webm", "m4v",
-    "pdf", "txt", "csv", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
-    "odp", "mp3", "m4a", "wav", "ogg",
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "webp",
+    "heic",
+    "heif",
+    "bmp",
+    "mp4",
+    "mov",
+    "webm",
+    "m4v",
+    "pdf",
+    "txt",
+    "csv",
+    "rtf",
+    "doc",
+    "docx",
+    "xls",
+    "xlsx",
+    "ppt",
+    "pptx",
+    "odt",
+    "ods",
+    "odp",
+    "mp3",
+    "m4a",
+    "wav",
+    "ogg",
 }
 
 
@@ -406,6 +455,13 @@ def parse_email(raw: bytes) -> InboundEmail | None:
     else:
         too_large = True
     message_id = (_ids(msg.get("Message-ID")) or [""])[0]
+    others: list[str] = []
+    for _, other in getaddresses(
+        [str(v) for v in (msg.get_all("To") or []) + (msg.get_all("Cc") or [])]
+    ):
+        other = other.strip().lower()
+        if valid_address(other) and other != addr and other not in others:
+            others.append(other)
     return InboundEmail(
         message_id=message_id,
         from_email=addr,
@@ -418,8 +474,14 @@ def parse_email(raw: bytes) -> InboundEmail | None:
         automated=_is_automated(msg, addr),
         unverified=_failed_sender_checks(msg),
         blocked_files=blocked[:10],
-        too_large=too_large or (not body_text and not attachments and not msg.is_multipart()
-                                and len(raw) >= MAX_EMAIL_BYTES),
+        others=others[:30],
+        too_large=too_large
+        or (
+            not body_text
+            and not attachments
+            and not msg.is_multipart()
+            and len(raw) >= MAX_EMAIL_BYTES
+        ),
     )
 
 
@@ -461,9 +523,37 @@ def _html_body(text: str) -> str:
     escaped = _BOLD.sub(r"<strong>\1</strong>", escaped)
     linked = _URL.sub(r'<a href="\1">\1</a>', escaped)
     return (
-        "<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;"
-        "color:#111\">" + linked.replace("\n", "<br>") + "</div>"
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;'
+        'color:#111">' + linked.replace("\n", "<br>") + "</div>"
     )
+
+
+_EMAIL = re.compile(
+    r"^[^@\s<>\"(),;:]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9-]+)+$"
+)
+
+
+def valid_address(value: str) -> bool:
+    return len(value) <= 254 and bool(_EMAIL.match(value))
+
+
+def clean_cc(values: list[str], skip: set[str]) -> list[str]:
+    """Valid, unique, lower-cased addresses, leaving out `skip` (the mailbox, the customer)."""
+    out: list[str] = []
+    for v in values:
+        v = str(v).strip().lower()
+        if valid_address(v) and v not in skip and v not in out:
+            out.append(v)
+    return out[:MAX_CC]
+
+
+def with_signature(text: str, signature: str, name: str) -> str:
+    """Add the mailbox's signature under the reply; {name} becomes who sent it."""
+    sig = (signature or "").strip()
+    if not sig:
+        return text
+    sig = sig.replace("{name}", name or "").strip()
+    return f"{text.rstrip()}\n\n{sig}" if sig else text
 
 
 def build_reply(
@@ -474,11 +564,15 @@ def build_reply(
     in_reply_to: str,
     references: list[str],
     automated: bool,
+    cc: list[str] | None = None,
 ) -> EmailMessage:
     msg = EmailMessage()
     name = " ".join((cfg.from_name or "").split())[:80]
     msg["From"] = formataddr((name, cfg.address)) if name else cfg.address
     msg["To"] = to
+    copies = clean_cc(cc or [], {to.lower(), cfg.address.lower()})
+    if copies:
+        msg["Cc"] = ", ".join(copies)
     msg["Subject"] = reply_subject(subject)[:250]
     msg["Message-ID"] = make_msgid(domain=cfg.address.rsplit("@", 1)[-1])
     if in_reply_to:

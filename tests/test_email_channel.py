@@ -335,3 +335,86 @@ def test_mail_servers_must_be_public() -> None:
     for host in ("127.0.0.1", "10.1.2.3", "169.254.169.254", "localhost"):
         with pytest.raises(mail.MailboxError):
             mail.assert_public_host(host, 993)
+
+
+async def test_signature_and_cc_on_replies(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session, bot=True)
+    p.email_settings = {**(p.email_settings or {}), "signature": "Thanks,\n{name}\nShop Support"}
+    await db_session.commit()
+    # Asha copies her husband (and our own address, which must be ignored).
+    parsed = mail.parse_email(
+        _raw(Cc=f"Ravi <ravi@gmail.com>, {SUPPORT.upper()}, not-an-address")
+    )
+    assert parsed is not None and parsed.others == [SUPPORT, "ravi@gmail.com"]
+    await email_inbox.import_email(db_session, p, parsed, bot_on=False)
+    lead = await db_session.scalar(select(Lead).where(Lead.channel == "email"))
+    assert lead is not None
+    assert lead.metadata_json["email_thread"]["cc"] == ["ravi@gmail.com"]
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(p.id)
+    thread = (await api_client.get("/api/inbox/threads/email:asha@gmail.com")).json()
+    assert thread["lead"]["email_cc"] == ["ravi@gmail.com"]
+
+    sent: list[Any] = []
+    capture = AsyncMock(side_effect=lambda cfg, msg: sent.append(msg))
+    with patch.object(mail, "send", new=capture):
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply", json={"text": "On its way."}
+        )
+        assert r.status_code == 200, r.text
+        # The bot never copies anyone.
+        await db_session.refresh(lead)
+        await deliver_bot_message(db_session, p, lead, "Anything else?", 1)
+    teammate, bot = sent
+    assert teammate["Cc"] == "ravi@gmail.com" and bot["Cc"] is None
+    body = teammate.get_body(preferencelist=("plain",)).get_content()
+    assert "On its way.\n\nThanks,\n" in body and "Shop Support" in body
+    assert "Shop Support" in bot.get_body(preferencelist=("plain",)).get_content()
+
+    # The teammate can change who is copied; bad addresses are refused.
+    with patch.object(mail, "send", new=capture):
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply",
+            json={"text": "x", "cc": ["oops"]},
+        )
+        assert r.status_code == 400
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply",
+            json={"text": "Adding our courier.", "cc": ["ravi@gmail.com", "Courier@Ship.in"]},
+        )
+    assert r.status_code == 200 and sent[-1]["Cc"] == "ravi@gmail.com, courier@ship.in"
+
+    # Ravi answers the thread: it lands in Asha's conversation, for the team (no bot).
+    ravi = mail.parse_email(
+        _raw(
+            sender="Ravi <ravi@gmail.com>",
+            subject="Re: Where is my order?",
+            body="I can collect it.",
+            msg_id="<r1@gmail.com>",
+            In_Reply_To=sent[-1]["Message-ID"],
+        )
+    )
+    assert ravi is not None
+    with patch("app.services.bot.respond.run_bot", new=AsyncMock()) as run_bot:
+        assert await email_inbox.import_email(db_session, p, ravi, bot_on=True)
+    run_bot.assert_not_called()
+    leads = (await db_session.scalars(select(Lead).where(Lead.channel == "email"))).all()
+    assert len(leads) == 1
+    await db_session.refresh(leads[0])
+    assert leads[0].needs_human
+    last = await db_session.scalar(
+        select(Message).where(Message.role == "lead").order_by(Message.id.desc())
+    )
+    assert last is not None and "ravi@gmail.com" in last.text and "I can collect it." in last.text
+
+
+def test_signature_text() -> None:
+    assert mail.with_signature("Hi", "", "Ana") == "Hi"
+    assert mail.with_signature("Hi", "— {name}", "Ana") == "Hi\n\n— Ana"
+    assert mail.clean_cc(["A@x.com", "a@x.com", "bad", "me@x.com"], {"me@x.com"}) == ["a@x.com"]

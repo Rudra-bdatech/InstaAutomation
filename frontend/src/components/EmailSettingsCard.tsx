@@ -15,6 +15,7 @@ type EmailSettings = {
   folder: string;
   bot_enabled: boolean;
   from_name: string;
+  signature: string;
   status: string;
   error: string;
   providers: { id: string; label: string }[];
@@ -34,6 +35,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
   const [password, setPassword] = useState('');
   const [folder, setFolder] = useState('HelpAssist');
   const [fromName, setFromName] = useState('');
+  const [signature, setSignature] = useState('');
   const [botEnabled, setBotEnabled] = useState(false);
   const [imapHost, setImapHost] = useState('');
   const [imapPort, setImapPort] = useState(993);
@@ -50,6 +52,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
     setProvider(d.provider || 'gmail');
     setFolder(d.folder || 'HelpAssist');
     setFromName(d.from_name);
+    setSignature(d.signature || '');
     setBotEnabled(d.bot_enabled);
     setImapHost(d.imap_host);
     setImapPort(d.imap_port || 993);
@@ -71,7 +74,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
     };
   }, [projectId]);
 
-  const save = async (patch: Partial<{ bot_enabled: boolean }> = {}) => {
+  const save = async (patch: Partial<{ bot_enabled: boolean; quiet: boolean }> = {}) => {
     setBusy(true);
     setMsg(null);
     try {
@@ -83,6 +86,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
           password: password || undefined,
           folder,
           from_name: fromName,
+          signature,
           bot_enabled: patch.bot_enabled ?? botEnabled,
           imap_host: imapHost,
           imap_port: imapPort,
@@ -98,7 +102,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
       }
       apply(d as EmailSettings);
       setEditing(false);
-      setMsg({ ok: true, text: patch.bot_enabled !== undefined ? 'Saved.' : 'Mailbox connected. New emails will appear in the Inbox within a minute.' });
+      setMsg({ ok: true, text: patch.bot_enabled !== undefined || patch.quiet ? 'Saved.' : 'Mailbox connected. New emails will appear in the Inbox within a minute.' });
     } finally {
       setBusy(false);
     }
@@ -196,6 +200,30 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 }}
                 label="Bot replies to emails"
               />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5 mb-1">
+                <label className="text-xs text-zinc-400">Email signature</label>
+                <InfoTip text="Added under every email reply, from your team and the bot. {name} becomes the name of the teammate who replied (or the sender name for the bot)." />
+              </div>
+              <textarea
+                value={signature}
+                onChange={(e) => setSignature(e.target.value)}
+                rows={3}
+                maxLength={500}
+                placeholder={'Thanks,\n{name}\nYourBrand Support'}
+                className={`${inputCls} resize-y min-h-[72px]`}
+              />
+              {signature.trim() !== (s.signature || '').trim() && (
+                <div className="mt-2 flex items-center gap-3">
+                  <button disabled={busy} onClick={() => void save({ quiet: true })} className={primaryBtn}>
+                    {busy ? 'Saving…' : 'Save signature'}
+                  </button>
+                  <button onClick={() => setSignature(s.signature || '')} className="text-xs text-zinc-400 hover:text-white">
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </>
         )}
