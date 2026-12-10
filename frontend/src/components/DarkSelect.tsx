@@ -16,6 +16,8 @@ interface DarkSelectProps {
   align?: 'left' | 'right';
   className?: string;
   menuClassName?: string;
+  /** 'md' matches the app's full-size form inputs (email settings and similar forms). */
+  size?: 'sm' | 'md';
 }
 
 export function DarkSelect({
@@ -27,7 +29,9 @@ export function DarkSelect({
   align = 'left',
   className = '',
   menuClassName = '',
+  size = 'sm',
 }: DarkSelectProps) {
+  const md = size === 'md';
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -59,7 +63,11 @@ export function DarkSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between gap-1.5 bg-[#1a1b20] hover:bg-[#22232a] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 transition-colors focus:outline-none focus:border-white/25"
+        className={`w-full flex items-center justify-between gap-1.5 transition-colors focus:outline-none focus:border-white/25 ${
+          md
+            ? 'min-h-[44px] md:min-h-0 bg-black/20 hover:bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white'
+            : 'bg-[#1a1b20] hover:bg-[#22232a] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-zinc-200'
+        }`}
       >
         <span className="flex items-center gap-1.5 min-w-0 truncate">
           {icon}
@@ -73,7 +81,7 @@ export function DarkSelect({
       {open && (
         <div
           role="listbox"
-          className={`hidden md:block absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 z-30 min-w-full w-max max-w-[220px] max-h-56 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1 ${menuClassName}`}
+          className={`hidden md:block absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 z-30 min-w-full w-max ${md ? 'max-w-[320px] max-h-72' : 'max-w-[220px] max-h-56'} overflow-y-auto rounded-xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1 ${menuClassName}`}
         >
           {options.map((opt) => {
             const active = opt.value === value;
@@ -87,7 +95,7 @@ export function DarkSelect({
                   setOpen(false);
                   if (opt.value !== value) onChange(opt.value);
                 }}
-                className={`w-full text-left px-3 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors ${
+                className={`w-full text-left px-3 ${md ? 'py-2 text-sm' : 'py-1.5 text-xs'} flex items-center justify-between gap-2 transition-colors ${
                   active
                     ? 'bg-white/[0.08] text-white font-medium'
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'

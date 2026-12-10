@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { DarkSelect } from './DarkSelect';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 
 type EmailSettings = {
@@ -269,13 +270,13 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
               )}
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">Email provider</label>
-                <select value={provider} onChange={(e) => setProvider(e.target.value)} className={inputCls}>
-                  {s.providers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                <DarkSelect
+                  size="md"
+                  value={provider}
+                  onChange={setProvider}
+                  ariaLabel="Email provider"
+                  options={s.providers.map((p) => ({ value: p.id, label: p.label }))}
+                />
               </div>
             </div>
             {provider === 'custom' && (
