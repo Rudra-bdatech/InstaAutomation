@@ -583,18 +583,30 @@ async def test_bot_reply_attaches_source_citations(
     )
     lead = await _lead(db_session, p, subscriber_id="web:v1", channel="web")
 
-    with patch(GEMINI, new=AsyncMock(return_value="The **Pro plan** is $29/month.")):
+    with patch(GEMINI, new=AsyncMock(return_value="The **Pro plan** is $29/month [1].")):
         await run_bot(db_session, p, lead, "Pro plan cost per month?", NOW_MS)
 
     saved = await db_session.scalar(
         select(Message).where(Message.project_id == p.id, Message.role == "bot")
     )
     assert saved is not None
+    assert saved.text == "The **Pro plan** is $29/month. [1]"
     assert saved.attachments == [
         {
             "type": "source",
+            "n": 1,
             "label": "funnels.co.in/pricing",
             "url": "https://funnels.co.in/pricing",
         },
         {"type": "actions", "kind": "solved"},  # "Did this solve your issue?" buttons
     ]
+
+    # A reply that cites nothing (small talk) carries no sources.
+    with patch(GEMINI, new=AsyncMock(return_value="Happy to help with pricing!")):
+        await run_bot(db_session, p, lead, "Pro plan cost per month?", NOW_MS + 1)
+    last = await db_session.scalar(
+        select(Message)
+        .where(Message.project_id == p.id, Message.role == "bot")
+        .order_by(Message.id.desc())
+    )
+    assert last is not None and last.attachments == [{"type": "actions", "kind": "solved"}]

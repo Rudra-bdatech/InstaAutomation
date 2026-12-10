@@ -7,12 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
-from app.models.knowledge import BotReplyLog, KnowledgeDoc
+from app.models.knowledge import BotReplyLog
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
+from app.services.bot.citations import cite, strip_citations
 from app.services.bot.engine import BotReply, answer
 from app.services.bot.ig_buttons import chips_for
 from app.services.bot.misses import new_miss
@@ -33,35 +34,6 @@ async def _history(db: AsyncSession, project: Project, lead: Lead) -> list[dict[
         )
     ).all()
     return [{"role": m.role, "text": m.text or ""} for m in reversed(recent)]
-
-
-async def _resolve_sources(db: AsyncSession, reply: BotReply) -> list[dict[str, str]]:
-    """Return up to 3 unique document/URL citations for an answered reply."""
-    if reply.kind != "answer" or not reply.matches:
-        return []
-    doc_ids: list[int] = []
-    for m in reply.matches:
-        did = m.entry.doc_id
-        if did is not None and did not in doc_ids:
-            doc_ids.append(did)
-            if len(doc_ids) >= 3:
-                break
-    if not doc_ids:
-        return []
-    docs = {
-        d.id: d
-        for d in (await db.scalars(select(KnowledgeDoc).where(KnowledgeDoc.id.in_(doc_ids)))).all()
-    }
-    sources: list[dict[str, str]] = []
-    for did in doc_ids:
-        doc = docs.get(did)
-        if doc is None:
-            continue
-        item: dict[str, str] = {"type": "source", "label": doc.filename}
-        if doc.source_url:
-            item["url"] = doc.source_url
-        sources.append(item)
-    return sources
 
 
 def _reply_log(project: Project, lead: Lead, reply: BotReply, now_ms: int) -> BotReplyLog:
@@ -95,6 +67,8 @@ async def deliver_bot_message(
 ) -> bool:
     """Send `text` to the lead (Instagram DM, or the website widget) and log it in the inbox."""
     mid: str | None = None
+    if lead.channel != "web":
+        text = strip_citations(text)  # numbered sources only show in the website chat
     if lead.channel == "instagram":
         if not project.ig_token or not project.ig_user_id:
             return False
@@ -204,7 +178,7 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         if handoff_text:
             await deliver_bot_message(db, project, lead, handoff_text, now_ms, sources=buttons)
         return
-    sources = await _resolve_sources(db, reply)
+    reply_text, sources = await cite(db, reply)
     if reply.kind == "answer" and lead.channel in ("web", "instagram"):
         sources = [*sources, {"type": "actions", "kind": "solved"}]  # "Did this solve it?"
-    await deliver_bot_message(db, project, lead, reply.text, now_ms, sources=sources)
+    await deliver_bot_message(db, project, lead, reply_text, now_ms, sources=sources)

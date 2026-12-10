@@ -417,6 +417,7 @@
       '.icon-btn{background:transparent;border:0;color:var(--sub);cursor:pointer;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease}',
       '.icon-btn:hover{background:var(--hover);color:var(--text)}',
       '.log-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}',
+      '.log-wrap>.form{position:absolute;left:0;right:0;bottom:0;z-index:14;background:linear-gradient(to bottom,transparent 0,transparent 50%,var(--bg) 50%)!important}',
       '.jump-btn{position:absolute;left:50%;bottom:12px;z-index:15;width:34px;height:34px;border-radius:50%;border:1px solid var(--field-border);background:var(--bg);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.35);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transform:translateX(-50%) translateY(8px) scale(.85);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear .22s}',
       '.jump-btn.show{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) translateY(0) scale(1);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear 0s}',
       '.jump-btn:hover{filter:brightness(1.12)}',
@@ -442,6 +443,15 @@
       '.msg a{color:var(--accent-fg);text-decoration:underline;word-break:break-word}',
       '.msg.me a{color:#fff}',
       '.msg code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16)}',
+      '.cite{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;padding:0 4px;margin:0 1px;border:0;border-radius:999px;background:rgba(128,128,128,.25);background:color-mix(in srgb,var(--text) 14%,transparent);color:var(--text);font-family:inherit;font-size:10.5px;font-weight:600;line-height:1;vertical-align:1px;cursor:pointer;transition:background .15s ease,color .15s ease}',
+      '.cite:hover,.cite.active{background:var(--text);color:var(--bg)}',
+      '.cite-pop{position:absolute;z-index:60;max-width:260px;min-width:150px;padding:10px 12px;border-radius:12px;background:#111113;border:1px solid rgba(255,255,255,.1);color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.35);text-decoration:none;display:none;flex-direction:column;gap:4px;cursor:pointer}',
+      '.cite-pop.show{display:flex}',
+      '.cite-pop.no-link{cursor:default}',
+      '.cite-host{display:flex;align-items:center;gap:6px;font-size:12px;color:#a1a1aa;min-width:0}',
+      '.cite-host svg{width:13px;height:13px;flex-shrink:0}',
+      '.cite-host span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.cite-title{font-size:13.5px;font-weight:600;line-height:1.3;color:#fff}',
       '.sources{margin-top:8px;padding-top:7px;border-top:1px solid var(--them-border);display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:11px;color:var(--muted)}',
       '.source-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--them-border);color:var(--sub);text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:border-color .15s ease,color .15s ease}',
       'a.source-chip:hover{color:var(--accent-fg);border-color:var(--accent-fg)}',
@@ -1645,7 +1655,17 @@
     chatView.appendChild(logWrap);
     chatView.appendChild(contact);
     chatView.appendChild(closedBar);
-    chatView.appendChild(form);
+    logWrap.appendChild(form);
+    // Keep room under the last message for the floating typing box, and the jump button above it.
+    var fitToComposer = function () {
+      var h = form.offsetHeight;
+      var nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      log.style.paddingBottom = (h ? h + 6 : 16) + 'px';
+      jumpBtn.style.bottom = (h ? h + 6 : 12) + 'px';
+      if (nearEnd) log.scrollTop = log.scrollHeight;
+    };
+    if (typeof ResizeObserver === 'function') new ResizeObserver(fitToComposer).observe(form);
+    fitToComposer();
     panel.appendChild(homeView);
     panel.appendChild(msgsView);
     panel.appendChild(ticketsView);
@@ -1703,8 +1723,77 @@
     function safeHref(url) {
       return /^https?:\/\/\S+$/i.test(url) ? url : '';
     }
+    // Numbered sources: "[1]" in a bot answer is a small badge; hover or tap shows the page.
+    var citeMap = null;
+    var citePop = null;
+    var citeHideTimer = null;
+    var LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+    function hideCite() {
+      if (!citePop) return;
+      citePop.classList.remove('show');
+      var on = root.querySelector('.cite.active');
+      if (on) on.classList.remove('active');
+    }
+    function showCite(btn, src) {
+      clearTimeout(citeHideTimer);
+      if (!citePop) {
+        citePop = el('a', 'cite-pop');
+        citePop.target = '_blank';
+        citePop.rel = 'noopener noreferrer';
+        citePop.addEventListener('mouseenter', function () { clearTimeout(citeHideTimer); });
+        citePop.addEventListener('mouseleave', function () { citeHideTimer = setTimeout(hideCite, 180); });
+        panel.appendChild(citePop);
+        log.addEventListener('scroll', hideCite, { passive: true });
+        root.addEventListener('click', function (e) {
+          var t = e.target;
+          if (citePop.classList.contains('show') && !(t && t.closest && (t.closest('.cite') || t.closest('.cite-pop')))) hideCite();
+        });
+      }
+      var href = src.url ? safeHref(src.url) : '';
+      var host = 'Help document';
+      if (href) {
+        try { host = new URL(href).host.replace(/^www\./, ''); } catch (e) { /* keep the default */ }
+      }
+      citePop.innerHTML = '';
+      var hostRow = el('span', 'cite-host');
+      hostRow.innerHTML = href ? LINK_ICON : FILE_ICON;
+      hostRow.appendChild(el('span', null, host));
+      citePop.appendChild(hostRow);
+      citePop.appendChild(el('span', 'cite-title', String(src.label || 'Source')));
+      if (href) citePop.href = href;
+      else citePop.removeAttribute('href');
+      citePop.classList.toggle('no-link', !href);
+      var active = root.querySelector('.cite.active');
+      if (active) active.classList.remove('active');
+      btn.classList.add('active');
+      citePop.classList.add('show');
+      // Above the badge, kept inside the chat window.
+      var pr = panel.getBoundingClientRect();
+      var br = btn.getBoundingClientRect();
+      var w = citePop.offsetWidth;
+      var h = citePop.offsetHeight;
+      var left = Math.max(8, Math.min(br.left - pr.left + br.width / 2 - w / 2, pr.width - w - 8));
+      var top = br.top - pr.top - h - 8;
+      if (top < 8) top = br.bottom - pr.top + 8;
+      citePop.style.left = left + 'px';
+      citePop.style.top = top + 'px';
+    }
+    function citeBadge(n, src) {
+      var b = el('button', 'cite', String(n));
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Source ' + n + ': ' + String(src.label || ''));
+      b.addEventListener('mouseenter', function () { showCite(b, src); });
+      b.addEventListener('mouseleave', function () { citeHideTimer = setTimeout(hideCite, 180); });
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (b.classList.contains('active') && citePop && citePop.classList.contains('show')) hideCite();
+        else showCite(b, src);
+      });
+      return b;
+    }
     function appendInline(parent, str) {
-      var tokenRe = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|(https?:\/\/[^\s<]+)/g;
+      var tokenRe = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|(https?:\/\/[^\s<]+)|\[(\d{1,2})\](?!\()/g;
       var last = 0;
       var m;
       while ((m = tokenRe.exec(str)) !== null) {
@@ -1724,6 +1813,10 @@
           parent.appendChild(el('strong', null, m[3]));
         } else if (m[4]) {
           parent.appendChild(el('code', null, m[4]));
+        } else if (m[6]) {
+          var cited = citeMap && citeMap[m[6]];
+          if (cited) parent.appendChild(citeBadge(m[6], cited));
+          else parent.appendChild(document.createTextNode(m[0]));
         } else if (m[5]) {
           var rawUrl = m[5];
           var trimmed = rawUrl.replace(/[.,;:!?)]+$/, '');
@@ -1950,9 +2043,17 @@
         card.appendChild(info);
         bubbleEl.appendChild(card);
       });
-      if (text) appendFormatted(bubbleEl, text);
       var buttons = list.filter(function (s) { return s && s.type === 'actions'; });
       sources = list.filter(function (s) { return s && (s.type === 'source' || !s.type); });
+      var numbered = sources.filter(function (s) { return s && s.n; });
+      citeMap = null;
+      if (role !== 'lead' && numbered.length) {
+        citeMap = {};
+        numbered.forEach(function (s) { citeMap[String(s.n)] = s; });
+      }
+      if (text) appendFormatted(bubbleEl, text);
+      citeMap = null;
+      if (numbered.length) sources = [];  // shown as numbered badges in the text instead
       if (role !== 'lead' && sources.length > 0) {
         var srcWrap = el('div', 'sources');
         srcWrap.appendChild(el('span', null, 'Sources:'));

@@ -33,6 +33,9 @@ Answer the customer's latest message using ONLY the knowledge below.
 - Always reply in the exact language of the customer's LATEST message (English if they wrote English, Hindi if they wrote Hindi, Hinglish if they wrote Hinglish), regardless of what language earlier messages used.
 - Keep it under 120 words, friendly, and easy to scan (use **bold** for key terms,
   short bullet lists, or [label](url) links from the knowledge when helpful).
+- After each sentence or bullet that uses the knowledge, add the number of the knowledge item
+  it came from in square brackets at the end of that sentence, like [1] or [2]. Do not add
+  numbers to greetings, thanks, small talk or questions back to the customer.
 """.strip()
 
 _GREETINGS = {

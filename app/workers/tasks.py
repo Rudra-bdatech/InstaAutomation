@@ -21,6 +21,7 @@ from app.models.setting import ErrorLog
 from app.services import ticket_ai
 from app.services.alerts import send_alert
 from app.services.bot import ig_buttons, ticket_flow
+from app.services.bot.citations import strip_citations
 from app.services.bot.crawler import sync_url_doc
 from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
@@ -499,7 +500,7 @@ async def test_bot_answer(ctx: dict[str, Any], project_id: int, question: str) -
     return {
         "kind": reply.kind,
         "source": reply.source,
-        "text": reply.text,
+        "text": strip_citations(reply.text),
         "score": round(reply.score, 3),
         "matches": [
             {
