@@ -132,3 +132,14 @@ async def test_project_crud_and_last_project_guard(
 
     assert (await api_client.delete(f"/api/projects/{created['id']}")).status_code == 204
     assert (await api_client.delete(f"/api/projects/{project.id}")).status_code == 400
+
+
+async def test_privacy_page_explains_mailbox_limits_and_contact(api_client: AsyncClient) -> None:
+    settings = get_settings()
+    page = (await api_client.get("/privacy")).text
+    assert settings.LEGAL_COMPANY in page
+    assert settings.LEGAL_CONTACT_EMAIL in page
+    assert "Only one folder is opened" in page
+    assert "Gemini" in page
+    terms = (await api_client.get("/terms")).text
+    assert settings.LEGAL_COMPANY in terms

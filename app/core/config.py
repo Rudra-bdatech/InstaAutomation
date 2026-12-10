@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     )
 
     APP_NAME: str = "HelpAssist"
+    # Shown on /privacy and /terms as the owner and the address for privacy questions.
+    LEGAL_COMPANY: str = "BDA Technologies Pvt. Ltd."
+    LEGAL_CONTACT_EMAIL: str = "rudranath@bda.co.in"
     ENV: str = "production"
     DEBUG: bool = False
     BASE_URL: str = "http://localhost:8000"
