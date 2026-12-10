@@ -62,7 +62,14 @@ const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   const params = new URLSearchParams(window.location.search);
   if (params.get('connected')) return { kind: 'ok', text: 'Instagram connected.' };
-  const err = params.get('meta_error');
+  const mailbox = params.get('email_connected');
+  if (mailbox) {
+    return {
+      kind: 'ok',
+      text: `Signed in with Microsoft: ${mailbox} is connected. New emails in its folder will appear in the Inbox within a minute.`,
+    };
+  }
+  const err = params.get('meta_error') || params.get('email_error');
   return err ? { kind: 'error', text: err } : null;
 }
 

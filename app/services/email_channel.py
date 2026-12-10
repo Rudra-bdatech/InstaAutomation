@@ -110,13 +110,24 @@ class MailboxConfig:
     smtp_port: int
     folder: str = DEFAULT_FOLDER
     from_name: str = ""
+    # Set for "Sign in with Microsoft" mailboxes: a short-lived key used instead of a password.
+    oauth_token: str = ""
+
+
+def uses_microsoft(es: dict[str, Any]) -> bool:
+    return es.get("auth") == "microsoft"
+
+
+def xoauth2(cfg: MailboxConfig) -> str:
+    """The XOAUTH2 login line for IMAP and SMTP (the libraries base64-encode it)."""
+    return f"user={cfg.username}\x01auth=Bearer {cfg.oauth_token}\x01\x01"
 
 
 def config_from_settings(address: str, es: dict[str, Any]) -> MailboxConfig:
     return MailboxConfig(
         address=address,
         username=str(es.get("username") or address),
-        password=decrypt_password(str(es.get("password_enc") or "")),
+        password="" if uses_microsoft(es) else decrypt_password(str(es.get("password_enc") or "")),
         imap_host=str(es.get("imap_host") or ""),
         imap_port=int(es.get("imap_port") or 993),
         smtp_host=str(es.get("smtp_host") or ""),
@@ -158,9 +169,17 @@ def _imap_login(cfg: MailboxConfig) -> imaplib.IMAP4_SSL:
     except (OSError, imaplib.IMAP4.error) as exc:
         raise MailboxError(f"Can't reach the mail server {cfg.imap_host}.") from exc
     try:
-        imap.login(cfg.username, cfg.password)
+        if cfg.oauth_token:
+            imap.authenticate("XOAUTH2", lambda _challenge: xoauth2(cfg).encode())
+        else:
+            imap.login(cfg.username, cfg.password)
     except imaplib.IMAP4.error as exc:
         _safe_logout(imap)
+        if cfg.oauth_token:
+            raise MailboxError(
+                "Microsoft refused the sign-in. Click Sign in with Microsoft again. If it keeps "
+                "failing, ask your Microsoft 365 admin to turn on IMAP for this mailbox."
+            ) from exc
         raise MailboxError(
             "The mailbox rejected the login. Check the address and app password "
             "(a normal password won't work)."
@@ -201,6 +220,12 @@ def _smtp_login_check(cfg: MailboxConfig) -> None:
         with _smtp(cfg):
             pass
     except smtplib.SMTPAuthenticationError as exc:
+        if _smtp_turned_off(exc):
+            raise MailboxError(SMTP_OFF_MESSAGE) from exc
+        if cfg.oauth_token:
+            raise MailboxError(
+                "Microsoft refused to let us send. Click Sign in with Microsoft again."
+            ) from exc
         raise MailboxError(
             "The mail server refused to let us send. Check the app password."
         ) from exc
@@ -497,8 +522,25 @@ def _smtp(cfg: MailboxConfig) -> smtplib.SMTP:
     else:
         smtp = smtplib.SMTP(cfg.smtp_host, cfg.smtp_port, timeout=TIMEOUT)
         smtp.starttls(context=context)
-    smtp.login(cfg.username, cfg.password)
+    if cfg.oauth_token:
+        smtp.ehlo()
+        smtp.auth("XOAUTH2", lambda challenge=None: xoauth2(cfg), initial_response_ok=True)
+    else:
+        smtp.login(cfg.username, cfg.password)
     return smtp
+
+
+# Microsoft 365 answers this when the company has switched off sending from apps.
+_SMTP_OFF_MARKERS = (b"5.7.139", b"SmtpClientAuthentication")
+SMTP_OFF_MESSAGE = (
+    "This mailbox isn't allowed to send from apps. Ask your Microsoft 365 admin to turn on "
+    "Authenticated SMTP for it (Microsoft 365 admin center → Users → Mail → Manage email apps)."
+)
+
+
+def _smtp_turned_off(exc: smtplib.SMTPAuthenticationError) -> bool:
+    detail = exc.smtp_error if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error).encode()
+    return any(marker in detail for marker in _SMTP_OFF_MARKERS)
 
 
 def reply_subject(subject: str) -> str:
@@ -595,6 +637,8 @@ def send_sync(cfg: MailboxConfig, msg: EmailMessage) -> None:
         with _smtp(cfg) as smtp:
             smtp.send_message(msg)
     except smtplib.SMTPAuthenticationError as exc:
+        if _smtp_turned_off(exc):
+            raise MailboxError(SMTP_OFF_MESSAGE) from exc
         raise MailboxError("The mail server refused to send. Reconnect the mailbox.") from exc
     except (OSError, smtplib.SMTPException) as exc:
         raise MailboxError(f"Sending the email failed: {exc.__class__.__name__}.") from exc

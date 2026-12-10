@@ -16,6 +16,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import email_channel as mail
+from app.services import microsoft_mail
 from app.services import tickets as ticket_svc
 from app.services.conversations import publish_status, reopen_on_message
 from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
@@ -55,7 +56,8 @@ def subscriber_id_for(address: str) -> str:
 
 def mailbox_connected(project: Project) -> bool:
     es = project.email_settings or {}
-    return bool(project.email_address and es.get("password_enc") and es.get("status") != "off")
+    has_login = es.get("refresh_enc") if es.get("auth") == "microsoft" else es.get("password_enc")
+    return bool(project.email_address and has_login and es.get("status") != "off")
 
 
 def _set_status(project: Project, status: str, error: str = "") -> None:
@@ -92,7 +94,8 @@ async def check_mailbox(db: AsyncSession, project: Project) -> int:
         return 0
     es = dict(project.email_settings or {})
     try:
-        cfg = mail.config_from_settings(str(project.email_address), es)
+        cfg, es = await microsoft_mail.mailbox_config(str(project.email_address), es)
+        project.email_settings = es  # a renewed Microsoft key is saved with the commit below
         result = await mail.fetch_new(
             cfg, int(es.get("last_uid") or 0), int(es.get("uidvalidity") or 0)
         )
@@ -325,7 +328,14 @@ async def send_email_reply(
         text = f"{text}\n\n{label}: {attachment['url']}".strip()
     meta = dict(lead.metadata_json or {})
     thread = dict(meta.get("email_thread") or {})
-    cfg = mail.config_from_settings(str(project.email_address), project.email_settings or {})
+    try:
+        cfg, es = await microsoft_mail.mailbox_config(
+            str(project.email_address), dict(project.email_settings or {})
+        )
+    except mail.MailboxError as exc:
+        await _record_error(db, project, str(exc))
+        raise
+    project.email_settings = es
     if not cfg.from_name:
         cfg.from_name = project.name
     signature = str((project.email_settings or {}).get("signature") or "")

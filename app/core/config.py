@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     META_LOGIN_CONFIG_ID: str = ""
     META_GRAPH_VERSION: str = "v21.0"
 
+    # "Sign in with Microsoft" for Outlook / Microsoft 365 support mailboxes (free Entra ID app).
+    MS_CLIENT_ID: str = ""
+    MS_CLIENT_SECRET: str = ""
+
     # Cloudinary
     CLOUDINARY_CLOUD_NAME: str = ""
     CLOUDINARY_API_KEY: str = ""

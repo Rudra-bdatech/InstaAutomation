@@ -26,6 +26,7 @@ from app.api.routes import (
     links,
     media,
     meta,
+    microsoft_auth,
     notifications,
     projects,
     push,
@@ -122,6 +123,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router)
     app.include_router(exports.router)
     app.include_router(email_settings.router)
+    app.include_router(microsoft_auth.router)
     app.include_router(help_admin.router)
     app.include_router(help_public.router)
     app.include_router(tickets.router)

@@ -18,8 +18,22 @@ type EmailSettings = {
   signature: string;
   status: string;
   error: string;
+  auth: 'basic' | 'microsoft';
+  microsoft_ready: boolean;
   providers: { id: string; label: string }[];
 };
+
+/** Microsoft's four-square logo, for the sign-in button. */
+function MicrosoftLogo() {
+  return (
+    <svg viewBox="0 0 21 21" className="w-4 h-4 shrink-0" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  );
+}
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
@@ -114,7 +128,13 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
       const r = await api('/api/email/settings', { method: 'DELETE' });
       if (r.ok) apply((await r.json()) as EmailSettings);
       setConfirmOff(false);
-      setMsg({ ok: true, text: 'Mailbox disconnected. Its password has been deleted.' });
+      setMsg({
+        ok: true,
+        text:
+          s?.auth === 'microsoft'
+            ? 'Mailbox disconnected. Its Microsoft sign-in has been deleted.'
+            : 'Mailbox disconnected. Its password has been deleted.',
+      });
     } finally {
       setBusy(false);
     }
@@ -123,6 +143,15 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
   if (!s) return null;
   const showForm = !s.connected || editing;
   const isGmail = provider === 'gmail';
+  const isOutlook = provider === 'outlook';
+  const signedInWithMicrosoft = s.connected && s.auth === 'microsoft';
+  const microsoftHref = `/auth/microsoft/start?${new URLSearchParams({
+    project_id: String(projectId),
+    folder: folder.trim() || 'HelpAssist',
+    bot: botEnabled ? 'true' : 'false',
+    from_name: fromName.trim(),
+  }).toString()}`;
+  const folderWord = s.auth === 'microsoft' || isOutlook ? 'folder' : 'label';
 
   return (
     <>
@@ -184,8 +213,9 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
         {s.connected && !editing && (
           <>
             <p className="text-xs text-zinc-400">
-              HelpAssist only reads the <span className="text-zinc-200 font-medium">“{s.folder}”</span> label of this
+              HelpAssist only reads the <span className="text-zinc-200 font-medium">“{s.folder}”</span> {folderWord} of this
               mailbox. Nothing else in it is opened.
+              {s.auth === 'microsoft' && ' Signed in with Microsoft.'}
             </p>
             <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
               <span className="flex items-center gap-1.5">
@@ -231,10 +261,12 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
         {showForm && (
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Support email address</label>
-                <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="support@yourbrand.com" className={inputCls} autoComplete="off" />
-              </div>
+              {!isOutlook && (
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1">Support email address</label>
+                  <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="support@yourbrand.com" className={inputCls} autoComplete="off" />
+                </div>
+              )}
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">Email provider</label>
                 <select value={provider} onChange={(e) => setProvider(e.target.value)} className={inputCls}>
@@ -254,6 +286,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 <input type="number" value={smtpPort} onChange={(e) => setSmtpPort(Number(e.target.value))} className={inputCls} />
               </div>
             )}
+            {!isOutlook && (
             <div>
               <div className="flex items-center gap-1.5 mb-1">
                 <label className="text-xs text-zinc-400">App password</label>
@@ -273,11 +306,18 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 </p>
               )}
             </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <div className="flex items-center gap-1.5 mb-1">
-                  <label className="text-xs text-zinc-400">Label to read</label>
-                  <InfoTip text="HelpAssist only reads this label (folder). In Gmail, create it and a filter that puts support emails in it." />
+                  <label className="text-xs text-zinc-400">{isOutlook ? 'Folder to read' : 'Label to read'}</label>
+                  <InfoTip
+                    text={
+                      isOutlook
+                        ? 'HelpAssist only reads this folder. In Outlook, create a folder with this name (at the top level, not inside Inbox) and a rule that moves support emails into it.'
+                        : 'HelpAssist only reads this label (folder). In Gmail, create it and a filter that puts support emails in it.'
+                    }
+                  />
                 </div>
                 <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="HelpAssist" className={inputCls} />
               </div>
@@ -291,9 +331,32 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
               <Switch checked={botEnabled} onChange={setBotEnabled} label="Bot replies to emails" />
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <button disabled={busy || !address.trim() || (!s.connected && !password)} onClick={() => void save()} className={primaryBtn}>
-                {busy ? 'Checking…' : s.connected ? 'Save' : 'Connect mailbox'}
-              </button>
+              {isOutlook ? (
+                <>
+                  {s.microsoft_ready ? (
+                    <a
+                      href={microsoftHref}
+                      className="apple-press w-full sm:w-auto min-h-[44px] md:min-h-0 inline-flex items-center justify-center gap-2.5 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full transition-colors"
+                    >
+                      <MicrosoftLogo />
+                      {signedInWithMicrosoft ? 'Sign in with Microsoft again' : 'Sign in with Microsoft'}
+                    </a>
+                  ) : (
+                    <p className="text-xs text-amber-300 bg-amber-950/30 border border-amber-900/40 rounded-xl px-3 py-2">
+                      Microsoft sign-in isn&apos;t set up on this server yet. Ask your HelpAssist admin to add it.
+                    </p>
+                  )}
+                  {signedInWithMicrosoft && (
+                    <button disabled={busy} onClick={() => void save()} className="apple-press min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-zinc-200 hover:bg-white/[0.06]">
+                      {busy ? 'Checking…' : 'Save changes'}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button disabled={busy || !address.trim() || (!s.connected && !password)} onClick={() => void save()} className={primaryBtn}>
+                  {busy ? 'Checking…' : s.connected ? 'Save' : 'Connect mailbox'}
+                </button>
+              )}
               {editing && (
                 <button onClick={() => { apply(s); setEditing(false); }} className="text-xs text-zinc-400 hover:text-white">
                   Cancel
@@ -301,7 +364,9 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
               )}
             </div>
             <p className="text-[11px] text-zinc-500">
-              Only emails that arrive after connecting are imported. The password is stored encrypted and never shown again.
+              {isOutlook
+                ? "Only emails that arrive after connecting are imported. You sign in on Microsoft's own page, so HelpAssist never sees your password. You can remove access anytime."
+                : 'Only emails that arrive after connecting are imported. The password is stored encrypted and never shown again.'}
             </p>
           </div>
         )}

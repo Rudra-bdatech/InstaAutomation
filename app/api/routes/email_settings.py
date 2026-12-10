@@ -13,6 +13,7 @@ from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.project import Project
 from app.services import email_channel as mail
+from app.services import microsoft_mail
 from app.services.email_inbox import mailbox_connected
 
 router = APIRouter(prefix="/api/email", tags=["email"])
@@ -36,6 +37,8 @@ def _view(project: Project) -> dict[str, Any]:
         "bot_enabled": bool(es.get("bot_enabled")),
         "from_name": es.get("from_name") or "",
         "signature": es.get("signature") or "",
+        "auth": "microsoft" if mail.uses_microsoft(es) else "basic",
+        "microsoft_ready": microsoft_mail.ready(),
         "status": es.get("status") or ("connected" if mailbox_connected(project) else "off"),
         "error": es.get("error") or "",
         "checked_at_ms": es.get("checked_at_ms"),
@@ -102,6 +105,14 @@ async def save_email_settings(
         )
 
     old = dict(project.email_settings or {})
+    if body.provider == "outlook":
+        if not (mail.uses_microsoft(old) and project.email_address == address):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Outlook and Microsoft 365 connect with the Sign in with Microsoft button "
+                "(Microsoft no longer accepts app passwords).",
+            )
+        return await _save_microsoft(body, project, db, old, folder)
     same_mailbox = (
         project.email_address == address
         and old.get("imap_host") == imap_host
@@ -154,6 +165,43 @@ async def save_email_settings(
     project.email_settings = new
     await db.commit()
     return _view(project)
+
+
+async def _save_microsoft(
+    body: EmailSettingsIn, project: Project, db: AsyncSession, old: dict[str, Any], folder: str
+) -> dict[str, Any]:
+    """A Microsoft mailbox: change the folder, bot switch, sender name or signature.
+
+    The sign-in itself only changes through Sign in with Microsoft."""
+    new = {
+        **old,
+        "folder": folder,
+        "bot_enabled": body.bot_enabled,
+        "from_name": " ".join(body.from_name.split()),
+        "signature": clean_signature(body.signature),
+    }
+    if folder != old.get("folder") or old.get("status") != "connected":
+        try:
+            cfg, new = await microsoft_mail.mailbox_config(str(project.email_address), new)
+            validity, uidnext = await mail.check_connection(cfg)
+        except mail.MailboxError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        mark_connected(new, validity, uidnext, same_folder=folder == old.get("folder"))
+    project.email_settings = new
+    await db.commit()
+    return _view(project)
+
+
+def mark_connected(es: dict[str, Any], validity: int, uidnext: int, same_folder: bool) -> None:
+    """After a successful login test: start reading from now, and clear any old problem."""
+    if not same_folder or es.get("uidvalidity") != validity:
+        es["uidvalidity"] = validity
+        es["last_uid"] = max(0, uidnext - 1)  # emails already in the folder are not imported
+    now = int(time.time() * 1000)
+    es["status"] = "connected"
+    es["error"] = ""
+    es["checked_at_ms"] = now
+    es.setdefault("connected_at_ms", now)
 
 
 @router.delete("/settings")
