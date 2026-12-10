@@ -118,6 +118,8 @@ interface InboxTeamMember {
 interface MessageAttachment {
   type?: string;
   url?: string;
+  n?: number;
+  label?: string;
   name?: string;
   size?: number;
   payload?: { url?: string };
@@ -368,6 +370,7 @@ function getMessageAttachments(m: MessageItem): { type: string; url: string; nam
   const out: { type: string; url: string; name?: string; size?: number }[] = [];
   if (Array.isArray(m.attachments)) {
     for (const att of m.attachments) {
+      if (att?.type === 'source' || att?.type === 'actions') continue; // shown in the text
       const url = att?.url || att?.payload?.url;
       if (url) {
         const isDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip)(\?|$)/i.test(url);
@@ -2549,7 +2552,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               {mediaOnly ? null : isLead ? (
                                 <span className="whitespace-pre-wrap">{m.text}</span>
                               ) : (
-                                <FormattedText text={m.text} />
+                                <FormattedText
+                                  text={m.text}
+                                  sources={m.attachments?.filter((a) => a?.type === 'source')}
+                                />
                               )}
                               {(() => {
                                 const atts = getMessageAttachments(m);
