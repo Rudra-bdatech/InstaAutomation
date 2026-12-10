@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Mail } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
+import { EmailConnectGuide, MicrosoftAppSetup } from './EmailConnectHelp';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 
 type EmailSettings = {
@@ -145,6 +146,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
   const showForm = !s.connected || editing;
   const isGmail = provider === 'gmail';
   const isOutlook = provider === 'outlook';
+  const usesNormalPassword = provider === 'hostinger' || provider === 'custom';
   const signedInWithMicrosoft = s.connected && s.auth === 'microsoft';
   const microsoftHref = `/auth/microsoft/start?${new URLSearchParams({
     project_id: String(projectId),
@@ -279,6 +281,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 />
               </div>
             </div>
+            <EmailConnectGuide key={provider} provider={provider} defaultOpen={!s.connected} />
             {provider === 'custom' && (
               <div className="grid grid-cols-[1fr_5.5rem] gap-3">
                 <input value={imapHost} onChange={(e) => setImapHost(e.target.value)} placeholder="IMAP server (e.g. imap.yourhost.com)" className={inputCls} />
@@ -290,22 +293,31 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
             {!isOutlook && (
             <div>
               <div className="flex items-center gap-1.5 mb-1">
-                <label className="text-xs text-zinc-400">App password</label>
-                <InfoTip text="A special password made in your email account's security settings, only for HelpAssist. Your normal password won't work. You can cancel it anytime." />
+                <label className="text-xs text-zinc-400">{usesNormalPassword ? 'Mailbox password' : 'App password'}</label>
+                <InfoTip
+                  text={
+                    usesNormalPassword
+                      ? "The mailbox's password (or an app password, if your host offers one). It is stored encrypted and never shown again."
+                      : "A special password made in your email account's security settings, only for HelpAssist. Your normal password won't work. You can cancel it anytime."
+                  }
+                />
               </div>
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={s.connected ? 'Leave empty to keep the saved one' : '16-character app password'}
+                placeholder={
+                  s.connected
+                    ? 'Leave empty to keep the saved one'
+                    : isGmail
+                      ? '16-character app password'
+                      : usesNormalPassword
+                        ? 'Mailbox password'
+                        : 'App password'
+                }
                 className={inputCls}
                 autoComplete="new-password"
               />
-              {isGmail && (
-                <p className="text-[11px] text-zinc-500 mt-1">
-                  Gmail: Google Account → Security → 2-Step Verification → App passwords.
-                </p>
-              )}
             </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -342,11 +354,7 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                       <MicrosoftLogo />
                       {signedInWithMicrosoft ? 'Sign in with Microsoft again' : 'Sign in with Microsoft'}
                     </a>
-                  ) : (
-                    <p className="text-xs text-amber-300 bg-amber-950/30 border border-amber-900/40 rounded-xl px-3 py-2">
-                      Outlook sign-in needs a one-time setup on this server (a free Microsoft app registration). Until then, use another provider.
-                    </p>
-                  )}
+                  ) : null}
                   {signedInWithMicrosoft && (
                     <button disabled={busy} onClick={() => void save()} className="apple-press min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-zinc-200 hover:bg-white/[0.06]">
                       {busy ? 'Checking…' : 'Save changes'}
@@ -364,6 +372,9 @@ export function EmailSettingsCard({ projectId }: { projectId: number }) {
                 </button>
               )}
             </div>
+            {isOutlook && (
+              <MicrosoftAppSetup onChange={(ready) => setS((cur) => (cur ? { ...cur, microsoft_ready: ready } : cur))} />
+            )}
             <p className="text-[11px] text-zinc-500">
               {isOutlook
                 ? "Only emails that arrive after connecting are imported. You sign in on Microsoft's own page, so HelpAssist never sees your password. You can remove access anytime."

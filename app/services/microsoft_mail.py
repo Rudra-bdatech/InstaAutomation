@@ -11,6 +11,7 @@ Permissions asked for: read mail over IMAP and send over SMTP, nothing else.
 import base64
 import binascii
 import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
@@ -19,8 +20,11 @@ from urllib.parse import urlencode
 
 import httpx
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.setting import AppSetting
 from app.services import email_channel as mail
 
 AUTHORIZE_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
@@ -41,12 +45,112 @@ TIMEOUT = 15.0
 EXPIRED_MESSAGE = (
     "Microsoft sign-in has expired or was removed. Click Sign in with Microsoft again."
 )
+APP_WRONG_MESSAGE = (
+    "Microsoft didn't accept HelpAssist's app ID or secret (or the secret has expired). "
+    "Check them in Settings → Email → Outlook sign-in setup."
+)
 
 
-def ready() -> bool:
-    """True when this server has a Microsoft app registration configured."""
+# The Microsoft app (one for the whole server) can be saved in HelpAssist by an admin, or set
+# as MS_CLIENT_ID / MS_CLIENT_SECRET in the server's settings. The one saved in HelpAssist wins.
+KEY_CLIENT_ID = "ms_client_id"
+KEY_SECRET = "ms_client_secret_enc"
+_GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+@dataclass(frozen=True)
+class AppCredentials:
+    client_id: str
+    secret: str
+    source: str  # "helpassist" (saved by an admin) or "server" (Coolify settings)
+
+
+async def credentials(db: AsyncSession) -> AppCredentials | None:
+    rows = dict(
+        (await db.execute(
+            select(AppSetting.key, AppSetting.value).where(
+                AppSetting.key.in_([KEY_CLIENT_ID, KEY_SECRET])
+            )
+        )).all()
+    )
+    if rows.get(KEY_CLIENT_ID) and rows.get(KEY_SECRET):
+        try:
+            secret = mail.decrypt_password(rows[KEY_SECRET])
+        except mail.MailboxError:
+            secret = ""
+        if secret:
+            return AppCredentials(rows[KEY_CLIENT_ID], secret, "helpassist")
     s = get_settings()
-    return bool(s.MS_CLIENT_ID and s.MS_CLIENT_SECRET)
+    if s.MS_CLIENT_ID and s.MS_CLIENT_SECRET:
+        return AppCredentials(s.MS_CLIENT_ID, s.MS_CLIENT_SECRET, "server")
+    return None
+
+
+async def ready(db: AsyncSession) -> bool:
+    """True when this server has a Microsoft app registration to sign in with."""
+    return await credentials(db) is not None
+
+
+def valid_client_id(value: str) -> bool:
+    return bool(_GUID.match(value.strip()))
+
+
+APP_NOT_FOUND_MESSAGE = (
+    "Microsoft can't find an app with this ID that allows personal Microsoft accounts. "
+    "Check the Application (client) ID, and that the app's account types include "
+    "personal Microsoft accounts."
+)
+SECRET_WRONG_MESSAGE = (
+    "Microsoft found the app but didn't accept the secret. Copy the secret's Value column "
+    "(not the Secret ID), or make a new secret if this one has expired."
+)
+CHECK_UNSURE_MESSAGE = "Microsoft didn't give a clear answer. Please try again in a minute."
+
+
+async def check_app(client_id: str, secret: str) -> None:
+    """Ask Microsoft whether this app ID and secret belong together.
+
+    There is no sign-in yet, so we send a made-up Outlook-style sign-in code. Microsoft checks
+    the app and secret first: when both are right the only complaint left is the made-up code.
+    (A code in another shape is refused as "malformed" before the app is even looked at.)
+    """
+    body = {
+        "client_id": client_id.strip(),
+        "client_secret": secret.strip(),
+        "grant_type": "authorization_code",
+        "code": "M.C5_BAY.2.U." + secrets.token_urlsafe(40),
+        "redirect_uri": redirect_uri(),
+        "scope": SCOPES,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            resp = await client.post(TOKEN_URL, data=body)
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise mail.MailboxError("Can't reach Microsoft right now. Try again in a minute.") from exc
+    if not isinstance(data, dict):
+        raise mail.MailboxError(CHECK_UNSURE_MESSAGE)
+    error = str(data.get("error") or "")
+    codes = {int(c) for c in data.get("error_codes") or [] if str(c).isdigit()}
+    if error == "unauthorized_client" or 700016 in codes:
+        raise mail.MailboxError(APP_NOT_FOUND_MESSAGE)
+    if error == "invalid_client":
+        raise mail.MailboxError(SECRET_WRONG_MESSAGE)
+    if error == "invalid_grant" and 9002313 not in codes:
+        return  # only the made-up code was refused: the app and secret are right
+    raise mail.MailboxError(CHECK_UNSURE_MESSAGE)
+
+
+async def save_app(db: AsyncSession, client_id: str, secret: str) -> None:
+    await clear_app(db)
+    db.add(AppSetting(key=KEY_CLIENT_ID, value=client_id.strip()))
+    db.add(AppSetting(key=KEY_SECRET, value=mail.encrypt_password(secret.strip())))
+    await db.commit()
+
+
+async def clear_app(db: AsyncSession) -> None:
+    await db.execute(delete(AppSetting).where(AppSetting.key.in_([KEY_CLIENT_ID, KEY_SECRET])))
+    await db.commit()
 
 
 def redirect_uri() -> str:
@@ -84,9 +188,9 @@ def read_state(state: str) -> dict[str, Any] | None:
     return data
 
 
-def authorize_url(state: str) -> str:
+def authorize_url(state: str, client_id: str) -> str:
     params = {
-        "client_id": get_settings().MS_CLIENT_ID,
+        "client_id": client_id,
         "response_type": "code",
         "redirect_uri": redirect_uri(),
         "response_mode": "query",
@@ -121,9 +225,8 @@ def _claims(id_token: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-async def _token_request(form: dict[str, str]) -> dict[str, Any]:
-    s = get_settings()
-    body = {"client_id": s.MS_CLIENT_ID, "client_secret": s.MS_CLIENT_SECRET, **form}
+async def _token_request(form: dict[str, str], creds: AppCredentials) -> dict[str, Any]:
+    body = {"client_id": creds.client_id, "client_secret": creds.secret, **form}
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
             resp = await client.post(TOKEN_URL, data=body)
@@ -137,11 +240,8 @@ async def _token_request(form: dict[str, str]) -> dict[str, Any]:
     if resp.status_code != 200 or not data.get("access_token"):
         if data.get("error") == "invalid_grant":
             raise mail.MailboxError(EXPIRED_MESSAGE)
-        if data.get("error") == "invalid_client":
-            raise mail.MailboxError(
-                "HelpAssist's Microsoft app settings are wrong or the secret has expired. "
-                "Ask your HelpAssist admin to update MS_CLIENT_SECRET."
-            )
+        if data.get("error") in ("invalid_client", "unauthorized_client"):
+            raise mail.MailboxError(APP_WRONG_MESSAGE)
         raise mail.MailboxError("Microsoft sign-in failed. Please try again.")
     return data
 
@@ -158,15 +258,19 @@ def _tokens(data: dict[str, Any], old_refresh: str = "") -> Tokens:
     )
 
 
-async def exchange_code(code: str) -> Tokens:
+async def exchange_code(code: str, db: AsyncSession) -> Tokens:
     """Swap the code Microsoft sent back for keys, and learn which mailbox signed in."""
+    creds = await credentials(db)
+    if creds is None:
+        raise mail.MailboxError("Outlook sign-in isn't set up on this server.")
     data = await _token_request(
         {
             "grant_type": "authorization_code",
             "code": code,
             "redirect_uri": redirect_uri(),
             "scope": SCOPES,
-        }
+        },
+        creds,
     )
     tokens = _tokens(data)
     if not tokens.refresh:
@@ -194,7 +298,7 @@ def settings_from_tokens(tokens: Tokens) -> dict[str, Any]:
 
 
 async def mailbox_config(
-    address: str, es: dict[str, Any]
+    address: str, es: dict[str, Any], db: AsyncSession
 ) -> tuple[mail.MailboxConfig, dict[str, Any]]:
     """Login details for reading and sending.
 
@@ -208,11 +312,12 @@ async def mailbox_config(
     if es.get("access_enc") and int(es.get("access_exp_ms") or 0) - REFRESH_EARLY_MS > now:
         cfg.oauth_token = mail.decrypt_password(str(es["access_enc"]))
         return cfg, es
-    if not ready():
-        raise mail.MailboxError("Microsoft sign-in isn't set up on this server.")
+    creds = await credentials(db)
+    if creds is None:
+        raise mail.MailboxError("Outlook sign-in isn't set up on this server.")
     refresh = mail.decrypt_password(str(es.get("refresh_enc") or ""))
     data = await _token_request(
-        {"grant_type": "refresh_token", "refresh_token": refresh, "scope": SCOPES}
+        {"grant_type": "refresh_token", "refresh_token": refresh, "scope": SCOPES}, creds
     )
     tokens = _tokens(data, old_refresh=refresh)
     es = {

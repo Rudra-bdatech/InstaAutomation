@@ -70,7 +70,7 @@ def test_state_is_signed_and_tamper_proof() -> None:
 
 
 def test_authorize_url_asks_only_for_mail_permissions(ms_app: None) -> None:
-    url = urlparse(microsoft_mail.authorize_url("st"))
+    url = urlparse(microsoft_mail.authorize_url("st", "client-1"))
     q = {k: v[0] for k, v in parse_qs(url.query).items()}
     assert url.netloc == "login.microsoftonline.com"
     assert q["client_id"] == "client-1" and q["state"] == "st"
@@ -86,7 +86,7 @@ def test_authorize_url_asks_only_for_mail_permissions(ms_app: None) -> None:
 
 
 async def test_exchange_code_reads_the_mailbox_address(
-    ms_app: None, monkeypatch: pytest.MonkeyPatch
+    ms_app: None, monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession
 ) -> None:
     calls: list[httpx.Request] = []
 
@@ -104,7 +104,7 @@ async def test_exchange_code_reads_the_mailbox_address(
         )
 
     monkeypatch.setattr(microsoft_mail.httpx, "AsyncClient", _fake_microsoft(handler, calls))
-    tokens = await microsoft_mail.exchange_code("code-1")
+    tokens = await microsoft_mail.exchange_code("code-1", db_session)
 
     assert tokens.address == "support@brand.com"
     assert tokens.personal is True
@@ -118,14 +118,14 @@ async def test_exchange_code_reads_the_mailbox_address(
 
 
 async def test_expired_sign_in_says_sign_in_again(
-    ms_app: None, monkeypatch: pytest.MonkeyPatch
+    ms_app: None, monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession
 ) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json={"error": "invalid_grant"})
 
     monkeypatch.setattr(microsoft_mail.httpx, "AsyncClient", _fake_microsoft(handler, []))
     with pytest.raises(mail.MailboxError, match="Sign in with Microsoft again"):
-        await microsoft_mail.exchange_code("old")
+        await microsoft_mail.exchange_code("old", db_session)
 
 
 def _ms_settings(access_exp_ms: int) -> dict[str, Any]:
@@ -139,20 +139,20 @@ def _ms_settings(access_exp_ms: int) -> dict[str, Any]:
 
 
 async def test_fresh_key_is_reused_without_calling_microsoft(
-    ms_app: None, monkeypatch: pytest.MonkeyPatch
+    ms_app: None, monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession
 ) -> None:
     calls: list[httpx.Request] = []
     monkeypatch.setattr(
         microsoft_mail.httpx, "AsyncClient", _fake_microsoft(lambda r: httpx.Response(500), calls)
     )
     es = _ms_settings(int(time.time() * 1000) + 30 * 60 * 1000)
-    cfg, new = await microsoft_mail.mailbox_config("support@brand.com", es)
+    cfg, new = await microsoft_mail.mailbox_config("support@brand.com", es, db_session)
     assert cfg.oauth_token == "AT-old" and cfg.password == ""
     assert new is es and calls == []
 
 
 async def test_old_key_is_renewed_and_new_keys_returned(
-    ms_app: None, monkeypatch: pytest.MonkeyPatch
+    ms_app: None, monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession
 ) -> None:
     calls: list[httpx.Request] = []
 
@@ -163,7 +163,7 @@ async def test_old_key_is_renewed_and_new_keys_returned(
 
     monkeypatch.setattr(microsoft_mail.httpx, "AsyncClient", _fake_microsoft(handler, calls))
     es = _ms_settings(int(time.time() * 1000) + 60 * 1000)  # ends within 5 minutes
-    cfg, new = await microsoft_mail.mailbox_config("support@brand.com", es)
+    cfg, new = await microsoft_mail.mailbox_config("support@brand.com", es, db_session)
 
     assert cfg.oauth_token == "AT-new"
     assert _form(calls[0])["refresh_token"] == "RT-old"
@@ -268,7 +268,7 @@ async def test_start_explains_when_microsoft_is_not_set_up(
 
 
 def _fake_sign_in(monkeypatch: pytest.MonkeyPatch, address: str = "support@brand.com") -> None:
-    async def exchange(code: str) -> microsoft_mail.Tokens:
+    async def exchange(code: str, db: AsyncSession) -> microsoft_mail.Tokens:
         assert code == "code-1"
         return microsoft_mail.Tokens(
             "AT1", "RT1", int(time.time() * 1000) + 3600_000, address, False
@@ -398,3 +398,104 @@ async def test_outlook_with_an_app_password_is_refused(
     )
     assert resp.status_code == 400
     assert "Sign in with Microsoft" in resp.json()["detail"]
+
+
+# --- Outlook sign-in setup inside HelpAssist ------------------------------------------------------
+
+CLIENT_ID = "1a2b3c4d-1234-5678-9abc-1234567890ab"
+
+
+def _token_error(error: str, codes: list[int] | None = None) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": error, "error_codes": codes or [70000]})
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    ("error", "codes", "message"),
+    [
+        ("unauthorized_client", [700016], "can't find an app"),
+        ("invalid_client", [7000215], "didn't accept the secret"),
+        ("invalid_grant", [9002313], "clear answer"),  # malformed: app never checked
+    ],
+)
+async def test_check_app_explains_what_is_wrong(
+    monkeypatch: pytest.MonkeyPatch, error: str, codes: list[int], message: str
+) -> None:
+    monkeypatch.setattr(
+        microsoft_mail.httpx, "AsyncClient", _fake_microsoft(_token_error(error, codes), [])
+    )
+    with pytest.raises(mail.MailboxError, match=message):
+        await microsoft_mail.check_app(CLIENT_ID, "a-secret")
+
+
+async def test_check_app_accepts_right_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[httpx.Request] = []
+    monkeypatch.setattr(
+        microsoft_mail.httpx, "AsyncClient", _fake_microsoft(_token_error("invalid_grant"), calls)
+    )
+    await microsoft_mail.check_app(CLIENT_ID, "right-secret")  # only the fake code is refused
+    form = _form(calls[0])
+    assert form["client_secret"] == "right-secret" and form["code"].startswith("M.C5_")
+
+
+async def test_admin_saves_microsoft_app_and_outlook_becomes_ready(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        microsoft_mail.httpx, "AsyncClient", _fake_microsoft(_token_error("invalid_grant"), [])
+    )
+    await _login(api_client)
+    headers = {"X-Project-Id": str(project.id)}
+    before = await api_client.get("/api/email/settings", headers=headers)
+    assert before.json()["microsoft_ready"] is False
+
+    resp = await api_client.put(
+        "/api/email/microsoft-app",
+        json={"client_id": CLIENT_ID, "client_secret": "the-secret-value-123"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    view = resp.json()
+    assert view["configured"] and view["source"] == "helpassist"
+    assert view["redirect_uri"].endswith("/auth/microsoft/callback")
+    assert "the-secret-value-123" not in resp.text  # the secret is never sent back
+    after = await api_client.get("/api/email/settings", headers=headers)
+    assert after.json()["microsoft_ready"] is True
+    creds = await microsoft_mail.credentials(db_session)
+    assert creds is not None and creds.secret == "the-secret-value-123"
+
+    gone = await api_client.delete("/api/email/microsoft-app")
+    assert gone.json()["configured"] is False
+
+
+async def test_saved_app_wins_over_server_settings(
+    db_session: AsyncSession, ms_app: None
+) -> None:
+    creds = await microsoft_mail.credentials(db_session)
+    assert creds is not None and creds.source == "server"
+    await microsoft_mail.save_app(db_session, CLIENT_ID, "saved-secret")
+    creds = await microsoft_mail.credentials(db_session)
+    assert creds is not None and creds.source == "helpassist" and creds.client_id == CLIENT_ID
+
+
+async def test_setup_catches_common_copy_mistakes(api_client: AsyncClient) -> None:
+    await _login(api_client)
+    wrong_id = await api_client.put(
+        "/api/email/microsoft-app",
+        json={"client_id": "HelpAssist", "client_secret": "the-secret-value-123"},
+    )
+    assert wrong_id.status_code == 400 and "client) ID" in wrong_id.json()["detail"]
+    secret_id = await api_client.put(
+        "/api/email/microsoft-app", json={"client_id": CLIENT_ID, "client_secret": CLIENT_ID}
+    )
+    assert secret_id.status_code == 400 and "Value" in secret_id.json()["detail"]
+
+
+async def test_setup_is_for_admins_only(api_client: AsyncClient) -> None:
+    resp = await api_client.get("/api/email/microsoft-app")
+    assert resp.status_code == 401

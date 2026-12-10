@@ -38,12 +38,15 @@ async def microsoft_start(
     db: AsyncSession = Depends(get_db),
     _admin: dict[str, Any] = Depends(get_current_admin),
 ) -> RedirectResponse:
-    if not microsoft_mail.ready():
-        return _back(email_error="Microsoft sign-in isn't set up on this server yet.")
+    creds = await microsoft_mail.credentials(db)
+    if creds is None:
+        return _back(email_error="Outlook sign-in isn't set up on this server yet.")
     project = await load_project(db, project_id)
     folder = " ".join(folder.split()) or mail.DEFAULT_FOLDER
     state = microsoft_mail.make_state(project.id, folder, bot, " ".join(from_name.split()))
-    return RedirectResponse(microsoft_mail.authorize_url(state), status_code=status.HTTP_302_FOUND)
+    return RedirectResponse(
+        microsoft_mail.authorize_url(state, creds.client_id), status_code=status.HTTP_302_FOUND
+    )
 
 
 @router.get("/auth/microsoft/callback")
@@ -67,7 +70,7 @@ async def microsoft_callback(
         return _back(email_error=text)
 
     try:
-        tokens = await microsoft_mail.exchange_code(code)
+        tokens = await microsoft_mail.exchange_code(code, db)
     except mail.MailboxError as exc:
         return _back(email_error=str(exc))
     address = tokens.address
@@ -90,7 +93,7 @@ async def microsoft_callback(
         "signature": str(old.get("signature") or ""),
     }
     try:
-        cfg, new = await microsoft_mail.mailbox_config(address, new)
+        cfg, new = await microsoft_mail.mailbox_config(address, new, db)
         validity, uidnext = await mail.check_connection(cfg)
     except mail.MailboxError as exc:
         return _back(email_error=str(exc))

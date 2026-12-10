@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_project
+from app.api.deps import get_current_admin, get_project
 from app.core.database import get_db
 from app.models.project import Project
 from app.services import email_channel as mail
@@ -22,7 +22,7 @@ _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _HOST = re.compile(r"^[A-Za-z0-9.-]{3,253}$")
 
 
-def _view(project: Project) -> dict[str, Any]:
+async def _view(project: Project, db: AsyncSession) -> dict[str, Any]:
     es = project.email_settings or {}
     return {
         "connected": mailbox_connected(project),
@@ -38,7 +38,7 @@ def _view(project: Project) -> dict[str, Any]:
         "from_name": es.get("from_name") or "",
         "signature": es.get("signature") or "",
         "auth": "microsoft" if mail.uses_microsoft(es) else "basic",
-        "microsoft_ready": microsoft_mail.ready(),
+        "microsoft_ready": await microsoft_mail.ready(db),
         "status": es.get("status") or ("connected" if mailbox_connected(project) else "off"),
         "error": es.get("error") or "",
         "checked_at_ms": es.get("checked_at_ms"),
@@ -69,8 +69,10 @@ class EmailSettingsIn(BaseModel):
 
 
 @router.get("/settings")
-async def get_email_settings(project: Project = Depends(get_project)) -> dict[str, Any]:
-    return _view(project)
+async def get_email_settings(
+    project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return await _view(project, db)
 
 
 @router.put("/settings")
@@ -164,7 +166,7 @@ async def save_email_settings(
     project.email_address = address
     project.email_settings = new
     await db.commit()
-    return _view(project)
+    return await _view(project, db)
 
 
 async def _save_microsoft(
@@ -182,14 +184,14 @@ async def _save_microsoft(
     }
     if folder != old.get("folder") or old.get("status") != "connected":
         try:
-            cfg, new = await microsoft_mail.mailbox_config(str(project.email_address), new)
+            cfg, new = await microsoft_mail.mailbox_config(str(project.email_address), new, db)
             validity, uidnext = await mail.check_connection(cfg)
         except mail.MailboxError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         mark_connected(new, validity, uidnext, same_folder=folder == old.get("folder"))
     project.email_settings = new
     await db.commit()
-    return _view(project)
+    return await _view(project, db)
 
 
 def mark_connected(es: dict[str, Any], validity: int, uidnext: int, same_folder: bool) -> None:
@@ -212,4 +214,66 @@ async def disconnect_email(
     project.email_address = None
     project.email_settings = {}
     await db.commit()
-    return _view(project)
+    return await _view(project, db)
+
+
+# --- Outlook sign-in setup (one Microsoft app for the whole server) ---------------------------
+
+
+class MicrosoftAppIn(BaseModel):
+    client_id: str = Field(max_length=64)
+    client_secret: str = Field(min_length=10, max_length=200)
+
+
+async def _app_view(db: AsyncSession) -> dict[str, Any]:
+    creds = await microsoft_mail.credentials(db)
+    return {
+        "configured": creds is not None,
+        "source": creds.source if creds else None,
+        "client_id": creds.client_id if creds else "",
+        "redirect_uri": microsoft_mail.redirect_uri(),
+    }
+
+
+@router.get("/microsoft-app")
+async def get_microsoft_app(
+    db: AsyncSession = Depends(get_db), _admin: dict[str, Any] = Depends(get_current_admin)
+) -> dict[str, Any]:
+    """Whether Outlook sign-in is set up. The secret is never sent back."""
+    return await _app_view(db)
+
+
+@router.put("/microsoft-app")
+async def save_microsoft_app(
+    body: MicrosoftAppIn,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Save the Microsoft app's ID and secret after Microsoft confirms they belong together."""
+    client_id = body.client_id.strip()
+    if not microsoft_mail.valid_client_id(client_id):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "That doesn't look like an Application (client) ID. It looks like "
+            "1a2b3c4d-1234-5678-9abc-1234567890ab.",
+        )
+    if microsoft_mail.valid_client_id(body.client_secret.strip()):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "That looks like the Secret ID. Copy the secret's Value column instead.",
+        )
+    try:
+        await microsoft_mail.check_app(client_id, body.client_secret)
+    except mail.MailboxError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    await microsoft_mail.save_app(db, client_id, body.client_secret)
+    return await _app_view(db)
+
+
+@router.delete("/microsoft-app")
+async def delete_microsoft_app(
+    db: AsyncSession = Depends(get_db), _admin: dict[str, Any] = Depends(get_current_admin)
+) -> dict[str, Any]:
+    """Forget the Microsoft app saved in HelpAssist (server settings, if any, still apply)."""
+    await microsoft_mail.clear_app(db)
+    return await _app_view(db)

@@ -94,7 +94,7 @@ async def check_mailbox(db: AsyncSession, project: Project) -> int:
         return 0
     es = dict(project.email_settings or {})
     try:
-        cfg, es = await microsoft_mail.mailbox_config(str(project.email_address), es)
+        cfg, es = await microsoft_mail.mailbox_config(str(project.email_address), es, db)
         project.email_settings = es  # a renewed Microsoft key is saved with the commit below
         result = await mail.fetch_new(
             cfg, int(es.get("last_uid") or 0), int(es.get("uidvalidity") or 0)
@@ -330,7 +330,7 @@ async def send_email_reply(
     thread = dict(meta.get("email_thread") or {})
     try:
         cfg, es = await microsoft_mail.mailbox_config(
-            str(project.email_address), dict(project.email_settings or {})
+            str(project.email_address), dict(project.email_settings or {}), db
         )
     except mail.MailboxError as exc:
         await _record_error(db, project, str(exc))
