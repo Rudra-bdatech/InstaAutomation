@@ -183,7 +183,7 @@ function CollectionDialog({
   );
 }
 
-export function HelpCenterPage({ projectId }: { projectId: number }) {
+export function HelpCenterPage({ projectId, projectName }: { projectId: number; projectName?: string }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
@@ -326,11 +326,13 @@ export function HelpCenterPage({ projectId }: { projectId: number }) {
   );
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[200px]">
-          <h1 className="text-2xl font-semibold text-white tracking-tight">Help Center</h1>
-          <p className="text-sm text-zinc-400 mt-1">
+          <h2 className="text-lg md:text-xl font-bold text-white">
+            Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
+          </h2>
+          <p className="text-xs text-zinc-500 mt-1">
             Articles your customers can read on their own. The chatbot answers from published articles and links to them.
           </p>
         </div>

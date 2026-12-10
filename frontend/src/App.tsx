@@ -1366,7 +1366,7 @@ export default function App() {
 
             {role === 'admin' && tab === 'help-center' && (
               <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
-                <HelpCenterPage projectId={projectId} />
+                <HelpCenterPage projectId={projectId} projectName={currentProject?.name} />
               </Suspense>
             )}
 
