@@ -99,6 +99,7 @@ export function ProjectSettings({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(readNotice);
   const [preview, setPreview] = useState<PreviewValues | null>(null);
+  const [phonePreview, setPhonePreview] = useState(false);
 
   useEffect(() => {
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
@@ -225,14 +226,27 @@ export function ProjectSettings({
   );
 
   if (isChatEditor) {
+    const previewButton = (
+      <button
+        type="button"
+        onClick={() => setPhonePreview(true)}
+        className="lg:hidden apple-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[#0a0a0a] text-xs font-medium"
+      >
+        <Eye className="w-3.5 h-3.5" />
+        Preview
+      </button>
+    );
     return (
       <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row gap-1.5 apple-enter">
         {/* Left Card: Chat Editor Controls */}
         <section className="w-full lg:w-[34rem] shrink-0 flex-1 lg:flex-initial min-h-0 flex flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
           <header className="shrink-0 px-5 py-3 md:py-0 md:h-[60px] border-b border-[#262629] flex flex-col justify-center gap-3">
             {mobileSwitcher}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Chat Editor</h2>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div className="flex items-center justify-between gap-3 w-full sm:w-auto">
+                <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Chat Editor</h2>
+                {previewButton}
+              </div>
               {role === 'admin' && (
                 <div className="flex items-center gap-2">
                   {saved === 'team-access' && <span className="text-xs text-emerald-400">Saved</span>}
@@ -301,7 +315,12 @@ export function ProjectSettings({
         </section>
 
         {/* Right Card: Live Preview */}
-        <LivePreview widgetKey={project.widget_key} values={preview} />
+        <LivePreview
+          widgetKey={project.widget_key}
+          values={preview}
+          phoneOpen={phonePreview}
+          onPhoneClose={() => setPhonePreview(false)}
+        />
       </div>
     );
   }
@@ -621,7 +640,17 @@ function cleanProactiveRules(list: ProactiveRule[]): ProactiveRule[] {
     .filter((x): x is ProactiveRule => x !== null);
 }
 
-function LivePreview({ widgetKey, values }: { widgetKey: string; values: PreviewValues | null }) {
+function LivePreview({
+  widgetKey,
+  values,
+  phoneOpen,
+  onPhoneClose,
+}: {
+  widgetKey: string;
+  values: PreviewValues | null;
+  phoneOpen: boolean;
+  onPhoneClose: () => void;
+}) {
   const [src, setSrc] = useState('');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [previewMode, setPreviewMode] = useState<'home' | 'messages' | 'chat' | 'launcher'>('home');
@@ -827,12 +856,37 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
       : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
     }`;
 
+  const themeGroup = (cls: string) => (
+    <div className={`${cls} items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1`} role="group" aria-label="Website background">
+      <button type="button" onClick={() => setHostTheme('dark')} className={previewToggleCls(hostTheme === 'dark')} title="Dark website background">
+        <Moon className="w-3.5 h-3.5" />
+      </button>
+      <button type="button" onClick={() => setHostTheme('light')} className={previewToggleCls(hostTheme === 'light')} title="Light website background">
+        <Sun className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+
   return (
-    <aside className="hidden lg:flex flex-1 min-w-0 min-h-0 flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
-      <div className="shrink-0 px-5 h-[60px] border-b border-[#262629] flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Live preview</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview device">
+    <aside
+      className={`${phoneOpen ? 'fixed inset-0 z-[70] flex' : 'hidden'} lg:static lg:z-auto lg:flex flex-1 min-w-0 min-h-0 flex-col bg-[#141416] lg:border border-[#262629] lg:rounded-xl overflow-hidden`}
+    >
+      <div className="shrink-0 px-4 lg:px-5 py-2.5 lg:py-0 lg:h-[60px] border-b border-[#262629] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-3 w-full lg:w-auto">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Live preview</h2>
+          <div className="lg:hidden flex items-center gap-2">
+            {themeGroup('inline-flex')}
+            <button
+              type="button"
+              onClick={onPhoneClose}
+              className="apple-press h-9 px-4 rounded-full bg-white text-[#0a0a0a] text-xs font-semibold"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          <div className="hidden lg:inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview device">
             <button type="button" onClick={() => setDevice('desktop')} className={previewToggleCls(device === 'desktop')} title="Desktop size">
               <Monitor className="w-3.5 h-3.5" />
               <span>Desktop</span>
@@ -842,15 +896,8 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
               <span>Mobile</span>
             </button>
           </div>
-          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Website background">
-            <button type="button" onClick={() => setHostTheme('dark')} className={previewToggleCls(hostTheme === 'dark')} title="Dark website background">
-              <Moon className="w-3.5 h-3.5" />
-            </button>
-            <button type="button" onClick={() => setHostTheme('light')} className={previewToggleCls(hostTheme === 'light')} title="Light website background">
-              <Sun className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview state">
+          {themeGroup('hidden lg:inline-flex')}
+          <div className="flex lg:inline-flex w-full lg:w-auto items-center justify-between gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview state">
             <button type="button" onClick={() => setPreviewMode('home')} className={previewToggleCls(previewMode === 'home')}>
               Home
             </button>
@@ -866,7 +913,7 @@ function LivePreview({ widgetKey, values }: { widgetKey: string; values: Preview
           </div>
         </div>
       </div>
-      <div className="flex-1 min-h-0 p-4 flex items-center justify-center">
+      <div className="flex-1 min-h-0 p-2 lg:p-4 flex items-center justify-center">
         <div
           className={`overflow-hidden bg-white/[0.04] transition-all duration-200 ${device === 'mobile'
             ? 'w-[375px] max-w-full h-full max-h-[700px] rounded-[32px] border-[6px] border-zinc-800 shadow-2xl'
@@ -1939,8 +1986,8 @@ function ChatEditorSettings({
             {(
               [
                 { id: 'logo', label: 'Logo position' },
-                { id: 'align', label: 'Heading alignment' },
-                { id: 'underline', label: 'Heading underline' },
+                { id: 'align', label: 'Alignment' },
+                { id: 'underline', label: 'Underline' },
               ] as const
             ).map((t) => (
               <button
@@ -2027,7 +2074,7 @@ function ChatEditorSettings({
               <button
                 type="button"
                 onClick={() => setStarterPrompts((cur) => [...cur, ''])}
-                className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
               >
                 + Add question
               </button>
@@ -2076,7 +2123,7 @@ function ChatEditorSettings({
                   { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
                 ])
               }
-              className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+              className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
             >
               + Add link
             </button>
@@ -2297,7 +2344,7 @@ function ChatEditorSettings({
                     onClick={() =>
                       setProactiveRules((cur) => [...cur, { match: '', message: '' }])
                     }
-                    className="apple-press text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                    className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
                   >
                     + Add URL rule
                   </button>

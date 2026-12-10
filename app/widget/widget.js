@@ -3085,6 +3085,7 @@
     if (script.getAttribute('data-open') === '1') {
       // Open without moving keyboard focus (the preview reloads while someone types settings).
       panel.classList.add('open');
+      host.setAttribute('data-open', '');
       renderBubbleContent(true);
       bubble.setAttribute('aria-label', 'Close chat');
       var previewView = script.getAttribute('data-view');
