@@ -78,6 +78,16 @@ from app.services.media.cleanup import asset_of
 router = APIRouter(tags=["widget"])
 
 WIDGET_JS = Path(__file__).resolve().parents[2] / "widget" / "widget.js"
+WIDGET_FONTS_DIR = Path(__file__).resolve().parents[2] / "widget" / "fonts"
+# Fonts the brand can pick: self-hosted open-source fonts, built-in stacks, or the website's own.
+WIDGET_FONTS = frozenset({
+    "system", "site", "serif", "mono",
+    "inter", "roboto", "open-sans", "lato", "dm-sans", "manrope",
+    "poppins", "nunito", "plus-jakarta-sans", "montserrat",
+    "playfair-display", "lora", "merriweather", "jetbrains-mono", "noto-sans-devanagari",
+})
+TEXT_SIZES = frozenset({"small", "medium", "large"})
+_FONT_FILE = re.compile(r"^[a-z0-9-]+\.(woff2|css)$")
 MAX_MESSAGE_CHARS = 1000
 # Visitors can send photos and documents (no video), smaller than the team's limit.
 VISITOR_UPLOAD_BYTES = 10 * 1024 * 1024
@@ -348,6 +358,23 @@ async def widget_script() -> FileResponse:
     )
 
 
+@router.get("/widget/fonts/{name}", include_in_schema=False)
+async def widget_font(name: str) -> FileResponse:
+    """Self-hosted fonts for the widget, so visitors' browsers never call a font service."""
+    path = WIDGET_FONTS_DIR / name
+    if not _FONT_FILE.match(name) or not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return FileResponse(
+        path,
+        media_type="text/css" if name.endswith(".css") else "font/woff2",
+        headers={
+            "Cache-Control": "public, max-age=2592000",
+            # Fonts load from the brand's own website, which is another origin.
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
 def _clamp_int(raw: Any, default: int, lo: int, hi: int) -> int:
     try:
         val = int(raw)
@@ -410,6 +437,8 @@ async def widget_test_page(
     chat_wallpaper: str = "",
     bubble_style: str = "",
     font_family: str = "",
+    heading_font: str = "",
+    text_size: str = "",
     visitor_bubble_color: str = "",
     bot_bubble_color: str = "",
     show_powered_by: str = "",
@@ -516,8 +545,12 @@ async def widget_test_page(
         attrs.append(f"data-chat-wallpaper='{chat_wallpaper}'")
     if bubble_style in {"rounded", "compact", "pill"}:
         attrs.append(f"data-bubble-style='{bubble_style}'")
-    if font_family in {"system", "inter", "poppins", "serif", "mono"}:
+    if font_family in WIDGET_FONTS:
         attrs.append(f"data-font-family='{font_family}'")
+    if heading_font in WIDGET_FONTS:
+        attrs.append(f"data-heading-font='{heading_font}'")
+    if text_size in TEXT_SIZES:
+        attrs.append(f"data-text-size='{text_size}'")
     clean_v_bubble = _clean_hex(visitor_bubble_color)
     if clean_v_bubble:
         attrs.append(f"data-visitor-bubble-color='{clean_v_bubble}'")
@@ -699,7 +732,9 @@ async def widget_config(
         "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
         "chat_wallpaper": ws.get("chat_wallpaper") if ws.get("chat_wallpaper") in {"none", "dots", "grid", "waves", "mesh"} else "none",
         "bubble_style": ws.get("bubble_style") if ws.get("bubble_style") in {"rounded", "compact", "pill"} else "rounded",
-        "font_family": ws.get("font_family") if ws.get("font_family") in {"system", "inter", "poppins", "serif", "mono"} else "system",
+        "font_family": ws.get("font_family") if ws.get("font_family") in WIDGET_FONTS else "system",
+        "heading_font": ws.get("heading_font") if ws.get("heading_font") in WIDGET_FONTS else "",
+        "text_size": ws.get("text_size") if ws.get("text_size") in TEXT_SIZES else "medium",
         "visitor_bubble_color": _clean_hex(ws.get("visitor_bubble_color")),
         "bot_bubble_color": _clean_hex(ws.get("bot_bubble_color")),
         "show_powered_by": bool(ws.get("show_powered_by")),

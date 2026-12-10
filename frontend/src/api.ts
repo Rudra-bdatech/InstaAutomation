@@ -21,7 +21,27 @@ export type HeaderAlign = 'left' | 'center' | 'right';
 export type HomeLinkIcon = 'book' | 'calendar' | 'sparkles' | 'tag' | 'globe' | 'link';
 export type ChatWallpaper = 'none' | 'dots' | 'grid' | 'waves' | 'mesh';
 export type BubbleStyle = 'rounded' | 'compact' | 'pill';
-export type FontFamily = 'system' | 'inter' | 'poppins' | 'serif' | 'mono';
+export type FontFamily =
+  | 'system'
+  | 'site'
+  | 'serif'
+  | 'mono'
+  | 'inter'
+  | 'roboto'
+  | 'open-sans'
+  | 'lato'
+  | 'dm-sans'
+  | 'manrope'
+  | 'poppins'
+  | 'nunito'
+  | 'plus-jakarta-sans'
+  | 'montserrat'
+  | 'playfair-display'
+  | 'lora'
+  | 'merriweather'
+  | 'jetbrains-mono'
+  | 'noto-sans-devanagari';
+export type TextSize = 'small' | 'medium' | 'large';
 
 export interface HomeLink {
   title: string;
@@ -112,6 +132,8 @@ export interface ProjectDetail extends ProjectSummary {
     chat_wallpaper?: ChatWallpaper;
     bubble_style?: BubbleStyle;
     font_family?: FontFamily;
+    heading_font?: FontFamily | '';
+    text_size?: TextSize;
     visitor_bubble_color?: string;
     bot_bubble_color?: string;
     show_powered_by?: boolean;

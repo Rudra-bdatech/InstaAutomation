@@ -67,6 +67,8 @@ _CHAT_EDITOR_KEYS = frozenset(
         "chat_wallpaper",
         "bubble_style",
         "font_family",
+        "heading_font",
+        "text_size",
         "visitor_bubble_color",
         "bot_bubble_color",
         "show_powered_by",

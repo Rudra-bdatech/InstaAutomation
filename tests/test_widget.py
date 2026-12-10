@@ -710,3 +710,45 @@ async def test_dashboard_preview_ignores_page_rules(
 ) -> None:
     resp = await api_client.get("/widget/test?key=key123")
     assert "data-preview='1'" in resp.text
+
+
+async def test_fonts_are_self_hosted_for_any_website(api_client: AsyncClient) -> None:
+    css = await api_client.get("/widget/fonts/fonts.css")
+    assert css.status_code == 200
+    assert css.headers["access-control-allow-origin"] == "*"
+    assert "googleapis" not in css.text and "HA Playfair Display" in css.text
+    font = await api_client.get("/widget/fonts/inter-latin-100-900.woff2")
+    assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
+    assert (await api_client.get("/widget/fonts/..%2Fwidget.js")).status_code == 404
+    assert (await api_client.get("/widget/fonts/missing.woff2")).status_code == 404
+
+
+async def test_config_passes_fonts_and_text_size(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    site_project.widget_settings = {
+        **site_project.widget_settings,
+        "font_family": "lora",
+        "heading_font": "playfair-display",
+        "text_size": "large",
+    }
+    await db_session.commit()
+    cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
+    assert (cfg["font_family"], cfg["heading_font"], cfg["text_size"]) == (
+        "lora",
+        "playfair-display",
+        "large",
+    )
+
+    site_project.widget_settings = {
+        **site_project.widget_settings,
+        "font_family": "comic-sans",
+        "heading_font": "<script>",
+        "text_size": "huge",
+    }
+    await db_session.commit()
+    cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
+    assert (cfg["font_family"], cfg["heading_font"], cfg["text_size"]) == ("system", "", "medium")

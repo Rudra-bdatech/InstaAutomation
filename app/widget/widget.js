@@ -83,7 +83,7 @@
     })
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -204,21 +204,47 @@
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
     var chatWallpaper = ['none', 'dots', 'grid', 'waves', 'mesh'].indexOf(config.chat_wallpaper) >= 0 ? config.chat_wallpaper : 'none';
     var bubbleStyle = ['rounded', 'compact', 'pill'].indexOf(config.bubble_style) >= 0 ? config.bubble_style : 'rounded';
-    var fontFamilyKey = ['system', 'inter', 'poppins', 'serif', 'mono'].indexOf(config.font_family) >= 0 ? config.font_family : 'system';
+    // Fonts: self-hosted open-source fonts (named 'HA …' so they never clash with the site's),
+    // a few built-in stacks, or 'site' to match the website's own font.
+    var SANS = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    var HOSTED_FONTS = {
+      'inter': 'Inter', 'roboto': 'Roboto', 'open-sans': 'Open Sans', 'lato': 'Lato', 'dm-sans': 'DM Sans',
+      'manrope': 'Manrope', 'poppins': 'Poppins', 'nunito': 'Nunito', 'plus-jakarta-sans': 'Plus Jakarta Sans',
+      'montserrat': 'Montserrat', 'playfair-display': 'Playfair Display', 'lora': 'Lora',
+      'merriweather': 'Merriweather', 'jetbrains-mono': 'JetBrains Mono', 'noto-sans-devanagari': 'Noto Sans Devanagari'
+    };
+    var SERIF_FONTS = { 'playfair-display': 1, 'lora': 1, 'merriweather': 1 };
+    function fontStack(k) {
+      if (HOSTED_FONTS[k]) {
+        var fallback = SERIF_FONTS[k] ? 'Georgia,"Times New Roman",serif' : k === 'jetbrains-mono' ? 'ui-monospace,Menlo,monospace' : SANS;
+        return '"HA ' + HOSTED_FONTS[k] + '",' + fallback;
+      }
+      if (k === 'serif') return 'Georgia,"Times New Roman",serif';
+      if (k === 'mono') return 'ui-monospace,SFMono-Regular,Menlo,monospace';
+      if (k === 'site') {
+        var siteFont = '';
+        try { siteFont = getComputedStyle(document.body).fontFamily || ''; } catch (e) { /* no body yet */ }
+        return (siteFont.replace(/[;{}<>]/g, '') || SANS) + ',' + SANS;
+      }
+      return '';
+    }
+    function knownFont(k) { return k === 'system' || k === 'site' || k === 'serif' || k === 'mono' || !!HOSTED_FONTS[k]; }
+    var fontFamilyKey = knownFont(config.font_family) ? config.font_family : 'system';
+    var headingFontKey = knownFont(config.heading_font) ? config.heading_font : '';
+    var textSize = ['small', 'medium', 'large'].indexOf(config.text_size) >= 0 ? config.text_size : 'medium';
     var visitorBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.visitor_bubble_color) ? config.visitor_bubble_color : '';
     var botBubbleColor = /^#[0-9a-fA-F]{3,8}$/.test(config.bot_bubble_color) ? config.bot_bubble_color : '';
     var showPoweredBy = Boolean(config.show_powered_by);
     var poweredByText = String(config.powered_by_text || 'Powered by HelpAssist').trim().slice(0, 60) || 'Powered by HelpAssist';
     var rawPoweredByUrl = String(config.powered_by_url || '').trim().slice(0, 300);
     var poweredByUrl = (/^https?:\/\//i.test(rawPoweredByUrl) || rawPoweredByUrl.charAt(0) === '/') ? rawPoweredByUrl : '';
-    if ((fontFamilyKey === 'inter' || fontFamilyKey === 'poppins') && document.head && !document.getElementById('if-gfont-' + fontFamilyKey)) {
-      var gf = document.createElement('link');
-      gf.id = 'if-gfont-' + fontFamilyKey;
-      gf.rel = 'stylesheet';
-      gf.href = fontFamilyKey === 'inter'
-        ? 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap'
-        : 'https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap';
-      document.head.appendChild(gf);
+    // @font-face must live in the page (not the shadow root) to be usable inside the widget.
+    if ((HOSTED_FONTS[fontFamilyKey] || HOSTED_FONTS[headingFontKey]) && document.head && !document.getElementById('ha-widget-fonts')) {
+      var fontLink = document.createElement('link');
+      fontLink.id = 'ha-widget-fonts';
+      fontLink.rel = 'stylesheet';
+      fontLink.href = base + '/widget/fonts/fonts.css';
+      document.head.appendChild(fontLink);
     }
 
     var host = el('div');
@@ -240,9 +266,21 @@
     };
     var isDarkBrand = isDarkHex(color);
     var darkAccent = isDarkBrand ? '#f4f4f5' : color;
-    // iMessage look: the visitor's bubbles use Apple blue unless the brand colour is a bright one.
-    var meBlue = isDarkBrand ? '#007aff' : color;
-    var meBlueDark = isDarkBrand ? '#0a84ff' : color;
+    // iMessage look: the visitor's bubbles use Apple blue when the brand colour is black, grey
+    // or near-black; any clearly coloured brand (bronze, purple, teal...) uses its own colour.
+    var isNeutralBrand = (function (hex) {
+      var h = hex.slice(1);
+      if (h.length === 3 || h.length === 4) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      var r = parseInt(h.slice(0, 2), 16) || 0;
+      var g = parseInt(h.slice(2, 4), 16) || 0;
+      var b = parseInt(h.slice(4, 6), 16) || 0;
+      var max = Math.max(r, g, b);
+      var min = Math.min(r, g, b);
+      var saturation = max === 0 ? 0 : (max - min) / max;
+      return max < 70 || saturation < 0.35;
+    })(color);
+    var meBlue = isDarkBrand && isNeutralBrand ? '#007aff' : color;
+    var meBlueDark = isDarkBrand && isNeutralBrand ? '#0a84ff' : color;
     var hBase = headerColor || color;
     var hEnd = headerColor2 || color;
     var headerBgCss = '';
@@ -654,10 +692,10 @@
       '.home-prompt{border:1px solid var(--line);background:var(--im-card);color:var(--text);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:500;cursor:pointer;transition:background .15s ease,border-color .15s ease,transform .1s ease}',
       '.home-prompt:hover{background:var(--hover);border-color:var(--accent-fg)}',
       '.home-prompt:active{transform:scale(.97)}',
-      fontFamilyKey === 'inter' ? '*{font-family:"Inter",system-ui,-apple-system,sans-serif}' :
-      fontFamilyKey === 'poppins' ? '*{font-family:"Poppins",system-ui,-apple-system,sans-serif}' :
-      fontFamilyKey === 'serif' ? '*{font-family:Georgia,"Times New Roman",serif}' :
-      fontFamilyKey === 'mono' ? '*{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}' : '',
+      fontStack(fontFamilyKey) ? '*{font-family:' + fontStack(fontFamilyKey) + '}' : '',
+      headingFontKey && fontStack(headingFontKey) ? '.home-title,.home-hi,.title,.rate-title,.tform-title,.msgs-head{font-family:' + fontStack(headingFontKey) + '}' : '',
+      textSize === 'small' ? '.msg{font-size:13px}.input{font-size:13px}' :
+      textSize === 'large' ? '.msg{font-size:16.5px;line-height:1.45}.input{font-size:16px}' : '',
       chatWallpaper === 'dots' ? (
         '.log{background-color:var(--bg);background-image:radial-gradient(rgba(128,128,128,.22) 1px,transparent 1px);background-size:16px 16px}' +
         ':host([data-theme=dark]) .log{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}' +

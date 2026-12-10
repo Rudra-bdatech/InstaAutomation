@@ -26,6 +26,7 @@ import {
   Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { FONT_IDS, FontPicker } from './FontPicker';
 import { EmailSettingsCard } from './EmailSettingsCard';
 import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
@@ -36,6 +37,7 @@ import {
   type BubbleStyle,
   type ChatWallpaper,
   type FontFamily,
+  type TextSize,
   type HeaderGradientType,
   type HeaderStyle,
   type HomeLink,
@@ -554,6 +556,8 @@ interface PreviewValues {
   chatWallpaper: ChatWallpaper;
   bubbleStyle: BubbleStyle;
   fontFamily: FontFamily;
+  headingFont: FontFamily | '';
+  textSize: TextSize;
   visitorBubbleColor: string;
   botBubbleColor: string;
   showPoweredBy: boolean;
@@ -718,6 +722,8 @@ function LivePreview({
       values.chatWallpaper !== prev.chatWallpaper ||
       values.bubbleStyle !== prev.bubbleStyle ||
       values.fontFamily !== prev.fontFamily ||
+      values.headingFont !== prev.headingFont ||
+      values.textSize !== prev.textSize ||
       values.visitorBubbleColor !== prev.visitorBubbleColor ||
       values.botBubbleColor !== prev.botBubbleColor ||
       values.csatPrompt !== prev.csatPrompt;
@@ -789,6 +795,8 @@ function LivePreview({
       if (values?.chatWallpaper) params.set('chat_wallpaper', values.chatWallpaper);
       if (values?.bubbleStyle) params.set('bubble_style', values.bubbleStyle);
       if (values?.fontFamily) params.set('font_family', values.fontFamily);
+      if (values?.headingFont) params.set('heading_font', values.headingFont);
+      if (values?.textSize) params.set('text_size', values.textSize);
       if (values?.visitorBubbleColor) params.set('visitor_bubble_color', values.visitorBubbleColor);
       if (values?.botBubbleColor) params.set('bot_bubble_color', values.botBubbleColor);
       if (values?.showPoweredBy !== undefined) params.set('show_powered_by', String(values.showPoweredBy));
@@ -843,6 +851,8 @@ function LivePreview({
     values?.chatWallpaper,
     values?.bubbleStyle,
     values?.fontFamily,
+    values?.headingFont,
+    values?.textSize,
     values?.visitorBubbleColor,
     values?.botBubbleColor,
     values?.showPoweredBy,
@@ -1224,7 +1234,12 @@ function ChatEditorSettings({
   const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
   const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaper>(ws.chat_wallpaper ?? 'none');
   const [bubbleStyle, setBubbleStyle] = useState<BubbleStyle>(ws.bubble_style ?? 'rounded');
-  const [fontFamily, setFontFamily] = useState<FontFamily>(ws.font_family ?? 'system');
+  const savedFont: FontFamily = ws.font_family && FONT_IDS.has(ws.font_family) ? ws.font_family : 'system';
+  const savedHeadingFont: FontFamily | '' = ws.heading_font && FONT_IDS.has(ws.heading_font) ? ws.heading_font : '';
+  const savedTextSize: TextSize = ws.text_size ?? 'medium';
+  const [fontFamily, setFontFamily] = useState<FontFamily>(savedFont);
+  const [headingFont, setHeadingFont] = useState<FontFamily | ''>(savedHeadingFont);
+  const [textSize, setTextSize] = useState<TextSize>(savedTextSize);
   const [visitorBubbleColor, setVisitorBubbleColor] = useState(ws.visitor_bubble_color ?? '');
   const [botBubbleColor, setBotBubbleColor] = useState(ws.bot_bubble_color ?? '');
   const [showPoweredBy, setShowPoweredBy] = useState(Boolean(ws.show_powered_by));
@@ -1306,6 +1321,8 @@ function ChatEditorSettings({
       chatWallpaper,
       bubbleStyle,
       fontFamily,
+      headingFont,
+      textSize,
       visitorBubbleColor: visitorBubbleColor.trim(),
       botBubbleColor: botBubbleColor.trim(),
       showPoweredBy,
@@ -1355,6 +1372,8 @@ function ChatEditorSettings({
     chatWallpaper,
     bubbleStyle,
     fontFamily,
+    headingFont,
+    textSize,
     visitorBubbleColor,
     botBubbleColor,
     showPoweredBy,
@@ -1409,6 +1428,8 @@ function ChatEditorSettings({
       chat_wallpaper: chatWallpaper,
       bubble_style: bubbleStyle,
       font_family: fontFamily,
+      heading_font: headingFont,
+      text_size: textSize,
       visitor_bubble_color: visitorBubbleColor.trim(),
       bot_bubble_color: botBubbleColor.trim(),
       show_powered_by: showPoweredBy,
@@ -1533,6 +1554,8 @@ function ChatEditorSettings({
     chatWallpaper === 'none' &&
     bubbleStyle === 'rounded' &&
     fontFamily === 'system' &&
+    headingFont === '' &&
+    textSize === 'medium' &&
     visitorBubbleColor === '' &&
     botBubbleColor === '' &&
     !showPoweredBy &&
@@ -1543,6 +1566,8 @@ function ChatEditorSettings({
     setChatWallpaper('none');
     setBubbleStyle('rounded');
     setFontFamily('system');
+    setHeadingFont('');
+    setTextSize('medium');
     setVisitorBubbleColor('');
     setBotBubbleColor('');
     setShowPoweredBy(false);
@@ -1553,7 +1578,9 @@ function ChatEditorSettings({
   const brandingDirty =
     chatWallpaper !== (ws.chat_wallpaper ?? 'none') ||
     bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
-    fontFamily !== (ws.font_family ?? 'system') ||
+    fontFamily !== savedFont ||
+    headingFont !== savedHeadingFont ||
+    textSize !== savedTextSize ||
     visitorBubbleColor !== (ws.visitor_bubble_color ?? '') ||
     botBubbleColor !== (ws.bot_bubble_color ?? '') ||
     showPoweredBy !== Boolean(ws.show_powered_by) ||
@@ -2495,10 +2522,38 @@ function ChatEditorSettings({
         icon={<Sparkles className="w-4 h-4 text-emerald-300" />}
         tint="bg-emerald-500/15"
         title="Visual & Branding"
-        info="Customize chat background wallpaper, message bubble shape & colours, font, and footer branding"
+        info="Fonts, text size, chat wallpaper, bubble shape and colours, and footer branding."
       />
       <div className={card}>
-        <div>
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1.5">Body font</label>
+              <FontPicker label="Body font" value={fontFamily} onChange={(v) => setFontFamily((v || 'system') as FontFamily)} />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1.5">Heading font</label>
+              <FontPicker label="Heading font" value={headingFont} onChange={setHeadingFont} allowSame />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-zinc-400 mb-1.5">Message text size</label>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['small', 'Small'],
+                  ['medium', 'Medium'],
+                  ['large', 'Large'],
+                ] as const
+              ).map(([id, label]) => (
+                <button key={id} type="button" onClick={() => setTextSize(id)} className={chipBtn(textSize === id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="pt-2 border-t border-white/[0.06]">
           <label className="block text-xs text-zinc-400 mb-1.5">Chat wallpaper</label>
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -2521,7 +2576,7 @@ function ChatEditorSettings({
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+        <div className="pt-2 border-t border-white/[0.06]">
           <div>
             <label className="block text-xs text-zinc-400 mb-1.5">Bubble corners</label>
             <div className="flex flex-wrap gap-1.5">
@@ -2537,29 +2592,6 @@ function ChatEditorSettings({
                   type="button"
                   onClick={() => setBubbleStyle(id)}
                   className={chipBtn(bubbleStyle === id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Typography</label>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['system', 'System'],
-                  ['inter', 'Inter'],
-                  ['poppins', 'Poppins'],
-                  ['serif', 'Serif'],
-                  ['mono', 'Mono'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setFontFamily(id)}
-                  className={chipBtn(fontFamily === id)}
                 >
                   {label}
                 </button>
