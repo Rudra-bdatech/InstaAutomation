@@ -11,7 +11,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.knowledge import KnowledgeItem
+from app.models.knowledge import KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot.embedder import DIM, from_bytes, get_embedder
 
@@ -24,6 +24,7 @@ class Entry:
     answer: str  # the Q&A answer, or the chunk text
     doc_id: int | None = None
     from_answer: bool = False  # matched the Q&A's answer text rather than one of its phrasings
+    internal: bool = False  # from an internal (team-only) article: never shown to customers
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,15 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             )
         )
     ).all()
+    internal_docs = set(
+        (
+            await db.scalars(
+                select(KnowledgeDoc.id).where(
+                    KnowledgeDoc.project_id == project.id, KnowledgeDoc.internal.is_(True)
+                )
+            )
+        ).all()
+    )
     blocks: list[np.ndarray] = []
     entries: list[Entry] = []
     for item in items:
@@ -69,6 +79,7 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             question=item.question,
             answer=(item.answer if item.kind == "qa" else item.text) or "",
             doc_id=item.doc_id,
+            internal=item.doc_id in internal_docs,
         )
         blocks.append(vectors)
         if item.kind == "qa" and len(vectors) > 1:
@@ -82,8 +93,12 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
     return index
 
 
-def search(index: ProjectIndex, query_vector: np.ndarray, k: int = 5) -> list[Match]:
+def search(
+    index: ProjectIndex, query_vector: np.ndarray, k: int = 5, include_internal: bool = False
+) -> list[Match]:
     """Best matches for a query vector, highest first.
+
+    Internal (team-only) knowledge is left out unless `include_internal` (team tools only).
 
     A Q&A can appear twice: once for its best phrasing, once for its answer text.
     """
@@ -93,6 +108,8 @@ def search(index: ProjectIndex, query_vector: np.ndarray, k: int = 5) -> list[Ma
     best: dict[tuple[int, bool], Match] = {}
     for row in np.argsort(-scores):
         entry = index.entries[int(row)]
+        if entry.internal and not include_internal:
+            continue
         key = (entry.item_id, entry.from_answer)
         if key not in best:
             best[key] = Match(entry=entry, score=float(scores[row]))

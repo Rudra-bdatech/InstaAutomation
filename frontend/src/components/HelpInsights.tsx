@@ -11,15 +11,22 @@ interface ArticleStat {
   id: number;
   title: string;
   views: number;
+  period_views: number;
   helpful: number;
   not_helpful: number;
   helpful_pct: number | null;
+}
+interface Week {
+  week_start_ms: number;
+  views: number;
 }
 interface Stats {
   days: number;
   searches: number;
   no_result_searches: number;
   views: number;
+  period_views: number;
+  weekly_views: Week[];
   helpful: number;
   not_helpful: number;
   top_searches: Group[];
@@ -45,6 +52,55 @@ function Panel({ title, hint, children }: { title: string; hint?: string; childr
       {hint && <p className="text-xs text-zinc-500 mt-0.5">{hint}</p>}
       <div className="mt-3">{children}</div>
     </div>
+  );
+}
+
+const shortDate = (ms: number) =>
+  new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Article views per week for the last 12 weeks; hover a bar for its exact number. */
+function WeeklyViews({ weeks }: { weeks: Week[] }) {
+  const max = Math.max(1, ...weeks.map((w) => w.views));
+  const total = weeks.reduce((n, w) => n + w.views, 0);
+  const last = weeks[weeks.length - 1]?.views ?? 0;
+  const prev = weeks[weeks.length - 2]?.views ?? 0;
+  const change = prev ? Math.round(((last - prev) / prev) * 100) : null;
+  return (
+    <Panel title="Article views per week" hint="The last 12 weeks. The last bar is the current week so far.">
+      {total === 0 ? (
+        <p className="text-sm text-zinc-500 py-2">No views counted yet. Views are counted per week from today on.</p>
+      ) : (
+        <>
+          <div className="flex items-baseline gap-2">
+            <p className="text-2xl font-semibold text-white tabular-nums">{last.toLocaleString()}</p>
+            <p className="text-xs text-zinc-500">this week</p>
+            {change !== null && (
+              <span className={`text-xs tabular-nums ${change >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {change >= 0 ? '+' : ''}
+                {change}% vs last week
+              </span>
+            )}
+          </div>
+          <div className="mt-4 flex items-end gap-1.5 h-32" role="img" aria-label="Article views per week">
+            {weeks.map((w, i) => (
+              <div key={w.week_start_ms} className="group relative flex-1 h-full flex flex-col justify-end">
+                <div
+                  className={`w-full rounded-t-[4px] ${i === weeks.length - 1 ? 'bg-[#0a84ff]' : 'bg-[#0a84ff]/45 group-hover:bg-[#0a84ff]/70'}`}
+                  style={{ height: `${Math.max(w.views ? 3 : 1, (w.views / max) * 100)}%` }}
+                />
+                <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover:block whitespace-nowrap rounded-lg bg-zinc-900 border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-200 shadow-lg z-10">
+                  {shortDate(w.week_start_ms)}–{shortDate(w.week_start_ms + 6 * 86_400_000)}: <b className="text-white">{w.views.toLocaleString()}</b> views
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-1.5 flex justify-between text-[10px] text-zinc-500">
+            <span>{shortDate(weeks[0].week_start_ms)}</span>
+            <span>This week</span>
+          </div>
+        </>
+      )}
+    </Panel>
   );
 }
 
@@ -103,7 +159,12 @@ export function HelpInsights({
               value={stats.searches ? `${Math.round((stats.no_result_searches / stats.searches) * 100)}%` : '—'}
               hint={`${stats.no_result_searches} searches`}
             />
-            <Tile icon={<Eye size={13} />} label="Article views" value={stats.views.toLocaleString()} hint="All time" />
+            <Tile
+              icon={<Eye size={13} />}
+              label="Article views"
+              value={stats.period_views.toLocaleString()}
+              hint={`Last ${stats.days} days · ${stats.views.toLocaleString()} all time`}
+            />
             <Tile
               icon={<ThumbsUp size={13} />}
               label="Found it helpful"
@@ -111,6 +172,7 @@ export function HelpInsights({
               hint={rated ? `${rated} ratings, all time` : 'No ratings yet'}
             />
           </div>
+          <WeeklyViews weeks={stats.weekly_views} />
           <div className="grid lg:grid-cols-2 gap-4">
             <Panel title="Searches that found nothing" hint="Write an article for these, and the bot learns the answer too.">
               {stats.missing.length === 0
@@ -136,13 +198,13 @@ export function HelpInsights({
                     </div>
                   ))}
             </Panel>
-            <Panel title="Most viewed articles">
+            <Panel title="Most viewed articles" hint={`Last ${stats.days} days`}>
               {stats.top_articles.length === 0
                 ? empty
                 : stats.top_articles.map((a) => (
                     <button key={a.id} type="button" onClick={() => onOpenArticle(a.id)} className="w-full flex items-center gap-3 py-2 border-t border-white/[0.04] first:border-0 text-left hover:text-white">
                       <span className="flex-1 min-w-0 truncate text-sm text-zinc-200">{a.title}</span>
-                      <span className="text-xs text-zinc-500 tabular-nums">{a.views.toLocaleString()} views</span>
+                      <span className="text-xs text-zinc-500 tabular-nums" title={`${a.views.toLocaleString()} all time`}>{a.period_views.toLocaleString()} views</span>
                     </button>
                   ))}
             </Panel>

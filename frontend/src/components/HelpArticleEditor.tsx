@@ -13,6 +13,7 @@ import {
   Code,
   ExternalLink,
   Eye,
+  Globe,
   Heading2,
   Heading3,
   History,
@@ -24,6 +25,7 @@ import {
   List,
   ListOrdered,
   Loader2,
+  Lock,
   Minus,
   Quote,
   Redo2,
@@ -54,6 +56,7 @@ export interface HelpArticle {
   helpful: number;
   not_helpful: number;
   in_bot: boolean;
+  internal: boolean;
   published_at_ms: number | null;
   updated_at_ms: number;
   url: string | null;
@@ -525,6 +528,16 @@ export function HelpArticleEditor({
     } else setError(await errorText(res));
   };
 
+  const setInternal = async (internal: boolean) => {
+    if (!article || article.internal === internal) return;
+    const res = await api(`/api/help/articles/${articleId}`, { method: 'PATCH', ...jsonBody({ internal }) });
+    if (res.ok) {
+      const data: HelpArticle = await res.json();
+      setArticle((prev) => (prev ? { ...data, body_html: prev.body_html } : data));
+      onChanged();
+    } else setError(await errorText(res));
+  };
+
   const saveSlug = async () => {
     if (!article || slugDraft.trim() === article.slug) return;
     const res = await api(`/api/help/articles/${articleId}`, { method: 'PATCH', ...jsonBody({ slug: slugDraft }) });
@@ -565,6 +578,11 @@ export function HelpArticleEditor({
         >
           {!published ? 'Draft' : changed ? 'Unpublished changes' : 'Published'}
         </span>
+        {article.internal && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-violet-500/15 text-violet-300" title="Only your team can see this article">
+            <Lock size={11} /> Internal
+          </span>
+        )}
         <span className="text-xs text-zinc-500 hidden sm:inline-flex items-center gap-1">
           {saveState === 'saving' ? (
             <><Loader2 size={12} className="animate-spin" /> Saving…</>
@@ -667,6 +685,31 @@ export function HelpArticleEditor({
         {/* Details */}
         <aside className="hidden lg:block w-[300px] shrink-0 border-l border-white/[0.06] overflow-y-auto p-5 space-y-6">
           <div className="space-y-2">
+            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Who can see it</p>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
+              {([
+                [false, 'Everyone', Globe],
+                [true, 'Team only', Lock],
+              ] as const).map(([value, label, Icon]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => void setInternal(value)}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-sm transition-colors ${
+                    article.internal === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Icon size={14} /> {label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-zinc-500">
+              {article.internal
+                ? "Internal: never on the help site, and the chatbot won't use it with customers. Suggest reply in the Inbox can still use it."
+                : 'Shown on your help site once published.'}
+            </p>
+          </div>
+          <div className="space-y-2">
             <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Collection</p>
             <DarkSelect
               value={article.collection_id == null ? 'none' : String(article.collection_id)}
@@ -696,7 +739,9 @@ export function HelpArticleEditor({
             <div className="flex items-start gap-2 text-sm text-zinc-300">
               <Bot size={16} className={`mt-0.5 shrink-0 ${article.in_bot ? 'text-emerald-300' : 'text-zinc-500'}`} />
               <span>
-                {article.in_bot
+                {article.in_bot && article.internal
+                  ? "Your team gets suggestions from this article. The customer chatbot doesn't use it."
+                  : article.in_bot
                   ? 'The bot answers from this article and links to it.'
                   : published
                     ? 'Adding to the bot… this takes a few seconds.'

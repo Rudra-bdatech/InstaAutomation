@@ -2,7 +2,13 @@
 
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
-from app.models.help import HelpArticle, HelpArticleVersion, HelpCollection, HelpSearch
+from app.models.help import (
+    HelpArticle,
+    HelpArticleVersion,
+    HelpArticleView,
+    HelpCollection,
+    HelpSearch,
+)
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
@@ -30,6 +36,7 @@ __all__ = [
     "HelpArticleVersion",
     "HelpCollection",
     "HelpSearch",
+    "HelpArticleView",
     "KnowledgeDoc",
     "KnowledgeItem",
     "Lead",

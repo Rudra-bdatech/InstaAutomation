@@ -15,7 +15,7 @@ import unicodedata
 from html.parser import HTMLParser
 
 import nh3
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -233,7 +233,9 @@ async def sync_article_to_bot(db: AsyncSession, article_id: int) -> bool:
         await db.flush()
         article.knowledge_doc_id = doc.id
     doc.filename = title[:256]
-    doc.source_url = article_url(project, article)
+    # Internal articles have no public page, and the customer chatbot never uses them.
+    doc.internal = article.internal
+    doc.source_url = None if article.internal else article_url(project, article)
     doc.status, doc.error, doc.content = "ready", None, None
     doc.chunk_count = len(chunks)
     doc.last_synced_at_ms = at
@@ -253,6 +255,36 @@ async def sync_article_to_bot(db: AsyncSession, article_id: int) -> bool:
     await db.commit()
     logger.info("help article %d synced to the bot (%d chunks)", article.id, len(chunks))
     return True
+
+
+async def set_doc_internal(db: AsyncSession, project: Project, article: HelpArticle) -> None:
+    """Hide (or show) the article's knowledge from the customer chatbot right away.
+
+    The worker's full re-sync follows; this makes the change safe before it runs.
+    """
+    doc = await db.scalar(select(KnowledgeDoc).where(KnowledgeDoc.id == article.knowledge_doc_id))
+    if doc is not None:
+        doc.internal = article.internal
+        doc.source_url = None if article.internal else article_url(project, article)
+        project.knowledge_version += 1
+
+
+def epoch_day(at_ms: int) -> int:
+    return at_ms // 86_400_000
+
+
+async def record_view(db: AsyncSession, project_id: int, article_id: int, at_ms: int) -> None:
+    """Add one view to the article's count for today (caller commits)."""
+    from app.models.help import HelpArticleView
+
+    day = epoch_day(at_ms)
+    updated = await db.execute(
+        update(HelpArticleView)
+        .where(HelpArticleView.article_id == article_id, HelpArticleView.day == day)
+        .values(views=HelpArticleView.views + 1)
+    )
+    if not getattr(updated, "rowcount", 0):
+        db.add(HelpArticleView(project_id=project_id, article_id=article_id, day=day, views=1))
 
 
 async def help_doc_ids(db: AsyncSession) -> set[int]:

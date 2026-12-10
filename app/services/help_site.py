@@ -74,7 +74,11 @@ async def site_by_slug(db: AsyncSession, slug: str) -> Project | None:
 async def published_articles(db: AsyncSession, project_id: int) -> list[HelpArticle]:
     rows = await db.scalars(
         select(HelpArticle)
-        .where(HelpArticle.project_id == project_id, HelpArticle.published_body_html.is_not(None))
+        .where(
+            HelpArticle.project_id == project_id,
+            HelpArticle.published_body_html.is_not(None),
+            HelpArticle.internal.is_(False),  # team-only articles never appear publicly
+        )
         .order_by(HelpArticle.position, HelpArticle.id)
     )
     return [a for a in rows.all() if is_published(a)]

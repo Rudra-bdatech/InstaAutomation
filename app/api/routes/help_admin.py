@@ -9,7 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, get_project
 from app.core.database import get_db
-from app.models.help import HelpArticle, HelpArticleVersion, HelpCollection, HelpSearch
+from app.models.help import (
+    HelpArticle,
+    HelpArticleVersion,
+    HelpArticleView,
+    HelpCollection,
+    HelpSearch,
+)
 from app.models.project import Project
 from app.services import help_center as hc
 from app.services import help_site as site
@@ -57,9 +63,12 @@ def _article_out(project: Project, a: HelpArticle, full: bool = False) -> dict[s
         "helpful": a.helpful,
         "not_helpful": a.not_helpful,
         "in_bot": a.knowledge_doc_id is not None,
+        "internal": a.internal,
         "published_at_ms": a.published_at_ms,
         "updated_at_ms": a.updated_at_ms,
-        "url": hc.article_url(project, a) if project.help_slug and hc.is_published(a) else None,
+        "url": hc.article_url(project, a)
+        if project.help_slug and hc.is_published(a) and not a.internal
+        else None,
     }
     if full:
         out["body_html"] = a.body_html
@@ -355,17 +364,25 @@ class ArticleUpdate(BaseModel):
     collection_id: int | None = None
     move: bool = False  # True: apply collection_id (None = "No collection")
     slug: str | None = Field(default=None, max_length=160)
+    internal: bool | None = None  # team-only: takes effect at once, no Publish needed
 
 
 @router.patch("/articles/{article_id}")
 async def update_article(
     article_id: int,
     body: ArticleUpdate,
+    request: Request,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Autosave of the working copy. The live page doesn't change until Publish."""
+    """Autosave of the working copy. The live page doesn't change until Publish.
+
+    The internal switch is the exception: hiding an article from customers is immediate.
+    """
     a = await _article(db, project, article_id)
+    visibility_changed = body.internal is not None and body.internal != a.internal
+    if body.internal is not None:
+        a.internal = body.internal
     if body.title is not None:
         a.title = body.title.strip()
         if not hc.is_published(a) and body.slug is None:
@@ -380,7 +397,11 @@ async def update_article(
         await _collection(db, project, body.collection_id)
         a.collection_id = body.collection_id
     a.updated_at_ms = hc.now_ms()
+    if visibility_changed and a.knowledge_doc_id is not None:
+        await hc.set_doc_internal(db, project, a)
     await db.commit()
+    if visibility_changed and hc.is_published(a):
+        await _queue_bot_sync(request, a.id)  # fixes the source link the bot shows
     return _article_out(project, a, full=True)
 
 
@@ -516,9 +537,29 @@ async def help_stats(
             select(HelpArticle).where(
                 HelpArticle.project_id == project.id,
                 HelpArticle.published_body_html.is_not(None),
+                HelpArticle.internal.is_(False),  # stats are about the public help site
             )
         )
     ).all()
+
+    # Daily views: the last 12 weeks for the chart, and each article's views in this period.
+    today = hc.epoch_day(hc.now_ms())
+    first_day = today - 7 * 12 + 1
+    day_rows = (
+        await db.execute(
+            select(HelpArticleView.article_id, HelpArticleView.day, HelpArticleView.views).where(
+                HelpArticleView.project_id == project.id,
+                HelpArticleView.day >= min(first_day, today - days + 1),
+            )
+        )
+    ).all()
+    weekly = [0] * 12
+    period_views: dict[int, int] = {}
+    for article_id, day, n in day_rows:
+        if day >= first_day:
+            weekly[(day - first_day) // 7] += n
+        if day > today - days:
+            period_views[article_id] = period_views.get(article_id, 0) + n
 
     def card(a: HelpArticle) -> dict[str, Any]:
         rated = a.helpful + a.not_helpful
@@ -526,6 +567,7 @@ async def help_stats(
             "id": a.id,
             "title": a.published_title,
             "views": a.views,
+            "period_views": period_views.get(a.id, 0),
             "helpful": a.helpful,
             "not_helpful": a.not_helpful,
             "helpful_pct": round(100 * a.helpful / rated) if rated else None,
@@ -537,11 +579,20 @@ async def help_stats(
         "searches": len(rows),
         "no_result_searches": sum(1 for r in rows if r[2] == 0),
         "views": sum(a.views for a in articles),
+        "period_views": sum(period_views.values()),
+        # Oldest first, one bar per 7 days (UTC days), the last bar ending today.
+        "weekly_views": [
+            {"week_start_ms": (first_day + 7 * i) * 86_400_000, "views": weekly[i]}
+            for i in range(12)
+        ],
         "helpful": sum(a.helpful for a in articles),
         "not_helpful": sum(a.not_helpful for a in articles),
         "top_searches": ranked[:15],
         "missing": [g for g in ranked if g["results"] == 0][:15],
-        "top_articles": [card(a) for a in sorted(articles, key=lambda a: -a.views)[:8]],
+        "top_articles": [
+            card(a)
+            for a in sorted(articles, key=lambda a: (-period_views.get(a.id, 0), -a.views))[:8]
+        ],
         "needs_work": [
             card(a)
             for a in sorted(rated, key=lambda a: a.helpful / (a.helpful + a.not_helpful))[:8]

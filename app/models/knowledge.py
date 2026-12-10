@@ -38,6 +38,8 @@ class KnowledgeDoc(Base):
         String(16), default="processing", nullable=False
     )  # processing | ready | failed
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # From an internal Help Center article: team tools only, never the customer chatbot.
+    internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 

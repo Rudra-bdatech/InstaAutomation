@@ -499,7 +499,7 @@ async def suggest_reply(db: AsyncSession, project: Project, subscriber_id: str) 
         return {"status": "no_knowledge", "question": question}
 
     if get_settings().GEMINI_API_KEY:
-        drafted = await suggest_answer(db, project, question)
+        drafted = await suggest_answer(db, project, question, include_internal=True)
         if drafted.get("status") == "ok":
             return {
                 "status": "ok",
@@ -511,7 +511,7 @@ async def suggest_reply(db: AsyncSession, project: Project, subscriber_id: str) 
             return {"status": "not_found", "question": question}
         # Gemini failed (limit hit, error): fall back to the stored Q&A answers below.
 
-    matches = search(index, await embed_query(question), k=6)
+    matches = search(index, await embed_query(question), k=6, include_internal=True)
     best = next((m for m in matches if m.entry.kind == "qa"), None)
     if best is None or best.score < project.bot_threshold + FALLBACK_QA_MARGIN:
         return {"status": "not_found", "question": question}

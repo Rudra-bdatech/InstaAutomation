@@ -546,6 +546,11 @@ export function HelpCenterPage({ projectId }: { projectId: number }) {
                       >
                         {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
                       </span>
+                      {a.internal && (
+                        <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
+                          <Lock size={10} /> Internal
+                        </span>
+                      )}
                     </div>
                   );
                 })}

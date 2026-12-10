@@ -8,7 +8,7 @@
 {% block main %}
 {% if preview %}
 <div style="position:sticky;top:12px;z-index:30;margin-bottom:18px;display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:14px;background:#fff7e6;border:1px solid #f5c26b;color:#6b4500;font-size:14.5px;box-shadow:var(--shadow)">
-  <b>Preview</b><span>This is how the article will look. Customers can't see it until you publish.</span>
+  {% if a.internal %}<b>Internal article</b><span>Only your team can see this. It never appears on the help site and the chatbot doesn't use it with customers.</span>{% else %}<b>Preview</b><span>This is how the article will look. Customers can't see it until you publish.</span>{% endif %}
 </div>
 {% endif %}
 <nav class="crumbs" aria-label="Breadcrumb">

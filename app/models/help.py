@@ -1,6 +1,15 @@
 """Help Center: public articles grouped into collections, with published versions."""
 
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -58,6 +67,9 @@ class HelpArticle(Base):
     knowledge_doc_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("knowledge_docs.id", ondelete="SET NULL"), nullable=True
     )
+    # Internal: team-only. Never on the public site, never used by the customer chatbot;
+    # the Inbox's "Suggest reply" can still use it.
+    internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     helpful: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     not_helpful: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -102,3 +114,21 @@ class HelpSearch(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (Index("idx_help_searches_project_time", "project_id", "created_at_ms"),)
+
+
+class HelpArticleView(Base):
+    """How many times an article was read on one day (for the weekly chart)."""
+
+    __tablename__ = "help_article_views"
+    __table_args__ = (UniqueConstraint("article_id", "day", name="uq_help_article_views_day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("help_articles.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[int] = mapped_column(Integer, nullable=False)  # days since 1970-01-01 (UTC)
+    views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+

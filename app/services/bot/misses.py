@@ -106,14 +106,21 @@ def _parse_suggestion(reply: str) -> dict[str, Any] | None:
     return {"answer": answer[:4000], "alternates": alternates[:5]}
 
 
-async def suggest_answer(db: AsyncSession, project: Project, question: str) -> dict[str, Any]:
-    """Draft an answer from the project's knowledge, or say why it can't."""
+async def suggest_answer(
+    db: AsyncSession, project: Project, question: str, include_internal: bool = False
+) -> dict[str, Any]:
+    """Draft an answer from the project's knowledge, or say why it can't.
+
+    `include_internal` adds team-only articles: only for drafts a teammate reads first.
+    """
     if not get_settings().GEMINI_API_KEY:
         return {"status": "no_ai"}
     index = await get_index(db, project)
     if index.empty:
         return {"status": "not_found"}
-    matches = search(index, await embed_query(question), k=6)
+    matches = search(
+        index, await embed_query(question), k=6, include_internal=include_internal
+    )
     blocks = []
     seen: set[int] = set()
     for m in matches:

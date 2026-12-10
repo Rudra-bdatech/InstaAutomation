@@ -115,7 +115,8 @@ async def test_article_lifecycle(api_client: AsyncClient, db_session: AsyncSessi
     await api_client.post(f"/api/help/articles/{art['id']}/publish")
     versions = (await api_client.get(f"/api/help/articles/{art['id']}/versions")).json()
     assert [v["body_html"] for v in versions] == [
-        "<p>v2</p>", "<p>Send it back within 30 days.</p>"
+        "<p>v2</p>",
+        "<p>Send it back within 30 days.</p>",
     ]
     r = await api_client.post(
         f"/api/help/articles/{art['id']}/versions/{versions[1]['id']}/restore"
@@ -152,8 +153,13 @@ def test_search_ranks_titles_and_forgives_typos() -> None:
 
     def art(i: int, title: str, body: str) -> HelpArticle:
         return HelpArticle(
-            id=i, project_id=1, slug=f"a{i}", position=i, published_title=title,
-            published_description="", published_body_html=f"<p>{body}</p>",
+            id=i,
+            project_id=1,
+            slug=f"a{i}",
+            position=i,
+            published_title=title,
+            published_description="",
+            published_body_html=f"<p>{body}</p>",
         )
 
     arts = [
@@ -192,8 +198,10 @@ async def test_public_site(api_client: AsyncClient, db_session: AsyncSession) ->
     draft = (await api_client.post("/api/help/articles", json={"title": "Secret draft"})).json()
     await api_client.patch(
         f"/api/help/articles/{art['id']}",
-        json={"body_html": "<h2>Metro</h2><p>2 days</p><h2>Rest</h2><p>5 days</p>",
-              "description": "How long it takes"},
+        json={
+            "body_html": "<h2>Metro</h2><p>2 days</p><h2>Rest</h2><p>5 days</p>",
+            "description": "How long it takes",
+        },
     )
     await api_client.post(f"/api/help/articles/{art['id']}/publish")
     await api_client.patch(f"/api/help/articles/{draft['id']}", json={"body_html": "<p>x</p>"})
@@ -283,3 +291,98 @@ async def test_preview_shows_unpublished_copy_to_team_only(
     assert article.published_body_html is None  # previewing never publishes
     api_client.cookies.clear()
     assert (await api_client.get(f"/help-preview/{art['id']}")).status_code == 401
+
+
+async def test_internal_articles_stay_with_the_team(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    from app.services.bot.embedder import DIM
+    from app.services.bot.knowledge import clear_cache, embed_query, get_index, search
+
+    class FullEmbedder:
+        def embed(self, texts: list[str], kind: str) -> np.ndarray:
+            return np.full((len(texts), DIM), DIM**-0.5, dtype=np.float32)
+
+    embedder_mod.set_embedder(FullEmbedder())
+    shop = Project(name="Acme Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Refund rules"})).json()
+    await api_client.patch(
+        f"/api/help/articles/{art['id']}", json={"body_html": "<p>Manager approves refunds</p>"}
+    )
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    await hc.sync_article_to_bot(db_session, art["id"])
+    url = f"/help/acme-shop/articles/{art['id']}-refund-rules"
+    assert (await api_client.get(url)).status_code == 200
+
+    # Marking it internal hides it at once: no page, no search, no sitemap, no public link.
+    r = await api_client.patch(f"/api/help/articles/{art['id']}", json={"internal": True})
+    assert r.json()["internal"] and r.json()["url"] is None and r.json()["status"] == "published"
+    assert (await api_client.get(url)).status_code == 404
+    assert (await api_client.get("/api/help-site/acme-shop/search?q=refund")).json() == []
+    assert url not in (await api_client.get("/help/acme-shop/sitemap.xml")).text
+    assert "Refund rules" not in (await api_client.get("/help/acme-shop")).text
+
+    # The customer chatbot can't use it; team suggestions can.
+    project = await db_session.scalar(select(Project).where(Project.id == shop.id))
+    assert project is not None
+    await db_session.refresh(project)
+    clear_cache()
+    index = await get_index(db_session, project)
+    query = await embed_query("refund")
+    assert search(index, query) == []
+    assert search(index, query, include_internal=True)
+    # A full re-sync keeps it internal and gives it no public link.
+    await hc.sync_article_to_bot(db_session, art["id"])
+    doc = await db_session.scalar(select(KnowledgeDoc).where(KnowledgeDoc.project_id == shop.id))
+    assert doc is not None and doc.internal and doc.source_url is None
+
+    # Views and votes on a hidden article aren't counted.
+    api_client.cookies.clear()
+    base = f"/api/help-site/acme-shop/articles/{art['id']}"
+    await api_client.post(f"{base}/view")
+    await api_client.post(f"{base}/feedback", json={"helpful": True})
+    article = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == art["id"]))
+    assert article is not None
+    await db_session.refresh(article)
+    assert (article.views, article.helpful) == (0, 0)
+
+    # Switching back makes it public again.
+    await _login(api_client, shop)
+    r = await api_client.patch(f"/api/help/articles/{art['id']}", json={"internal": False})
+    assert r.json()["url"] and (await api_client.get(url)).status_code == 200
+
+
+async def test_weekly_views(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    from app.models.help import HelpArticleView
+
+    shop = Project(name="Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Refunds"})).json()
+    await api_client.patch(f"/api/help/articles/{art['id']}", json={"body_html": "<p>5 days</p>"})
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+
+    api_client.cookies.clear()
+    assert (
+        await api_client.post(f"/api/help-site/shop/articles/{art['id']}/view")
+    ).status_code == 204
+    today = hc.epoch_day(hc.now_ms())
+    db_session.add(
+        HelpArticleView(project_id=shop.id, article_id=art["id"], day=today - 20, views=7)
+    )
+    db_session.add(
+        HelpArticleView(project_id=shop.id, article_id=art["id"], day=today - 200, views=99)
+    )
+    await db_session.commit()
+
+    await _login(api_client, shop)
+    stats = (await api_client.get("/api/help/stats?days=7")).json()
+    weekly = [w["views"] for w in stats["weekly_views"]]
+    assert len(weekly) == 12 and weekly[-1] == 1 and weekly[-3] == 7 and sum(weekly) == 8
+    assert stats["period_views"] == 1 and stats["top_articles"][0]["period_views"] == 1
+    month = (await api_client.get("/api/help/stats?days=30")).json()
+    assert month["period_views"] == 8

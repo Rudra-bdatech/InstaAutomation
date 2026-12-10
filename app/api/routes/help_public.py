@@ -137,7 +137,7 @@ async def help_article(
                 HelpArticle.id == int(aid), HelpArticle.project_id == project.id
             )
         )
-    if a is None or not hc.is_published(a):
+    if a is None or not hc.is_published(a) or a.internal:
         raise HTTPException(status_code=404, detail="Article not found")
     url = hc.article_url(project, a)
     if ref != f"{a.id}-{a.slug}":
@@ -318,11 +318,17 @@ async def count_view(
     ip = client_ip(request)
     if not await get_redis().set(f"instaflow:helpview:{article_id}:{ip}", 1, nx=True, ex=1800):
         return
-    await db.execute(
+    counted = await db.execute(
         update(HelpArticle)
-        .where(HelpArticle.id == article_id, HelpArticle.project_id == project.id)
+        .where(
+            HelpArticle.id == article_id,
+            HelpArticle.project_id == project.id,
+            HelpArticle.internal.is_(False),
+        )
         .values(views=HelpArticle.views + 1)
     )
+    if getattr(counted, "rowcount", 0):
+        await hc.record_view(db, project.id, article_id, hc.now_ms())
     await db.commit()
 
 
@@ -344,7 +350,9 @@ async def article_feedback(
         raise HTTPException(status_code=429, detail="Too many votes")
     a = await db.scalar(
         select(HelpArticle).where(
-            HelpArticle.id == article_id, HelpArticle.project_id == project.id
+            HelpArticle.id == article_id,
+            HelpArticle.project_id == project.id,
+            HelpArticle.internal.is_(False),
         )
     )
     if a is None or body.previous == body.helpful:
