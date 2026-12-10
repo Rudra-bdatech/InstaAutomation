@@ -38,6 +38,7 @@ import {
   MessageSquare,
   SlidersHorizontal,
   Trash2,
+  LayoutGrid,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
@@ -229,6 +230,7 @@ export default function App() {
   const [changingPassword, setChangingPassword] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileProfileRef = useRef<HTMLDivElement | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -574,6 +576,19 @@ export default function App() {
         { id: 'team', label: 'Team', icon: UserCog },
         { id: 'settings', label: 'Settings', icon: SettingsIcon },
       ];
+
+  // Phones show up to 5 tabs: the everyday pages, then "More" for the rest.
+  const PHONE_PINNED = ['inbox', 'tickets', 'contacts', 'dashboard'];
+  const phoneTabs =
+    navItems.length <= 5
+      ? navItems
+      : PHONE_PINNED.map((id) => navItems.find((n) => n.id === id)).filter(
+          (n): n is (typeof navItems)[number] => Boolean(n),
+        );
+  const moreTabs = navItems.filter((n) => !phoneTabs.includes(n));
+  const moreActiveItem = moreTabs.find((n) => n.id === tab);
+  const moreActive = Boolean(moreActiveItem);
+  const MoreActiveIcon = moreActiveItem?.icon;
 
   const renderProfileMenu = (posClass: string, inSheet = false) => (
     <div
@@ -1427,9 +1442,9 @@ export default function App() {
         <nav
           aria-label="Primary"
           style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
-          className="flex md:hidden items-center overflow-x-auto bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex md:hidden items-center bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1"
         >
-          {navItems.map((item) => {
+          {phoneTabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
             return (
@@ -1442,19 +1457,57 @@ export default function App() {
                   setTab(item.id as Tab);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`relative shrink-0 min-w-[60px] min-h-[44px] py-1 px-2 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
-                  <span aria-label="Unread messages" className="absolute top-1 right-4 left-auto w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
+                  <span aria-label="Unread messages" className="absolute top-1 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
                 )}
-                <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
+                <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">{item.label}</span>
               </button>
             );
           })}
+          {moreTabs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={mobileMoreOpen}
+              className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${moreActive ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+            >
+              {moreActive && MoreActiveIcon ? <MoreActiveIcon className="w-4 h-4 shrink-0" /> : <LayoutGrid className="w-4 h-4 shrink-0" />}
+              <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">{moreActive && moreActiveItem ? moreActiveItem.label : 'More'}</span>
+            </button>
+          )}
         </nav>
       )}
+      <MobileBottomSheet open={mobileMoreOpen} onClose={() => setMobileMoreOpen(false)} title="All pages">
+        <div className="grid grid-cols-3 gap-2 pb-1">
+          {moreTabs.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === 'settings' && role === 'agent') {
+                    setSettingsSection('chat-editor');
+                  }
+                  setTab(item.id as Tab);
+                  setMobileMoreOpen(false);
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`apple-press min-h-[72px] rounded-2xl border flex flex-col items-center justify-center gap-1.5 px-1 ${active ? 'bg-white/[0.1] border-white/[0.16] text-white' : 'bg-white/[0.04] border-white/[0.06] text-zinc-300 hover:text-white'}`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[11px] font-medium text-center leading-tight">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 }
