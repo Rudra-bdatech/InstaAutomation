@@ -20,7 +20,7 @@ MAX_SOURCES = 5
 _MARK = re.compile(r"[ \t]?\[(\d{1,2})\](?!\()")
 _REPEAT = re.compile(r"(\[(\d{1,2})\])(?:\s?\[\2\])+")  # "[1][1]" -> "[1]"
 # "posts [1]." reads better as "posts. [1]", like a footnote.
-_BEFORE_STOP = re.compile(r"[ \t]?((?:\[\d{1,2}\])+)([.,;:!?])")
+_BEFORE_STOP = re.compile(r"[ \t]?((?:\[\d{1,2}\][ \t]?)*\[\d{1,2}\])([.,;:!?])")
 
 
 def strip_citations(text: str) -> str:
@@ -71,4 +71,21 @@ async def cite(db: AsyncSession, reply: BotReply) -> tuple[str, list[dict[str, A
     text = _MARK.sub(renumber, reply.text)
     text = _REPEAT.sub(r"\1", text)
     text = _BEFORE_STOP.sub(r"\2 \1", text).strip()
-    return text, sources
+    return _once_per_run(text), sources
+
+
+def _once_per_run(text: str) -> str:
+    """Several sentences in a row from the same page show its number once, after the last."""
+    marks = list(_MARK.finditer(text))
+    drop: list[re.Match[str]] = []
+    for here, after in zip(marks, marks[1:], strict=False):
+        alone = not any(
+            other.end() == here.start() or other.start() == here.end()
+            for other in marks
+            if other is not here
+        )
+        if alone and here.group(1) == after.group(1) and after.start() != here.end():
+            drop.append(here)
+    for m in reversed(drop):
+        text = text[: m.start()] + text[m.end() :]
+    return text

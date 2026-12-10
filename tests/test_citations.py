@@ -40,7 +40,7 @@ async def test_numbers_follow_reading_order_one_per_page(db_session: AsyncSessio
     text, sources = await cite(
         db_session, _reply("Returns take 7 days [2]. We ship free [3][1]. Over 50 only [1].", used)
     )
-    assert text == "Returns take 7 days. [1] We ship free. [2] Over 50 only. [2]"
+    assert text == "Returns take 7 days. [1] We ship free. Over 50 only. [2]"
     assert sources == [
         {"type": "source", "n": 1, "label": "returns.pdf"},
         {"type": "source", "n": 2, "label": "Shipping FAQ", "url": "https://help.shop.com/shipping"},
@@ -68,3 +68,12 @@ async def test_bad_numbers_and_typed_answers_are_dropped(db_session: AsyncSessio
 def test_plain_channels_lose_the_numbers() -> None:
     assert strip_citations("Free shipping [1]. Returns [2][3].") == "Free shipping. Returns."
     assert strip_citations("See [guide](https://x.com)") == "See [guide](https://x.com)"
+
+
+async def test_same_page_in_a_row_shows_its_number_once(db_session: AsyncSession) -> None:
+    faq, file = await _docs(db_session)
+    used = [_chunk(1, faq.id), _chunk(2, file.id)]
+    text, _ = await cite(
+        db_session, _reply("- Fast [1]\n- Free [1]\n- Easy [1]\nReturns [2]. Both [1] [2].", used)
+    )
+    assert text == "- Fast\n- Free\n- Easy [1]\nReturns. [2] Both. [1] [2]"

@@ -1727,8 +1727,10 @@
     var citeMap = null;
     var citePop = null;
     var citeHideTimer = null;
+    var citePinned = false; // opened by a click: stays until tapped again or elsewhere
     var LINK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
     function hideCite() {
+      citePinned = false;
       if (!citePop) return;
       citePop.classList.remove('show');
       var on = root.querySelector('.cite.active');
@@ -1741,7 +1743,7 @@
         citePop.target = '_blank';
         citePop.rel = 'noopener noreferrer';
         citePop.addEventListener('mouseenter', function () { clearTimeout(citeHideTimer); });
-        citePop.addEventListener('mouseleave', function () { citeHideTimer = setTimeout(hideCite, 180); });
+        citePop.addEventListener('mouseleave', function () { if (!citePinned) citeHideTimer = setTimeout(hideCite, 180); });
         panel.appendChild(citePop);
         log.addEventListener('scroll', hideCite, { passive: true });
         root.addEventListener('click', function (e) {
@@ -1782,13 +1784,14 @@
       var b = el('button', 'cite', String(n));
       b.type = 'button';
       b.setAttribute('aria-label', 'Source ' + n + ': ' + String(src.label || ''));
-      b.addEventListener('mouseenter', function () { showCite(b, src); });
-      b.addEventListener('mouseleave', function () { citeHideTimer = setTimeout(hideCite, 180); });
+      b.addEventListener('mouseenter', function () { if (!citePinned) showCite(b, src); });
+      b.addEventListener('mouseleave', function () { if (!citePinned) citeHideTimer = setTimeout(hideCite, 180); });
       b.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
-        if (b.classList.contains('active') && citePop && citePop.classList.contains('show')) hideCite();
-        else showCite(b, src);
+        if (citePinned && b.classList.contains('active')) { hideCite(); return; }
+        showCite(b, src);
+        citePinned = true;
       });
       return b;
     }
