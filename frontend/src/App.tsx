@@ -956,14 +956,6 @@ export default function App() {
           >
             {renderProfileMenu('', true)}
           </MobileBottomSheet>
-          <button
-            aria-label="Sign Out"
-            title="Sign Out"
-            onClick={handleLogout}
-            className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
         </div>
       </header>
 
