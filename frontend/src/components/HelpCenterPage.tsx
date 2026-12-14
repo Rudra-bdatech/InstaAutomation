@@ -3,8 +3,10 @@ import {
   Bell,
   BookOpen,
   Box,
+  Check,
   CreditCard,
   Download,
+  EyeOff,
   ExternalLink,
   FileText,
   Gift,
@@ -35,6 +37,7 @@ import {
 import { createPortal } from 'react-dom';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DarkSelect } from './DarkSelect';
 import {
   HelpArticleEditor,
   type HelpArticle,
@@ -204,6 +207,10 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
   const [creating, setCreating] = useState(false);
   const [siteOpen, setSiteOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkNote, setBulkNote] = useState<string | null>(null);
+  const [bulkDelete, setBulkDelete] = useState(false);
   const [view, setView] = useState<'articles' | 'insights'>('articles');
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
@@ -225,6 +232,7 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
     setData(null);
     setEditingId(null);
     setFilter('all');
+    setSelected(new Set());
     void load();
   }, [projectId, load]);
 
@@ -339,6 +347,45 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
     });
   }, [data, filter, query, statusFilter]);
 
+  // Only articles still on screen stay selected (changing the filter or search narrows it).
+  const visibleIds = new Set(visible.map((a) => a.id));
+  const chosen = [...selected].filter((id) => visibleIds.has(id));
+  const allChosen = visible.length > 0 && chosen.length === visible.length;
+  const toggleOne = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () => setSelected(allChosen ? new Set() : new Set(visible.map((a) => a.id)));
+
+  const runBulk = async (action: string, extra: Record<string, unknown> = {}) => {
+    if (!chosen.length) return;
+    setBulkBusy(true);
+    setBulkNote(null);
+    setError(null);
+    const res = await api('/api/help/articles/bulk', { method: 'POST', ...jsonBody({ ids: chosen, action, ...extra }) });
+    setBulkBusy(false);
+    if (!res.ok) {
+      setError(await errorText(res));
+      return;
+    }
+    const out: { done: number; skipped: { id: number; title: string; reason: string }[] } = await res.json();
+    const verb: Record<string, string> = {
+      publish: 'Published', unpublish: 'Unpublished', move: 'Moved', audience: 'Updated', delete: 'Deleted',
+    };
+    const n = (k: number) => `${k} article${k === 1 ? '' : 's'}`;
+    let note = `${verb[action] ?? 'Updated'} ${n(out.done)}.`;
+    if (out.skipped.length) {
+      const first = out.skipped.slice(0, 3).map((x) => `“${x.title}” (${x.reason.toLowerCase()})`).join(', ');
+      note += ` Skipped ${n(out.skipped.length)}: ${first}${out.skipped.length > 3 ? '…' : ''}.`;
+    }
+    setBulkNote(note);
+    setSelected(new Set(out.skipped.map((x) => x.id))); // what was skipped stays selected, to fix
+    void load();
+  };
+
   if (editingId != null && data) {
     // A portal: the page transition wrapper would otherwise trap a fixed layer inside it.
     return createPortal(
@@ -415,8 +462,25 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
           }
         }}
         onClick={() => setEditingId(a.id)}
-        className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''}`}
+        className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
       >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected.has(a.id)}
+          aria-label={`Select ${a.title || 'Untitled article'}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleOne(a.id);
+          }}
+          className={`shrink-0 h-[18px] w-[18px] rounded-md border flex items-center justify-center transition-colors ${
+            selected.has(a.id)
+              ? 'bg-white border-white text-[#0a0a0a]'
+              : `border-white/25 hover:border-white/60 ${chosen.length ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`
+          }`}
+        >
+          {selected.has(a.id) && <Check size={12} strokeWidth={3} />}
+        </button>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
           <p className="text-xs text-zinc-500 truncate mt-0.5">
@@ -572,6 +636,12 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
         </button>
       </div>
 
+      {bulkNote && (
+        <div className="flex items-center gap-2 rounded-xl bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-zinc-200">
+          <span className="flex-1">{bulkNote}</span>
+          <button type="button" onClick={() => setBulkNote(null)} className="p-1 rounded-full text-zinc-400 hover:text-white"><X size={14} /></button>
+        </div>
+      )}
       {error && (
         <div className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-sm text-rose-200">
           <span className="flex-1">{error}</span>
@@ -665,6 +735,21 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
           {/* Articles */}
           <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-4 border-b border-white/[0.05]">
+              {visible.length > 0 && (
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={allChosen}
+                  aria-label="Select all articles shown"
+                  title={allChosen ? 'Clear selection' : 'Select all shown'}
+                  onClick={toggleAll}
+                  className={`shrink-0 h-[18px] w-[18px] ml-0 mr-1 rounded-md border flex items-center justify-center ${
+                    allChosen ? 'bg-white border-white text-[#0a0a0a]' : chosen.length ? 'bg-white/30 border-white/60' : 'border-white/25 hover:border-white/60'
+                  }`}
+                >
+                  {allChosen ? <Check size={12} strokeWidth={3} /> : chosen.length ? <span className="h-0.5 w-2 bg-white rounded" /> : null}
+                </button>
+              )}
               <p className="text-sm font-semibold text-white mr-auto">
                 {heading}
                 <span className="ml-2 text-xs font-normal text-zinc-500">{published} published · {data.articles.length - published} draft</span>
@@ -754,6 +839,55 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
         </div>
       )}
 
+      {chosen.length > 0 && data &&
+        createPortal(
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-wrap items-center justify-center gap-2 max-w-[calc(100vw-24px)] rounded-2xl bg-[#1b1c21]/95 backdrop-blur-xl border border-white/[0.1] shadow-2xl px-3 py-2.5 apple-enter">
+            <span className="px-1.5 text-sm text-white font-medium whitespace-nowrap">{chosen.length} selected</span>
+            <button type="button" disabled={bulkBusy} onClick={() => void runBulk('publish')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50">
+              {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Publish
+            </button>
+            <button type="button" disabled={bulkBusy} onClick={() => void runBulk('unpublish')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-zinc-200 bg-white/[0.07] hover:bg-white/[0.12] disabled:opacity-50">
+              <EyeOff size={13} /> Unpublish
+            </button>
+            <DarkSelect
+              value=""
+              placeholder="Move to…"
+              ariaLabel="Move to collection"
+              disabled={bulkBusy}
+              menuClassName="bottom-full mb-1.5 mt-0"
+              onChange={(v) => void runBulk('move', { collection_id: v === 'none' ? null : Number(v) })}
+              options={[...data.collections.map((c) => ({ value: String(c.id), label: c.title })), { value: 'none', label: 'No collection' }]}
+            />
+            <DarkSelect
+              value=""
+              placeholder="Who can see…"
+              ariaLabel="Who can see them"
+              disabled={bulkBusy}
+              menuClassName="bottom-full mb-1.5 mt-0"
+              onChange={(v) => void runBulk('audience', { audience: v })}
+              options={[
+                { value: 'everyone', label: 'Everyone' },
+                { value: 'signed_in', label: 'Signed-in customers' },
+                { value: 'team', label: 'Team only' },
+              ]}
+            />
+            <button type="button" disabled={bulkBusy} onClick={() => setBulkDelete(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-rose-300 hover:bg-rose-500/10 disabled:opacity-50">
+              <Trash2 size={13} /> Delete
+            </button>
+            <button type="button" onClick={() => setSelected(new Set())} title="Clear selection" className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08]"><X size={15} /></button>
+          </div>,
+          document.body,
+        )}
+      <ConfirmDialog
+        open={bulkDelete}
+        title={`Delete ${chosen.length} article${chosen.length === 1 ? '' : 's'}?`}
+        message="They are removed from your help site and the chatbot. This can't be undone."
+        onConfirm={() => {
+          setBulkDelete(false);
+          void runBulk('delete');
+        }}
+        onCancel={() => setBulkDelete(false)}
+      />
       {siteOpen &&
         createPortal(
           <HelpSiteSettings onClose={() => setSiteOpen(false)} onSaved={() => void load()} />,

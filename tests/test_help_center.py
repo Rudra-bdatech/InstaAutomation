@@ -765,3 +765,57 @@ async def test_help_site_look(api_client: AsyncClient, db_session: AsyncSession)
     ):
         r = await api_client.put("/api/help/settings", json={"settings": {**look, **bad}})
         assert r.status_code == 400, bad
+
+
+async def test_bulk_article_actions(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    shop = Project(name="Bulk Shop")
+    other = Project(name="Someone else")
+    db_session.add_all([shop, other])
+    await db_session.commit()
+    await _login(api_client, shop)
+    col = (await api_client.post("/api/help/collections", json={"title": "Billing"})).json()
+    ids = []
+    for title, body in (("Refunds", "<p>5 days</p>"), ("Invoices", "<p>Monthly</p>"), ("", "")):
+        art = (await api_client.post("/api/help/articles", json={"title": title})).json()
+        if body:
+            await api_client.patch(f"/api/help/articles/{art['id']}", json={"body_html": body})
+        ids.append(art["id"])
+    db_session.add(
+        HelpArticle(project_id=other.id, slug="x", title="Not yours", created_at_ms=1,
+                    updated_at_ms=1)
+    )
+    await db_session.commit()
+    theirs = await db_session.scalar(select(HelpArticle.id).where(HelpArticle.title == "Not yours"))
+
+    async def bulk(**body: Any) -> dict[str, Any]:
+        r = await api_client.post("/api/help/articles/bulk", json=body)
+        assert r.status_code == 200, r.text
+        return dict(r.json())
+
+    def states() -> Any:
+        return api_client.get("/api/help")
+
+    out = await bulk(ids=[*ids, theirs], action="publish")
+    assert out["done"] == 2 and [s["reason"] for s in out["skipped"]] == ["It has no title"]
+    arts = {a["id"]: a for a in (await states()).json()["articles"]}
+    assert arts[ids[0]]["status"] == arts[ids[1]]["status"] == "published"
+    assert theirs not in arts  # another project's article is never touched
+
+    await bulk(ids=ids[:2], action="move", collection_id=col["id"])
+    await bulk(ids=ids[:2], action="audience", audience="signed_in")
+    arts = {a["id"]: a for a in (await states()).json()["articles"]}
+    assert {arts[i]["collection_id"] for i in ids[:2]} == {col["id"]}
+    assert {arts[i]["audience"] for i in ids[:2]} == {"signed_in"}
+
+    await bulk(ids=[ids[0]], action="unpublish")
+    await bulk(ids=[ids[1], ids[2]], action="delete")
+    arts = {a["id"]: a for a in (await states()).json()["articles"]}
+    assert list(arts) == [ids[0]] and arts[ids[0]]["status"] == "draft"
+    assert await db_session.scalar(select(HelpArticle.id).where(HelpArticle.id == theirs))
+
+    bad = await api_client.post("/api/help/articles/bulk", json={"ids": ids, "action": "explode"})
+    assert bad.status_code == 422
+    r = await api_client.post(
+        "/api/help/articles/bulk", json={"ids": ids, "action": "move", "collection_id": 99999}
+    )
+    assert r.status_code in (400, 404)

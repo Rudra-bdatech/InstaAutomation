@@ -760,6 +760,85 @@ async def delete_article(
     await db.commit()
 
 
+# --- many articles at once -----------------------------------------------------------------
+
+MAX_BULK = 500
+
+
+class BulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=MAX_BULK)
+    action: str = Field(pattern="^(publish|unpublish|move|audience|delete)$")
+    collection_id: int | None = None  # for move (None = "No collection")
+    audience: str | None = Field(default=None, pattern="^(everyone|signed_in|team)$")
+
+
+@router.post("/articles/bulk")
+async def bulk_articles(
+    body: BulkIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Publish, unpublish, move, change who can see, or delete many articles in one go.
+    Articles that can't be published (no title or no text) are skipped, with the reason."""
+    if body.action == "move":
+        await _collection(db, project, body.collection_id)
+    if body.action == "audience" and body.audience is None:
+        raise HTTPException(status_code=400, detail="Choose who can see them.")
+    rows = (
+        await db.scalars(
+            select(HelpArticle).where(
+                HelpArticle.project_id == project.id, HelpArticle.id.in_(set(body.ids))
+            )
+        )
+    ).all()
+    author = str(admin.get("sub") or "")
+    done = 0
+    skipped: list[dict[str, Any]] = []
+    to_sync: list[int] = []
+    for a in rows:
+        name = a.title or "Untitled article"
+        if body.action == "publish":
+            if not a.title.strip():
+                skipped.append({"id": a.id, "title": name, "reason": "It has no title"})
+                continue
+            if not hc.html_to_text(a.body_html):
+                skipped.append({"id": a.id, "title": name, "reason": "It is empty"})
+                continue
+            if hc.is_published(a) and not hc.has_unpublished_changes(a):
+                done += 1  # already live as it is
+                continue
+            await hc.publish(db, project, a, author)
+            to_sync.append(a.id)
+        elif body.action == "unpublish":
+            if hc.is_published(a):
+                a.published_title = a.published_description = a.published_body_html = None
+                a.published_at_ms = None
+                await hc.drop_from_bot(db, project, a)
+        elif body.action == "move":
+            if a.collection_id != body.collection_id:
+                a.collection_id = body.collection_id
+                a.section_id = None  # sections belong to the old collection
+                a.updated_at_ms = hc.now_ms()
+        elif body.action == "audience":
+            before = hc.audience(a)
+            a.internal = body.audience == "team"
+            a.signed_in_only = body.audience == "signed_in"
+            if hc.audience(a) != before and a.knowledge_doc_id is not None:
+                await hc.set_doc_internal(db, project, a)
+                if hc.is_published(a):
+                    to_sync.append(a.id)
+        else:  # delete
+            await hc.drop_from_bot(db, project, a)
+            await db.delete(a)
+        done += 1
+    await db.commit()
+    for aid in to_sync:
+        await _queue_bot_sync(request, aid)
+    return {"done": done, "skipped": skipped}
+
+
 @router.get("/articles/{article_id}/versions")
 async def list_versions(
     article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
