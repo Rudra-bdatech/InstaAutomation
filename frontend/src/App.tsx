@@ -213,6 +213,8 @@ export default function App() {
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
   // The page that opened a chat, so Back on a phone returns there (not to the Inbox list).
   const [inboxBackTo, setInboxBackTo] = useState<{ tab: Tab; label: string } | null>(null);
+  // An article to open in the Help Center editor (e.g. one just drafted from an Inbox chat).
+  const [helpArticleToOpen, setHelpArticleToOpen] = useState<number | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('sub');
@@ -1306,6 +1308,14 @@ export default function App() {
           initialSubscriberId={selectedContactId}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => { const t = inboxBackTo.tab; setInboxBackTo(null); setTab(t); } } : null}
           onBackToList={() => setInboxBackTo(null)}
+          onOpenHelpArticle={
+            role === 'admin'
+              ? (id) => {
+                  setHelpArticleToOpen(id);
+                  setTab('help-center');
+                }
+              : undefined
+          }
         />
       ) : (role === 'admin' || canAgentChatEditor) && tab === 'settings' && (role === 'agent' || settingsSection === 'chat-editor') ? (
         <ProjectSettings
@@ -1386,7 +1396,12 @@ export default function App() {
 
             {role === 'admin' && tab === 'help-center' && (
               <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
-                <HelpCenterPage projectId={projectId} projectName={currentProject?.name} />
+                <HelpCenterPage
+                  projectId={projectId}
+                  projectName={currentProject?.name}
+                  openArticleId={helpArticleToOpen}
+                  onArticleOpened={() => setHelpArticleToOpen(null)}
+                />
               </Suspense>
             )}
 

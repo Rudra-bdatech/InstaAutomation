@@ -72,3 +72,94 @@ async def describe(title: str, html: str) -> str | None:
         return None
     line = " ".join(reply.replace("```", "").split()).strip("\"' ")
     return line[:300] or None
+
+
+# --- turn a support chat into a help article ------------------------------------------------
+
+MAX_CHAT_MESSAGES = 80
+MAX_CHAT_CHARS = 15_000
+
+_FROM_CHAT_RULES = (
+    "You write help-center articles for a company from a support chat between a customer "
+    "and the company (its team or its chatbot). Write a general article that answers the "
+    "customer's question for anyone who has it, using only what the company said in the "
+    "chat. Never include anything about this particular customer: no names, emails, phone "
+    "numbers, addresses, order or account numbers, dates of their orders, or quotes of their "
+    "messages. Never add facts, prices, time periods, policies, links or steps the company "
+    "did not say. Keep numbers and product, button and menu names exactly as written.\n\n"
+    "Reply in exactly this format and nothing else:\n"
+    "TITLE: <the question or task, as customers would search for it, at most 80 characters>\n"
+    "DESCRIPTION: <one plain sentence, at most 150 characters, saying what the reader will "
+    "learn>\n"
+    "BODY:\n<the article as an HTML fragment using only p, h2, h3, ul, ol, li, strong, em, a. "
+    "Short paragraphs; numbered steps when there are steps. No <html>, <body>, code fences or "
+    "a repeated title.>\n\n"
+    "If the customer asked several things, write about the question the company answered "
+    "most fully, and ignore questions it didn't answer. Messages about tickets, ratings, "
+    "\"our team is away\" and similar are not answers. Only if the company answered none of "
+    "the customer's questions, reply with exactly: NO_ANSWER\n"
+    "Write in the same language the company used in the chat."
+)
+
+_WHO = {"lead": "Customer", "bot": "Company (chatbot)", "assistant": "Company (chatbot)"}
+
+
+def chat_transcript(messages: list[tuple[str, str]]) -> str:
+    """`messages` are (role, text) pairs, oldest first; the newest are kept if it's long."""
+    lines = [
+        f"{_WHO.get(role, 'Company (support team)')}: {' '.join(text.split())}"
+        for role, text in messages[-MAX_CHAT_MESSAGES:]
+        if text and text.strip()
+    ]
+    out: list[str] = []
+    size = 0
+    for line in reversed(lines):
+        size += len(line) + 1
+        if size > MAX_CHAT_CHARS:
+            break
+        out.append(line)
+    return "\n".join(reversed(out))
+
+
+class ChatDraft:
+    def __init__(self, title: str, description: str, body_html: str) -> None:
+        self.title = title
+        self.description = description
+        self.body_html = body_html
+
+
+def parse_chat_draft(reply: str) -> ChatDraft | None:
+    """Reads the TITLE / DESCRIPTION / BODY reply. None if it said NO_ANSWER or is unusable."""
+    text = _FENCE.sub("", reply.strip())
+    if text.upper().startswith("NO_ANSWER"):
+        return None
+    m = re.search(
+        r"TITLE:\s*(?P<t>.+?)\s*\n\s*DESCRIPTION:\s*(?P<d>.*?)\s*\n\s*BODY:\s*\n?(?P<b>.+)",
+        text,
+        re.S,
+    )
+    if not m:
+        return None
+    title = " ".join(m["t"].replace("*", "").split()).strip("\"' ")[:200]
+    description = " ".join(m["d"].split()).strip("\"' ")[:300]
+    body = hc.clean_html(_FENCE.sub("", m["b"].strip()))
+    if not title or not hc.html_to_text(body).strip():
+        return None
+    return ChatDraft(title, description, body)
+
+
+async def draft_from_chat(transcript: str) -> ChatDraft | None | str:
+    """An article drafted from the chat; "no_answer" if the chat has no answer to share;
+    None if the AI failed."""
+    reply = await generate_ai_reply(
+        system_prompt=_FROM_CHAT_RULES,
+        conversation_history=[{"role": "user", "text": f"Support chat:\n{transcript}"}],
+        temperature=0.3,
+        max_tokens=6000,
+        request_seconds=60.0,
+    )
+    if not reply:
+        return None
+    if reply.strip().upper().startswith("NO_ANSWER"):
+        return "no_answer"
+    return parse_chat_draft(reply)

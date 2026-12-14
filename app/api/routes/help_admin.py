@@ -19,6 +19,7 @@ from app.models.help import (
     HelpSearch,
     HelpSection,
 )
+from app.models.message import Message
 from app.models.project import Project
 from app.services import help_ai
 from app.services import help_center as hc
@@ -631,6 +632,72 @@ async def create_article(
         title=title,
         author=str(admin.get("sub") or ""),
         position=hc.now_ms() // 1000,  # new articles go last
+        created_at_ms=at,
+        updated_at_ms=at,
+    )
+    db.add(a)
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
+class FromChatIn(BaseModel):
+    subscriber_id: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/articles/from-chat", status_code=status.HTTP_201_CREATED)
+async def article_from_chat(
+    body: FromChatIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Drafts a help article from an Inbox chat with AI. Saved as a draft to review; the
+    customer's personal details are left out."""
+    rows = (
+        await db.execute(
+            select(Message.role, Message.text)
+            .where(Message.project_id == project.id, Message.subscriber_id == body.subscriber_id)
+            .order_by(Message.created_at_ms.desc(), Message.id.desc())
+            .limit(help_ai.MAX_CHAT_MESSAGES)
+        )
+    ).all()
+    messages = [(r.role, r.text or "") for r in reversed(rows)]
+    asked = any(role == "lead" and text.strip() for role, text in messages)
+    answered = any(role != "lead" and text.strip() for role, text in messages)
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found")
+    if not (asked and answered):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This chat needs a customer question and a reply before it can become "
+            "an article.",
+        )
+    if not get_settings().GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AI isn't set up on this server"
+        )
+    if not await _ai_rate_ok(project.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many AI requests. Try again in a minute.",
+        )
+    draft = await help_ai.draft_from_chat(help_ai.chat_transcript(messages))
+    if draft == "no_answer":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The AI couldn't find an answer in this chat to turn into an article.",
+        )
+    if not isinstance(draft, help_ai.ChatDraft):
+        raise _ai_busy()
+    at = hc.now_ms()
+    a = HelpArticle(
+        project_id=project.id,
+        slug=await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(draft.title)),
+        title=draft.title,
+        description=draft.description,
+        body_html=draft.body_html,
+        author=str(admin.get("sub") or ""),
+        position=at // 1000,
         created_at_ms=at,
         updated_at_ms=at,
     )

@@ -819,3 +819,81 @@ async def test_bulk_article_actions(api_client: AsyncClient, db_session: AsyncSe
         "/api/help/articles/bulk", json={"ids": ids, "action": "move", "collection_id": 99999}
     )
     assert r.status_code in (400, 404)
+
+
+async def test_article_from_chat(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.models.lead import Lead
+    from app.models.message import Message
+    from app.services import help_ai
+
+    shop = Project(name="Chat Shop")
+    other = Project(name="Other Shop")
+    db_session.add_all([shop, other])
+    await db_session.commit()
+    db_session.add_all(
+        Lead(project_id=shop.id, subscriber_id=sid, channel="web") for sid in ("web:a", "web:q")
+    )
+    await db_session.commit()
+    db_session.add_all(
+        Message(project_id=shop.id, subscriber_id="web:a", role=role, text=t, created_at_ms=at)
+        for role, t, at in [
+            ("lead", "Hi, I'm Priya. Can I change my delivery address for order #4521?", 1),
+            ("agent", "Yes! Open My orders, pick the order and tap Change address.", 2),
+            ("agent", "It works until the order ships.", 3),
+        ]
+    )
+    db_session.add(
+        Message(project_id=shop.id, subscriber_id="web:q", role="lead", text="Hello?",
+                created_at_ms=1)
+    )
+    await db_session.commit()
+    await _login(api_client, shop)
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    fake = AsyncMock(
+        return_value=(
+            "TITLE: How to change your delivery address\n"
+            "DESCRIPTION: Change where your order goes before it ships.\n"
+            "BODY:\n```html\n<ol><li>Open <strong>My orders</strong>.</li>"
+            "<li>Tap <strong>Change address</strong>.</li></ol><script>x</script>\n```"
+        )
+    )
+    monkeypatch.setattr(help_ai, "generate_ai_reply", fake)
+
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:a"})
+    assert r.status_code == 201, r.text
+    a = r.json()
+    assert a["title"] == "How to change your delivery address"
+    assert a["description"] == "Change where your order goes before it ships."
+    assert a["status"] == "draft" and "<script>" not in a["body_html"]
+    assert "<strong>Change address</strong>" in a["body_html"]
+    # The chat reached the AI, labelled by who said what.
+    sent = fake.call_args.kwargs["conversation_history"][0]["text"]
+    assert "Customer: Hi, I'm Priya." in sent
+    assert "Company (support team): It works until the order ships." in sent
+    assert "personal" not in sent  # the rules live in the system prompt, not the chat
+    assert "Never include anything about this particular customer" in (
+        fake.call_args.kwargs["system_prompt"]
+    )
+
+    # No reply yet, unknown chat, nothing to answer, and the AI failing.
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:q"})
+    assert r.status_code == 400
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:zz"})
+    assert r.status_code == 404
+    fake.return_value = "NO_ANSWER"
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:a"})
+    assert r.status_code == 400 and "couldn't find an answer" in r.json()["detail"]
+    fake.return_value = None
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:a"})
+    assert r.status_code == 503
+
+    # Another project can't read this chat.
+    await _login(api_client, other)
+    r = await api_client.post("/api/help/articles/from-chat", json={"subscriber_id": "web:a"})
+    assert r.status_code == 404
+    titles = (await db_session.execute(select(HelpArticle.title))).scalars().all()
+    assert titles == ["How to change your delivery address"]

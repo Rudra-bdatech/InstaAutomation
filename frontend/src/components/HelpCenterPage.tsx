@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -195,13 +195,29 @@ function CollectionDialog({
   );
 }
 
-export function HelpCenterPage({ projectId, projectName }: { projectId: number; projectName?: string }) {
+export function HelpCenterPage({
+  projectId,
+  projectName,
+  openArticleId = null,
+  onArticleOpened,
+}: {
+  projectId: number;
+  projectName?: string;
+  /** Opens this article in the editor straight away (e.g. one just drafted from a chat). */
+  openArticleId?: number | null;
+  onArticleOpened?: () => void;
+}) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'any' | 'published' | 'draft'>('any');
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(openArticleId);
+  useEffect(() => {
+    if (openArticleId != null) onArticleOpened?.();
+    // Only on arrival: the editor is already open, so the request is done.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [collectionDialog, setCollectionDialog] = useState<HelpCollection | 'new' | null>(null);
   const [deleteCollection, setDeleteCollection] = useState<HelpCollection | null>(null);
   const [creating, setCreating] = useState(false);
@@ -232,9 +248,12 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
     setData(await res.json());
   }, []);
 
+  const firstProject = useRef(projectId);
   useEffect(() => {
     setData(null);
-    setEditingId(null);
+    // Switching project closes the open article (but not one asked for on arrival).
+    if (projectId !== firstProject.current) setEditingId(null);
+    firstProject.current = projectId;
     setFilter('all');
     setSelected(new Set());
     void load();

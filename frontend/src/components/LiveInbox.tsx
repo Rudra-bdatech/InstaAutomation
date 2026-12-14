@@ -265,6 +265,8 @@ interface LiveInboxProps {
   backTo?: { label: string; go: () => void } | null;
   /** Called when the teammate leaves a chat for the Inbox list (the page link no longer applies). */
   onBackToList?: () => void;
+  /** Admins only: opens a help article (drafted from a chat) in the Help Center editor. */
+  onOpenHelpArticle?: (articleId: number) => void;
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
@@ -503,8 +505,10 @@ function fileExt(name: string): string {
   return ext && ext.length <= 5 && ext !== name.toUpperCase() ? ext : 'File';
 }
 
-export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
+  const [articleBusy, setArticleBusy] = useState(false);
+  const [articleNote, setArticleNote] = useState<string | null>(null);
   const [filter, setFilter] = useState<InboxFilter>('open');
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
@@ -2240,7 +2244,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="relative flex items-center gap-1.5 shrink-0">
                 {collisionInfo && (
                   <span
                     title={collisionInfo.text}
@@ -2277,6 +2281,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   </button>
                 )}
 
+                {articleBusy && (
+                  <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] text-violet-200 bg-violet-500/15">
+                    <Loader2 className="w-3 h-3 animate-spin" /> Writing article…
+                  </span>
+                )}
+                {articleNote && !articleBusy && (
+                  <div className="absolute right-0 top-full mt-2 z-30 w-[260px] flex items-start gap-2 rounded-xl border border-white/[0.1] bg-[#1b1c21]/95 backdrop-blur-xl shadow-2xl px-3 py-2 text-xs text-zinc-200 apple-enter">
+                    <Sparkles className="w-3.5 h-3.5 mt-0.5 shrink-0 text-violet-300" />
+                    <span className="flex-1">{articleNote}</span>
+                    <button type="button" aria-label="Dismiss" onClick={() => setArticleNote(null)} className="text-zinc-500 hover:text-white">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 <div ref={headerMenuRef} className="relative">
                   <button
                     type="button"
@@ -2387,6 +2405,38 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           <Download className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Download transcript</span>
                         </button>
+                        {onOpenHelpArticle && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={articleBusy}
+                            title="AI writes a draft help article from this chat, without the customer's personal details"
+                            onClick={async () => {
+                              setSnoozeOpen(false);
+                              if (!activeSubId) return;
+                              setArticleBusy(true);
+                              setArticleNote(null);
+                              try {
+                                const res = await api('/api/help/articles/from-chat', {
+                                  method: 'POST',
+                                  ...jsonBody({ subscriber_id: activeSubId }),
+                                });
+                                const data = await res.json().catch(() => null);
+                                if (!res.ok || !data?.id) {
+                                  setArticleNote(typeof data?.detail === 'string' ? data.detail : 'Could not write the article. Try again.');
+                                } else {
+                                  onOpenHelpArticle(data.id);
+                                }
+                              } finally {
+                                setArticleBusy(false);
+                              }
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                            <span>Turn into help article</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
