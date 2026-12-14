@@ -149,6 +149,13 @@ def article_url(project: Project, article: HelpArticle) -> str:
     return f"{help_home_url(project)}/articles/{article.id}-{article.slug}"
 
 
+def audience(article: HelpArticle) -> str:
+    """Who can read it: everyone, signed_in (customers the website verified) or team."""
+    if article.internal:
+        return "team"
+    return "signed_in" if article.signed_in_only else "everyone"
+
+
 def is_published(article: HelpArticle) -> bool:
     return article.published_body_html is not None
 
@@ -233,9 +240,7 @@ async def sync_article_to_bot(db: AsyncSession, article_id: int) -> bool:
         await db.flush()
         article.knowledge_doc_id = doc.id
     doc.filename = title[:256]
-    # Internal articles have no public page, and the customer chatbot never uses them.
-    doc.internal = article.internal
-    doc.source_url = None if article.internal else article_url(project, article)
+    _doc_audience(project, article, doc)
     doc.status, doc.error, doc.content = "ready", None, None
     doc.chunk_count = len(chunks)
     doc.last_synced_at_ms = at
@@ -264,9 +269,17 @@ async def set_doc_internal(db: AsyncSession, project: Project, article: HelpArti
     """
     doc = await db.scalar(select(KnowledgeDoc).where(KnowledgeDoc.id == article.knowledge_doc_id))
     if doc is not None:
-        doc.internal = article.internal
-        doc.source_url = None if article.internal else article_url(project, article)
+        _doc_audience(project, article, doc)
         project.knowledge_version += 1
+
+
+def _doc_audience(project: Project, article: HelpArticle, doc: KnowledgeDoc) -> None:
+    # Internal articles: team tools only. Signed-in ones: verified customers only. Neither
+    # gets a link in answers, as their help site page is not open to everyone.
+    doc.internal = article.internal
+    doc.signed_in_only = article.signed_in_only and not article.internal
+    hidden = article.internal or article.signed_in_only
+    doc.source_url = None if hidden else article_url(project, article)
 
 
 def epoch_day(at_ms: int) -> int:

@@ -71,6 +71,7 @@ def _article_out(project: Project, a: HelpArticle, full: bool = False) -> dict[s
         "not_helpful": a.not_helpful,
         "in_bot": a.knowledge_doc_id is not None,
         "internal": a.internal,
+        "audience": hc.audience(a),
         "published_at_ms": a.published_at_ms,
         "updated_at_ms": a.updated_at_ms,
         "url": hc.article_url(project, a)
@@ -654,6 +655,8 @@ class ArticleUpdate(BaseModel):
     move: bool = False  # True: apply collection_id and section_id (None = "No collection")
     slug: str | None = Field(default=None, max_length=160)
     internal: bool | None = None  # team-only: takes effect at once, no Publish needed
+    # Who can read it: everyone | signed_in (verified customers) | team. Also immediate.
+    audience: str | None = Field(default=None, pattern="^(everyone|signed_in|team)$")
 
 
 @router.patch("/articles/{article_id}")
@@ -669,9 +672,15 @@ async def update_article(
     The internal switch is the exception: hiding an article from customers is immediate.
     """
     a = await _article(db, project, article_id)
-    visibility_changed = body.internal is not None and body.internal != a.internal
+    before = hc.audience(a)
     if body.internal is not None:
         a.internal = body.internal
+        if body.internal:
+            a.signed_in_only = False
+    if body.audience is not None:
+        a.internal = body.audience == "team"
+        a.signed_in_only = body.audience == "signed_in"
+    visibility_changed = hc.audience(a) != before
     if body.title is not None:
         a.title = body.title.strip()
         if not hc.is_published(a) and body.slug is None:

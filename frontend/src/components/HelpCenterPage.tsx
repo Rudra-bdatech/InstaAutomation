@@ -27,6 +27,7 @@ import {
   Trash2,
   Truck,
   User,
+  UserCheck,
   Wrench,
   X,
   type LucideIcon,
@@ -443,6 +444,11 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
         {a.internal && (
           <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
             <Lock size={10} /> Internal
+          </span>
+        )}
+        {a.audience === 'signed_in' && (
+          <span title="Only customers signed in on your website can read it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
+            <UserCheck size={10} /> Signed-in
           </span>
         )}
       </div>

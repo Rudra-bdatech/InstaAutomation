@@ -82,8 +82,12 @@ async def answer(
     project: Project,
     history: list[dict[str, str]],
     text: str,
+    signed_in: bool = False,
 ) -> BotReply | None:
-    """Pick a reply for `text`. None means stay silent (nothing useful to say, no knowledge)."""
+    """Pick a reply for `text`. None means stay silent (nothing useful to say, no knowledge).
+
+    `signed_in`: a customer the website verified, who may also be answered from
+    signed-in-only Help Center articles."""
     if not text.strip():
         return None
     if is_greeting(text):
@@ -102,7 +106,7 @@ async def answer(
         )
         return BotReply(kind="answer", text=reply, score=0.0, source="ai") if reply else None
 
-    matches = search(index, await embed_query(text), k=TOP_K)
+    matches = search(index, await embed_query(text), k=TOP_K, include_signed_in=signed_in)
     best_score = matches[0].score if matches else 0.0
     threshold = project.bot_threshold
     # Only a match on one of the Q&A's own phrasings justifies sending its answer verbatim.

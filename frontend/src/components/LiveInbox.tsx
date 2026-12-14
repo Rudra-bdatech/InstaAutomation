@@ -133,6 +133,7 @@ interface HelpArticleChoice {
   id: number;
   title: string;
   description: string;
+  signed_in?: boolean;
 }
 
 interface ThreadItem {
@@ -3186,6 +3187,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                         <BookOpen className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
                                         <span className="min-w-0 flex-1">
                                           <span className="block text-xs text-zinc-100 font-medium truncate">{a.title}</span>
+                                          {a.signed_in && (
+                                            <span className="block text-[10.5px] text-sky-300/80">Signed-in customers only</span>
+                                          )}
                                           {a.description && (
                                             <span className="block text-[11px] text-zinc-500 truncate">{a.description}</span>
                                           )}

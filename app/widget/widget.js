@@ -1378,9 +1378,33 @@
     var helpLogTimer = null;
     var helpQuery = '';
     var helpArtFrom = 'help';
+    var helpDataToken = null;
+    var helpSessionWait = null;
+    function signedInUser() { return !!(state.user && state.user.email && state.user.hash); }
+    // A customer the website signed in may read signed-in-only articles. The server knows them
+    // by the chat's visitor pass, which is made when the chat starts; start it now if needed.
+    function helpSession() {
+      if (!signedInUser() || state.token) return helpSessionWait || Promise.resolve();
+      if (!helpSessionWait) {
+        state.started = true;
+        helpSessionWait = postSession({}).then(applySession).catch(function () { state.started = false; })
+          .then(function () { helpSessionWait = null; });
+      }
+      return helpSessionWait;
+    }
     function helpApi(path, opts) {
+      opts = opts || {};
+      var headers = {};
+      for (var h in opts.headers || {}) headers[h] = opts.headers[h];
+      // Only signed-in customers send the pass (it costs every other visitor an extra request).
+      if (signedInUser() && state.token) headers['X-Widget-Token'] = state.token;
+      opts.headers = headers;
       return fetch(base + '/api/widget/' + encodeURIComponent(key) + '/help' + path, opts).then(function (r) {
-        if (!r.ok) throw new Error('help ' + r.status);
+        if (!r.ok) {
+          var err = new Error('help ' + r.status);
+          err.status = r.status;
+          throw err;
+        }
         return r.status === 204 ? null : r.json();
       });
     }
@@ -1416,10 +1440,19 @@
       }
     }
     function loadHelp() {
-      if (helpData) return Promise.resolve(helpData);
+      // A signed-in customer without a pass yet must not reuse the anonymous list.
+      var pass = signedInUser() ? (state.token || 'pending') : null;
+      if (helpData && helpDataToken === pass) return Promise.resolve(helpData);
       if (!helpLoading) {
-        helpLoading = helpApi('').then(function (d) { helpData = d; return d; })
-          .catch(function (e) { helpLoading = null; throw e; });
+        helpLoading = helpSession().then(function () {
+          var asked = signedInUser() ? state.token : null;
+          return helpApi('').then(function (d) {
+            helpData = d;
+            helpDataToken = asked;  // signing in or out later shows a different list
+            helpLoading = null;
+            return d;
+          });
+        }).catch(function (e) { helpLoading = null; throw e; });
       }
       return helpLoading;
     }
@@ -1551,7 +1584,7 @@
       helpArtBody.textContent = '';
       helpArtBody.appendChild(el('div', 'help-empty', 'Loading…'));
       setView('help-article');
-      helpApi('/articles/' + id).then(function (a) {
+      helpSession().then(function () { return helpApi('/articles/' + id); }).then(function (a) {
         helpTopTitle.textContent = a.title || 'Help';
         helpArtBody.textContent = '';
         var art = el('div', 'help-art');
@@ -1637,9 +1670,11 @@
         }
         helpArtBody.scrollTop = 0;
         helpApi('/articles/' + a.id + '/view', { method: 'POST' }).catch(function () {});
-      }).catch(function () {
+      }).catch(function (e) {
         helpArtBody.textContent = '';
-        helpArtBody.appendChild(el('div', 'help-empty', 'This article isn\u2019t available right now.'));
+        helpArtBody.appendChild(el('div', 'help-empty', e && e.status === 403
+          ? 'This article is for signed-in customers. Sign in on this website to read it.'
+          : 'This article isn\u2019t available right now.'));
       });
     }
 

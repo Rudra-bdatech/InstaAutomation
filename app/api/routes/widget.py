@@ -795,6 +795,7 @@ async def _suggested_articles(db: AsyncSession, project: Project) -> dict[str, A
                 HelpArticle.project_id == project.id,
                 HelpArticle.id.in_(wanted),
                 HelpArticle.internal.is_(False),
+                HelpArticle.signed_in_only.is_(False),  # Home is the same for every visitor
                 HelpArticle.published_body_html.is_not(None),
             )
         )

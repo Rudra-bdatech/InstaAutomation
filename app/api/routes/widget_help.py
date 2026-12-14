@@ -1,7 +1,9 @@
 """The chat widget's Help tab: the project's published Help Center articles, inside the chat.
 
 Same rules as the rest of the widget API: called from the client's website, checked against
-the project's allowed websites and rate-limited. Only published, public articles are shown.
+the project's allowed websites and rate-limited. Only published, public articles are shown,
+plus signed-in-only ones when the widget's visitor pass (X-Widget-Token) says the website
+verified this customer.
 """
 
 import re
@@ -16,6 +18,7 @@ from app.api.routes.widget import _check_origin, _project_by_key, _rate_limit, _
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.security import verify_widget_token
 from app.models.help import HelpArticle, HelpCollection
 from app.models.project import Project
 from app.services import help_center as hc
@@ -41,6 +44,12 @@ async def _project(db: AsyncSession, key: str, request: Request, per_minute: int
     return project
 
 
+def _signed_in(request: Request, project: Project) -> bool:
+    """A customer the website signed in (verified identity) for this project."""
+    visitor = verify_widget_token(request.headers.get("x-widget-token") or "")
+    return visitor is not None and visitor.project_id == project.id and visitor.verified
+
+
 def _card(a: HelpArticle) -> dict[str, Any]:
     return {"id": a.id, "title": a.published_title, "description": a.published_description or ""}
 
@@ -51,7 +60,7 @@ async def help_home(
 ) -> dict[str, Any]:
     """Collections with their articles, plus the most-read ones."""
     project = await _project(db, key, request, 60)
-    articles = await site.published_articles(db, project.id)
+    articles = await site.published_articles(db, project.id, _signed_in(request, project))
     secs = await site.sections(db, project.id)
     cols = []
     for c in await site.collections(db, project.id):
@@ -96,7 +105,8 @@ async def help_search(
     project = await _project(db, key, request, 120)
     if not q.strip():
         return []
-    hits = site.search(await site.published_articles(db, project.id), q, limit=8)
+    articles = await site.published_articles(db, project.id, _signed_in(request, project))
+    hits = site.search(articles, q, limit=8)
     if log:  # sent once the visitor stops typing
         await log_search(db, request, project, q, len(hits))
     return [{**_card(h.article), "snippet": h.snippet} for h in hits]
@@ -117,6 +127,9 @@ async def help_article(
     )
     if a is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
+    if a.signed_in_only and not _signed_in(request, project):
+        # e.g. a teammate sent it to a visitor who isn't signed in on the website.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="signed_in")
     collection = None
     if a.collection_id is not None:
         collection = await db.scalar(
@@ -128,7 +141,8 @@ async def help_article(
         "collection": collection,
         "body_html": _RELATIVE.sub(rf"\1{base}/", a.published_body_html or ""),
         "updated_ms": a.published_at_ms,
-        "url": hc.article_url(project, a) if help_url(project) else "",
+        # The help site can't show signed-in articles, so no "Open in Help Center" link.
+        "url": hc.article_url(project, a) if help_url(project) and not a.signed_in_only else "",
     }
 
 

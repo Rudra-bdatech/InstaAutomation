@@ -799,11 +799,16 @@ async def list_help_articles(
     """Published articles a teammate can send in a reply (best matches first when searching)."""
     from app.services import help_site as site
 
-    articles = await site.published_articles(db, project.id)
+    articles = await site.published_articles(db, project.id, signed_in=True)
     if q.strip():
         articles = [h.article for h in site.search(articles, q[:200], limit=20)]
     return [
-        {"id": a.id, "title": a.published_title, "description": a.published_description or ""}
+        {
+            "id": a.id,
+            "title": a.published_title,
+            "description": a.published_description or "",
+            "signed_in": a.signed_in_only,
+        }
         for a in articles[:50]
     ]
 

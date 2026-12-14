@@ -149,6 +149,10 @@ async def help_article(
     url = hc.article_url(project, a)
     if ref != f"{a.id}-{a.slug}":
         return RedirectResponse(_path(url), status_code=301)  # old or shortened links still work
+    if a.signed_in_only:
+        # The help site has no sign-in: these are read in the chat on the client's website,
+        # where the site vouches for the customer. Nothing of the article is shown here.
+        return _page("help/locked.html", _ctx(request, project), status_code=403)
     return await _render_article(request, db, project, a, preview=False)
 
 

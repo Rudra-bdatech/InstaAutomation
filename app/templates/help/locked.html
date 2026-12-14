@@ -1,0 +1,13 @@
+{% extends "help/base.html" %}
+{% block title %}Signed-in customers only | {{ s.title }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block hero_class %} compact{% endblock %}
+{% block main %}
+<nav class="crumbs"><a href="{{ home_url }}">All collections</a></nav>
+<div class="paper locked">
+  <div class="lock-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+  <h1>This article is for signed-in customers</h1>
+  <p class="lead">Sign in on {% if s.website_url %}our website{% else %}our website or app{% endif %}, then open the chat there and look in its Help tab to read it.</p>
+  {% if s.website_url %}<p style="margin-top:22px"><a class="btn" href="{{ s.website_url }}" rel="noopener">{{ s.website_label }}</a></p>{% endif %}
+</div>
+{% endblock %}

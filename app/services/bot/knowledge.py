@@ -25,6 +25,7 @@ class Entry:
     doc_id: int | None = None
     from_answer: bool = False  # matched the Q&A's answer text rather than one of its phrasings
     internal: bool = False  # from an internal (team-only) article: never shown to customers
+    signed_in: bool = False  # from a signed-in-only article: verified customers only
 
 
 @dataclass(frozen=True)
@@ -59,15 +60,16 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             )
         )
     ).all()
-    internal_docs = set(
-        (
-            await db.scalars(
-                select(KnowledgeDoc.id).where(
-                    KnowledgeDoc.project_id == project.id, KnowledgeDoc.internal.is_(True)
-                )
+    flags = (
+        await db.execute(
+            select(KnowledgeDoc.id, KnowledgeDoc.internal, KnowledgeDoc.signed_in_only).where(
+                KnowledgeDoc.project_id == project.id,
+                KnowledgeDoc.internal.is_(True) | KnowledgeDoc.signed_in_only.is_(True),
             )
-        ).all()
-    )
+        )
+    ).all()
+    internal_docs = {int(i) for i, internal, _s in flags if internal}
+    signed_in_docs = {int(i) for i, _internal, signed in flags if signed}
     blocks: list[np.ndarray] = []
     entries: list[Entry] = []
     for item in items:
@@ -80,6 +82,7 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             answer=(item.answer if item.kind == "qa" else item.text) or "",
             doc_id=item.doc_id,
             internal=item.doc_id in internal_docs,
+            signed_in=item.doc_id in signed_in_docs,
         )
         blocks.append(vectors)
         if item.kind == "qa" and len(vectors) > 1:
@@ -94,11 +97,17 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
 
 
 def search(
-    index: ProjectIndex, query_vector: np.ndarray, k: int = 5, include_internal: bool = False
+    index: ProjectIndex,
+    query_vector: np.ndarray,
+    k: int = 5,
+    include_internal: bool = False,
+    include_signed_in: bool = False,
 ) -> list[Match]:
     """Best matches for a query vector, highest first.
 
     Internal (team-only) knowledge is left out unless `include_internal` (team tools only).
+    Signed-in-only knowledge is left out unless `include_signed_in` (a verified customer, or
+    team tools, which include it too).
 
     A Q&A can appear twice: once for its best phrasing, once for its answer text.
     """
@@ -109,6 +118,8 @@ def search(
     for row in np.argsort(-scores):
         entry = index.entries[int(row)]
         if entry.internal and not include_internal:
+            continue
+        if entry.signed_in and not (include_signed_in or include_internal):
             continue
         key = (entry.item_id, entry.from_answer)
         if key not in best:

@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Eye,
   Globe,
+  UserCheck,
   Heading2,
   Heading3,
   History,
@@ -50,6 +51,12 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DarkSelect } from './DarkSelect';
 import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
 
+export type Audience = 'everyone' | 'signed_in' | 'team';
+
+export function audienceOf(a: { internal: boolean; audience?: Audience }): Audience {
+  return a.audience ?? (a.internal ? 'team' : 'everyone');
+}
+
 export interface HelpArticle {
   id: number;
   collection_id: number | null;
@@ -66,6 +73,7 @@ export interface HelpArticle {
   not_helpful: number;
   in_bot: boolean;
   internal: boolean;
+  audience?: Audience;
   published_at_ms: number | null;
   updated_at_ms: number;
   url: string | null;
@@ -676,9 +684,9 @@ export function HelpArticleEditor({
     } else setError(await errorText(res));
   };
 
-  const setInternal = async (internal: boolean) => {
-    if (!article || article.internal === internal) return;
-    const res = await api(`/api/help/articles/${articleId}`, { method: 'PATCH', ...jsonBody({ internal }) });
+  const setAudience = async (audience: Audience) => {
+    if (!article || audienceOf(article) === audience) return;
+    const res = await api(`/api/help/articles/${articleId}`, { method: 'PATCH', ...jsonBody({ audience }) });
     if (res.ok) {
       const data: HelpArticle = await res.json();
       setArticle((prev) => (prev ? { ...data, body_html: prev.body_html } : data));
@@ -729,6 +737,11 @@ export function HelpArticleEditor({
         {article.internal && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-violet-500/15 text-violet-300" title="Only your team can see this article">
             <Lock size={11} /> Internal
+          </span>
+        )}
+        {audienceOf(article) === 'signed_in' && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-sky-500/15 text-sky-300" title="Only customers signed in on your website can read it">
+            <UserCheck size={11} /> Signed-in
           </span>
         )}
         <span className="text-xs text-zinc-500 hidden sm:inline-flex items-center gap-1">
@@ -849,27 +862,30 @@ export function HelpArticleEditor({
         <aside className="hidden lg:block w-[300px] shrink-0 border-l border-white/[0.06] overflow-y-auto p-5 space-y-6">
           <div className="space-y-2">
             <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Who can see it</p>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
               {([
-                [false, 'Everyone', Globe],
-                [true, 'Team only', Lock],
+                ['everyone', 'Everyone', Globe],
+                ['signed_in', 'Signed-in', UserCheck],
+                ['team', 'Team', Lock],
               ] as const).map(([value, label, Icon]) => (
                 <button
-                  key={label}
+                  key={value}
                   type="button"
-                  onClick={() => void setInternal(value)}
-                  className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-sm transition-colors ${
-                    article.internal === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
+                  onClick={() => void setAudience(value)}
+                  className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[13px] transition-colors ${
+                    audienceOf(article) === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
                   }`}
                 >
-                  <Icon size={14} /> {label}
+                  <Icon size={13} /> {label}
                 </button>
               ))}
             </div>
             <p className="text-[11px] text-zinc-500">
               {article.internal
                 ? "Internal: never on the help site, and the chatbot won't use it with customers. Suggest reply in the Inbox can still use it."
-                : 'Shown on your help site once published.'}
+                : audienceOf(article) === 'signed_in'
+                  ? 'Only customers signed in on your website can read it: in the chat\'s Help tab, and the chatbot answers them from it. The help site shows a "sign in" page instead. Needs "My website has logins" in Chat settings.'
+                  : 'Shown on your help site once published.'}
             </p>
           </div>
           <div className="space-y-2">
@@ -919,6 +935,8 @@ export function HelpArticleEditor({
               <span>
                 {article.in_bot && article.internal
                   ? "Your team gets suggestions from this article. The customer chatbot doesn't use it."
+                  : article.in_bot && audienceOf(article) === 'signed_in'
+                  ? 'The bot answers signed-in customers from this article (without a link).'
                   : article.in_bot
                   ? 'The bot answers from this article and links to it.'
                   : published

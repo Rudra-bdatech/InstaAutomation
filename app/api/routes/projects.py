@@ -448,17 +448,20 @@ async def chat_editor_help_articles(
 ) -> dict[str, Any]:
     """Public articles the widget can show (Help tab count, suggested-article choices)."""
     project = await _load_chat_editor_project(db, project_id, user)
-    rows = await db.execute(
-        select(HelpArticle.id, HelpArticle.published_title)
-        .where(
-            HelpArticle.project_id == project.id,
-            HelpArticle.internal.is_(False),
-            HelpArticle.published_body_html.is_not(None),
+    rows = (
+        await db.execute(
+            select(HelpArticle.id, HelpArticle.published_title, HelpArticle.signed_in_only)
+            .where(
+                HelpArticle.project_id == project.id,
+                HelpArticle.internal.is_(False),
+                HelpArticle.published_body_html.is_not(None),
+            )
+            .order_by(HelpArticle.position, HelpArticle.id)
         )
-        .order_by(HelpArticle.position, HelpArticle.id)
-    )
-    articles = [{"id": int(i), "title": str(t or "")} for i, t in rows.all()]
-    return {"published": len(articles), "articles": articles}
+    ).all()
+    # Suggested articles show to every visitor, so signed-in-only ones can't be picked.
+    articles = [{"id": int(i), "title": str(t or "")} for i, t, signed in rows if not signed]
+    return {"published": len(rows), "articles": articles}
 
 
 @router.patch("/{project_id}/chat-editor")

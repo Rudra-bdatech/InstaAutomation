@@ -158,7 +158,9 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         await deliver_bot_message(db, project, lead, status_text, now_ms)
         return
 
-    reply = await answer(db, project, await _history(db, project, lead), text)
+    # Only a website visitor the site vouched for (verified) gets signed-in-only articles.
+    verified = lead.channel == "web" and bool(lead.identity_verified)
+    reply = await answer(db, project, await _history(db, project, lead), text, signed_in=verified)
     if reply is None:
         return
     if reply.kind != "greeting":

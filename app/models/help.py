@@ -92,6 +92,8 @@ class HelpArticle(Base):
     # Internal: team-only. Never on the public site, never used by the customer chatbot;
     # the Inbox's "Suggest reply" can still use it.
     internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Only customers the website has signed in (verified in the chat widget) can read it.
+    signed_in_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     helpful: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     not_helpful: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
