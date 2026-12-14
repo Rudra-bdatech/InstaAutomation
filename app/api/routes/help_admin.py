@@ -16,6 +16,7 @@ from app.models.help import (
     HelpArticleVersion,
     HelpArticleView,
     HelpCollection,
+    HelpFeedback,
     HelpSearch,
     HelpSection,
 )
@@ -904,6 +905,51 @@ async def bulk_articles(
     for aid in to_sync:
         await _queue_bot_sync(request, aid)
     return {"done": done, "skipped": skipped}
+
+
+@router.get("/articles/{article_id}/feedback")
+async def article_feedback_list(
+    article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Why readers said this article wasn't helpful, newest first."""
+    await _article(db, project, article_id)
+    rows = (
+        await db.execute(
+            select(HelpFeedback)
+            .where(HelpFeedback.project_id == project.id, HelpFeedback.article_id == article_id)
+            .order_by(HelpFeedback.created_at_ms.desc(), HelpFeedback.id.desc())
+            .limit(100)
+        )
+    ).scalars().all()
+    return {
+        "feedback": [
+            {
+                "id": f.id,
+                "reason": f.reason,
+                "comment": f.comment,
+                "source": f.source,
+                "created_at_ms": f.created_at_ms,
+            }
+            for f in rows
+        ]
+    }
+
+
+@router.delete("/feedback/{feedback_id}")
+async def dismiss_feedback(
+    feedback_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, bool]:
+    """Remove a reason once it's been dealt with."""
+    f = await db.scalar(
+        select(HelpFeedback).where(
+            HelpFeedback.id == feedback_id, HelpFeedback.project_id == project.id
+        )
+    )
+    if f is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    await db.delete(f)
+    await db.commit()
+    return {"ok": True}
 
 
 @router.get("/articles/{article_id}/versions")

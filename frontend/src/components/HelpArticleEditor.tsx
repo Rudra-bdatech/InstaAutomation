@@ -115,6 +115,21 @@ async function errorText(res: Response): Promise<string> {
   return typeof data?.detail === 'string' ? data.detail : 'Something went wrong';
 }
 
+interface Feedback {
+  id: number;
+  reason: 'unclear' | 'outdated' | 'missing' | 'other';
+  comment: string;
+  source: 'site' | 'chat';
+  created_at_ms: number;
+}
+
+const REASONS: Record<Feedback['reason'], string> = {
+  unclear: 'Hard to understand',
+  outdated: 'Out of date or wrong',
+  missing: "Didn't answer the question",
+  other: 'Something else',
+};
+
 function when(ms: number | null): string {
   if (!ms) return '';
   return new Date(ms).toLocaleString(undefined, {
@@ -445,6 +460,8 @@ export function HelpArticleEditor({
   const [preview, setPreview] = useState<Version | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'unpublish' | 'discard' | null>(null);
   const [slugDraft, setSlugDraft] = useState('');
+  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [showAllFeedback, setShowAllFeedback] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const pending = useRef<Record<string, unknown>>({});
@@ -549,6 +566,24 @@ export function HelpArticleEditor({
       alive = false;
     };
   }, [articleId, editor]);
+
+  // Why readers said the article didn't help.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const res = await api(`/api/help/articles/${articleId}/feedback`);
+      if (alive && res.ok) setFeedback((await res.json()).feedback);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [articleId]);
+
+  const dismissFeedback = async (id: number) => {
+    setFeedback((prev) => prev.filter((f) => f.id !== id));
+    const res = await api(`/api/help/feedback/${id}`, { method: 'DELETE' });
+    if (!res.ok) setError(await errorText(res));
+  };
 
   // Save before leaving the page or closing the tab.
   useEffect(() => {
@@ -1005,6 +1040,54 @@ export function HelpArticleEditor({
                     <p className="text-[11px] text-zinc-500">Found it helpful{rated ? ` (${rated})` : ''}</p>
                   </div>
                 </div>
+              </section>
+            )}
+            {feedback.length > 0 && (
+              <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-zinc-400">Why readers said No</p>
+                  <span className="text-[11px] text-zinc-500 tabular-nums">{feedback.length}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(Object.keys(REASONS) as Feedback['reason'][])
+                    .map((r) => [r, feedback.filter((f) => f.reason === r).length] as const)
+                    .filter(([, n]) => n > 0)
+                    .sort((x, y) => y[1] - x[1])
+                    .map(([r, n]) => (
+                      <span key={r} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-rose-500/10 text-rose-200">
+                        {REASONS[r]} <span className="text-rose-300/70 tabular-nums">{n}</span>
+                      </span>
+                    ))}
+                </div>
+                <ul className="space-y-2">
+                  {(showAllFeedback ? feedback : feedback.slice(0, 5)).map((f) => (
+                    <li key={f.id} className="group/fb rounded-xl bg-white/[0.04] px-3 py-2">
+                      <div className="flex items-start gap-2">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[12px] font-medium text-zinc-200">{REASONS[f.reason] ?? f.reason}</p>
+                          {f.comment && <p className="mt-0.5 text-[12px] text-zinc-300 break-words">“{f.comment}”</p>}
+                          <p className="mt-1 text-[10px] text-zinc-500">
+                            {when(f.created_at_ms)} · {f.source === 'chat' ? 'Chat widget' : 'Help site'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          title="Dismiss (fixed or not useful)"
+                          aria-label="Dismiss"
+                          onClick={() => void dismissFeedback(f.id)}
+                          className="shrink-0 p-1 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.08] opacity-60 group-hover/fb:opacity-100"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {feedback.length > 5 && (
+                  <button type="button" onClick={() => setShowAllFeedback((v) => !v)} className="text-[12px] text-zinc-400 hover:text-white">
+                    {showAllFeedback ? 'Show less' : `Show all ${feedback.length}`}
+                  </button>
+                )}
               </section>
             )}
             <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-3">

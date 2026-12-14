@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.models.help import HelpArticle
+from app.models.help import HelpArticle, HelpFeedback
 from app.models.knowledge import KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services import help_center as hc
@@ -897,3 +897,59 @@ async def test_article_from_chat(
     assert r.status_code == 404
     titles = (await db_session.execute(select(HelpArticle.title))).scalars().all()
     assert titles == ["How to change your delivery address"]
+
+
+async def test_not_helpful_reasons(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    site_origin = "https://why.example"
+    shop = Project(name="Why Shop", widget_key="whykey", widget_origins=[site_origin])
+    other = Project(name="Nosy Shop")
+    db_session.add_all([shop, other])
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Refunds"})).json()
+    await api_client.patch(f"/api/help/articles/{art['id']}", json={"body_html": "<p>5 days.</p>"})
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    team = (await api_client.post("/api/help/articles", json={"title": "Team only"})).json()
+    await api_client.patch(f"/api/help/articles/{team['id']}", json={"audience": "team"})
+
+    site = f"/api/help-site/why-shop/articles/{art['id']}/feedback/reason"
+    r = await api_client.post(
+        site, json={"reason": "outdated", "comment": "  It takes 7 days\n now  "}
+    )
+    assert r.status_code == 204
+    r = await api_client.post(
+        f"/api/widget/whykey/help/articles/{art['id']}/feedback/reason",
+        json={"reason": "unclear"},
+        headers={"Origin": site_origin},
+    )
+    assert r.status_code == 204
+    # Unknown reasons and over-long comments are refused; team-only articles are ignored.
+    assert (await api_client.post(site, json={"reason": "rude"})).status_code == 422
+    assert (
+        await api_client.post(site, json={"reason": "other", "comment": "x" * 501})
+    ).status_code == 422
+    r = await api_client.post(
+        f"/api/help-site/why-shop/articles/{team['id']}/feedback/reason", json={"reason": "other"}
+    )
+    assert r.status_code == 204
+
+    got = (await api_client.get(f"/api/help/articles/{art['id']}/feedback")).json()["feedback"]
+    assert [(f["reason"], f["comment"], f["source"]) for f in got] == [
+        ("unclear", "", "chat"),
+        ("outdated", "It takes 7 days now", "site"),
+    ]
+    none = (await api_client.get(f"/api/help/articles/{team['id']}/feedback")).json()
+    assert none["feedback"] == []
+
+    # Another project can't read or dismiss them.
+    await _login(api_client, other)
+    assert (await api_client.get(f"/api/help/articles/{art['id']}/feedback")).status_code == 404
+    assert (await api_client.delete(f"/api/help/feedback/{got[0]['id']}")).status_code == 404
+
+    await _login(api_client, shop)
+    assert (await api_client.delete(f"/api/help/feedback/{got[0]['id']}")).status_code == 200
+    left = (await api_client.get(f"/api/help/articles/{art['id']}/feedback")).json()["feedback"]
+    assert [f["reason"] for f in left] == ["outdated"]
+    # Deleting the article removes its feedback too.
+    await api_client.delete(f"/api/help/articles/{art['id']}")
+    assert (await db_session.execute(select(HelpFeedback))).scalars().all() == []

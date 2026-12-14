@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape as xml_escape
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,7 @@ from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.redis import get_redis
-from app.models.help import HelpArticle, HelpCollection, HelpSearch
+from app.models.help import HelpArticle, HelpCollection, HelpFeedback, HelpSearch
 from app.models.project import Project
 from app.services import help_center as hc
 from app.services import help_site as site
@@ -389,6 +389,55 @@ async def apply_feedback(
         a.helpful += 1
     else:
         a.not_helpful += 1
+    await db.commit()
+
+
+# The quick choices shown after "No". The comment is optional.
+FEEDBACK_REASONS = ("unclear", "outdated", "missing", "other")
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(pattern="^(unclear|outdated|missing|other)$")
+    comment: str = Field(default="", max_length=500)
+
+
+@router.post("/api/help-site/{slug}/articles/{article_id}/feedback/reason", status_code=204)
+async def article_feedback_reason(
+    slug: str,
+    article_id: int,
+    body: ReasonIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    project = await _site(db, slug)
+    await save_feedback_reason(db, project, article_id, body, client_ip(request), "site")
+
+
+async def save_feedback_reason(
+    db: AsyncSession, project: Project, article_id: int, body: ReasonIn, ip: str, source: str
+) -> None:
+    """Keep why a reader found the article unhelpful. Also used by the chat widget."""
+    if not await _rate_ok(f"instaflow:helpwhy:{ip}", 10, 3600):
+        raise HTTPException(status_code=429, detail="Too many messages")
+    found = await db.scalar(
+        select(HelpArticle.id).where(
+            HelpArticle.id == article_id,
+            HelpArticle.project_id == project.id,
+            HelpArticle.internal.is_(False),
+        )
+    )
+    if found is None:
+        return
+    db.add(
+        HelpFeedback(
+            project_id=project.id,
+            article_id=article_id,
+            reason=body.reason,
+            comment=" ".join(body.comment.split())[:500],
+            source=source,
+            created_at_ms=hc.now_ms(),
+        )
+    )
     await db.commit()
 
 

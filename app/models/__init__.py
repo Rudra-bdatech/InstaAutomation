@@ -7,6 +7,7 @@ from app.models.help import (
     HelpArticleVersion,
     HelpArticleView,
     HelpCollection,
+    HelpFeedback,
     HelpSearch,
     HelpSection,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "HelpSearch",
     "HelpSection",
     "HelpArticleView",
+    "HelpFeedback",
     "KnowledgeDoc",
     "KnowledgeItem",
     "Lead",

@@ -291,6 +291,8 @@
     };
     var isDarkBrand = isDarkHex(color);
     var darkAccent = isDarkBrand ? '#f4f4f5' : color;
+    // Text on the accent colour: dark when dark mode turns a dark brand into near-white.
+    var darkOnAccent = isDarkBrand ? '#18181b' : '#fff';
     // iMessage look: the visitor's bubbles use Apple blue when the brand colour is black, grey
     // or near-black; any clearly coloured brand (bronze, purple, teal...) uses its own colour.
     var isNeutralBrand = (function (hex) {
@@ -345,9 +347,9 @@
 
     var style = el('style');
     style.textContent = [
-      ':host{all:initial;--bg:#fff;--surface:#f9fafb;--them:#f3f4f6;--them-border:#e5e7eb;--text:#111827;--sub:#4b5563;--muted:#6b7280;--line:#e5e7eb;--field:#fff;--field-border:#d1d5db;--shadow:rgba(0,0,0,.22);--hover:rgba(0,0,0,.05);--accent-fg:' + color + '}',
-      ':host([data-theme=dark]){--bg:#18181b;--surface:#111113;--them:#27272a;--them-border:#3f3f46;--text:#e4e4e7;--sub:#d4d4d8;--muted:#a1a1aa;--line:#27272a;--field:#27272a;--field-border:#3f3f46;--shadow:rgba(0,0,0,.6);--hover:rgba(255,255,255,.07);--accent-fg:' + darkAccent + '}',
-      '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--bg:#18181b;--surface:#111113;--them:#27272a;--them-border:#3f3f46;--text:#e4e4e7;--sub:#d4d4d8;--muted:#a1a1aa;--line:#27272a;--field:#27272a;--field-border:#3f3f46;--shadow:rgba(0,0,0,.6);--hover:rgba(255,255,255,.07);--accent-fg:' + darkAccent + '}}',
+      ':host{all:initial;--bg:#fff;--surface:#f9fafb;--them:#f3f4f6;--them-border:#e5e7eb;--text:#111827;--sub:#4b5563;--muted:#6b7280;--line:#e5e7eb;--field:#fff;--field-border:#d1d5db;--shadow:rgba(0,0,0,.22);--hover:rgba(0,0,0,.05);--accent-fg:' + color + ';--on-accent:#fff}',
+      ':host([data-theme=dark]){--bg:#18181b;--surface:#111113;--them:#27272a;--them-border:#3f3f46;--text:#e4e4e7;--sub:#d4d4d8;--muted:#a1a1aa;--line:#27272a;--field:#27272a;--field-border:#3f3f46;--shadow:rgba(0,0,0,.6);--hover:rgba(255,255,255,.07);--accent-fg:' + darkAccent + ';--on-accent:' + darkOnAccent + '}',
+      '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--bg:#18181b;--surface:#111113;--them:#27272a;--them-border:#3f3f46;--text:#e4e4e7;--sub:#d4d4d8;--muted:#a1a1aa;--line:#27272a;--field:#27272a;--field-border:#3f3f46;--shadow:rgba(0,0,0,.6);--hover:rgba(255,255,255,.07);--accent-fg:' + darkAccent + ';--on-accent:' + darkOnAccent + '}}',
       '*{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}',
       '.bubble{position:fixed;' + pos + ':' + sidePx + 'px;bottom:' + bottomPx + 'px;width:54px;height:54px;border-radius:50%;border:0;cursor:pointer;',
       'background:' + color + ';color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.26);display:flex;align-items:center;justify-content:center;',
@@ -446,7 +448,18 @@
       '.help-vote-btns{display:flex;justify-content:center;gap:8px}',
       '.help-vote-btn{min-width:72px;padding:7px 14px;border:1px solid var(--field-border);border-radius:999px;background:transparent;color:var(--text);font-size:13px;cursor:pointer}',
       '.help-vote-btn:hover{background:var(--hover)}',
-      '.help-vote-btn.on{background:var(--accent-fg);border-color:var(--accent-fg);color:#fff}',
+      '.help-vote-btn.on{background:var(--accent-fg);border-color:var(--accent-fg);color:var(--on-accent)}',
+      '.help-why{margin-top:14px;text-align:left}',
+      '.help-why p{margin:0 0 8px;font-size:13px;color:var(--text)}',
+      '.help-why-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}',
+      '.help-why-chip{padding:6px 11px;border:1px solid var(--field-border);border-radius:999px;background:transparent;color:var(--text);font-size:12.5px;cursor:pointer}',
+      '.help-why-chip:hover{background:var(--hover)}',
+      '.help-why-chip.on{background:var(--accent-fg);border-color:var(--accent-fg);color:var(--on-accent)}',
+      '.help-why textarea{display:block;box-sizing:border-box;width:100%;min-height:60px;resize:vertical;padding:8px 10px;border:1px solid var(--field-border);border-radius:12px;background:var(--field);color:var(--text);font:inherit;font-size:13px}',
+      '.help-why textarea:focus{outline:none;border-color:var(--accent-fg)}',
+      '.help-why-send{margin-top:8px;padding:7px 16px;border:0;border-radius:999px;background:var(--accent-fg);color:var(--on-accent);font-size:13px;font-weight:600;cursor:pointer}',
+      '.help-why-send:disabled{opacity:.45;cursor:default}',
+      '.help-vote-note{margin:10px 0 0;font-size:12.5px;color:var(--muted)}',
       '.help-ask{padding:6px 22px 4px}',
       '.home-search{display:flex;align-items:center;gap:10px;width:100%;padding:13px 16px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--muted);font-size:14px;cursor:pointer;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:border-color .15s ease}',
       '.home-search:hover{border-color:var(--field-border)}',
@@ -1647,12 +1660,68 @@
             body: JSON.stringify({ helpful: helpful, previous: previous }),
           }).catch(function () {});
         }
-        yes.addEventListener('click', function () { castVote(true); });
-        no.addEventListener('click', function () { castVote(false); });
+        // After "No": ask what went wrong (once per article), so the team knows what to fix.
+        var whyKey = 'ha-help-why-' + a.id;
+        var note = el('p', 'help-vote-note');
+        note.hidden = true;
+        var why = el('div', 'help-why');
+        why.hidden = true;
+        why.appendChild(el('p', '', 'What went wrong?'));
+        var chips = el('div', 'help-why-chips');
+        var reason = null;
+        var send = el('button', 'help-why-send', 'Send');
+        send.type = 'button';
+        send.disabled = true;
+        [['unclear', 'Hard to understand'], ['outdated', 'Out of date or wrong'],
+          ['missing', 'Didn\u2019t answer my question'], ['other', 'Something else']].forEach(function (r) {
+          var chip = el('button', 'help-why-chip', r[1]);
+          chip.type = 'button';
+          chip.addEventListener('click', function () {
+            reason = r[0];
+            Array.prototype.forEach.call(chips.children, function (c) { c.classList.toggle('on', c === chip); });
+            send.disabled = false;
+          });
+          chips.appendChild(chip);
+        });
+        var whyText = document.createElement('textarea');
+        whyText.maxLength = 500;
+        whyText.rows = 2;
+        whyText.placeholder = 'Anything else? (optional)';
+        whyText.setAttribute('aria-label', 'More details (optional)');
+        why.appendChild(chips);
+        why.appendChild(whyText);
+        why.appendChild(send);
+        function whyAsked() {
+          try { return localStorage.getItem(whyKey) === '1'; } catch (e) { return false; }
+        }
+        send.addEventListener('click', function () {
+          if (!reason) return;
+          helpApi('/articles/' + a.id + '/feedback/reason', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason: reason, comment: whyText.value.slice(0, 500) }),
+          }).catch(function () {});
+          try { localStorage.setItem(whyKey, '1'); } catch (e) {}
+          why.hidden = true;
+          note.textContent = 'Thanks! Your note goes straight to our team.';
+          note.hidden = false;
+        });
+        yes.addEventListener('click', function () {
+          castVote(true);
+          why.hidden = true;
+          note.hidden = true;
+        });
+        no.addEventListener('click', function () {
+          var changed = current !== false;
+          castVote(false);
+          if (changed && !whyAsked()) why.hidden = false;
+        });
         paint();
         btns.appendChild(yes);
         btns.appendChild(no);
         vote.appendChild(btns);
+        vote.appendChild(why);
+        vote.appendChild(note);
         helpArtBody.appendChild(vote);
 
         var askWrap = el('div', 'help-ask');

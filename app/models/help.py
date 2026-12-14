@@ -156,3 +156,21 @@ class HelpArticleView(Base):
     day: Mapped[int] = mapped_column(Integer, nullable=False)  # days since 1970-01-01 (UTC)
     views: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
+
+
+class HelpFeedback(Base):
+    """Why a reader said an article wasn't helpful (a reason, plus an optional comment)."""
+
+    __tablename__ = "help_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    article_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("help_articles.id", ondelete="CASCADE"), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    comment: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    source: Mapped[str] = mapped_column(String(10), default="site", nullable=False)  # site | chat
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)

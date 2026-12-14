@@ -13,7 +13,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.help_public import FeedbackIn, apply_feedback, log_search, record_article_view
+from app.api.routes.help_public import (
+    FeedbackIn,
+    ReasonIn,
+    apply_feedback,
+    log_search,
+    record_article_view,
+    save_feedback_reason,
+)
 from app.api.routes.widget import _check_origin, _project_by_key, _rate_limit, _request_origin
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
@@ -164,3 +171,15 @@ async def help_article_feedback(
 ) -> None:
     project = await _project(db, key, request, 60)
     await apply_feedback(db, project, article_id, body, client_ip(request))
+
+
+@router.post("/api/widget/{key}/help/articles/{article_id}/feedback/reason", status_code=204)
+async def help_article_feedback_reason(
+    key: str,
+    article_id: int,
+    body: ReasonIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    project = await _project(db, key, request, 60)
+    await save_feedback_reason(db, project, article_id, body, client_ip(request), "chat")
