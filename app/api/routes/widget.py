@@ -42,6 +42,7 @@ from app.api.routes.projects import (
 )
 from app.api.routes.projects import (
     clean_path_rules,
+    clean_suggested,
 )
 from app.api.routes.projects import (
     clean_proactive_rules as _clean_proactive_rules_for_widget,
@@ -188,7 +189,7 @@ class TicketsIn(BaseModel):
 
 # Message attachments the visitor's widget understands (citations, buttons, ticket markers,
 # and images a teammate sends from the Inbox).
-VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image", "video", "file")
+VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image", "video", "file", "article")
 
 
 def _clean_email(email: str | None) -> str | None:
@@ -415,6 +416,7 @@ async def widget_test_page(
     header_gradient_angle: str = "",
     header_gradient_height: str = "",
     header_solid_height: str = "",
+    suggested_articles: str = "",
     input_placeholder: str = "",
     show_attachments: str = "",
     show_emoji: str = "",
@@ -502,6 +504,10 @@ async def widget_test_page(
         attrs.append(f"data-header-gradient-angle='{_clamp_int(header_gradient_angle, 135, 0, 360)}'")
     if header_gradient_height.strip():
         attrs.append(f"data-header-gradient-height='{_clamp_int(header_gradient_height, 80, 10, 100)}'")
+    if suggested_articles.strip():
+        attrs.append(
+            f"data-suggested-articles='{html.escape(suggested_articles.strip()[:4000], quote=True)}'"
+        )
     if header_solid_height.strip():
         attrs.append(f"data-header-solid-height='{_clamp_int(header_solid_height, 50, 10, 100)}'")
     if input_placeholder.strip():
@@ -700,7 +706,9 @@ async def widget_config(
             .limit(1)
         )
     )
+    suggested = await _suggested_articles(db, project) if help_articles else None
     return {
+        "suggested_articles": suggested,
         "help_tab": bool(ws.get("help_tab")) and help_articles,
         "help_articles": help_articles,
         "title": str(ws.get("title") or project.name),
@@ -770,6 +778,38 @@ async def widget_config(
             if str(ws.get("powered_by_url") or "").strip().startswith(("https://", "http://", "/"))
             else ""
         ),
+    }
+
+
+async def _suggested_articles(db: AsyncSession, project: Project) -> dict[str, Any]:
+    """The Home screen's suggested articles, with titles (unpublished ones are left out)."""
+    raw = clean_suggested(project.widget_settings.get("suggested_articles"))
+    rules = raw["rules"]
+    wanted = set(raw["article_ids"])
+    for r in rules:
+        wanted |= {int(i) for i in r.get("article_ids") or []}
+    titles: dict[int, str] = {}
+    if wanted:
+        rows = await db.execute(
+            select(HelpArticle.id, HelpArticle.published_title).where(
+                HelpArticle.project_id == project.id,
+                HelpArticle.id.in_(wanted),
+                HelpArticle.internal.is_(False),
+                HelpArticle.published_body_html.is_not(None),
+            )
+        )
+        titles = {int(i): str(t or "") for i, t in rows.all()}
+
+    def cards(ids: Any) -> list[dict[str, Any]]:
+        return [{"id": int(i), "title": titles[int(i)]} for i in ids or [] if int(i) in titles]
+
+    return {
+        "articles": cards(raw["article_ids"]),
+        "rules": [
+            {"page": r["page"], "articles": cards(r.get("article_ids"))}
+            for r in rules
+            if cards(r.get("article_ids"))
+        ],
     }
 
 

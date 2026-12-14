@@ -95,6 +95,9 @@ def _line(m: Message) -> str:
     if text:
         return text
     files = m.attachments or []
+    for f in files:
+        if isinstance(f, dict) and f.get("type") == "article":
+            return f"[Article] {f.get('title') or ''}".strip()
     if any(isinstance(f, dict) and f.get("type") == "image" for f in files):
         return "[Photo]"
     return "[File]" if files else ""

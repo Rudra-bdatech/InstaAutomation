@@ -101,6 +101,13 @@
           if (Array.isArray(parsedLinks)) config.home_links = parsedLinks;
         } catch (e) {}
       }
+      var previewSuggested = script.getAttribute('data-suggested-articles');
+      if (previewSuggested) {
+        try {
+          var parsedSuggested = JSON.parse(previewSuggested);
+          if (Array.isArray(parsedSuggested)) config.suggested_articles = { articles: parsedSuggested, rules: [] };
+        } catch (e) {}
+      }
       var previewRules = script.getAttribute('data-proactive-rules');
       if (previewRules) {
         try {
@@ -691,6 +698,11 @@
       '.msg-file-info{min-width:0;display:flex;flex-direction:column;gap:1px}',
       '.msg-file-name{font-size:14px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.msg-file-sub{font-size:12px;color:var(--muted)!important}',
+      // Help article cards a teammate sent: open the article inside the chat
+      '.msg-article{width:100%;border:0;cursor:pointer;text-align:left;font:inherit}',
+      '.msg *+.msg-article{margin-top:10px!important}',
+      '.msg-article .msg-file-icon{background:' + color + '}',
+      '.msg-file-desc{font-size:12.5px;color:var(--sub)!important;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}',
       // Attach button and uploads
       '.attach{width:30px;height:30px;border:0;background:transparent;border-radius:50%;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);cursor:pointer;transition:background .15s ease,color .15s ease}',
       '.attach:hover{background:var(--hover);color:var(--text)}',
@@ -765,6 +777,13 @@
       homeSubtitleColor ? '.home-title{color:' + homeSubtitleColor + '!important}' : '',
       '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
       '.home-card{background:var(--im-card);border-radius:16px;overflow:hidden}',
+      '.home-help .home-search{border:0;border-radius:0;box-shadow:none;background:transparent;padding:14px 16px}',
+      '.home-help .home-search+.home-art{border-top:1px solid var(--line)}',
+      '.home-help-label{margin:0;padding:12px 16px 2px;font-size:12px;font-weight:600;color:var(--muted)}',
+      '.home-art{display:flex;align-items:center;gap:10px;width:100%;padding:11px 16px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit;font-size:14px;line-height:1.35;transition:background .15s ease}',
+      '.home-art:hover{background:var(--hover)}',
+      '.home-art span{flex:1;min-width:0}',
+      '.home-art .home-chev{flex:0 0 auto}',
       '.home-row{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:transparent;border:0;cursor:pointer;text-align:left;color:var(--text);font:inherit;text-decoration:none;box-sizing:border-box;transition:background .15s ease}',
       '.home-row:hover{background:var(--hover)}',
       '.home-row:active{background:var(--hover)}',
@@ -1039,6 +1058,35 @@
     );
     homeBody.appendChild(homeHero);
     homeBody.appendChild(homeCard);
+    // Help on Home: the search box (with the Help tab) and suggested articles, like Intercom.
+    var suggestedCfg = config.suggested_articles && typeof config.suggested_articles === 'object' ? config.suggested_articles : null;
+    var homeHelp = el('div', 'home-card home-help');
+    var homeArts = el('div', '');
+    function pickSuggested() {
+      if (!suggestedCfg) return [];
+      var rules = Array.isArray(suggestedCfg.rules) ? suggestedCfg.rules : [];
+      if (script.getAttribute('data-preview') !== '1') {
+        for (var i = 0; i < rules.length; i++) {
+          var rule = String(rules[i].page || '').trim().toLowerCase();
+          if (rule && pageMatches(rule) && Array.isArray(rules[i].articles) && rules[i].articles.length) return rules[i].articles;
+        }
+      }
+      return Array.isArray(suggestedCfg.articles) ? suggestedCfg.articles : [];
+    }
+    function renderSuggested() {
+      var list = pickSuggested().slice(0, 5);
+      homeArts.textContent = '';
+      if (list.length && !helpOn) homeArts.appendChild(el('p', 'home-help-label', 'Suggested articles'));
+      list.forEach(function (a) {
+        var row = el('button', 'home-art');
+        row.type = 'button';
+        row.appendChild(el('span', '', a.title || 'Article'));
+        row.appendChild(el('span', 'home-chev', '›'));
+        row.addEventListener('click', function () { openArticle(Number(a.id), a.title); });
+        homeArts.appendChild(row);
+      });
+      homeHelp.style.display = helpOn || list.length ? '' : 'none';
+    }
     if (helpOn) {
       var homeSearch = el('button', 'home-search');
       homeSearch.type = 'button';
@@ -1049,8 +1097,11 @@
         showHelpHome();
         setTimeout(function () { helpInput.focus(); }, 30);
       });
-      homeBody.appendChild(homeSearch);
+      homeHelp.appendChild(homeSearch);
     }
+    homeHelp.appendChild(homeArts);
+    homeBody.appendChild(homeHelp);
+    renderSuggested();
     if (homeLinks.length) {
       var linkIcons = {
         book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
@@ -1486,7 +1537,8 @@
       return m && href.indexOf(base) === 0 ? Number(m[1]) : null;
     }
     function openArticle(id, title) {
-      if (activeView !== 'help-article') helpArtFrom = activeView === 'home' ? 'home' : 'help';
+      // Back goes where the visitor came from (Home, the chat, or the Help tab).
+      if (activeView !== 'help-article') helpArtFrom = activeView === 'home' || activeView === 'chat' ? activeView : 'help';
       helpTopTitle.textContent = title || 'Help';
       helpArtBody.textContent = '';
       helpArtBody.appendChild(el('div', 'help-empty', 'Loading…'));
@@ -2081,6 +2133,7 @@
       helpArtView.classList.toggle('active', name === 'help-article');
       chatView.classList.toggle('active', name === 'chat');
       if (name === 'help' && !helpQuery && !helpOpenCol) showHelpHome();
+      if (name === 'home') renderSuggested();
       if ((name === 'home' || name === 'chat') && window.parent && window.parent !== window) {
         try {
           window.parent.postMessage({ type: 'instaflow-preview-view', view: name }, window.location.origin);
@@ -2395,7 +2448,8 @@
       var files = list.filter(function (s) {
         return s && safeHref(s.url) && (s.type === 'file' || s.type === 'video' || (s.type === 'image' && isDoc(s)));
       });
-      var mediaOnly = !text && (images.length || files.length);
+      var articles = role === 'lead' ? [] : list.filter(function (s) { return s && s.type === 'article' && s.id; });
+      var mediaOnly = !text && (images.length || files.length || articles.length);
       var bubbleEl = el('div', 'msg ' + (role === 'lead' ? 'me' : 'them') + (mediaOnly ? ' img-only' : ''));
       images.forEach(function (im) {
         var link = el('a', 'msg-img-link');
@@ -2440,6 +2494,20 @@
         numbered.forEach(function (s) { citeMap[String(s.n)] = s; });
       }
       if (text) appendFormatted(bubbleEl, text);
+      articles.forEach(function (a) {
+        var card = el('button', 'msg-file msg-article');
+        card.type = 'button';
+        var icon = el('span', 'msg-file-icon');
+        icon.innerHTML = HELP_ICON;
+        var info = el('span', 'msg-file-info');
+        info.appendChild(el('span', 'msg-file-name', a.title || 'Help article'));
+        if (a.description) info.appendChild(el('span', 'msg-file-desc', a.description));
+        info.appendChild(el('span', 'msg-file-sub', 'Read article'));
+        card.appendChild(icon);
+        card.appendChild(info);
+        card.addEventListener('click', function () { openArticle(Number(a.id), a.title); });
+        bubbleEl.appendChild(card);
+      });
       citeMap = null;
       if (numbered.length) sources = [];  // shown as numbered badges in the text instead
       if (role !== 'lead' && sources.length > 0) {
@@ -2479,7 +2547,7 @@
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
         else renderChoices(lastButtons.kind);
       }
-      if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : ''), state.visitorId, null, createdAtMs);
+      if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : articles.length ? '📖 ' + (articles[0].title || 'Help article') : ''), state.visitorId, null, createdAtMs);
       if (!state.replaying && role !== 'lead' && !isNearBottom()) {
         scrollUnread += 1;
         jumpBadge.textContent = scrollUnread > 9 ? '9+' : String(scrollUnread);
@@ -2926,7 +2994,7 @@
             syncCurrentThreadHandoff();
             return;
           }
-          var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && (x.type === 'image' || x.type === 'file' || x.type === 'video'); });
+          var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && (x.type === 'image' || x.type === 'file' || x.type === 'video' || x.type === 'article'); });
           if (m && (m.text || hasImage)) {
             if (m.role === 'agent') {
               state.humanHandoff = true;
@@ -3225,7 +3293,8 @@
       var body = el('div', 'np-body');
       body.appendChild(el('div', 'np-name', who ? who.name : config.title));
       var files = Array.isArray(m.sources) ? m.sources : [];
-      var text = (m.text || '').trim() || (files.some(function (f) { return f && f.type === 'image'; }) ? '📷 Photo' : files.length ? '📄 File' : '');
+      var sentArticle = files.filter(function (f) { return f && f.type === 'article'; })[0];
+      var text = (m.text || '').trim() || (sentArticle ? '📖 ' + (sentArticle.title || 'Help article') : files.some(function (f) { return f && f.type === 'image'; }) ? '📷 Photo' : files.length ? '📄 File' : '');
       body.appendChild(el('div', 'np-text', text.length > 160 ? text.slice(0, 160) + '…' : text));
       preview.appendChild(body);
       var close = el('button', 'np-close', '×');

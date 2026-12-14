@@ -406,7 +406,7 @@ async def test_widget_help_tab(api_client: AsyncClient, db_session: AsyncSession
     cfg = (await api_client.get("/api/widget/tabkey/config", headers=hdr)).json()
     assert cfg["help_tab"] is False and cfg["help_articles"] is False  # nothing published yet
     count = await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")
-    assert count.json() == {"published": 0}
+    assert count.json()["published"] == 0
 
     col = (await api_client.post("/api/help/collections", json={"title": "Orders"})).json()
     art = (
@@ -428,7 +428,7 @@ async def test_widget_help_tab(api_client: AsyncClient, db_session: AsyncSession
     cfg = (await api_client.get("/api/widget/tabkey/config", headers=hdr)).json()
     assert cfg["help_tab"] is True
     count = await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")
-    assert count.json() == {"published": 1}  # the team-only article doesn't count
+    assert count.json()["published"] == 1  # the team-only article does not count
     home = (await api_client.get("/api/widget/tabkey/help", headers=hdr)).json()
     assert [c["title"] for c in home["collections"]] == ["Orders"]
     assert [a["title"] for a in home["collections"][0]["articles"]] == ["Track my order"]
@@ -485,3 +485,106 @@ async def test_widget_gradient_height(api_client: AsyncClient, db_session: Async
         assert cfg["header_gradient_height"] == kept
     page = await api_client.get("/widget/test?key=gradkey&header_gradient_height=40")
     assert "data-header-gradient-height='40'" in page.text
+
+
+async def test_send_article_from_inbox(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from app.models.lead import Lead
+    from app.models.message import Message
+
+    shop = Project(name="Card Shop", ig_token="tok", ig_user_id="ig1")
+    db_session.add(shop)
+    await db_session.commit()
+    now = hc.now_ms()
+    db_session.add_all(
+        [
+            Lead(project_id=shop.id, subscriber_id="web:v9", channel="web"),
+            Lead(project_id=shop.id, subscriber_id="ig9", channel="instagram",
+                 last_inbound_at=now),
+        ]
+    )
+    await db_session.commit()
+    await _login(api_client, shop)
+    art = (await api_client.post("/api/help/articles", json={"title": "Returns"})).json()
+    await api_client.patch(
+        f"/api/help/articles/{art['id']}",
+        json={"body_html": "<p>30 days</p>", "description": "How to return"},
+    )
+    draft = (await api_client.post("/api/help/articles", json={"title": "Draft"})).json()
+
+    # Only published articles can be picked.
+    picks = (await api_client.get("/api/inbox/help-articles")).json()
+    assert picks == []
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    picks = (await api_client.get("/api/inbox/help-articles?q=return")).json()
+    assert [p["title"] for p in picks] == ["Returns"]
+    bad = await api_client.post(
+        "/api/inbox/threads/web:v9/reply", json={"text": "", "article_id": draft["id"]}
+    )
+    assert bad.status_code == 400
+
+    # Website chat: a card the visitor opens in the chat.
+    r = await api_client.post(
+        "/api/inbox/threads/web:v9/reply",
+        json={"text": "This should help", "article_id": art["id"]},
+    )
+    assert r.status_code == 200
+    msg = await db_session.scalar(select(Message).where(Message.subscriber_id == "web:v9"))
+    assert msg is not None and msg.text == "This should help"
+    card = msg.attachments[0]
+    assert (card["type"], card["id"], card["title"]) == ("article", art["id"], "Returns")
+    assert card["url"].endswith(f"/articles/{art['id']}-returns")
+
+    # Instagram can't show cards: it gets the title and link.
+    with patch("app.api.routes.inbox.send_dm", new=AsyncMock(return_value="m1")) as send_dm:
+        r = await api_client.post(
+            "/api/inbox/threads/ig9/reply", json={"text": "", "article_id": art["id"]}
+        )
+    assert r.status_code == 200
+    sent = send_dm.call_args.args[3]
+    assert sent.startswith("Returns: ") and f"/articles/{art['id']}-returns" in sent
+
+
+async def test_suggested_articles_on_home(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    site_origin = "https://sugg.example"
+    shop = Project(name="Sugg", widget_key="suggkey", widget_origins=[site_origin])
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    ids = []
+    for title in ("Shipping", "Billing", "Draft only"):
+        a = (await api_client.post("/api/help/articles", json={"title": title})).json()
+        await api_client.patch(f"/api/help/articles/{a['id']}", json={"body_html": "<p>x</p>"})
+        if title != "Draft only":
+            await api_client.post(f"/api/help/articles/{a['id']}/publish")
+        ids.append(a["id"])
+    choices = (await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")).json()
+    assert [c["title"] for c in choices["articles"]] == ["Shipping", "Billing"]
+
+    r = await api_client.patch(
+        f"/api/projects/{shop.id}/chat-editor",
+        json={
+            "widget_settings": {
+                "suggested_articles": {
+                    "article_ids": [ids[0], ids[2], ids[0], "x"],
+                    "rules": [
+                        {"page": "/pricing", "article_ids": [ids[1]]},
+                        {"page": "", "article_ids": [ids[1]]},
+                    ],
+                }
+            }
+        },
+    )
+    saved = r.json()["widget_settings"]["suggested_articles"]
+    assert saved == {
+        "article_ids": [ids[0], ids[2]],
+        "rules": [{"page": "/pricing", "article_ids": [ids[1]]}],
+    }
+    cfg = (await api_client.get("/api/widget/suggkey/config", headers={"Origin": site_origin}))
+    sugg = cfg.json()["suggested_articles"]
+    # The unpublished draft is left out; titles come with the ids.
+    assert sugg["articles"] == [{"id": ids[0], "title": "Shipping"}]
+    assert sugg["rules"] == [{"page": "/pricing", "articles": [{"id": ids[1], "title": "Billing"}]}]

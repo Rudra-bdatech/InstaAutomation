@@ -35,6 +35,7 @@ _CHAT_EDITOR_KEYS = frozenset(
         "header_gradient_angle",
         "header_gradient_height",
         "header_solid_height",
+        "suggested_articles",
         "greeting",
         "avatar_url",
         "theme",
@@ -134,6 +135,40 @@ def clean_path_rules(raw: Any) -> list[str]:
         if len(out) >= MAX_PATH_RULES:
             break
     return out
+
+
+MAX_SUGGESTED = 5
+MAX_SUGGESTED_RULES = 10
+
+
+def _article_ids(raw: Any) -> list[int]:
+    out: list[int] = []
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            n = int(item)
+        except (TypeError, ValueError):
+            continue
+        if n > 0 and n not in out:
+            out.append(n)
+        if len(out) >= MAX_SUGGESTED:
+            break
+    return out
+
+
+def clean_suggested(raw: Any) -> dict[str, Any]:
+    """Suggested articles on the widget's Home: a default list, plus lists for certain pages."""
+    raw = raw if isinstance(raw, dict) else {}
+    rules: list[dict[str, Any]] = []
+    for item in raw.get("rules") if isinstance(raw.get("rules"), list) else []:
+        if not isinstance(item, dict):
+            continue
+        page = str(item.get("page") or "").strip()[:120]
+        ids = _article_ids(item.get("article_ids"))
+        if page and ids:
+            rules.append({"page": page, "article_ids": ids})
+        if len(rules) >= MAX_SUGGESTED_RULES:
+            break
+    return {"article_ids": _article_ids(raw.get("article_ids")), "rules": rules}
 
 
 def clean_home_links(raw: Any) -> list[dict[str, Any]]:
@@ -410,19 +445,20 @@ async def chat_editor_help_articles(
     project_id: int,
     db: AsyncSession = Depends(get_db),
     user: dict[str, Any] = Depends(get_current_user),
-) -> dict[str, int]:
-    """How many public articles the widget's Help tab would show."""
+) -> dict[str, Any]:
+    """Public articles the widget can show (Help tab count, suggested-article choices)."""
     project = await _load_chat_editor_project(db, project_id, user)
-    count = await db.scalar(
-        select(func.count())
-        .select_from(HelpArticle)
+    rows = await db.execute(
+        select(HelpArticle.id, HelpArticle.published_title)
         .where(
             HelpArticle.project_id == project.id,
             HelpArticle.internal.is_(False),
             HelpArticle.published_body_html.is_not(None),
         )
+        .order_by(HelpArticle.position, HelpArticle.id)
     )
-    return {"published": int(count or 0)}
+    articles = [{"id": int(i), "title": str(t or "")} for i, t in rows.all()]
+    return {"published": len(articles), "articles": articles}
 
 
 @router.patch("/{project_id}/chat-editor")
@@ -442,6 +478,8 @@ async def update_chat_editor(
                 merged[k] = clean_proactive_rules(v)
             elif k in ("hide_on_paths", "show_only_on_paths"):
                 merged[k] = clean_path_rules(v)
+            elif k == "suggested_articles":
+                merged[k] = clean_suggested(v)
             elif k in ("show_on_mobile", "help_tab"):
                 merged[k] = bool(v)
             else:
@@ -500,6 +538,8 @@ async def update_project(
         for key in ("hide_on_paths", "show_only_on_paths"):
             if key in ws:
                 ws[key] = clean_path_rules(ws[key])
+        if "suggested_articles" in ws:
+            ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
         for key in ("show_on_mobile", "help_tab"):
             if key in ws:
                 ws[key] = bool(ws[key])

@@ -113,6 +113,7 @@ export interface ProjectDetail extends ProjectSummary {
     show_emoji?: boolean;
     show_voice?: boolean;
     help_tab?: boolean;
+    suggested_articles?: { article_ids?: number[]; rules?: { page: string; article_ids: number[] }[] };
     sound_enabled?: boolean;
     proactive_enabled?: boolean;
     proactive_message?: string;

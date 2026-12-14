@@ -19,6 +19,7 @@ from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
+from app.models.help import HelpArticle
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
 from app.models.notification import Notification
@@ -69,6 +70,8 @@ class ManualReplyRequest(BaseModel):
     attachment_size: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)
     # Email only: who is copied on this reply (None = keep the conversation's list).
     cc: list[str] | None = Field(default=None, max_length=20)
+    # A published Help Center article, sent as a card the visitor can open in the chat.
+    article_id: int | None = None
 
 
 class StatusRequest(BaseModel):
@@ -153,6 +156,8 @@ def _preview(message: Message) -> str:
     if (message.text or "").strip():
         return message.text
     for item in message.attachments or []:
+        if isinstance(item, dict) and item.get("type") == "article":
+            return f"📖 {item.get('title') or 'Article'}"
         if isinstance(item, dict) and item.get("type") == "image":
             return "📷 Photo"
         if isinstance(item, dict) and item.get("type") in ("file", "video"):
@@ -596,8 +601,22 @@ async def send_manual_reply(
     now_ms = int(time.time() * 1000)
     mid: str | None = None
     text = body.text.strip()
-    if not text and not body.attachment_url:
+    if not text and not body.attachment_url and body.article_id is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is empty")
+    article_card = (
+        await _article_card(db, project, body.article_id) if body.article_id is not None else None
+    )
+    # Instagram and email can't show the card: they get the title and the link.
+    sent_text = text
+    if article_card is not None and lead.channel in ("instagram", "email"):
+        if not article_card["url"]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Turn on the public help site (Help Center → Settings) to send articles "
+                "by Instagram or email.",
+            )
+        link = f"{article_card['title']}: {article_card['url']}"
+        sent_text = f"{text}\n\n{link}" if text else link
     att_type = body.attachment_type or "image"
     if att_type not in ("image", "video", "file"):
         att_type = "image"
@@ -629,14 +648,14 @@ async def send_manual_reply(
                     project.ig_token,
                     project.ig_user_id,
                     subscriber_id,
-                    f"{text}\n{link}" if text else link,
+                    f"{sent_text}\n{link}" if sent_text else link,
                 )
             else:
                 mid = await send_dm(
                     project.ig_token,
                     project.ig_user_id,
                     subscriber_id,
-                    text,
+                    sent_text,
                     attachment_url=body.attachment_url,
                     attachment_type=att_type,
                 )
@@ -646,7 +665,7 @@ async def send_manual_reply(
         from app.services.email_channel import MailboxError
         from app.services.email_inbox import send_email_reply
 
-        if not text and attachment is None:
+        if not sent_text and attachment is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message is empty")
         from app.services.email_channel import clean_cc
 
@@ -670,7 +689,7 @@ async def send_manual_reply(
                 db,
                 project,
                 lead,
-                text,
+                sent_text,
                 automated=False,
                 attachment=attachment,
                 sender_name=None if signer == "Team" else signer,
@@ -686,7 +705,7 @@ async def send_manual_reply(
             role="agent",
             text=text,
             mid=mid,
-            attachments=[attachment] if attachment else [],
+            attachments=[a for a in (attachment, article_card) if a],
             author=str(user.get("sub") or "")[:64] or None,
             created_at_ms=now_ms,
         )
@@ -728,7 +747,7 @@ async def send_manual_reply(
             "created_at_ms": now_ms,
             "agent": agent_profile,
             # The visitor's widget shows the attachment live (it reads "sources").
-            "sources": [attachment] if attachment else [],
+            "sources": [a for a in (attachment, article_card) if a],
         },
     )
     if reopened:
@@ -743,6 +762,50 @@ async def send_manual_reply(
             _defer_by=get_settings().REPLY_EMAIL_DELAY_SECONDS,
         )
     return {"status": "sent", "mid": mid}
+
+
+async def _article_card(db: AsyncSession, project: Project, article_id: int) -> dict[str, Any]:
+    from app.api.routes.widget_help import help_url
+    from app.services import help_center as hc
+
+    a = await db.scalar(
+        select(HelpArticle).where(
+            HelpArticle.id == article_id,
+            HelpArticle.project_id == project.id,
+            HelpArticle.internal.is_(False),
+            HelpArticle.published_body_html.is_not(None),
+        )
+    )
+    if a is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That article isn't published"
+        )
+    return {
+        "type": "article",
+        "id": a.id,
+        "title": a.published_title or "",
+        "description": a.published_description or "",
+        "url": hc.article_url(project, a) if help_url(project) else "",
+    }
+
+
+@router.get("/api/inbox/help-articles")
+async def list_help_articles(
+    q: str = "",
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    _user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    """Published articles a teammate can send in a reply (best matches first when searching)."""
+    from app.services import help_site as site
+
+    articles = await site.published_articles(db, project.id)
+    if q.strip():
+        articles = [h.article for h in site.search(articles, q[:200], limit=20)]
+    return [
+        {"id": a.id, "title": a.published_title, "description": a.published_description or ""}
+        for a in articles[:50]
+    ]
 
 
 class BulkThreadRequest(BaseModel):

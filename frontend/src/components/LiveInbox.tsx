@@ -55,6 +55,7 @@ import {
   ScrollText,
   Wand2,
   Undo2,
+  BookOpen,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -123,6 +124,15 @@ interface MessageAttachment {
   name?: string;
   size?: number;
   payload?: { url?: string };
+  id?: number;
+  title?: string;
+  description?: string;
+}
+
+interface HelpArticleChoice {
+  id: number;
+  title: string;
+  description: string;
 }
 
 interface ThreadItem {
@@ -370,7 +380,7 @@ function getMessageAttachments(m: MessageItem): { type: string; url: string; nam
   const out: { type: string; url: string; name?: string; size?: number }[] = [];
   if (Array.isArray(m.attachments)) {
     for (const att of m.attachments) {
-      if (att?.type === 'source' || att?.type === 'actions') continue; // shown in the text
+      if (att?.type === 'source' || att?.type === 'actions' || att?.type === 'article') continue; // shown elsewhere
       const url = att?.url || att?.payload?.url;
       if (url) {
         const isDoc = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|zip)(\?|$)/i.test(url);
@@ -574,6 +584,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     auto_send?: boolean;
   }
   const [savedReplies, setSavedReplies] = useState<QuickReplyMacro[]>([]);
+  // "Send a help article": a searchable list of published Help Center articles.
+  const [articleOpen, setArticleOpen] = useState(false);
+  const [articleQuery, setArticleQuery] = useState('');
+  const [articleChoices, setArticleChoices] = useState<HelpArticleChoice[] | null>(null);
+  const [articleError, setArticleError] = useState('');
+  const [sendingArticle, setSendingArticle] = useState<number | null>(null);
+  useEffect(() => {
+    if (!articleOpen) return;
+    const t = setTimeout(() => {
+      api(`/api/inbox/help-articles?q=${encodeURIComponent(articleQuery.trim())}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((list: HelpArticleChoice[]) => setArticleChoices(list))
+        .catch(() => setArticleChoices([]));
+    }, 180);
+    return () => clearTimeout(t);
+  }, [articleOpen, articleQuery]);
   const [pendingMacro, setPendingMacro] = useState<QuickReplyMacro | null>(null);
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
@@ -1098,6 +1124,32 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const sendArticle = async (article: HelpArticleChoice) => {
+    if (!activeSubId || sendingArticle !== null) return;
+    setSendingArticle(article.id);
+    setArticleError('');
+    try {
+      const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        // Whatever is typed goes along with the article, like Intercom.
+        body: JSON.stringify({ text: replyText.trim(), article_id: article.id }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        setArticleError(typeof err?.detail === 'string' ? err.detail : 'Could not send the article.');
+        return;
+      }
+      setReplyText('');
+      setRewriteUndo(null);
+      setArticleOpen(false);
+      setArticleQuery('');
+      await openThread(activeSubId);
+    } finally {
+      setSendingArticle(null);
     }
   };
 
@@ -2612,6 +2664,43 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   </div>
                                 );
                               })()}
+                              {m.attachments
+                                ?.filter((a) => a?.type === 'article')
+                                .map((a, aIdx) => {
+                                  const inner = (
+                                    <>
+                                      <span className="w-9 h-9 rounded-[10px] bg-sky-500/90 text-white flex items-center justify-center shrink-0">
+                                        <BookOpen className="w-4 h-4" />
+                                      </span>
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block text-[13px] font-medium text-zinc-100 truncate">{a.title || 'Article'}</span>
+                                        <span className="block text-[11px] text-zinc-400 truncate">
+                                          {a.description || 'Help article'}
+                                        </span>
+                                      </span>
+                                      {a.url && <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />}
+                                    </>
+                                  );
+                                  const cls = `flex items-center gap-3 min-w-[220px] max-w-[300px] px-2.5 py-2 rounded-xl bg-white/[0.06] ${
+                                    (m.text || '').trim() ? 'mt-2' : ''
+                                  }`;
+                                  return a.url ? (
+                                    <a
+                                      key={`article-${a.id}-${aIdx}`}
+                                      href={a.url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      title="Open the article"
+                                      className={`${cls} hover:bg-white/[0.1] transition-colors`}
+                                    >
+                                      {inner}
+                                    </a>
+                                  ) : (
+                                    <div key={`article-${a.id}-${aIdx}`} className={cls}>
+                                      {inner}
+                                    </div>
+                                  );
+                                })}
                             </div>
                             {!hasNext && (
                               <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
@@ -3032,6 +3121,88 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       >
                         <Zap className="w-4 h-4" />
                       </ToolBtn>
+                      {!isInternalNote && (
+                        <div className="relative shrink-0">
+                          <ToolBtn
+                            label="Send a help article"
+                            active={articleOpen}
+                            disabled={!activeSubId}
+                            onClick={() => {
+                              setArticleError('');
+                              setArticleOpen((v) => !v);
+                            }}
+                          >
+                            <BookOpen className="w-4 h-4" />
+                          </ToolBtn>
+                          {articleOpen && (
+                            <>
+                              <div className="fixed inset-0 z-30" onClick={() => setArticleOpen(false)} />
+                              <div className="absolute bottom-full left-0 mb-2 z-40 w-[300px] sm:w-[340px] rounded-xl bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)] overflow-hidden">
+                                <div className="p-2 border-b border-white/[0.06]">
+                                  <div className="relative">
+                                    <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                    <input
+                                      autoFocus
+                                      value={articleQuery}
+                                      onChange={(e) => setArticleQuery(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Escape') setArticleOpen(false);
+                                        if (e.key === 'Enter' && articleChoices?.[0]) {
+                                          e.preventDefault();
+                                          void sendArticle(articleChoices[0]);
+                                        }
+                                      }}
+                                      placeholder="Search help articles…"
+                                      aria-label="Search help articles"
+                                      className="w-full h-8 pl-8 pr-2 rounded-lg bg-black/30 border border-white/[0.08] text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/20"
+                                    />
+                                  </div>
+                                  <p className="text-[10.5px] text-zinc-500 mt-1.5 px-0.5">
+                                    {replyText.trim()
+                                      ? 'Your typed message is sent with the article.'
+                                      : 'Click an article to send it. Website visitors can read it inside the chat.'}
+                                  </p>
+                                </div>
+                                <div className="max-h-64 overflow-y-auto p-1">
+                                  {articleChoices === null ? (
+                                    <div className="px-3 py-4 text-xs text-zinc-500 flex items-center gap-2">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+                                    </div>
+                                  ) : articleChoices.length === 0 ? (
+                                    <div className="px-3 py-4 text-xs text-zinc-500 leading-relaxed">
+                                      {articleQuery.trim()
+                                        ? 'No published article matches.'
+                                        : 'No published articles yet. Write one in Help Center and press Publish.'}
+                                    </div>
+                                  ) : (
+                                    articleChoices.map((a) => (
+                                      <button
+                                        key={a.id}
+                                        type="button"
+                                        disabled={sendingArticle !== null}
+                                        onClick={() => void sendArticle(a)}
+                                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/[0.08] disabled:opacity-60 flex items-start gap-2"
+                                      >
+                                        <BookOpen className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-xs text-zinc-100 font-medium truncate">{a.title}</span>
+                                          {a.description && (
+                                            <span className="block text-[11px] text-zinc-500 truncate">{a.description}</span>
+                                          )}
+                                        </span>
+                                        {sendingArticle === a.id && <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400 shrink-0" />}
+                                      </button>
+                                    ))
+                                  )}
+                                </div>
+                                {articleError && (
+                                  <p className="px-3 py-2 text-[11px] text-rose-400 border-t border-white/[0.06]">{articleError}</p>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
                       <span className="w-px h-4 bg-white/[0.1] mx-0.5 sm:mx-1 shrink-0" aria-hidden />
                       <ToolBtn
                         label="Suggest a reply from your Knowledge"

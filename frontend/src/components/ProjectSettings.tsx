@@ -23,6 +23,7 @@ import {
   Sparkles,
   Sun,
   Tag,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
@@ -555,6 +556,7 @@ interface PreviewValues {
   headerUnderlineHome: boolean;
   starterPrompts: string[];
   homeLinks: HomeLink[];
+  suggestedPreview: { id: number; title: string }[];
   responseTimeText: string;
   chatWallpaper: ChatWallpaper;
   bubbleStyle: BubbleStyle;
@@ -715,7 +717,8 @@ function LivePreview({
       values.responseTimeText !== prev.responseTimeText ||
       values.helpTab !== prev.helpTab ||
       JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
-      JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks);
+      JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks) ||
+      JSON.stringify(values.suggestedPreview) !== JSON.stringify(prev.suggestedPreview);
 
     const chatChanged =
       values.greeting !== prev.greeting ||
@@ -808,6 +811,7 @@ function LivePreview({
       if (values?.headerUnderlineHome !== undefined) params.set('header_underline_home', String(values.headerUnderlineHome));
       if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
       if (values?.homeLinks?.length) params.set('home_links', JSON.stringify(values.homeLinks));
+      if (values?.suggestedPreview) params.set('suggested_articles', JSON.stringify(values.suggestedPreview));
       if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
       if (values?.chatWallpaper) params.set('chat_wallpaper', values.chatWallpaper);
       if (values?.bubbleStyle) params.set('bubble_style', values.bubbleStyle);
@@ -867,6 +871,7 @@ function LivePreview({
     values?.headerUnderlineHome,
     values?.starterPrompts,
     values?.homeLinks,
+    values?.suggestedPreview,
     values?.responseTimeText,
     values?.chatWallpaper,
     values?.bubbleStyle,
@@ -1229,12 +1234,27 @@ function ChatEditorSettings({
   const [showVoice, setShowVoice] = useState<boolean>(ws.show_voice ?? true);
   const [helpTab, setHelpTab] = useState<boolean>(Boolean(ws.help_tab));
   const [publishedArticles, setPublishedArticles] = useState<number | null>(null);
+  const [articleChoices, setArticleChoices] = useState<{ id: number; title: string }[]>([]);
   useEffect(() => {
     api(`/api/projects/${project.id}/chat-editor/help-articles`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { published: number } | null) => setPublishedArticles(d ? d.published : null))
+      .then((d: { published: number; articles?: { id: number; title: string }[] } | null) => {
+        setPublishedArticles(d ? d.published : null);
+        setArticleChoices(d?.articles ?? []);
+      })
       .catch(() => setPublishedArticles(null));
   }, [project.id]);
+  const [suggestedIds, setSuggestedIds] = useState<number[]>(ws.suggested_articles?.article_ids ?? []);
+  const [suggestedRules, setSuggestedRules] = useState<{ page: string; article_ids: number[] }[]>(
+    ws.suggested_articles?.rules ?? [],
+  );
+  const suggestedPayload = {
+    article_ids: suggestedIds.slice(0, 5),
+    rules: suggestedRules
+      .map((r) => ({ page: r.page.trim(), article_ids: r.article_ids.slice(0, 5) }))
+      .filter((r) => r.page && r.article_ids.length),
+  };
+  const titleOf = (id: number) => articleChoices.find((a) => a.id === id)?.title;
   const [soundEnabled, setSoundEnabled] = useState<boolean>(ws.sound_enabled ?? true);
   const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
   const [proactiveMessage, setProactiveMessage] = useState(
@@ -1354,6 +1374,9 @@ function ChatEditorSettings({
       headerUnderlineHome,
       starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       homeLinks: cleanHomeLinks(homeLinks),
+      suggestedPreview: suggestedIds
+        .map((id) => ({ id, title: titleOf(id) ?? '' }))
+        .filter((a) => a.title),
       responseTimeText: responseTimeText.trim(),
       chatWallpaper,
       bubbleStyle,
@@ -1408,6 +1431,8 @@ function ChatEditorSettings({
     headerUnderlineHome,
     starterPrompts,
     homeLinks,
+    suggestedIds,
+    articleChoices,
     responseTimeText,
     chatWallpaper,
     bubbleStyle,
@@ -1467,6 +1492,7 @@ function ChatEditorSettings({
       header_underline_home: headerUnderlineHome,
       starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       home_links: cleanHomeLinks(homeLinks),
+      suggested_articles: suggestedPayload,
       response_time_text: responseTimeText.trim(),
       chat_wallpaper: chatWallpaper,
       bubble_style: bubbleStyle,
@@ -1577,7 +1603,12 @@ function ChatEditorSettings({
     JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
     JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
     JSON.stringify(cleanHomeLinks(homeLinks)) !==
-    JSON.stringify(cleanHomeLinks(ws.home_links ?? []));
+    JSON.stringify(cleanHomeLinks(ws.home_links ?? [])) ||
+    JSON.stringify(suggestedPayload) !==
+      JSON.stringify({
+        article_ids: ws.suggested_articles?.article_ids ?? [],
+        rules: ws.suggested_articles?.rules ?? [],
+      });
 
   const composerDirty =
     inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
@@ -2387,6 +2418,70 @@ function ChatEditorSettings({
             )}
           </div>
           <Switch checked={helpTab} onChange={setHelpTab} label="Help tab" />
+        </div>
+        <div className="pt-3 border-t border-white/[0.06] space-y-3">
+          <div>
+            <div className="text-xs text-zinc-200">Suggested articles on Home</div>
+            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+              Up to 5 articles shown on the Home screen, so visitors can find answers without typing.
+              You can show different articles on certain pages of your website.
+            </p>
+          </div>
+          {articleChoices.length === 0 ? (
+            <p className="text-[11px] text-zinc-500">
+              No published Help Center articles yet. Publish some in Help Center to suggest them here.
+            </p>
+          ) : (
+            <>
+              <ArticlePicks
+                ids={suggestedIds}
+                onChange={setSuggestedIds}
+                choices={articleChoices}
+                label="On every page"
+              />
+              {suggestedRules.map((rule, idx) => (
+                <div key={idx} className="rounded-xl bg-black/20 border border-white/[0.06] p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-zinc-400 shrink-0">On page</span>
+                    <input
+                      value={rule.page}
+                      onChange={(e) =>
+                        setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, page: e.target.value } : r)))
+                      }
+                      placeholder="/pricing or /docs/*"
+                      maxLength={120}
+                      className={`${inputCls} flex-1`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSuggestedRules((cur) => cur.filter((_, i) => i !== idx))}
+                      className="text-zinc-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-white/[0.06]"
+                      aria-label="Remove this page"
+                      title="Remove this page"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <ArticlePicks
+                    ids={rule.article_ids}
+                    onChange={(ids) =>
+                      setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, article_ids: ids } : r)))
+                    }
+                    choices={articleChoices}
+                  />
+                </div>
+              ))}
+              {suggestedRules.length < 10 && (
+                <button
+                  type="button"
+                  onClick={() => setSuggestedRules((cur) => [...cur, { page: '', article_ids: [] }])}
+                  className="text-[11px] text-sky-400 hover:text-sky-300"
+                >
+                  + Different articles on a certain page
+                </button>
+              )}
+            </>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
           <button disabled={!homeDirty} onClick={saveCard('chat-home')} className={primaryBtn}>
@@ -3277,5 +3372,62 @@ function WebsiteChatSetup({
         </div>
       </div>
     </>
+  );
+}
+
+/** Chosen help articles as removable chips, plus a menu to add more (up to 5). */
+function ArticlePicks({
+  ids,
+  onChange,
+  choices,
+  label,
+}: {
+  ids: number[];
+  onChange: (ids: number[]) => void;
+  choices: { id: number; title: string }[];
+  label?: string;
+}) {
+  const known = ids.filter((id) => choices.some((c) => c.id === id));
+  const left = choices.filter((c) => !ids.includes(c.id));
+  return (
+    <div className="space-y-1.5">
+      {label && <div className="text-[11px] text-zinc-400">{label}</div>}
+      <div className="flex flex-wrap gap-1.5">
+        {known.map((id) => (
+          <span
+            key={id}
+            className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] text-zinc-200 max-w-full"
+          >
+            <span className="truncate">{choices.find((c) => c.id === id)?.title}</span>
+            <button
+              type="button"
+              onClick={() => onChange(ids.filter((x) => x !== id))}
+              className="w-4 h-4 rounded-full text-zinc-500 hover:text-white hover:bg-white/10 flex items-center justify-center shrink-0"
+              aria-label="Remove article"
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        {known.length < 5 && left.length > 0 && (
+          <select
+            value=""
+            onChange={(e) => {
+              const id = Number(e.target.value);
+              if (id) onChange([...known, id]);
+            }}
+            aria-label="Add an article"
+            className="h-7 rounded-full bg-black/20 border border-white/[0.08] text-[11px] text-zinc-300 px-2.5 cursor-pointer focus:outline-none"
+          >
+            <option value="">+ Add an article…</option>
+            {left.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    </div>
   );
 }
