@@ -40,6 +40,12 @@ class KnowledgeDoc(Base):
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     # From an internal Help Center article: team tools only, never the customer chatbot.
     internal: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # A link added as a whole site: every page under it is found and kept in sync automatically.
+    whole_site: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # One page of such a site (shown inside the site, cited on its own in answers).
+    site_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 

@@ -51,7 +51,7 @@ class WorkerSettings:
         func(delete_media_job, timeout=300),
         # Embedding a long document on CPU can take minutes.
         func(ingest_document_job, timeout=600),
-        func(sync_url_doc_job, timeout=300),
+        func(sync_url_doc_job, timeout=1800),  # a whole help site: up to 100 pages
         func(sync_help_article_job, timeout=300),
     ]
     cron_jobs: ClassVar[list[object]] = [

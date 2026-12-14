@@ -60,6 +60,8 @@ class TestIn(BaseModel):
 
 class URLIn(BaseModel):
     url: str = Field(min_length=1, max_length=1024)
+    # Also learn every page under this link (a help site), found and kept in sync automatically.
+    whole_site: bool = True
 
 
 async def _enqueue(request: Request, function: str, *args: Any) -> Job:
@@ -230,8 +232,8 @@ async def delete_qa(
 _HELP_DOCS = select(HelpArticle.knowledge_doc_id).where(HelpArticle.knowledge_doc_id.is_not(None))
 
 
-def _doc_out(doc: KnowledgeDoc) -> dict[str, Any]:
-    return {
+def _doc_out(doc: KnowledgeDoc, pages: list[KnowledgeDoc] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {
         "id": doc.id,
         "filename": doc.filename,
         "source_url": doc.source_url,
@@ -240,19 +242,42 @@ def _doc_out(doc: KnowledgeDoc) -> dict[str, Any]:
         "error": doc.error,
         "created_at_ms": doc.created_at_ms,
         "last_synced_at_ms": doc.last_synced_at_ms,
+        "whole_site": doc.whole_site,
     }
+    if doc.whole_site:
+        found = pages or []
+        out["pages"] = [
+            {
+                "id": p.id,
+                "title": p.filename,
+                "url": p.source_url,
+                "status": p.status,
+                "chunk_count": p.chunk_count,
+                "error": p.error,
+            }
+            for p in found
+        ]
+        out["chunk_count"] = doc.chunk_count + sum(p.chunk_count for p in found)
+    return out
 
 
 @router.get("/docs")
 async def list_docs(
     db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
 ) -> list[dict[str, Any]]:
-    docs = await db.scalars(
-        select(KnowledgeDoc)
-        .where(KnowledgeDoc.project_id == project.id, KnowledgeDoc.id.not_in(_HELP_DOCS))
-        .order_by(desc(KnowledgeDoc.id))
-    )
-    return [_doc_out(d) for d in docs]
+    docs = (
+        await db.scalars(
+            select(KnowledgeDoc)
+            .where(KnowledgeDoc.project_id == project.id, KnowledgeDoc.id.not_in(_HELP_DOCS))
+            .order_by(desc(KnowledgeDoc.id))
+        )
+    ).all()
+    # A site's pages are listed inside the site, in the order they were found.
+    pages: dict[int, list[KnowledgeDoc]] = {}
+    for d in sorted(docs, key=lambda d: d.id):
+        if d.site_id is not None:
+            pages.setdefault(d.site_id, []).append(d)
+    return [_doc_out(d, pages.get(d.id)) for d in docs if d.site_id is None]
 
 
 @router.post("/docs", status_code=status.HTTP_201_CREATED)
@@ -309,6 +334,8 @@ async def add_url(
     if existing is not None:
         existing.status = "processing"
         existing.error = None
+        if existing.site_id is None and body.whole_site:
+            existing.whole_site = True
         await db.commit()
         await _enqueue(request, "sync_url_doc_job", existing.id)
         return _doc_out(existing)
@@ -319,6 +346,7 @@ async def add_url(
         project_id=project.id,
         filename=display,
         source_url=clean_url,
+        whole_site=body.whole_site,
         status="processing",
         created_at_ms=int(time.time() * 1000),
     )
@@ -413,6 +441,9 @@ async def delete_doc(
     )
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    pages = select(KnowledgeDoc.id).where(KnowledgeDoc.site_id == doc.id)
+    await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id.in_(pages)))
+    await db.execute(delete(KnowledgeDoc).where(KnowledgeDoc.site_id == doc.id))
     await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id == doc.id))
     await db.delete(doc)
     project.knowledge_version += 1

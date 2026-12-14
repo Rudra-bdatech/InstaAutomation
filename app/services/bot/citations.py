@@ -23,16 +23,25 @@ _REPEAT = re.compile(r"(\[(\d{1,2})\])(?:\s?\[\2\])+")  # "[1][1]" -> "[1]"
 _BEFORE_STOP = re.compile(r"[ \t]?((?:\[\d{1,2}\][ \t]?)*\[\d{1,2}\])([.,;:!?])")
 
 
+# "[1, 2]" or "[1,2]" means "[1][2]".
+_LIST = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})+)\](?!\()")
+
+
+def _split_lists(text: str) -> str:
+    return _LIST.sub(lambda m: "".join(f"[{n.strip()}]" for n in m.group(1).split(",")), text)
+
+
 def strip_citations(text: str) -> str:
     """Plain text for channels that can't show numbered sources (Instagram, email, tests)."""
-    return _MARK.sub("", text).strip()
+    return _MARK.sub("", _split_lists(text)).strip()
 
 
 async def cite(db: AsyncSession, reply: BotReply) -> tuple[str, list[dict[str, Any]]]:
     """The reply text with its numbers renumbered per help page, and those pages as sources."""
     if reply.kind != "answer" or reply.source != "ai" or not reply.used:
         return strip_citations(reply.text), []
-    wanted = [int(n) for n in _MARK.findall(reply.text)]
+    raw = _split_lists(reply.text)
+    wanted = [int(n) for n in _MARK.findall(raw)]
     doc_ids = {
         m.entry.doc_id for i, m in enumerate(reply.used, start=1) if i in wanted and m.entry.doc_id
     }
@@ -68,7 +77,7 @@ async def cite(db: AsyncSession, reply: BotReply) -> tuple[str, list[dict[str, A
         lead = " " if match.group(0)[0] in " \t" else ""
         return f"{lead}[{number_of_doc[doc.id]}]"
 
-    text = _MARK.sub(renumber, reply.text)
+    text = _MARK.sub(renumber, raw)
     text = _REPEAT.sub(r"\1", text)
     text = _BEFORE_STOP.sub(r"\2 \1", text).strip()
     return _once_per_run(text), sources

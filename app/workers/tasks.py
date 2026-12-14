@@ -22,7 +22,7 @@ from app.services import ticket_ai
 from app.services.alerts import send_alert
 from app.services.bot import ig_buttons, ticket_flow
 from app.services.bot.citations import strip_citations
-from app.services.bot.crawler import sync_url_doc
+from app.services.bot.crawler import sync_source
 from app.services.bot.engine import answer
 from app.services.bot.ingest import embed_pending_items, ingest_document
 from app.services.bot.misses import suggest_answer
@@ -452,9 +452,9 @@ async def ingest_document_job(ctx: dict[str, Any], doc_id: int) -> None:
 
 
 async def sync_url_doc_job(ctx: dict[str, Any], doc_id: int) -> None:
-    """Fetch, diff-check, chunk and embed a synced URL knowledge source."""
+    """Fetch, diff-check, chunk and embed a URL source (for a whole site: all its pages)."""
     async with AsyncSessionLocal() as db:
-        await sync_url_doc(db, doc_id)
+        await sync_source(db, doc_id)
 
 
 async def sync_help_article_job(ctx: dict[str, Any], article_id: int) -> None:
@@ -466,13 +466,16 @@ async def sync_help_article_job(ctx: dict[str, Any], article_id: int) -> None:
 async def sync_all_url_docs(ctx: dict[str, Any]) -> None:
     """Daily cron: refresh any URL knowledge sources whose content has changed."""
     async with AsyncSessionLocal() as db:
-        stmt = select(KnowledgeDoc.id).where(KnowledgeDoc.source_url.is_not(None))
+        stmt = select(KnowledgeDoc.id).where(
+            KnowledgeDoc.source_url.is_not(None),
+            KnowledgeDoc.site_id.is_(None),  # a site's pages are refreshed with the site
+        )
         # Help Center articles live here already; they update when published, not by crawling.
         skip = await help_doc_ids(db)
         doc_ids = [d for d in (await db.scalars(stmt)).all() if d not in skip]
     for doc_id in doc_ids:
         async with AsyncSessionLocal() as db:
-            await sync_url_doc(db, doc_id)
+            await sync_source(db, doc_id)
 
 
 async def embed_knowledge_job(ctx: dict[str, Any], project_id: int) -> int:

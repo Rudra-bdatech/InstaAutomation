@@ -527,8 +527,8 @@ async def test_url_sync_and_replace_doc(
 
     sample_text = "Funnels lets you share Locked PDFs and collect leads automatically. " * 4
     with patch(
-        "app.services.bot.crawler.fetch_url_text",
-        new=AsyncMock(return_value=sample_text),
+        "app.services.bot.crawler.fetch_page",
+        new=AsyncMock(return_value=(sample_text, "")),
     ):
         assert await sync_url_doc(db_session, doc["id"]) is True
         # Second sync with identical content skips re-embedding.
@@ -610,3 +610,46 @@ async def test_bot_reply_attaches_source_citations(
         .order_by(Message.id.desc())
     )
     assert last is not None and last.attachments == [{"type": "actions", "kind": "solved"}]
+
+
+async def test_one_link_holds_a_whole_help_site(
+    admin: AsyncClient, db_session: AsyncSession, arq_pool: MagicMock, project: Project
+) -> None:
+    from app.services.bot import crawler
+
+    texts = {
+        "https://help.shop.com/docs": ("Welcome to Shop help. " * 10, "Welcome"),
+        "https://help.shop.com/docs/a": ("Shipping takes three days everywhere. " * 10, "Shipping"),
+        "https://help.shop.com/docs/b": ("Returns are free for thirty days. " * 10, "Returns"),
+    }
+    fetch = AsyncMock(side_effect=lambda url: texts[url])
+    site = await admin.post("/api/knowledge/urls", json={"url": "https://help.shop.com/docs"})
+    assert site.status_code == 201 and site.json()["whole_site"] is True
+    sid = site.json()["id"]
+    arq_pool.enqueue_job.assert_awaited_with("sync_url_doc_job", sid)
+
+    listed = ["https://help.shop.com/docs/a", "https://help.shop.com/docs/b"]
+    with patch.object(crawler, "fetch_page", fetch), patch.object(
+        crawler, "discover_pages", AsyncMock(return_value=listed)
+    ):
+        await crawler.sync_source(db_session, sid)
+    rows = (await admin.get("/api/knowledge/docs")).json()
+    assert len(rows) == 1  # one row for the whole site
+    assert [p["title"] for p in rows[0]["pages"]] == ["Shipping", "Returns"]
+    assert rows[0]["chunk_count"] == sum(p["chunk_count"] for p in rows[0]["pages"]) + 1
+
+    # The Returns page was taken down: the next sync drops it on its own.
+    with patch.object(crawler, "fetch_page", fetch), patch.object(
+        crawler, "discover_pages", AsyncMock(return_value=listed[:1])
+    ):
+        await crawler.sync_source(db_session, sid)
+    rows = (await admin.get("/api/knowledge/docs")).json()
+    assert [p["title"] for p in rows[0]["pages"]] == ["Shipping"]
+
+    assert (await admin.delete(f"/api/knowledge/docs/{sid}")).status_code == 204
+    assert (await db_session.scalars(select(KnowledgeDoc))).all() == []
+
+    single = await admin.post(
+        "/api/knowledge/urls", json={"url": "https://help.shop.com/one", "whole_site": False}
+    )
+    assert single.json()["whole_site"] is False and "pages" not in single.json()

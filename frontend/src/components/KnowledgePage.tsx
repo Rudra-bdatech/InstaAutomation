@@ -4,6 +4,7 @@ import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
 import { UnansweredQuestions } from './UnansweredQuestions';
+import { FormattedText } from './FormattedText';
 
 interface QA {
   id: number;
@@ -21,7 +22,21 @@ interface Doc {
   chunk_count: number;
   error: string | null;
   last_synced_at_ms: number | null;
+  whole_site?: boolean;
+  pages?: SitePage[];
 }
+
+interface SitePage {
+  id: number;
+  title: string;
+  url: string;
+  status: 'processing' | 'ready' | 'failed';
+  chunk_count: number;
+  error: string | null;
+}
+
+/** A whole-site link is busy while it or any of its pages is still being read. */
+const siteBusy = (d: Doc) => d.status === 'processing' || (d.pages ?? []).some((p) => p.status === 'processing');
 
 interface TestResult {
   kind: string;
@@ -76,6 +91,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   const [uploading, setUploading] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [addingUrl, setAddingUrl] = useState(false);
+  const [wholeSite, setWholeSite] = useState(true);
+  const [openSites, setOpenSites] = useState<Set<number>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -94,7 +111,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
   }, [load]);
 
   // Poll while documents are being processed or Q&As are being indexed.
-  const busy = docs.some((d) => d.status === 'processing') || qas.some((q) => !q.indexed);
+  const busy = docs.some(siteBusy) || qas.some((q) => !q.indexed);
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(() => void load(), 3000);
@@ -197,8 +214,18 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
     await load();
   };
 
+  const toggleSite = (id: number) =>
+    setOpenSites((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const deleteDoc = async (doc: Doc) => {
-    if (!window.confirm(`Remove "${doc.filename}" from the bot's knowledge?`)) return;
+    const name = doc.whole_site && doc.source_url ? doc.source_url.replace(/^https?:\/\//, '') : doc.filename;
+    const extra = doc.whole_site && doc.pages?.length ? ` and its ${doc.pages.length} pages` : '';
+    if (!window.confirm(`Remove "${name}"${extra} from the bot's knowledge?`)) return;
     await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
     await load();
   };
@@ -210,7 +237,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
     setAddingUrl(true);
     const res = await api('/api/knowledge/urls', {
       method: 'POST',
-      ...jsonBody({ url: urlInput.trim() }),
+      ...jsonBody({ url: urlInput.trim(), whole_site: wholeSite }),
     });
     setAddingUrl(false);
     if (!res.ok) {
@@ -266,8 +293,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       </div>
       {testResult && (
         <div className="space-y-2">
-          <div className="bg-[#141416] border border-white/[0.06] rounded-xl p-3 text-sm text-white whitespace-pre-wrap">
-            {testResult.text || <span className="text-zinc-500">(no reply)</span>}
+          <div className="bg-[#141416] border border-white/[0.06] rounded-xl p-3 text-sm text-white">
+            {testResult.text ? <FormattedText text={testResult.text} /> : <span className="text-zinc-500">(no reply)</span>}
           </div>
           <div className="text-[11px] text-zinc-400">
             {SOURCE_LABEL[testResult.source ?? testResult.kind] ?? testResult.kind}
@@ -568,13 +595,23 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
               )}
             </button>
           </div>
+          <label className="flex items-center gap-2 text-[12px] text-zinc-300 cursor-pointer select-none w-fit">
+            <input
+              type="checkbox"
+              checked={wholeSite}
+              onChange={(e) => setWholeSite(e.target.checked)}
+              className="accent-sky-500 w-3.5 h-3.5"
+            />
+            Include every page under this link (for help sites and docs)
+          </label>
           <p className="text-[11px] text-zinc-500">
             Works on public HTML pages or <code className="text-zinc-300">.txt/.md</code> files. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&amp;As for those.
           </p>
         </form>
         <div className="divide-y divide-[#262629]">
           {docs.map((d) => (
-            <div key={d.id} className="py-2.5 flex items-center gap-3 justify-between">
+            <div key={d.id} className="py-2.5">
+            <div className="flex items-center gap-3 justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
                 {d.source_url ? (
                   <Globe className="w-4 h-4 text-sky-400 shrink-0" />
@@ -582,10 +619,15 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                   <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
                 )}
                 <div className="min-w-0">
-                  <div className="text-sm text-white truncate">{d.filename}</div>
-                  {d.source_url && (
+                  <div className="text-sm text-white truncate">
+                    {d.whole_site && d.source_url ? d.source_url.replace(/^https?:\/\//, '') : d.filename}
+                  </div>
+                  {d.source_url && !d.whole_site && (
                     <div className="text-[11px] text-zinc-500 truncate">{d.source_url}</div>
                   )}
+                  {d.whole_site ? (
+                    <SiteStatus doc={d} open={openSites.has(d.id)} onToggle={() => toggleSite(d.id)} />
+                  ) : (
                   <div className="text-[11px]">
                     {d.status === 'processing' && <span className="text-amber-400">Syncing…</span>}
                     {d.status === 'ready' && (
@@ -596,6 +638,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                     )}
                     {d.status === 'failed' && <span className="text-rose-400">Failed: {d.error}</span>}
                   </div>
+                  )}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -604,11 +647,11 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                     type="button"
                     aria-label={`Sync ${d.filename}`}
                     title="Sync latest changes from URL"
-                    disabled={d.status === 'processing'}
+                    disabled={siteBusy(d)}
                     onClick={() => void syncDocNow(d)}
                     className="inline-flex items-center justify-center gap-1.5 text-xs min-w-[34px] min-h-[34px] px-2 sm:px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 disabled:opacity-40"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${d.status === 'processing' ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${siteBusy(d) ? 'animate-spin' : ''}`} />
                     <span className="hidden sm:inline">Sync now</span>
                   </button>
                 ) : (
@@ -636,6 +679,8 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
                 </button>
               </div>
             </div>
+            {d.whole_site && openSites.has(d.id) && <SitePages pages={d.pages ?? []} />}
+            </div>
           ))}
         </div>
       </section>
@@ -646,6 +691,65 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
       <UnansweredQuestions onAdded={load} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** "Whole site · 27 pages · 92 sections · synced 14/12" with a Show pages toggle. */
+function SiteStatus({ doc, open, onToggle }: { doc: Doc; open: boolean; onToggle: () => void }) {
+  const pages = doc.pages ?? [];
+  const total = pages.length + 1; // the link's own page too
+  const reading = (doc.status === 'processing' ? 1 : 0) + pages.filter((p) => p.status === 'processing').length;
+  const failed = (doc.status === 'failed' ? 1 : 0) + pages.filter((p) => p.status === 'failed').length;
+  return (
+    <div className="text-[11px] flex flex-wrap items-center gap-x-1.5">
+      {reading > 0 ? (
+        <span className="text-amber-400">
+          {pages.length === 0 && doc.status === 'processing' ? 'Finding pages…' : `Reading pages… ${total - reading} of ${total}`}
+        </span>
+      ) : (
+        <span className="text-emerald-400">
+          Whole site · {total} {total === 1 ? 'page' : 'pages'} · {doc.chunk_count} sections
+          {doc.last_synced_at_ms ? ` · synced ${new Date(doc.last_synced_at_ms).toLocaleDateString()}` : ''}
+        </span>
+      )}
+      {failed > 0 && <span className="text-rose-400">· {failed} couldn’t be read</span>}
+      {pages.length > 0 && (
+        <button type="button" onClick={onToggle} className="inline-flex items-center gap-0.5 text-sky-400 hover:text-sky-300">
+          {open ? 'Hide pages' : 'Show pages'}
+          <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SitePages({ pages }: { pages: SitePage[] }) {
+  return (
+    <div className="mt-2 ml-6 max-h-72 overflow-y-auto rounded-xl bg-white/[0.03] border border-white/[0.05] divide-y divide-white/[0.04]">
+      {pages.map((p) => (
+        <a
+          key={p.id}
+          href={p.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-white/[0.04]"
+        >
+          <span className="min-w-0">
+            <span className="block text-[12.5px] text-zinc-100 truncate">{p.title}</span>
+            <span className="block text-[10.5px] text-zinc-500 truncate">{p.url.replace(/^https?:\/\//, '')}</span>
+          </span>
+          <span className="text-[10.5px] shrink-0">
+            {p.status === 'processing' && <span className="text-amber-400">Reading…</span>}
+            {p.status === 'ready' && <span className="text-zinc-400">{p.chunk_count} sections</span>}
+            {p.status === 'failed' && (
+              <span className="text-rose-400" title={p.error ?? ''}>
+                Couldn’t read
+              </span>
+            )}
+          </span>
+        </a>
+      ))}
     </div>
   );
 }

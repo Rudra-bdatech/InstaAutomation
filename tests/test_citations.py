@@ -77,3 +77,12 @@ async def test_same_page_in_a_row_shows_its_number_once(db_session: AsyncSession
         db_session, _reply("- Fast [1]\n- Free [1]\n- Easy [1]\nReturns [2]. Both [1] [2].", used)
     )
     assert text == "- Fast\n- Free\n- Easy [1]\nReturns. [2] Both. [1] [2]"
+
+
+async def test_numbers_listed_in_one_bracket(db_session: AsyncSession) -> None:
+    faq, file = await _docs(db_session)
+    used = [_chunk(1, faq.id), _chunk(2, file.id)]
+    text, sources = await cite(db_session, _reply("Pick a path in Idea Labs [1, 2].", used))
+    assert text == "Pick a path in Idea Labs. [1][2]"
+    assert [s["n"] for s in sources] == [1, 2]
+    assert strip_citations("Idea Labs [1, 2].") == "Idea Labs."
