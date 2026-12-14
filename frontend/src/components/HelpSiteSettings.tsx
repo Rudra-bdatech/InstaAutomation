@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, ImagePlus, Loader2, X } from 'lucide-react';
+import { ExternalLink, ImagePlus, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { Switch } from './SettingsUi';
@@ -15,6 +15,13 @@ interface SiteSettings {
   website_label: string;
   show_chat: boolean;
   theme: 'auto' | 'light' | 'dark';
+  show_title: boolean;
+  favicon_url: string;
+  header_image_url: string;
+  header_overlay: number;
+  font: string;
+  footer_text: string;
+  footer_links: { label: string; url: string }[];
   slug: string | null;
   help_url: string | null;
   defaults: { title: string };
@@ -24,6 +31,18 @@ interface SiteSettings {
 const field =
   'w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]';
 const SWATCHES = ['#0a84ff', '#5e5ce6', '#bf5af2', '#ff375f', '#ff9f0a', '#30d158', '#0f766e', '#111827'];
+const FONTS = [
+  { value: 'system', label: "Device font (fastest)" },
+  { value: 'inter', label: 'Inter' },
+  { value: 'roboto', label: 'Roboto' },
+  { value: 'open-sans', label: 'Open Sans' },
+  { value: 'lato', label: 'Lato' },
+  { value: 'poppins', label: 'Poppins' },
+  { value: 'nunito', label: 'Nunito' },
+  { value: 'merriweather', label: 'Merriweather (serif)' },
+];
+type ImageKey = 'logo_url' | 'favicon_url' | 'header_image_url';
+const MAX_FOOTER_LINKS = 6;
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -35,14 +54,67 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
+function ImagePick({ url, busy, onPick, onRemove, square, wide }: { url: string; busy: boolean; onPick: () => void; onRemove: () => void; square?: boolean; wide?: boolean }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className={`${wide ? 'h-12 w-28' : square ? 'h-10 w-10' : 'h-12 w-12'} rounded-xl bg-white/[0.06] flex items-center justify-center overflow-hidden shrink-0`}>
+        {url ? <img src={url} alt="" className={wide ? 'h-full w-full object-cover' : 'max-h-full max-w-full object-contain'} /> : <ImagePlus size={18} className="text-zinc-500" />}
+      </div>
+      <button type="button" disabled={busy} onClick={onPick} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-60">
+        {busy && <Loader2 size={13} className="animate-spin" />} {url ? 'Change' : 'Upload'}
+      </button>
+      {url && <button type="button" onClick={onRemove} className="text-xs text-zinc-400 hover:text-white">Remove</button>}
+    </div>
+  );
+}
+
+/** Same rule as the server: white text unless it fails 3:1 contrast on the colour. */
+function textOn(hex: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return '#ffffff';
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (lum + 0.05) >= 3 ? '#ffffff' : '#17181c';
+}
+
+/** A small live picture of the help site's header with the current choices. */
+function HeaderPreview({ s }: { s: SiteSettings }) {
+  const img = s.header_image_url;
+  const shade = s.header_overlay / 100;
+  const color = img ? '#ffffff' : textOn(s.brand_color);
+  return (
+    <div className="rounded-2xl overflow-hidden border border-white/[0.08]">
+      <div
+        className="relative px-4 pt-3 pb-5"
+        style={{
+          color,
+          backgroundColor: /^#[0-9a-f]{6}$/i.test(s.brand_color) ? s.brand_color : '#0a84ff',
+          backgroundImage: img ? `linear-gradient(rgba(0,0,0,${shade * 0.75}),rgba(0,0,0,${shade})),url("${img}")` : undefined,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
+      >
+        <div className="flex items-center gap-2 text-[12px] font-semibold">
+          {s.logo_url && <img src={s.logo_url} alt="" className="h-5 w-auto max-w-[80px] object-contain rounded" />}
+          {(s.show_title || !s.logo_url) && <span className="truncate">{s.title || s.defaults.title}</span>}
+        </div>
+        <p className="mt-3 text-[15px] font-bold">{s.hero_title || 'How can we help?'}</p>
+        <div className="mt-2 h-7 rounded-lg bg-white shadow text-[11px] text-zinc-400 flex items-center px-2.5">Search for articles…</div>
+      </div>
+      <p className="px-3 py-1.5 text-[11px] text-zinc-500 bg-black/20">Preview</p>
+    </div>
+  );
+}
+
 /** Drawer for the public help site: on/off, address, name, colours, logo and links. */
 export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [s, setS] = useState<SiteSettings | null>(null);
   const [slug, setSlug] = useState('');
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState<ImageKey | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const target = useRef<ImageKey>('logo_url');
 
   useEffect(() => {
     void (async () => {
@@ -57,6 +129,7 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
         hero_title: String(raw.hero_title ?? ''),
         meta_description: String(raw.meta_description ?? ''),
         website_label: String(raw.website_label ?? ''),
+        footer_text: String(raw.footer_text ?? ''),
       });
       setSlug(data.slug ?? '');
     })();
@@ -64,14 +137,20 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
 
   const set = <K extends keyof SiteSettings>(k: K, v: SiteSettings[K]) => setS((p) => (p ? { ...p, [k]: v } : p));
 
+  const pick = (key: ImageKey) => {
+    target.current = key;
+    fileRef.current?.click();
+  };
+
   const upload = async (file: File) => {
-    setUploading(true);
+    const key = target.current;
+    setUploading(key);
     const form = new FormData();
     form.append('file', file);
     const res = await api('/api/media/upload', { method: 'POST', body: form });
-    setUploading(false);
+    setUploading(null);
     const data = await res.json().catch(() => null);
-    if (res.ok && data?.url) set('logo_url', String(data.url));
+    if (res.ok && data?.url) set(key, String(data.url));
     else setError(typeof data?.detail === 'string' ? data.detail : 'Upload failed');
   };
 
@@ -94,6 +173,13 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
           website_label: s.website_label,
           show_chat: s.show_chat,
           theme: s.theme,
+          show_title: s.show_title,
+          favicon_url: s.favicon_url,
+          header_image_url: s.header_image_url,
+          header_overlay: s.header_overlay,
+          font: s.font,
+          footer_text: s.footer_text,
+          footer_links: s.footer_links,
         },
       }),
     });
@@ -143,18 +229,19 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
                 <textarea className={`${field} resize-none`} rows={2} value={s.meta_description} maxLength={300} placeholder="Answers and guides from our team." onChange={(e) => set('meta_description', e.target.value)} />
               </Row>
 
-              <Row label="Logo">
-                <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-xl bg-white/[0.06] flex items-center justify-center overflow-hidden">
-                    {s.logo_url ? <img src={s.logo_url} alt="" className="max-h-full max-w-full object-contain" /> : <ImagePlus size={18} className="text-zinc-500" />}
-                  </div>
-                  <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]">
-                    {uploading && <Loader2 size={13} className="animate-spin" />} {s.logo_url ? 'Change' : 'Upload'}
-                  </button>
-                  {s.logo_url && <button type="button" onClick={() => set('logo_url', '')} className="text-xs text-zinc-400 hover:text-white">Remove</button>}
-                </div>
-                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (fileRef.current) fileRef.current.value = ''; if (f) void upload(f); }} />
+              <Row label="Logo" hint="Shown at the top left. A wide logo with your name in it works best.">
+                <ImagePick url={s.logo_url} busy={uploading === 'logo_url'} onPick={() => pick('logo_url')} onRemove={() => set('logo_url', '')} />
               </Row>
+              {s.logo_url && (
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm text-zinc-300">Show the site name next to the logo</p>
+                  <Switch checked={s.show_title} onChange={(v) => set('show_title', v)} label="Show the site name next to the logo" />
+                </div>
+              )}
+              <Row label="Browser tab icon" hint="A small square image. If you leave it empty, your logo is used.">
+                <ImagePick url={s.favicon_url} busy={uploading === 'favicon_url'} onPick={() => pick('favicon_url')} onRemove={() => set('favicon_url', '')} square />
+              </Row>
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (fileRef.current) fileRef.current.value = ''; if (f) void upload(f); }} />
 
               <Row label="Brand colour">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -166,6 +253,20 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
                   </label>
                   <input className={`${field} w-28`} value={s.brand_color} maxLength={7} onChange={(e) => set('brand_color', e.target.value)} />
                 </div>
+              </Row>
+
+              <Row label="Header image" hint="A wide photo behind the headline and search box. About 1600 × 500 looks sharp.">
+                <ImagePick url={s.header_image_url} busy={uploading === 'header_image_url'} onPick={() => pick('header_image_url')} onRemove={() => set('header_image_url', '')} wide />
+              </Row>
+              {s.header_image_url && (
+                <Row label={`Darken the image: ${s.header_overlay}%`} hint="More darkening keeps the white text easy to read.">
+                  <input type="range" min={0} max={80} step={5} value={s.header_overlay} onChange={(e) => set('header_overlay', Number(e.target.value))} className="w-full accent-white" />
+                </Row>
+              )}
+              <HeaderPreview s={s} />
+
+              <Row label="Font">
+                <DarkSelect value={s.font} onChange={(v) => set('font', v)} options={FONTS} />
               </Row>
 
               <Row label="Appearance">
@@ -183,6 +284,26 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
               <Row label="Link to your website" hint="Shown at the top right of the help site.">
                 <input className={field} value={s.website_url} placeholder="https://www.yourbrand.com" onChange={(e) => set('website_url', e.target.value.trim())} />
                 <input className={field} value={s.website_label} maxLength={40} placeholder="Go to website" onChange={(e) => set('website_label', e.target.value)} />
+              </Row>
+
+              <Row label="Footer text" hint="Shown at the bottom of every page.">
+                <input className={field} value={s.footer_text} maxLength={120} placeholder={`© ${s.defaults.title.replace(/ Help Center$/, '')}`} onChange={(e) => set('footer_text', e.target.value)} />
+              </Row>
+              <Row label="Footer links" hint="For example Privacy policy, Terms, Contact or your Instagram page.">
+                <div className="space-y-2">
+                  {s.footer_links.map((l, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <input className={`${field} w-[38%]`} value={l.label} maxLength={40} placeholder="Name" onChange={(e) => set('footer_links', s.footer_links.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+                      <input className={field} value={l.url} placeholder="https://" onChange={(e) => set('footer_links', s.footer_links.map((x, j) => (j === i ? { ...x, url: e.target.value.trim() } : x)))} />
+                      <button type="button" onClick={() => set('footer_links', s.footer_links.filter((_, j) => j !== i))} className="p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]" aria-label="Remove link"><Trash2 size={14} /></button>
+                    </div>
+                  ))}
+                  {s.footer_links.length < MAX_FOOTER_LINKS && (
+                    <button type="button" onClick={() => set('footer_links', [...s.footer_links, { label: '', url: '' }])} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]">
+                      <Plus size={13} /> Add link
+                    </button>
+                  )}
+                </div>
               </Row>
 
               <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] p-4">

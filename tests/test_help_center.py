@@ -709,3 +709,59 @@ async def test_ai_writing_help(
     fake.return_value = None
     r = await api_client.post("/api/help/ai", json={"action": "improve", "html": "<p>x</p>"})
     assert r.status_code == 503 and "busy" in r.json()["detail"]
+
+
+async def test_help_site_look(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    shop = Project(name="Sunny Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    s = (await api_client.get("/api/help/settings")).json()
+    assert s["font"] == "system" and s["footer_links"] == [] and s["header_text"] == "#ffffff"
+
+    look = {
+        **s,
+        "brand_color": "#ffd60a",  # yellow: white text would be hard to read
+        "logo_url": "https://res.cloudinary.com/x/logo.png",
+        "show_title": False,
+        "favicon_url": "https://res.cloudinary.com/x/icon.png",
+        "font": "poppins",
+        "footer_text": "© 2026 Sunny Shop Pvt Ltd",
+        "footer_links": [
+            {"label": "Privacy", "url": "https://sunny.example/privacy"},
+            {"label": "", "url": ""},  # an empty row is skipped
+        ],
+    }
+    r = await api_client.put("/api/help/settings", json={"settings": look})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["header_text"] == "#17181c" and out["on_brand"] == "#17181c"
+    assert out["footer_links"] == [{"label": "Privacy", "url": "https://sunny.example/privacy"}]
+
+    page = (await api_client.get(f"/help/{out['slug']}")).text
+    assert '<link rel="icon" href="https://res.cloudinary.com/x/icon.png">' in page
+    assert "family=Poppins" in page and '"Poppins"' in page
+    assert "--on-hero:#17181c" in page
+    assert 'alt="Sunny Shop Help Center"' in page
+    assert "<span>Sunny Shop Help Center</span>" not in page
+    assert "© 2026 Sunny Shop Pvt Ltd" in page and 'href="https://sunny.example/privacy"' in page
+    assert 'class="hero has-img' not in page
+
+    # A header image turns the header text white and darkens the photo.
+    look.update(header_image_url="https://res.cloudinary.com/x/hero.jpg", header_overlay=55)
+    out = (await api_client.put("/api/help/settings", json={"settings": look})).json()
+    assert out["header_text"] == "#ffffff"
+    page = (await api_client.get(f"/help/{out['slug']}")).text
+    assert "background-image:url('https://res.cloudinary.com/x/hero.jpg')" in page
+    assert "--shade:0.55" in page and 'class="hero has-img' in page
+
+    # Bad values are refused.
+    for bad in (
+        {"header_image_url": "http://plain.example/a.jpg"},
+        {"header_image_url": "https://x.example/a.jpg')"},
+        {"font": "comic-sans"},
+        {"footer_links": [{"label": "", "url": "https://x.example"}]},
+        {"footer_links": [{"label": "Ok", "url": "https://x.example"}] * 7},
+    ):
+        r = await api_client.put("/api/help/settings", json={"settings": {**look, **bad}})
+        assert r.status_code == 400, bad
