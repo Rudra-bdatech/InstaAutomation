@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.help import HelpArticle, HelpCollection
+from app.models.help import HelpArticle, HelpCollection, HelpSection
 from app.models.project import Project
 from app.services.help_center import html_to_text, is_published, slugify
 
@@ -91,6 +91,27 @@ async def collections(db: AsyncSession, project_id: int) -> list[HelpCollection]
         .order_by(HelpCollection.position, HelpCollection.id)
     )
     return list(rows.all())
+
+
+async def sections(db: AsyncSession, project_id: int) -> list[HelpSection]:
+    rows = await db.scalars(
+        select(HelpSection)
+        .where(HelpSection.project_id == project_id)
+        .order_by(HelpSection.position, HelpSection.id)
+    )
+    return list(rows.all())
+
+
+def group_by_section(
+    articles: list[HelpArticle], secs: list[HelpSection], collection_id: int
+) -> tuple[list[HelpArticle], list[tuple[HelpSection, list[HelpArticle]]]]:
+    """One collection's articles: those under no heading, then each heading with its own."""
+    mine = [s for s in secs if s.collection_id == collection_id]
+    ids = {s.id for s in mine}
+    inside = [a for a in articles if a.collection_id == collection_id]
+    loose = [a for a in inside if a.section_id not in ids]
+    grouped = [(s, [a for a in inside if a.section_id == s.id]) for s in mine]
+    return loose, [(s, arts) for s, arts in grouped if arts]
 
 
 # --- article page ----------------------------------------------------------------------------

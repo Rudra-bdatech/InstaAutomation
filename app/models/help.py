@@ -35,6 +35,24 @@ class HelpCollection(Base):
     __table_args__ = (UniqueConstraint("project_id", "slug", name="uq_help_collections_slug"),)
 
 
+class HelpSection(Base):
+    """A heading inside a collection that groups some of its articles, like "Tracking"."""
+
+    __tablename__ = "help_sections"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False
+    )
+    collection_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("help_collections.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class HelpArticle(Base):
     """One article. The editor works on `title/description/body_html`; the public site shows
     the `published_*` copy, so edits stay private until the team presses Publish."""
@@ -47,6 +65,10 @@ class HelpArticle(Base):
     )
     collection_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("help_collections.id", ondelete="SET NULL"), nullable=True
+    )
+    # Optional heading inside the collection (always one of that collection's sections).
+    section_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("help_sections.id", ondelete="SET NULL"), nullable=True
     )
     slug: Mapped[str] = mapped_column(String(160), nullable=False)
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

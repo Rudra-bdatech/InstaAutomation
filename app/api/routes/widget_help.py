@@ -52,12 +52,25 @@ async def help_home(
     """Collections with their articles, plus the most-read ones."""
     project = await _project(db, key, request, 60)
     articles = await site.published_articles(db, project.id)
+    secs = await site.sections(db, project.id)
     cols = []
     for c in await site.collections(db, project.id):
-        inside = [_card(a) for a in articles if a.collection_id == c.id]
-        if inside:
+        loose, grouped = site.group_by_section(articles, secs, c.id)
+        if loose or grouped:
             cols.append(
-                {"id": c.id, "title": c.title, "description": c.description, "articles": inside}
+                {
+                    "id": c.id,
+                    "title": c.title,
+                    "description": c.description,
+                    # Every article (older widgets list just these), then the same split by heading.
+                    "articles": [_card(a) for a in loose]
+                    + [_card(a) for _, arts in grouped for a in arts],
+                    "loose": [_card(a) for a in loose],
+                    "sections": [
+                        {"title": s.title, "articles": [_card(a) for a in arts]}
+                        for s, arts in grouped
+                    ],
+                }
             )
     known = {c["id"] for c in cols}
     return {

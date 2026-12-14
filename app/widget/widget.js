@@ -1468,7 +1468,15 @@
       head.appendChild(el('p', 'help-col-title', c.title));
       if (c.description) head.appendChild(el('p', 'help-col-desc', c.description));
       helpBody.appendChild(head);
-      articleRows(c.articles, helpBody);
+      if (Array.isArray(c.sections) && c.sections.length) {
+        articleRows(c.loose || [], helpBody);
+        c.sections.forEach(function (sec) {
+          helpBody.appendChild(el('p', 'help-label', sec.title));
+          articleRows(sec.articles || [], helpBody);
+        });
+      } else {
+        articleRows(c.articles, helpBody);
+      }
       helpBody.scrollTop = 0;
     }
     function runHelpSearch(q) {

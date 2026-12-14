@@ -15,6 +15,7 @@ from app.models.help import (
     HelpArticleView,
     HelpCollection,
     HelpSearch,
+    HelpSection,
 )
 from app.models.project import Project
 from app.services import help_center as hc
@@ -52,6 +53,7 @@ def _article_out(project: Project, a: HelpArticle, full: bool = False) -> dict[s
     out: dict[str, Any] = {
         "id": a.id,
         "collection_id": a.collection_id,
+        "section_id": a.section_id,
         "slug": a.slug,
         "title": a.title,
         "description": a.description,
@@ -99,6 +101,34 @@ async def _collection(db: AsyncSession, project: Project, cid: int | None) -> He
     return c
 
 
+def _section_out(s: HelpSection) -> dict[str, Any]:
+    return {
+        "id": s.id,
+        "collection_id": s.collection_id,
+        "title": s.title,
+        "position": s.position,
+    }
+
+
+async def _section(
+    db: AsyncSession, project: Project, sid: int | None, collection_id: int | None
+) -> HelpSection | None:
+    """A section of this project; it must belong to `collection_id`."""
+    if sid is None:
+        return None
+    s = await db.scalar(
+        select(HelpSection).where(HelpSection.id == sid, HelpSection.project_id == project.id)
+    )
+    if s is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found")
+    if s.collection_id != collection_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That section is in a different collection",
+        )
+    return s
+
+
 # --- overview ------------------------------------------------------------------------------
 
 
@@ -121,9 +151,17 @@ async def overview(
             .order_by(HelpArticle.position, HelpArticle.id)
         )
     ).all()
+    sections = (
+        await db.scalars(
+            select(HelpSection)
+            .where(HelpSection.project_id == project.id)
+            .order_by(HelpSection.position, HelpSection.id)
+        )
+    ).all()
     return {
         "help_url": hc.help_home_url(project) if project.help_slug else None,
         "collections": [_collection_out(c, counts.get(c.id, 0)) for c in collections],
+        "sections": [_section_out(s) for s in sections],
         "articles": [_article_out(project, a) for a in articles],
     }
 
@@ -261,6 +299,9 @@ async def delete_collection(
         await db.scalars(select(HelpArticle).where(HelpArticle.collection_id == cid))
     ).all():
         a.collection_id = None
+        a.section_id = None
+    for s in (await db.scalars(select(HelpSection).where(HelpSection.collection_id == cid))).all():
+        await db.delete(s)
     await db.delete(c)
     await db.commit()
 
@@ -286,8 +327,111 @@ async def order_collections(
     return {"ok": True}
 
 
+# --- sections (headings inside a collection) ----------------------------------------------
+
+
+class SectionIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+
+
+class SectionCreate(SectionIn):
+    collection_id: int
+
+
+@router.post("/sections", status_code=status.HTTP_201_CREATED)
+async def create_section(
+    body: SectionCreate,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    await _collection(db, project, body.collection_id)
+    last = await db.scalar(
+        select(HelpSection.position)
+        .where(HelpSection.collection_id == body.collection_id)
+        .order_by(HelpSection.position.desc())
+        .limit(1)
+    )
+    at = hc.now_ms()
+    s = HelpSection(
+        project_id=project.id,
+        collection_id=body.collection_id,
+        title=body.title.strip(),
+        position=(last or 0) + 1,
+        created_at_ms=at,
+        updated_at_ms=at,
+    )
+    db.add(s)
+    await db.commit()
+    return _section_out(s)
+
+
+async def _own_section(db: AsyncSession, project: Project, sid: int) -> HelpSection:
+    s = await db.scalar(
+        select(HelpSection).where(HelpSection.id == sid, HelpSection.project_id == project.id)
+    )
+    if s is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Section not found")
+    return s
+
+
+@router.patch("/sections/{sid}")
+async def rename_section(
+    sid: int,
+    body: SectionIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    s = await _own_section(db, project, sid)
+    s.title = body.title.strip()
+    s.updated_at_ms = hc.now_ms()
+    await db.commit()
+    return _section_out(s)
+
+
+@router.delete("/sections/{sid}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_section(
+    sid: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> None:
+    """Deletes the heading only; its articles stay in the collection."""
+    s = await _own_section(db, project, sid)
+    for a in (await db.scalars(select(HelpArticle).where(HelpArticle.section_id == sid))).all():
+        a.section_id = None
+    await db.delete(s)
+    await db.commit()
+
+
+class SectionOrderIn(BaseModel):
+    collection_id: int
+    ids: list[int] = Field(max_length=500)
+
+
+@router.put("/sections/order")
+async def order_sections(
+    body: SectionOrderIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    rows = {
+        s.id: s
+        for s in (
+            await db.scalars(
+                select(HelpSection).where(
+                    HelpSection.project_id == project.id,
+                    HelpSection.collection_id == body.collection_id,
+                )
+            )
+        ).all()
+    }
+    for pos, sid in enumerate(body.ids):
+        if sid in rows:
+            rows[sid].position = pos
+    await db.commit()
+    return {"ok": True}
+
+
 class ArticleOrderIn(BaseModel):
     collection_id: int | None = None
+    section_id: int | None = None
     ids: list[int] = Field(max_length=2000)
 
 
@@ -297,8 +441,10 @@ async def order_articles(
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, bool]:
-    """Sets the order inside one collection; articles dragged in from elsewhere move here."""
+    """Sets the order inside one collection (or one of its sections); articles dragged in from
+    elsewhere move here."""
     await _collection(db, project, body.collection_id)
+    await _section(db, project, body.section_id, body.collection_id)
     rows = {
         a.id: a
         for a in (
@@ -313,6 +459,7 @@ async def order_articles(
         if aid in rows:
             rows[aid].position = pos
             rows[aid].collection_id = body.collection_id
+            rows[aid].section_id = body.section_id
     await db.commit()
     return {"ok": True}
 
@@ -323,6 +470,7 @@ async def order_articles(
 class ArticleCreate(BaseModel):
     title: str = Field(default="", max_length=200)
     collection_id: int | None = None
+    section_id: int | None = None
 
 
 @router.post("/articles", status_code=status.HTTP_201_CREATED)
@@ -333,11 +481,13 @@ async def create_article(
     admin: dict[str, Any] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     await _collection(db, project, body.collection_id)
+    await _section(db, project, body.section_id, body.collection_id)
     at = hc.now_ms()
     title = body.title.strip()
     a = HelpArticle(
         project_id=project.id,
         collection_id=body.collection_id,
+        section_id=body.section_id,
         slug=await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(title)),
         title=title,
         author=str(admin.get("sub") or ""),
@@ -362,7 +512,8 @@ class ArticleUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=300)
     body_html: str | None = Field(default=None, max_length=hc.MAX_BODY_CHARS)
     collection_id: int | None = None
-    move: bool = False  # True: apply collection_id (None = "No collection")
+    section_id: int | None = None
+    move: bool = False  # True: apply collection_id and section_id (None = "No collection")
     slug: str | None = Field(default=None, max_length=160)
     internal: bool | None = None  # team-only: takes effect at once, no Publish needed
 
@@ -395,7 +546,9 @@ async def update_article(
         a.slug = await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(body.slug), a.id)
     if body.move:
         await _collection(db, project, body.collection_id)
+        await _section(db, project, body.section_id, body.collection_id)
         a.collection_id = body.collection_id
+        a.section_id = body.section_id
     a.updated_at_ms = hc.now_ms()
     if visibility_changed and a.knowledge_doc_id is not None:
         await hc.set_doc_internal(db, project, a)

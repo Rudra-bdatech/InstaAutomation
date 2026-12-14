@@ -111,14 +111,21 @@ async def help_collection(
         raise HTTPException(status_code=404, detail="Collection not found")
     if ref != f"{c.id}-{c.slug}":
         return RedirectResponse(_path(_collection_url(project, c)), status_code=301)
-    articles = [a for a in await site.published_articles(db, project.id) if a.collection_id == c.id]
+    loose, grouped = site.group_by_section(
+        await site.published_articles(db, project.id), await site.sections(db, project.id), c.id
+    )
     return _page(
         "help/collection.html",
         _ctx(
             request,
             project,
             c=c,
-            articles=[_article_card(project, a) for a in articles],
+            articles=[_article_card(project, a) for a in loose],
+            sections=[
+                {"title": s.title, "articles": [_article_card(project, a) for a in arts]}
+                for s, arts in grouped
+            ],
+            total=len(loose) + sum(len(arts) for _, arts in grouped),
             canonical=_collection_url(project, c),
         ),
     )

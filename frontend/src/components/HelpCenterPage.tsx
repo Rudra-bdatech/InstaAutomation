@@ -33,7 +33,12 @@ import {
 import { createPortal } from 'react-dom';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
-import { HelpArticleEditor, type HelpArticle, type HelpCollection } from './HelpArticleEditor';
+import {
+  HelpArticleEditor,
+  type HelpArticle,
+  type HelpCollection,
+  type HelpSection,
+} from './HelpArticleEditor';
 import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpInsights } from './HelpInsights';
 
@@ -63,6 +68,7 @@ export const COLLECTION_ICONS: Record<string, LucideIcon> = {
 interface Overview {
   help_url: string | null;
   collections: HelpCollection[];
+  sections?: HelpSection[];
   articles: HelpArticle[];
 }
 
@@ -198,6 +204,9 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dragSection, setDragSection] = useState<number | null>(null);
+  const [sectionDraft, setSectionDraft] = useState<{ id: number | 'new'; title: string } | null>(null);
+  const [deleteSection, setDeleteSection] = useState<HelpSection | null>(null);
 
   const load = useCallback(async () => {
     const res = await api('/api/help');
@@ -215,11 +224,15 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
     void load();
   }, [projectId, load]);
 
-  const newArticle = async (title = '') => {
+  const newArticle = async (title = '', sectionId: number | null = null) => {
     setCreating(true);
     const res = await api('/api/help/articles', {
       method: 'POST',
-      ...jsonBody({ title, collection_id: typeof filter === 'number' ? filter : null }),
+      ...jsonBody({
+        title,
+        collection_id: typeof filter === 'number' ? filter : null,
+        section_id: typeof filter === 'number' ? sectionId : null,
+      }),
     });
     setCreating(false);
     if (!res.ok) {
@@ -247,17 +260,64 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
     await api('/api/help/collections/order', { method: 'PUT', ...jsonBody({ ids }) });
   };
 
-  /** Drop an article onto a collection (moves it to the end), or onto another article (before it). */
-  const dropArticle = async (articleId: number, collectionId: number | null, beforeId: number | null) => {
+  /** Drop an article onto a collection or section (moves it to the end), or onto another
+   *  article (before it, in that article's section). */
+  const dropArticle = async (
+    articleId: number,
+    collectionId: number | null,
+    beforeId: number | null,
+    sectionId: number | null = null,
+  ) => {
     if (!data) return;
     const inTarget = data.articles
-      .filter((a) => a.collection_id === collectionId && a.id !== articleId)
+      .filter(
+        (a) =>
+          a.collection_id === collectionId &&
+          (a.section_id ?? null) === sectionId &&
+          a.id !== articleId,
+      )
       .map((a) => a.id);
     const at = beforeId == null ? inTarget.length : Math.max(0, inTarget.indexOf(beforeId));
     inTarget.splice(at, 0, articleId);
     const res = await api('/api/help/articles/order', {
       method: 'PUT',
-      ...jsonBody({ collection_id: collectionId, ids: inTarget }),
+      ...jsonBody({ collection_id: collectionId, section_id: sectionId, ids: inTarget }),
+    });
+    if (!res.ok) setError(await errorText(res));
+    void load();
+  };
+
+  const saveSection = async () => {
+    if (!sectionDraft || typeof filter !== 'number') return;
+    const title = sectionDraft.title.trim();
+    if (!title) {
+      setSectionDraft(null);
+      return;
+    }
+    const res =
+      sectionDraft.id === 'new'
+        ? await api('/api/help/sections', { method: 'POST', ...jsonBody({ collection_id: filter, title }) })
+        : await api(`/api/help/sections/${sectionDraft.id}`, { method: 'PATCH', ...jsonBody({ title }) });
+    setSectionDraft(null);
+    if (!res.ok) setError(await errorText(res));
+    void load();
+  };
+
+  const removeSection = async (s: HelpSection) => {
+    setDeleteSection(null);
+    const res = await api(`/api/help/sections/${s.id}`, { method: 'DELETE' });
+    if (!res.ok) setError(await errorText(res));
+    void load();
+  };
+
+  const reorderSections = async (fromId: number, toId: number) => {
+    if (!data || fromId === toId || typeof filter !== 'number') return;
+    const ids = (data.sections ?? []).filter((s) => s.collection_id === filter).map((s) => s.id);
+    ids.splice(ids.indexOf(fromId), 1);
+    ids.splice(ids.indexOf(toId), 0, fromId);
+    const res = await api('/api/help/sections/order', {
+      method: 'PUT',
+      ...jsonBody({ collection_id: filter, ids }),
     });
     if (!res.ok) setError(await errorText(res));
     void load();
@@ -283,6 +343,7 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
           key={editingId}
           articleId={editingId}
           collections={data.collections}
+          sections={data.sections ?? []}
           articles={data.articles}
           onClose={() => setEditingId(null)}
           onChanged={() => void load()}
@@ -324,6 +385,137 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
       {children}
     </button>
   );
+
+  const renderRow = (a: HelpArticle) => {
+    const rated = a.helpful + a.not_helpful;
+    return (
+      <div
+        key={a.id}
+        draggable={typeof filter === 'number' || filter === 'none'}
+        onDragStart={(e) => {
+          setDragArticle(a.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          setDragArticle(null);
+          setDropTarget(null);
+        }}
+        onDragOver={(e) => {
+          if (dragArticle != null && dragArticle !== a.id && filter !== 'all') e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (dragArticle != null && filter !== 'all') {
+            e.preventDefault();
+            void dropArticle(dragArticle, a.collection_id, a.id, a.section_id ?? null);
+            setDragArticle(null);
+          }
+        }}
+        onClick={() => setEditingId(a.id)}
+        className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''}`}
+      >
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
+          <p className="text-xs text-zinc-500 truncate mt-0.5">
+            {filter === 'all' && <span>{colName(a.collection_id)} · </span>}
+            {a.description || `Edited ${ago(a.updated_at_ms)}`}
+          </p>
+        </div>
+        <div className="hidden sm:flex items-center gap-5 text-xs text-zinc-400 shrink-0">
+          <span className="w-14 text-right" title="Views">{a.status === 'published' ? a.views.toLocaleString() : ''}</span>
+          <span className="w-12 text-right" title="Found it helpful">
+            {rated ? `${Math.round((a.helpful / rated) * 100)}%` : a.status === 'published' ? '—' : ''}
+          </span>
+        </div>
+        <span
+          className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+            a.status === 'draft'
+              ? 'bg-white/[0.07] text-zinc-300'
+              : a.has_unpublished_changes
+                ? 'bg-amber-500/15 text-amber-300'
+                : 'bg-emerald-500/15 text-emerald-300'
+          }`}
+        >
+          {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
+        </span>
+        {a.internal && (
+          <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
+            <Lock size={10} /> Internal
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const grouped = typeof filter === 'number';
+  const colSections = grouped ? (data?.sections ?? []).filter((x) => x.collection_id === filter) : [];
+  const sectionIds = new Set(colSections.map((x) => x.id));
+  const looseRows = grouped ? visible.filter((a) => a.section_id == null || !sectionIds.has(a.section_id)) : [];
+
+  /** A section heading in the article list: drop articles on it, drag it to reorder. */
+  const sectionHeader = (sec: HelpSection | null, title: string, count: number) => {
+    const key = sec ? `s${sec.id}` : 'loose';
+    const editing = sec && sectionDraft?.id === sec.id;
+    return (
+      <div
+        key={key}
+        draggable={sec != null && !editing}
+        onDragStart={(e) => {
+          if (!sec) return;
+          setDragSection(sec.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => setDragSection(null)}
+        onDragOver={(e) => {
+          if (dragArticle != null || (dragSection != null && sec)) {
+            e.preventDefault();
+            setDropTarget(key);
+          }
+        }}
+        onDragLeave={() => setDropTarget((t) => (t === key ? null : t))}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDropTarget(null);
+          if (dragArticle != null && typeof filter === 'number') {
+            void dropArticle(dragArticle, filter, null, sec ? sec.id : null);
+            setDragArticle(null);
+          } else if (dragSection != null && sec) {
+            void reorderSections(dragSection, sec.id);
+            setDragSection(null);
+          }
+        }}
+        className={`group relative flex items-center gap-2 px-4 pt-4 pb-2 ${
+          dropTarget === key ? 'bg-[#0a84ff]/15' : ''
+        } ${dragSection === sec?.id ? 'opacity-40' : ''}`}
+      >
+        {sec && <GripVertical size={12} className="absolute left-1 top-[19px] text-zinc-600 opacity-0 group-hover:opacity-100 cursor-grab" />}
+        {editing ? (
+          <input
+            autoFocus
+            value={sectionDraft.title}
+            maxLength={120}
+            onChange={(e) => setSectionDraft({ id: sec.id, title: e.target.value })}
+            onBlur={() => void saveSection()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+              if (e.key === 'Escape') setSectionDraft(null);
+            }}
+            className="flex-1 bg-black/20 border border-white/[0.12] rounded-lg px-2 py-1 text-xs font-semibold text-white focus:outline-none"
+          />
+        ) : (
+          <p className={`flex-1 text-xs font-semibold uppercase tracking-wide ${sec ? 'text-zinc-300' : 'text-zinc-500'}`}>
+            {title} <span className="ml-1 font-normal normal-case tracking-normal text-zinc-500">{count}</span>
+          </p>
+        )}
+        {sec && !editing && (
+          <div className="hidden group-hover:flex items-center">
+            <button type="button" title="New article in this section" onClick={() => void newArticle('', sec.id)} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Plus size={12} /></button>
+            <button type="button" title="Rename" onClick={() => setSectionDraft({ id: sec.id, title: sec.title })} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Pencil size={12} /></button>
+            <button type="button" title="Delete section" onClick={() => setDeleteSection(sec)} className="p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-white/[0.08]"><Trash2 size={12} /></button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -460,6 +652,31 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
                 {heading}
                 <span className="ml-2 text-xs font-normal text-zinc-500">{published} published · {data.articles.length - published} draft</span>
               </p>
+              {typeof filter === 'number' &&
+                (sectionDraft?.id === 'new' ? (
+                  <input
+                    autoFocus
+                    value={sectionDraft.title}
+                    maxLength={120}
+                    placeholder="Section name, e.g. Tracking"
+                    onChange={(e) => setSectionDraft({ id: 'new', title: e.target.value })}
+                    onBlur={() => void saveSection()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+                      if (e.key === 'Escape') setSectionDraft(null);
+                    }}
+                    className="w-52 bg-black/20 border border-white/[0.12] rounded-full px-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSectionDraft({ id: 'new', title: '' })}
+                    title="Group this collection's articles under headings"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1]"
+                  >
+                    <Plus size={12} /> Add section
+                  </button>
+                ))}
               <div className="flex items-center gap-1 rounded-full bg-black/20 p-0.5">
                 {(['any', 'published', 'draft'] as const).map((s) => (
                   <button
@@ -497,65 +714,23 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
               </div>
             ) : (
               <div className="divide-y divide-white/[0.04]">
-                {visible.map((a) => {
-                  const rated = a.helpful + a.not_helpful;
-                  return (
-                    <div
-                      key={a.id}
-                      draggable={typeof filter === 'number' || filter === 'none'}
-                      onDragStart={(e) => {
-                        setDragArticle(a.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragEnd={() => {
-                        setDragArticle(null);
-                        setDropTarget(null);
-                      }}
-                      onDragOver={(e) => {
-                        if (dragArticle != null && dragArticle !== a.id && filter !== 'all') e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        if (dragArticle != null && filter !== 'all') {
-                          e.preventDefault();
-                          void dropArticle(dragArticle, a.collection_id, a.id);
-                          setDragArticle(null);
-                        }
-                      }}
-                      onClick={() => setEditingId(a.id)}
-                      className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''}`}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
-                        <p className="text-xs text-zinc-500 truncate mt-0.5">
-                          {filter === 'all' && <span>{colName(a.collection_id)} · </span>}
-                          {a.description || `Edited ${ago(a.updated_at_ms)}`}
-                        </p>
-                      </div>
-                      <div className="hidden sm:flex items-center gap-5 text-xs text-zinc-400 shrink-0">
-                        <span className="w-14 text-right" title="Views">{a.status === 'published' ? a.views.toLocaleString() : ''}</span>
-                        <span className="w-12 text-right" title="Found it helpful">
-                          {rated ? `${Math.round((a.helpful / rated) * 100)}%` : a.status === 'published' ? '—' : ''}
-                        </span>
-                      </div>
-                      <span
-                        className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                          a.status === 'draft'
-                            ? 'bg-white/[0.07] text-zinc-300'
-                            : a.has_unpublished_changes
-                              ? 'bg-amber-500/15 text-amber-300'
-                              : 'bg-emerald-500/15 text-emerald-300'
-                        }`}
-                      >
-                        {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
-                      </span>
-                      {a.internal && (
-                        <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
-                          <Lock size={10} /> Internal
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                {!grouped ? (
+                  visible.map(renderRow)
+                ) : (
+                  <>
+                    {colSections.length > 0 && sectionHeader(null, 'Not in a section', looseRows.length)}
+                    {looseRows.map(renderRow)}
+                    {colSections.map((sec) => {
+                      const rows = visible.filter((a) => a.section_id === sec.id);
+                      return (
+                        <div key={`s${sec.id}`} className="divide-y divide-white/[0.04]">
+                          {sectionHeader(sec, sec.title, rows.length)}
+                          {rows.map(renderRow)}
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -575,6 +750,13 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
         />,
         document.body,
       )}
+      <ConfirmDialog
+        open={deleteSection != null}
+        title={`Delete section "${deleteSection?.title ?? ''}"?`}
+        message="Its articles aren't deleted: they stay in the collection, just not under this heading."
+        onConfirm={() => deleteSection && void removeSection(deleteSection)}
+        onCancel={() => setDeleteSection(null)}
+      />
       <ConfirmDialog
         open={deleteCollection != null}
         title={`Delete "${deleteCollection?.title ?? ''}"?`}

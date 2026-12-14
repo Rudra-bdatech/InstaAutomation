@@ -588,3 +588,83 @@ async def test_suggested_articles_on_home(
     # The unpublished draft is left out; titles come with the ids.
     assert sugg["articles"] == [{"id": ids[0], "title": "Shipping"}]
     assert sugg["rules"] == [{"page": "/pricing", "articles": [{"id": ids[1], "title": "Billing"}]}]
+
+
+async def test_sections_inside_collections(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    shop = Project(name="Section Shop", widget_key="seckey", widget_origins=["https://sec.example"])
+    other = Project(name="Elsewhere")
+    db_session.add_all([shop, other])
+    await db_session.commit()
+    await _login(api_client, shop)
+    col = (await api_client.post("/api/help/collections", json={"title": "Shipping"})).json()
+    col2 = (await api_client.post("/api/help/collections", json={"title": "Billing"})).json()
+    tracking = (
+        await api_client.post(
+            "/api/help/sections", json={"collection_id": col["id"], "title": "Tracking"}
+        )
+    ).json()
+    delays = (
+        await api_client.post(
+            "/api/help/sections", json={"collection_id": col["id"], "title": "Delays"}
+        )
+    ).json()
+
+    async def article(title: str, section: int | None) -> int:
+        a = (
+            await api_client.post(
+                "/api/help/articles",
+                json={"title": title, "collection_id": col["id"], "section_id": section},
+            )
+        ).json()
+        await api_client.patch(f"/api/help/articles/{a['id']}", json={"body_html": "<p>x</p>"})
+        await api_client.post(f"/api/help/articles/{a['id']}/publish")
+        return int(a["id"])
+
+    loose = await article("Shipping costs", None)
+    track = await article("Where is my order", tracking["id"])
+    late = await article("My order is late", None)
+    # Move into a section; a section from another collection is refused.
+    r = await api_client.patch(
+        f"/api/help/articles/{late}",
+        json={"collection_id": col["id"], "section_id": delays["id"], "move": True},
+    )
+    assert r.json()["section_id"] == delays["id"]
+    bad = await api_client.patch(
+        f"/api/help/articles/{late}",
+        json={"collection_id": col2["id"], "section_id": delays["id"], "move": True},
+    )
+    assert bad.status_code == 400
+    # Delays first, then Tracking.
+    await api_client.put(
+        "/api/help/sections/order",
+        json={"collection_id": col["id"], "ids": [delays["id"], tracking["id"]]},
+    )
+    overview = (await api_client.get("/api/help")).json()
+    assert [s["title"] for s in overview["sections"]] == ["Delays", "Tracking"]
+
+    # Widget: articles under no heading first, then each heading.
+    w = (await api_client.get("/api/widget/seckey/help", headers={"Origin": "https://sec.example"}))
+    c = w.json()["collections"][0]
+    assert [a["id"] for a in c["loose"]] == [loose]
+    assert [(s["title"], [a["id"] for a in s["articles"]]) for s in c["sections"]] == [
+        ("Delays", [late]),
+        ("Tracking", [track]),
+    ]
+    assert len(c["articles"]) == 3
+
+    # Public help site shows the headings.
+    page = (await api_client.get(f"/help/section-shop/collections/{col['id']}-shipping")).text
+    assert page.index("Shipping costs") < page.index("Delays") < page.index("Tracking")
+    assert "3 articles" in page
+
+    # Deleting a section keeps its articles in the collection.
+    await api_client.delete(f"/api/help/sections/{tracking['id']}")
+    a = (await api_client.get(f"/api/help/articles/{track}")).json()
+    assert (a["collection_id"], a["section_id"]) == (col["id"], None)
+
+    # Another project can't touch these sections.
+    await _login(api_client, other)
+    r = await api_client.patch(f"/api/help/sections/{delays['id']}", json={"title": "Mine"})
+    assert r.status_code == 404

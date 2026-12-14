@@ -45,6 +45,7 @@ import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
 export interface HelpArticle {
   id: number;
   collection_id: number | null;
+  section_id?: number | null;
   slug: string;
   title: string;
   description: string;
@@ -61,6 +62,13 @@ export interface HelpArticle {
   updated_at_ms: number;
   url: string | null;
   body_html?: string;
+}
+
+export interface HelpSection {
+  id: number;
+  collection_id: number;
+  title: string;
+  position: number;
 }
 
 export interface HelpCollection {
@@ -286,12 +294,14 @@ function UrlPrompt({
 export function HelpArticleEditor({
   articleId,
   collections,
+  sections = [],
   articles = [],
   onClose,
   onChanged,
 }: {
   articleId: number;
   collections: HelpCollection[];
+  sections?: HelpSection[];
   articles?: HelpArticle[];
   onClose: () => void;
   onChanged: () => void;
@@ -515,11 +525,11 @@ export function HelpArticleEditor({
   };
   uploadRef.current = (file, pos) => void uploadImage(file, pos);
 
-  const moveTo = async (value: string) => {
+  const moveTo = async (value: string, sectionId: number | null = null) => {
     const cid = value === 'none' ? null : Number(value);
     const res = await api(`/api/help/articles/${articleId}`, {
       method: 'PATCH',
-      ...jsonBody({ collection_id: cid, move: true }),
+      ...jsonBody({ collection_id: cid, section_id: sectionId, move: true }),
     });
     if (res.ok) {
       const data: HelpArticle = await res.json();
@@ -719,6 +729,21 @@ export function HelpArticleEditor({
                 ...collections.map((c) => ({ value: String(c.id), label: c.title })),
               ]}
             />
+            {article.collection_id != null &&
+              sections.some((s) => s.collection_id === article.collection_id) && (
+                <DarkSelect
+                  value={article.section_id == null ? 'none' : String(article.section_id)}
+                  onChange={(v) =>
+                    void moveTo(String(article.collection_id), v === 'none' ? null : Number(v))
+                  }
+                  options={[
+                    { value: 'none', label: 'No section' },
+                    ...sections
+                      .filter((s) => s.collection_id === article.collection_id)
+                      .map((s) => ({ value: String(s.id), label: s.title })),
+                  ]}
+                />
+              )}
           </div>
           <div className="space-y-2">
             <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Web address</p>

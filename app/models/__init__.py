@@ -8,6 +8,7 @@ from app.models.help import (
     HelpArticleView,
     HelpCollection,
     HelpSearch,
+    HelpSection,
 )
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.lead import Lead, LeadTag
@@ -36,6 +37,7 @@ __all__ = [
     "HelpArticleVersion",
     "HelpCollection",
     "HelpSearch",
+    "HelpSection",
     "HelpArticleView",
     "KnowledgeDoc",
     "KnowledgeItem",
