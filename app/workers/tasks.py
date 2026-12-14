@@ -463,6 +463,27 @@ async def sync_help_article_job(ctx: dict[str, Any], article_id: int) -> None:
         await sync_article_to_bot(db, article_id)
 
 
+async def import_help_job(
+    ctx: dict[str, Any],
+    project_id: int,
+    urls: list[str],
+    collection_id: int | None,
+    publish: bool,
+    author: str,
+) -> None:
+    """Copy pages from another help website into the Help Center."""
+    from app.services import help_import
+
+    async def to_bot(article_id: int) -> None:
+        async with AsyncSessionLocal() as bot_db:
+            await sync_article_to_bot(bot_db, article_id)
+
+    async with AsyncSessionLocal() as db:
+        await help_import.import_pages(
+            db, project_id, urls, collection_id, publish, author, on_published=to_bot
+        )
+
+
 async def sync_all_url_docs(ctx: dict[str, Any]) -> None:
     """Daily cron: refresh any URL knowledge sources whose content has changed."""
     async with AsyncSessionLocal() as db:

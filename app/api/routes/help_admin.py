@@ -22,7 +22,9 @@ from app.models.help import (
 from app.models.project import Project
 from app.services import help_ai
 from app.services import help_center as hc
+from app.services import help_import as importer
 from app.services import help_site as site
+from app.services.bot.crawler import validate_public_url
 
 router = APIRouter(prefix="/api/help", tags=["help-center"])
 
@@ -522,6 +524,82 @@ async def _ai_rate_ok(project_id: int) -> bool:
     if count == 1:
         await r.expire(key, 60)
     return count <= 20
+
+
+# --- import from another help website ------------------------------------------------------
+
+
+class ImportScanIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1024)
+    whole_site: bool = True
+
+
+@router.post("/import/scan")
+async def import_scan(
+    body: ImportScanIn, project: Project = Depends(get_project)
+) -> dict[str, Any]:
+    """List the pages that can be imported from a link (nothing is saved yet)."""
+    try:
+        pages = await importer.find_pages(body.url, body.whole_site)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"pages": [{"url": u, "label": importer.page_label(u, body.url)} for u in pages]}
+
+
+class ImportIn(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=importer.MAX_IMPORT_PAGES)
+    collection_id: int | None = None
+    publish: bool = False
+
+
+@router.post("/import", status_code=status.HTTP_202_ACCEPTED)
+async def import_start(
+    body: ImportIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Import the chosen pages in the background; poll GET /import for progress."""
+    await _collection(db, project, body.collection_id)
+    urls: list[str] = []
+    for raw in body.urls:
+        try:
+            url = validate_public_url(raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if url not in urls:
+            urls.append(url)
+    current = await importer.get_status(project.id)
+    if current and current.get("running"):
+        started = int(current.get("started_at_ms") or 0)
+        if hc.now_ms() - started < 45 * 60 * 1000:  # an older one died with the worker
+            raise HTTPException(status_code=409, detail="An import is already running.")
+    pool = getattr(request.app.state, "arq", None)
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background worker is unavailable; try again shortly.",
+        )
+    queued = {
+        "running": True, "total": len(urls), "done": 0, "created": 0,
+        "published": body.publish, "skipped": [], "started_at_ms": hc.now_ms(),
+    }
+    await importer.set_status(project.id, queued)
+    await pool.enqueue_job(
+        "import_help_job",
+        project.id,
+        urls,
+        body.collection_id,
+        body.publish,
+        str(admin.get("sub") or ""),
+    )
+    return queued
+
+
+@router.get("/import")
+async def import_progress(project: Project = Depends(get_project)) -> dict[str, Any]:
+    return await importer.get_status(project.id) or {"running": False, "total": 0}
 
 
 # --- articles ------------------------------------------------------------------------------

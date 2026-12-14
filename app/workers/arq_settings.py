@@ -16,6 +16,7 @@ from app.workers.tasks import (
     drain_queued_comments,
     email_missed_replies_job,
     embed_knowledge_job,
+    import_help_job,
     ingest_document_job,
     process_webhook_payload,
     refresh_meta_tokens,
@@ -53,6 +54,7 @@ class WorkerSettings:
         func(ingest_document_job, timeout=600),
         func(sync_url_doc_job, timeout=1800),  # a whole help site: up to 100 pages
         func(sync_help_article_job, timeout=300),
+        func(import_help_job, timeout=3600),  # up to 100 pages, each fetched and saved
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),

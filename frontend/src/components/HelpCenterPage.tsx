@@ -4,6 +4,7 @@ import {
   BookOpen,
   Box,
   CreditCard,
+  Download,
   ExternalLink,
   FileText,
   Gift,
@@ -40,6 +41,7 @@ import {
   type HelpSection,
 } from './HelpArticleEditor';
 import { HelpSiteSettings } from './HelpSiteSettings';
+import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
 
 export const COLLECTION_ICONS: Record<string, LucideIcon> = {
@@ -200,6 +202,7 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
   const [deleteCollection, setDeleteCollection] = useState<HelpCollection | null>(null);
   const [creating, setCreating] = useState(false);
   const [siteOpen, setSiteOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [view, setView] = useState<'articles' | 'insights'>('articles');
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
@@ -547,6 +550,14 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
         </button>
         <button
           type="button"
+          onClick={() => setImportOpen(true)}
+          disabled={!data}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50"
+        >
+          <Download size={14} /> Import
+        </button>
+        <button
+          type="button"
           onClick={() => void newArticle()}
           disabled={creating || !data}
           className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50"
@@ -740,6 +751,11 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
       {siteOpen &&
         createPortal(
           <HelpSiteSettings onClose={() => setSiteOpen(false)} onSaved={() => void load()} />,
+          document.body,
+        )}
+      {importOpen && data &&
+        createPortal(
+          <HelpImport collections={data.collections} onClose={() => setImportOpen(false)} onChanged={() => void load()} />,
           document.body,
         )}
       {collectionDialog && createPortal(
