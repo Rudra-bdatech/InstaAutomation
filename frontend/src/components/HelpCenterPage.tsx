@@ -211,6 +211,10 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkNote, setBulkNote] = useState<string | null>(null);
   const [bulkDelete, setBulkDelete] = useState(false);
+  // Opening or closing an article starts at the top of the page.
+  useEffect(() => {
+    document.querySelector('main')?.scrollTo({ top: 0 });
+  }, [editingId]);
   const [view, setView] = useState<'articles' | 'insights'>('articles');
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
@@ -387,9 +391,9 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
   };
 
   if (editingId != null && data) {
-    // A portal: the page transition wrapper would otherwise trap a fixed layer inside it.
-    return createPortal(
-      <div className="fixed inset-0 z-[60] bg-[#0f1013] flex flex-col apple-enter">
+    // Shown inside the app's page area, so the left menu stays (like every other page).
+    return (
+      <div className="apple-enter">
         <HelpArticleEditor
           key={editingId}
           articleId={editingId}
@@ -399,8 +403,7 @@ export function HelpCenterPage({ projectId, projectName }: { projectId: number; 
           onClose={() => setEditingId(null)}
           onChanged={() => void load()}
         />
-      </div>,
-      document.body,
+      </div>
     );
   }
 

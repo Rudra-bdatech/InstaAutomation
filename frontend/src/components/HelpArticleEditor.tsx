@@ -36,12 +36,14 @@ import {
   Minus,
   Quote,
   Redo2,
+  RotateCcw,
   Sparkles,
   SquareCode,
   Strikethrough,
   Table2,
   Underline as UnderlineIcon,
   Undo2,
+  Upload,
   Video,
   X,
 } from 'lucide-react';
@@ -169,7 +171,7 @@ function Toolbar({
   const c = () => editor.chain().focus();
   const sep = <span className="w-px h-5 bg-white/[0.08] mx-1 shrink-0" />;
   return (
-    <div className="flex items-center gap-0.5 overflow-x-auto px-2 py-1.5 [&>*]:shrink-0">
+    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 [&>*]:shrink-0">
       {ai}
       {ai && sep}
       <button type="button" title="Undo" disabled={!s.canUndo} className={`${toolBtn(false)} disabled:opacity-30`} onClick={() => c().undo().run()}><Undo2 size={15} /></button>
@@ -353,7 +355,7 @@ function UrlPrompt({
   const picks = looksLikeUrl
     ? []
     : (articles ?? []).filter((a) => !typed || a.title.toLowerCase().includes(typed)).slice(0, 6);
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4" onClick={onClose}>
       <form
         onClick={(e) => e.stopPropagation()}
@@ -410,7 +412,8 @@ function UrlPrompt({
           <button type="submit" className="px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200">Done</button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -704,6 +707,32 @@ export function HelpArticleEditor({
     } else setError(await errorText(res));
   };
 
+  // On desktop the editor fills the app's page area exactly: the writing panel and the
+  // settings column each scroll on their own, instead of the whole page scrolling.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
+  const ready = !!article && !!editor;
+  useEffect(() => {
+    const main = rootRef.current?.closest('main');
+    if (!main) return;
+    const measure = () => {
+      if (window.innerWidth < 768) {
+        setFitHeight(null);
+        return;
+      }
+      const cs = getComputedStyle(main);
+      setFitHeight(main.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(main);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [ready]);
+
   if (!article || !editor) {
     return (
       <div className="flex-1 flex items-center justify-center text-zinc-500 text-sm gap-2">
@@ -716,95 +745,122 @@ export function HelpArticleEditor({
   const changed = article.has_unpublished_changes;
   const rated = article.helpful + article.not_helpful;
 
+  const pill = 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-40';
+  const iconPill = 'inline-flex items-center justify-center h-9 w-9 rounded-full text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white';
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div ref={rootRef} style={fitHeight ? { height: fitHeight } : undefined} className="flex flex-col gap-4">
       {/* Top bar */}
-      <div className="flex items-center gap-2 px-4 md:px-6 py-3 border-b border-white/[0.06] bg-[#0f1013]/80 backdrop-blur-xl sticky top-0 z-20">
-        <button type="button" onClick={() => void close()} className="inline-flex items-center gap-1.5 text-sm text-zinc-300 hover:text-white px-2 py-1.5 rounded-lg hover:bg-white/[0.06]">
-          <ArrowLeft size={16} /> Articles
-        </button>
-        <span
-          className={`ml-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-            !published
-              ? 'bg-white/[0.07] text-zinc-300'
-              : changed
-                ? 'bg-amber-500/15 text-amber-300'
-                : 'bg-emerald-500/15 text-emerald-300'
-          }`}
-        >
-          {!published ? 'Draft' : changed ? 'Unpublished changes' : 'Published'}
-        </span>
-        {article.internal && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-violet-500/15 text-violet-300" title="Only your team can see this article">
-            <Lock size={11} /> Internal
-          </span>
-        )}
-        {audienceOf(article) === 'signed_in' && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-sky-500/15 text-sky-300" title="Only customers signed in on your website can read it">
-            <UserCheck size={11} /> Signed-in
-          </span>
-        )}
-        <span className="text-xs text-zinc-500 hidden sm:inline-flex items-center gap-1">
-          {saveState === 'saving' ? (
-            <><Loader2 size={12} className="animate-spin" /> Saving…</>
-          ) : saveState === 'error' ? (
-            <span className="text-rose-300">Not saved</span>
-          ) : (
-            <><Check size={12} /> Saved</>
-          )}
-        </span>
-        <div className="ml-auto flex items-center gap-1.5">
-          {published && article.url && (
-            <a href={article.url} target="_blank" rel="noreferrer" title="View live article" className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
-              <ExternalLink size={16} />
-            </a>
-          )}
-          <button
-            type="button"
-            title="Preview as customers will see it"
-            onClick={async () => {
-              const tab = window.open('about:blank', '_blank');
-              await flush();
-              if (tab) tab.location.href = `/help-preview/${articleId}`;
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-zinc-300 hover:text-white hover:bg-white/[0.07]"
+      <div className="shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => void close()} className={pill}>
+            <ArrowLeft size={15} /> Articles
+          </button>
+          <div className="min-w-0 hidden md:flex items-center gap-1.5 text-sm text-zinc-500 px-1">
+            <span>Help Center</span>
+            <span className="text-zinc-600">/</span>
+            <span className="truncate max-w-[220px]">{article.collection_id == null ? 'No collection' : (collections.find((c) => c.id === article.collection_id)?.title ?? 'Collection')}</span>
+          </div>
+          <span
+            className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+              !published
+                ? 'bg-white/[0.07] text-zinc-300'
+                : changed
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-emerald-500/15 text-emerald-300'
+            }`}
           >
-            <Eye size={15} /> <span className="hidden sm:inline">Preview</span>
-          </button>
-          <button type="button" title="Version history" onClick={() => void openHistory()} className="p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
-            <History size={16} />
-          </button>
-          {changed && (
-            <button type="button" onClick={() => setConfirm('discard')} className="hidden sm:inline-flex px-3 py-1.5 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07]">
-              Discard changes
+            {!published ? 'Draft' : changed ? 'Unpublished changes' : 'Published'}
+          </span>
+          {article.internal && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-500/15 text-violet-300" title="Only your team can see this article">
+              <Lock size={11} /> Internal
+            </span>
+          )}
+          {audienceOf(article) === 'signed_in' && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-500/15 text-sky-300" title="Only customers signed in on your website can read it">
+              <UserCheck size={11} /> Signed-in
+            </span>
+          )}
+          <span className="text-xs text-zinc-500 hidden sm:inline-flex items-center gap-1">
+            {saveState === 'saving' ? (
+              <><Loader2 size={12} className="animate-spin" /> Saving…</>
+            ) : saveState === 'error' ? (
+              <span className="text-rose-300">Not saved</span>
+            ) : (
+              <><Check size={12} /> Saved</>
+            )}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {published && article.url && (
+              <a href={article.url} target="_blank" rel="noreferrer" title="View live article" className={iconPill}>
+                <ExternalLink size={15} />
+              </a>
+            )}
+            <button type="button" title="Version history" onClick={() => void openHistory()} className={iconPill}>
+              <History size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            disabled={busy !== null || (published && !changed && saveState === 'saved')}
-            onClick={() => void action('publish')}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
-          >
-            {busy === 'publish' && <Loader2 size={14} className="animate-spin" />}
-            {!published ? 'Publish' : 'Publish changes'}
-          </button>
+            <button
+              type="button"
+              title="Preview as customers will see it"
+              onClick={async () => {
+                const tab = window.open('about:blank', '_blank');
+                await flush();
+                if (tab) tab.location.href = `/help-preview/${articleId}`;
+              }}
+              className={pill}
+            >
+              <Eye size={15} /> <span className="hidden sm:inline">Preview</span>
+            </button>
+            {changed && (
+              <button type="button" onClick={() => setConfirm('discard')} className={`hidden sm:inline-flex ${pill}`}>
+                <RotateCcw size={14} /> Discard changes
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy !== null || (published && !changed && saveState === 'saved')}
+              onClick={() => void action('publish')}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
+            >
+              {busy === 'publish' ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+              {!published ? 'Publish' : 'Publish changes'}
+            </button>
+          </div>
         </div>
       </div>
 
       {error && (
-        <div className="mx-4 md:mx-6 mt-3 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-sm text-rose-200">
+        <div className="shrink-0 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-sm text-rose-200">
           <span className="flex-1">{error}</span>
           <button type="button" onClick={() => setError(null)}><X size={14} /></button>
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
-        {/* Writing area */}
-        <div className="flex-1 min-w-0 overflow-y-auto">
-          <div className="max-w-[760px] mx-auto px-5 md:px-8 pt-8">
+      <div className="flex-1 min-h-0 flex items-stretch gap-4">
+        {/* Writing area: a panel like the article list, with the toolbar along its top */}
+        <div className="flex-1 min-w-0 flex flex-col bg-white/[0.04] border border-white/[0.03] rounded-[22px] md:overflow-hidden">
+          <div className="sticky top-0 z-10 shrink-0 rounded-t-[22px] bg-[#1b1c20]/95 backdrop-blur-xl border-b border-white/[0.06] px-2 md:px-4">
+            <Toolbar
+              editor={editor}
+              uploading={uploading}
+              onImage={() => fileRef.current?.click()}
+              onVideo={() => setPrompt('video')}
+              onLink={() => setPrompt('link')}
+              ai={<AiMenu editor={editor} onError={setError} />}
+            />
+          </div>
+          <div className="flex-1 min-h-0 md:overflow-y-auto">
+          <div className="max-w-[820px] mx-auto px-5 md:px-10 pt-8 pb-16">
             <textarea
               value={title}
               rows={1}
+              ref={(el) => {
+                if (el) {
+                  el.style.height = 'auto';
+                  el.style.height = `${el.scrollHeight}px`;
+                }
+              }}
               onChange={(e) => {
                 setTitle(e.target.value);
                 queueSave({ title: e.target.value });
@@ -816,7 +872,7 @@ export function HelpArticleEditor({
               }}
               placeholder="Article title"
               maxLength={200}
-              className="w-full resize-none bg-transparent text-[32px] leading-tight font-semibold tracking-tight text-white placeholder-zinc-600 focus:outline-none"
+              className="w-full resize-none overflow-hidden bg-transparent text-[32px] leading-tight font-semibold tracking-tight text-white placeholder-zinc-600 focus:outline-none"
             />
             <div className="group/desc flex items-center gap-2 mt-2">
               <input
@@ -842,139 +898,132 @@ export function HelpArticleEditor({
                 {describing ? 'Writing…' : 'Write with AI'}
               </button>
             </div>
-            <div className="sticky top-0 z-10 mt-6 -mx-2 rounded-2xl bg-[#17181c]/90 backdrop-blur-xl border border-white/[0.06]">
-              <Toolbar
-                editor={editor}
-                uploading={uploading}
-                onImage={() => fileRef.current?.click()}
-                onVideo={() => setPrompt('video')}
-                onLink={() => setPrompt('link')}
-                ai={<AiMenu editor={editor} onError={setError} />}
-              />
-            </div>
-            <div className="mt-6">
+            <div className="mt-8">
               <EditorContent editor={editor} />
             </div>
           </div>
+          </div>
         </div>
 
-        {/* Details */}
-        <aside className="hidden lg:block w-[300px] shrink-0 border-l border-white/[0.06] overflow-y-auto p-5 space-y-6">
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Who can see it</p>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
-              {([
-                ['everyone', 'Everyone', Globe],
-                ['signed_in', 'Signed-in', UserCheck],
-                ['team', 'Team', Lock],
-              ] as const).map(([value, label, Icon]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => void setAudience(value)}
-                  className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[13px] transition-colors ${
-                    audienceOf(article) === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  <Icon size={13} /> {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-zinc-500">
-              {article.internal
-                ? "Internal: never on the help site, and the chatbot won't use it with customers. Suggest reply in the Inbox can still use it."
-                : audienceOf(article) === 'signed_in'
-                  ? 'Only customers signed in on your website can read it: in the chat\'s Help tab, and the chatbot answers them from it. The help site shows a "sign in" page instead. Needs "My website has logins" in Chat settings.'
-                  : 'Shown on your help site once published.'}
-            </p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Collection</p>
-            <DarkSelect
-              value={article.collection_id == null ? 'none' : String(article.collection_id)}
-              onChange={(v) => void moveTo(v)}
-              options={[
-                { value: 'none', label: 'No collection' },
-                ...collections.map((c) => ({ value: String(c.id), label: c.title })),
-              ]}
-            />
-            {article.collection_id != null &&
-              sections.some((s) => s.collection_id === article.collection_id) && (
-                <DarkSelect
-                  value={article.section_id == null ? 'none' : String(article.section_id)}
-                  onChange={(v) =>
-                    void moveTo(String(article.collection_id), v === 'none' ? null : Number(v))
-                  }
-                  options={[
-                    { value: 'none', label: 'No section' },
-                    ...sections
-                      .filter((s) => s.collection_id === article.collection_id)
-                      .map((s) => ({ value: String(s.id), label: s.title })),
-                  ]}
-                />
-              )}
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Web address</p>
-            <div className="flex items-center rounded-xl bg-black/20 border border-white/[0.08] focus-within:border-white/[0.2]">
-              <span className="pl-3 text-xs text-zinc-500 whitespace-nowrap">/{article.id}-</span>
-              <input
-                value={slugDraft}
-                onChange={(e) => setSlugDraft(e.target.value)}
-                onBlur={() => void saveSlug()}
-                onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-                className="flex-1 min-w-0 bg-transparent py-2 pr-3 text-sm text-white focus:outline-none"
-              />
-            </div>
-            <p className="text-[11px] text-zinc-500">Old links keep working: the number at the start finds the article.</p>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Chatbot</p>
-            <div className="flex items-start gap-2 text-sm text-zinc-300">
-              <Bot size={16} className={`mt-0.5 shrink-0 ${article.in_bot ? 'text-emerald-300' : 'text-zinc-500'}`} />
-              <span>
-                {article.in_bot && article.internal
-                  ? "Your team gets suggestions from this article. The customer chatbot doesn't use it."
-                  : article.in_bot && audienceOf(article) === 'signed_in'
-                  ? 'The bot answers signed-in customers from this article (without a link).'
-                  : article.in_bot
-                  ? 'The bot answers from this article and links to it.'
-                  : published
-                    ? 'Adding to the bot… this takes a few seconds.'
-                    : 'Publish to let the bot answer from this article.'}
-              </span>
-            </div>
-          </div>
-          {published && (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-zinc-500 uppercase tracking-wide">Performance</p>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-xl bg-white/[0.04] p-3">
-                  <p className="text-lg font-semibold text-white">{article.views.toLocaleString()}</p>
-                  <p className="text-[11px] text-zinc-500">Views</p>
-                </div>
-                <div className="rounded-xl bg-white/[0.04] p-3">
-                  <p className="text-lg font-semibold text-white">{rated ? `${Math.round((article.helpful / rated) * 100)}%` : '—'}</p>
-                  <p className="text-[11px] text-zinc-500">Found it helpful{rated ? ` (${rated})` : ''}</p>
-                </div>
+        {/* Details: one small panel per setting */}
+        <aside className="hidden lg:flex flex-col gap-3 w-[300px] shrink-0 overflow-y-auto pr-1 [&>*]:shrink-0">
+            <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
+              <p className="text-xs font-medium text-zinc-400">Who can see it</p>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
+                {([
+                  ['everyone', 'Everyone', Globe],
+                  ['signed_in', 'Signed-in', UserCheck],
+                  ['team', 'Team', Lock],
+                ] as const).map(([value, label, Icon]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => void setAudience(value)}
+                    className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[13px] transition-colors ${
+                      audienceOf(article) === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Icon size={13} /> {label}
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
-          <div className="space-y-1 text-xs text-zinc-500">
-            {article.author && <p>Written by {article.author}</p>}
-            {article.published_at_ms && <p>Last published {when(article.published_at_ms)}</p>}
-            <p>Last edited {when(article.updated_at_ms)}</p>
-          </div>
-          <div className="pt-2 border-t border-white/[0.06] space-y-1">
+              <p className="text-[11px] text-zinc-500">
+                {article.internal
+                  ? "Internal: never on the help site, and the chatbot won't use it with customers. Suggest reply in the Inbox can still use it."
+                  : audienceOf(article) === 'signed_in'
+                    ? 'Only customers signed in on your website can read it: in the chat\'s Help tab, and the chatbot answers them from it. The help site shows a "sign in" page instead. Needs "My website has logins" in Chat settings.'
+                    : 'Shown on your help site once published.'}
+              </p>
+            </section>
+            <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
+              <p className="text-xs font-medium text-zinc-400">Collection</p>
+              <DarkSelect
+                value={article.collection_id == null ? 'none' : String(article.collection_id)}
+                onChange={(v) => void moveTo(v)}
+                options={[
+                  { value: 'none', label: 'No collection' },
+                  ...collections.map((c) => ({ value: String(c.id), label: c.title })),
+                ]}
+              />
+              {article.collection_id != null &&
+                sections.some((s) => s.collection_id === article.collection_id) && (
+                  <DarkSelect
+                    value={article.section_id == null ? 'none' : String(article.section_id)}
+                    onChange={(v) =>
+                      void moveTo(String(article.collection_id), v === 'none' ? null : Number(v))
+                    }
+                    options={[
+                      { value: 'none', label: 'No section' },
+                      ...sections
+                        .filter((s) => s.collection_id === article.collection_id)
+                        .map((s) => ({ value: String(s.id), label: s.title })),
+                    ]}
+                  />
+                )}
+            </section>
+            <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
+              <p className="text-xs font-medium text-zinc-400">Web address</p>
+              <div className="flex items-center rounded-xl bg-black/20 border border-white/[0.08] focus-within:border-white/[0.2]">
+                <span className="pl-3 text-xs text-zinc-500 whitespace-nowrap">/{article.id}-</span>
+                <input
+                  value={slugDraft}
+                  onChange={(e) => setSlugDraft(e.target.value)}
+                  onBlur={() => void saveSlug()}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+                  className="flex-1 min-w-0 bg-transparent py-2 pr-3 text-sm text-white focus:outline-none"
+                />
+              </div>
+              <p className="text-[11px] text-zinc-500">Old links keep working: the number at the start finds the article.</p>
+            </section>
+            <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
+              <p className="text-xs font-medium text-zinc-400">Chatbot</p>
+              <div className="flex items-start gap-2 text-sm text-zinc-300">
+                <Bot size={16} className={`mt-0.5 shrink-0 ${article.in_bot ? 'text-emerald-300' : 'text-zinc-500'}`} />
+                <span>
+                  {article.in_bot && article.internal
+                    ? "Your team gets suggestions from this article. The customer chatbot doesn't use it."
+                    : article.in_bot && audienceOf(article) === 'signed_in'
+                    ? 'The bot answers signed-in customers from this article (without a link).'
+                    : article.in_bot
+                    ? 'The bot answers from this article and links to it.'
+                    : published
+                      ? 'Adding to the bot… this takes a few seconds.'
+                      : 'Publish to let the bot answer from this article.'}
+                </span>
+              </div>
+            </section>
             {published && (
-              <button type="button" onClick={() => setConfirm('unpublish')} className="block text-sm text-zinc-300 hover:text-white py-1">
-                Unpublish
-              </button>
+              <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
+                <p className="text-xs font-medium text-zinc-400">Performance</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-white/[0.04] p-3">
+                    <p className="text-lg font-semibold text-white">{article.views.toLocaleString()}</p>
+                    <p className="text-[11px] text-zinc-500">Views</p>
+                  </div>
+                  <div className="rounded-xl bg-white/[0.04] p-3">
+                    <p className="text-lg font-semibold text-white">{rated ? `${Math.round((article.helpful / rated) * 100)}%` : '—'}</p>
+                    <p className="text-[11px] text-zinc-500">Found it helpful{rated ? ` (${rated})` : ''}</p>
+                  </div>
+                </div>
+              </section>
             )}
-            <button type="button" onClick={() => setConfirm('delete')} className="block text-sm text-rose-300 hover:text-rose-200 py-1">
-              Delete article
-            </button>
-          </div>
+            <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-3">
+              <div className="space-y-1 text-xs text-zinc-500">
+                {article.author && <p>Written by {article.author}</p>}
+                {article.published_at_ms && <p>Last published {when(article.published_at_ms)}</p>}
+                <p>Last edited {when(article.updated_at_ms)}</p>
+              </div>
+              <div className="pt-3 border-t border-white/[0.06] flex flex-wrap gap-2">
+                {published && (
+                  <button type="button" onClick={() => setConfirm('unpublish')} className="block text-sm text-zinc-300 hover:text-white py-1">
+                    Unpublish
+                  </button>
+                )}
+                <button type="button" onClick={() => setConfirm('delete')} className="block text-sm text-rose-300 hover:text-rose-200 py-1">
+                  Delete article
+                </button>
+              </div>
+            </section>
         </aside>
       </div>
 
@@ -1027,7 +1076,7 @@ export function HelpArticleEditor({
         />
       )}
 
-      {historyOpen && (
+      {historyOpen && createPortal(
         <div className="fixed inset-0 z-[80] flex justify-end p-1.5 bg-black/40 backdrop-blur-[2px] apple-backdrop" onClick={() => { setHistoryOpen(false); setPreview(null); }}>
           <div onClick={(e) => e.stopPropagation()} className="h-full w-full max-w-[720px] bg-[#141416] border border-[#262629] rounded-xl overflow-hidden flex flex-col shadow-2xl apple-drawer-right">
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.06]">
@@ -1073,7 +1122,8 @@ export function HelpArticleEditor({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       <ConfirmDialog
