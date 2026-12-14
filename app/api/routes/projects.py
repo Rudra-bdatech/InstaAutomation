@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, get_current_user, load_project
 from app.core.database import get_db
+from app.models.help import HelpArticle
 from app.models.knowledge import BotReplyLog
 from app.models.lead import Lead
 from app.models.message import Message
@@ -32,6 +33,8 @@ _CHAT_EDITOR_KEYS = frozenset(
         "header_color_2",
         "header_gradient_type",
         "header_gradient_angle",
+        "header_gradient_height",
+        "header_solid_height",
         "greeting",
         "avatar_url",
         "theme",
@@ -46,6 +49,7 @@ _CHAT_EDITOR_KEYS = frozenset(
         "show_attachments",
         "show_emoji",
         "show_voice",
+        "help_tab",
         "sound_enabled",
         "proactive_enabled",
         "proactive_message",
@@ -401,6 +405,26 @@ async def get_chat_editor(
     return _chat_editor_detail(await _load_chat_editor_project(db, project_id, user))
 
 
+@router.get("/{project_id}/chat-editor/help-articles")
+async def chat_editor_help_articles(
+    project_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, int]:
+    """How many public articles the widget's Help tab would show."""
+    project = await _load_chat_editor_project(db, project_id, user)
+    count = await db.scalar(
+        select(func.count())
+        .select_from(HelpArticle)
+        .where(
+            HelpArticle.project_id == project.id,
+            HelpArticle.internal.is_(False),
+            HelpArticle.published_body_html.is_not(None),
+        )
+    )
+    return {"published": int(count or 0)}
+
+
 @router.patch("/{project_id}/chat-editor")
 async def update_chat_editor(
     project_id: int,
@@ -418,7 +442,7 @@ async def update_chat_editor(
                 merged[k] = clean_proactive_rules(v)
             elif k in ("hide_on_paths", "show_only_on_paths"):
                 merged[k] = clean_path_rules(v)
-            elif k == "show_on_mobile":
+            elif k in ("show_on_mobile", "help_tab"):
                 merged[k] = bool(v)
             else:
                 merged[k] = v
@@ -476,8 +500,9 @@ async def update_project(
         for key in ("hide_on_paths", "show_only_on_paths"):
             if key in ws:
                 ws[key] = clean_path_rules(ws[key])
-        if "show_on_mobile" in ws:
-            ws["show_on_mobile"] = bool(ws["show_on_mobile"])
+        for key in ("show_on_mobile", "help_tab"):
+            if key in ws:
+                ws[key] = bool(ws[key])
         if "chatbot_rules" in ws:
             ws["chatbot_rules"] = clean_chatbot_rules(ws["chatbot_rules"])
         ws.pop("sla_settings", None)  # retired: replaced by the overdue alert

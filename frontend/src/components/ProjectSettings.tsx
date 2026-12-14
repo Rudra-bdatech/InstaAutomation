@@ -531,10 +531,13 @@ interface PreviewValues {
   headerColor2: string;
   headerGradientType: HeaderGradientType;
   headerGradientAngle: number;
+  headerGradientHeight: number;
+  headerSolidHeight: number;
   inputPlaceholder: string;
   showAttachments: boolean;
   showEmoji: boolean;
   showVoice: boolean;
+  helpTab: boolean;
   soundEnabled: boolean;
   proactiveEnabled: boolean;
   proactiveMessage: string;
@@ -710,6 +713,7 @@ function LivePreview({
       values.headerUnderline !== prev.headerUnderline ||
       values.headerUnderlineHome !== prev.headerUnderlineHome ||
       values.responseTimeText !== prev.responseTimeText ||
+      values.helpTab !== prev.helpTab ||
       JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
       JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks);
 
@@ -729,6 +733,12 @@ function LivePreview({
       values.csatPrompt !== prev.csatPrompt;
 
     if (values.headerUnderline !== prev.headerUnderline) setPreviewMode('messages');
+    else if (
+      values.headerGradientHeight !== prev.headerGradientHeight ||
+      values.headerSolidHeight !== prev.headerSolidHeight
+    ) {
+      setPreviewMode('home');
+    }
     else if (values.headerUnderlineHome !== prev.headerUnderlineHome) setPreviewMode('home');
     else if (launcherChanged) setPreviewMode('launcher');
     else if (homeChanged) setPreviewMode('home');
@@ -770,10 +780,17 @@ function LivePreview({
       if (values?.headerGradientAngle != null) {
         params.set('header_gradient_angle', String(values.headerGradientAngle));
       }
+      if (values?.headerGradientHeight != null) {
+        params.set('header_gradient_height', String(values.headerGradientHeight));
+      }
+      if (values?.headerSolidHeight != null) {
+        params.set('header_solid_height', String(values.headerSolidHeight));
+      }
       if (values?.inputPlaceholder) params.set('input_placeholder', values.inputPlaceholder);
       if (values?.showAttachments != null) params.set('show_attachments', String(values.showAttachments));
       if (values?.showEmoji != null) params.set('show_emoji', String(values.showEmoji));
       if (values?.showVoice != null) params.set('show_voice', String(values.showVoice));
+      if (values?.helpTab != null) params.set('help_tab', String(values.helpTab));
       if (values?.soundEnabled != null) params.set('sound_enabled', String(values.soundEnabled));
       if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
       if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
@@ -826,10 +843,13 @@ function LivePreview({
     values?.headerColor2,
     values?.headerGradientType,
     values?.headerGradientAngle,
+    values?.headerGradientHeight,
+    values?.headerSolidHeight,
     values?.inputPlaceholder,
     values?.showAttachments,
     values?.showEmoji,
     values?.showVoice,
+    values?.helpTab,
     values?.soundEnabled,
     values?.proactiveEnabled,
     values?.proactiveMessage,
@@ -1187,6 +1207,12 @@ function ChatEditorSettings({
   const [headerGradientAngle, setHeaderGradientAngle] = useState<number>(
     ws.header_gradient_angle ?? 135,
   );
+  const [headerGradientHeight, setHeaderGradientHeight] = useState<number>(
+    ws.header_gradient_height ?? 80,
+  );
+  const [headerSolidHeight, setHeaderSolidHeight] = useState<number>(
+    ws.header_solid_height ?? 50,
+  );
   const [greeting, setGreeting] = useState(ws.greeting ?? '');
   const [avatarUrl, setAvatarUrl] = useState(ws.avatar_url ?? '');
   const [theme, setTheme] = useState<WidgetTheme>(ws.theme ?? 'light');
@@ -1201,6 +1227,14 @@ function ChatEditorSettings({
   const [showAttachments, setShowAttachments] = useState<boolean>(ws.show_attachments ?? true);
   const [showEmoji, setShowEmoji] = useState<boolean>(ws.show_emoji ?? true);
   const [showVoice, setShowVoice] = useState<boolean>(ws.show_voice ?? true);
+  const [helpTab, setHelpTab] = useState<boolean>(Boolean(ws.help_tab));
+  const [publishedArticles, setPublishedArticles] = useState<number | null>(null);
+  useEffect(() => {
+    api(`/api/projects/${project.id}/chat-editor/help-articles`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { published: number } | null) => setPublishedArticles(d ? d.published : null))
+      .catch(() => setPublishedArticles(null));
+  }, [project.id]);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(ws.sound_enabled ?? true);
   const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
   const [proactiveMessage, setProactiveMessage] = useState(
@@ -1296,10 +1330,13 @@ function ChatEditorSettings({
       headerColor2: headerStyle === 'gradient' ? headerColor2 : '',
       headerGradientType,
       headerGradientAngle: Math.max(0, Math.min(360, Number.isFinite(headerGradientAngle) ? Math.round(headerGradientAngle) : 135)),
+      headerGradientHeight: Math.max(10, Math.min(100, Number.isFinite(headerGradientHeight) ? Math.round(headerGradientHeight) : 80)),
+      headerSolidHeight: Math.max(10, Math.min(100, Number.isFinite(headerSolidHeight) ? Math.round(headerSolidHeight) : 50)),
       inputPlaceholder: inputPlaceholder.trim() || 'Ask a question…',
       showAttachments,
       showEmoji,
       showVoice,
+      helpTab,
       soundEnabled,
       proactiveEnabled,
       proactiveMessage: proactiveMessage.trim(),
@@ -1347,10 +1384,13 @@ function ChatEditorSettings({
     headerColor2,
     headerGradientType,
     headerGradientAngle,
+    headerGradientHeight,
+    headerSolidHeight,
     inputPlaceholder,
     showAttachments,
     showEmoji,
     showVoice,
+    helpTab,
     soundEnabled,
     proactiveEnabled,
     proactiveMessage,
@@ -1392,6 +1432,8 @@ function ChatEditorSettings({
       header_color_2: headerStyle === 'gradient' ? headerColor2 : '',
       header_gradient_type: headerGradientType,
       header_gradient_angle: Math.max(0, Math.min(360, Number.isFinite(headerGradientAngle) ? Math.round(headerGradientAngle) : 135)),
+      header_gradient_height: Math.max(10, Math.min(100, Number.isFinite(headerGradientHeight) ? Math.round(headerGradientHeight) : 80)),
+      header_solid_height: Math.max(10, Math.min(100, Number.isFinite(headerSolidHeight) ? Math.round(headerSolidHeight) : 50)),
       greeting: greeting.trim(),
       avatar_url: overrides?.avatar_url !== undefined ? overrides.avatar_url : avatarUrl.trim(),
       theme,
@@ -1407,6 +1449,7 @@ function ChatEditorSettings({
       show_attachments: showAttachments,
       show_emoji: showEmoji,
       show_voice: showVoice,
+      help_tab: helpTab,
       sound_enabled: soundEnabled,
       proactive_enabled: proactiveEnabled,
       proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
@@ -1500,9 +1543,11 @@ function ChatEditorSettings({
     color !== (ws.color ?? '#111827') ||
     headerStyle !== (ws.header_style ?? 'default') ||
     (headerStyle !== 'default' && headerColor !== (ws.header_color || '#071b3d')) ||
+    (headerStyle === 'solid' && headerSolidHeight !== (ws.header_solid_height ?? 50)) ||
     (headerStyle === 'gradient' &&
       (headerColor2 !== (ws.header_color_2 || ws.color || '#0b5cff') ||
         headerGradientType !== (ws.header_gradient_type ?? 'glow') ||
+        headerGradientHeight !== (ws.header_gradient_height ?? 80) ||
         (headerGradientType === 'custom' &&
           headerGradientAngle !== (ws.header_gradient_angle ?? 135)))) ||
     greeting !== (ws.greeting ?? '') ||
@@ -1528,6 +1573,7 @@ function ChatEditorSettings({
     headerUnderline !== Boolean(ws.header_underline) ||
     headerUnderlineHome !== Boolean(ws.header_underline_home) ||
     responseTimeText !== (ws.response_time_text ?? '') ||
+    helpTab !== Boolean(ws.help_tab) ||
     JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
     JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
     JSON.stringify(cleanHomeLinks(homeLinks)) !==
@@ -1635,6 +1681,24 @@ function ChatEditorSettings({
               />
             )}
           </div>
+          {headerStyle === 'solid' && (
+            <div className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/[0.06] p-3">
+              <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
+                Colour height
+              </span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                step={10}
+                value={headerSolidHeight}
+                onChange={(e) => setHeaderSolidHeight(Number(e.target.value))}
+                aria-label="Colour height"
+                className="flex-1 accent-white"
+              />
+              <span className="text-xs text-zinc-200 w-10 text-right">{headerSolidHeight}%</span>
+            </div>
+          )}
           {headerStyle === 'gradient' && (
             <div className="space-y-2.5 rounded-xl bg-black/20 border border-white/[0.06] p-3">
               <div className="flex flex-wrap items-center gap-4">
@@ -1687,6 +1751,22 @@ function ChatEditorSettings({
                   <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientAngle}°</span>
                 </div>
               )}
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
+                  Gradient height
+                </span>
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={10}
+                  value={headerGradientHeight}
+                  onChange={(e) => setHeaderGradientHeight(Number(e.target.value))}
+                  aria-label="Gradient height"
+                  className="flex-1 accent-white"
+                />
+                <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientHeight}%</span>
+              </div>
             </div>
           )}
         </div>
@@ -2285,6 +2365,28 @@ function ChatEditorSettings({
               })}
             </div>
           )}
+        </div>
+        <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
+          <div className="min-w-0">
+            <div className="text-xs text-zinc-200">Help tab</div>
+            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+              Adds Help next to Home and Messages, plus a "Search for help" box on Home. Visitors
+              can search and read your published Help Center articles without leaving the chat.
+              It shows once at least one article is published.
+            </p>
+            {helpTab && publishedArticles === 0 && (
+              <p className="text-[11px] text-amber-300 mt-1.5 leading-relaxed">
+                This project has no published Help Center articles yet, so visitors won't see the
+                Help tab. Publish an article in Help Center and it appears by itself.
+              </p>
+            )}
+            {helpTab && publishedArticles != null && publishedArticles > 0 && (
+              <p className="text-[11px] text-emerald-400 mt-1.5">
+                {publishedArticles} published article{publishedArticles === 1 ? '' : 's'} will show.
+              </p>
+            )}
+          </div>
+          <Switch checked={helpTab} onChange={setHelpTab} label="Help tab" />
         </div>
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
           <button disabled={!homeDirty} onClick={saveCard('chat-home')} className={primaryBtn}>

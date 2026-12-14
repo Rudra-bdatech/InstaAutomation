@@ -108,11 +108,11 @@
           if (Array.isArray(parsedRules)) config.proactive_rules = parsedRules;
         } catch (e) {}
       }
-      ['side-offset', 'bottom-offset', 'proactive-delay-seconds', 'header-gradient-angle'].forEach(function (name) {
+      ['side-offset', 'bottom-offset', 'proactive-delay-seconds', 'header-gradient-angle', 'header-gradient-height', 'header-solid-height'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -146,6 +146,24 @@
     var headerColor2 = /^#[0-9a-fA-F]{3,8}$/.test(config.header_color_2) ? config.header_color_2 : '';
     var headerGradientType = ['diagonal', 'vertical', 'horizontal', 'glow', 'custom'].indexOf(config.header_gradient_type) >= 0 ? config.header_gradient_type : 'glow';
     var headerGradientAngle = Math.max(0, Math.min(360, Number.isFinite(Number(config.header_gradient_angle)) ? Number(config.header_gradient_angle) : 135));
+    // How far down the Home screen the gradient reaches before fading out (10-100%).
+    var gradientHeight = Number(config.header_gradient_height);
+    gradientHeight = Number.isFinite(gradientHeight) && gradientHeight > 0 ? Math.max(10, Math.min(100, Math.round(gradientHeight))) : 80;
+    var solidHeight = Number(config.header_solid_height);
+    solidHeight = Number.isFinite(solidHeight) && solidHeight > 0 ? Math.max(10, Math.min(100, Math.round(solidHeight))) : 50;
+    // A smooth (eased) fade from one colour to another between two heights: a straight
+    // fade leaves a visible band where the colour meets the background.
+    function fadeStops(from, to, startPct, endPct) {
+      var out = [];
+      for (var i = 0; i <= 10; i++) {
+        var t = i / 10;
+        var e = t * t * (3 - 2 * t);
+        var pos = Math.round((startPct + (endPct - startPct) * t) * 10) / 10;
+        var mix = i === 0 ? from : i === 10 ? to : 'color-mix(in oklab,' + to + ' ' + Math.round(e * 100) + '%,' + from + ')';
+        out.push(mix + ' ' + pos + '%');
+      }
+      return out.join(',');
+    }
     var homeLogoPosition = config.home_logo_position === 'center' ? 'center' : 'left';
     var headerAlign = ['left', 'center', 'right'].indexOf(config.header_align) >= 0 ? config.header_align : 'left';
     var headerUnderline = config.header_underline === true || config.header_underline === 'true';
@@ -290,7 +308,7 @@
       headerBgCss =
         '.head{background:' + hBase + '!important;border-bottom-color:transparent!important}' +
         '.head .title{color:' + hFg + '!important}.head .status,.head .icon-btn{color:' + hSub + '!important}.head .icon-btn:hover{color:' + hFg + '!important;background:rgba(255,255,255,.14)!important}' +
-        '.home-body{background:linear-gradient(to bottom,' + hBase + ' 0%,' + hBase + ' 36%,var(--bg) 74%)!important}' +
+        '.home-body{background:' + (solidHeight >= 100 ? hBase : 'linear-gradient(to bottom,' + hBase + ' 0%,' + fadeStops(hBase, 'var(--bg)', solidHeight * 0.3, solidHeight) + ')') + '!important}' +
         '.home-hi{color:' + hSub + '!important}.home-title{color:' + hFg + '!important}';
     } else if (headerStyle === 'gradient') {
       var gFg = isDarkHex(hBase) ? '#ffffff' : '#111827';
@@ -307,8 +325,10 @@
                 : 'radial-gradient(120% 85% at 88% 0%,' + hEnd + ' 0%,' + hBase + ' 55%,var(--bg) 100%)';
       var homeGradBg =
         headerGradientType === 'glow'
-          ? 'radial-gradient(125% 72% at 88% 0%,' + hEnd + ' 0%,' + hBase + ' 46%,transparent 82%),var(--bg)'
-          : 'linear-gradient(to bottom,transparent 30%,var(--bg) 76%),' + gradExpr;
+          ? 'radial-gradient(125% ' + Math.round(gradientHeight * 0.9) + '% at 88% 0%,' + fadeStops(hEnd, hBase, 0, gradientHeight * 0.5) + ',' + fadeStops(hBase, 'transparent', gradientHeight * 0.5, gradientHeight) + '),var(--bg)'
+          : gradientHeight >= 100
+            ? gradExpr
+            : 'linear-gradient(to bottom,' + fadeStops('transparent', 'var(--bg)', gradientHeight * 0.3, gradientHeight) + '),' + gradExpr;
       headerBgCss =
         '.head{background:' + gradExpr + '!important;border-bottom-color:transparent!important}' +
         '.head .title{color:' + gFg + '!important}.head .status,.head .icon-btn{color:' + gSub + '!important}.head .icon-btn:hover{color:' + gFg + '!important;background:rgba(255,255,255,.14)!important}' +
@@ -360,6 +380,70 @@
       '.cta{width:100%;border:0;border-radius:10px;padding:12px 18px;background:' + color + ';color:#fff;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 12px rgba(0,0,0,.12);transition:opacity .15s ease,transform .1s ease}',
       '.cta:hover{opacity:.94}',
       '.cta:active{transform:scale(.99)}',
+      // Help tab
+      '.help-search{position:relative;padding:12px 16px;border-bottom:1px solid var(--line)}',
+      '.help-search svg{position:absolute;left:28px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}',
+      '.help-search input{width:100%;height:40px;border:1px solid var(--field-border);border-radius:12px;background:var(--field);color:var(--text);font-size:14px;padding:0 12px 0 38px;outline:none}',
+      '.help-search input:focus{border-color:var(--accent-fg);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-fg) 18%,transparent)}',
+      '.help-body,.help-art-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}',
+      '.help-body,.help-art-body{scrollbar-width:thin;scrollbar-color:rgba(155,155,155,.3) transparent}',
+      '.help-body::-webkit-scrollbar,.help-art-body::-webkit-scrollbar{width:4px}',
+      '.help-body::-webkit-scrollbar-button,.help-art-body::-webkit-scrollbar-button{display:none;height:0}',
+      '.help-body::-webkit-scrollbar-track,.help-art-body::-webkit-scrollbar-track{background:transparent}',
+      '.help-body::-webkit-scrollbar-thumb,.help-art-body::-webkit-scrollbar-thumb{background:rgba(155,155,155,.3);border-radius:999px}',
+      '.help-label{margin:16px 20px 4px;font-size:12px;font-weight:600;color:var(--muted)}',
+      '.help-row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 20px;background:transparent;border:0;border-bottom:1px solid var(--line);cursor:pointer;text-align:left;color:var(--text);transition:background .15s ease}',
+      '.help-row:hover{background:var(--hover)}',
+      '.help-row-main{flex:1;min-width:0}',
+      '.help-row-title{display:block;font-size:14px;font-weight:600;line-height:1.35}',
+      '.help-row-sub{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.help-chev{color:var(--muted);font-size:18px;flex-shrink:0}',
+      '.help-back{display:inline-flex;align-items:center;gap:6px;margin:12px 14px 0;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer}',
+      '.help-back:hover{background:var(--hover);color:var(--text)}',
+      '.help-col-head{padding:6px 20px 12px;border-bottom:1px solid var(--line)}',
+      '.help-col-title{margin:0;font-size:18px;font-weight:700;color:var(--text)}',
+      '.help-col-desc{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.45}',
+      '.help-empty{padding:28px 24px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.5}',
+      '.help-empty .cta{margin-top:14px;width:auto}',
+      '.help-site{display:flex;align-items:center;justify-content:center;gap:6px;padding:16px;font-size:13px;font-weight:500;color:var(--accent-fg);text-decoration:none}',
+      '.help-site:hover{text-decoration:underline}',
+      '.help-top{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}',
+      '.help-top-title{flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.help-art{padding:18px 22px 8px;color:var(--text);font-size:14.5px;line-height:1.65;word-wrap:break-word}',
+      '.help-art-col{font-size:12px;font-weight:600;color:var(--accent-fg);margin:0 0 6px}',
+      '.help-art h1{margin:0 0 6px;font-size:21px;line-height:1.3;font-weight:700}',
+      '.help-art-desc{margin:0 0 4px;color:var(--sub);font-size:14px}',
+      '.help-art-date{margin:0 0 14px;color:var(--muted);font-size:12px}',
+      '.help-art h2{font-size:17px;margin:22px 0 8px;line-height:1.35}',
+      '.help-art h3{font-size:15px;margin:18px 0 6px}',
+      '.help-art p{margin:0 0 12px}',
+      '.help-art ul,.help-art ol{margin:0 0 12px;padding-left:22px}',
+      '.help-art li{margin:3px 0}',
+      '.help-art a{color:var(--accent-fg)}',
+      '.help-art img{max-width:100%;height:auto;border-radius:10px}',
+      '.help-art iframe{width:100%;aspect-ratio:16/9;height:auto;border:0;border-radius:10px}',
+      '.help-art pre{background:var(--them);border-radius:8px;padding:10px 12px;overflow-x:auto;font-size:12.5px}',
+      '.help-art code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}',
+      '.help-art blockquote{margin:0 0 12px;padding-left:12px;border-left:3px solid var(--line);color:var(--sub)}',
+      '.help-art table{border-collapse:collapse;width:100%;display:block;overflow-x:auto;margin:0 0 12px;font-size:13px}',
+      '.help-art th,.help-art td{border:1px solid var(--line);padding:6px 8px;text-align:left}',
+      '.help-art hr{border:0;border-top:1px solid var(--line);margin:18px 0}',
+      '.help-art [data-callout]{border-radius:10px;padding:10px 12px;margin:0 0 12px;background:color-mix(in srgb,#0a84ff 10%,transparent)}',
+      '.help-art [data-callout=tip]{background:color-mix(in srgb,#10b981 12%,transparent)}',
+      '.help-art [data-callout=warning]{background:color-mix(in srgb,#f59e0b 14%,transparent)}',
+      '.help-art [data-callout] p:last-child{margin-bottom:0}',
+      '.help-art details{margin:0 0 12px;border:1px solid var(--line);border-radius:8px;padding:8px 12px}',
+      '.help-art summary{cursor:pointer;font-weight:600}',
+      '.help-vote{margin:8px 22px 0;padding:16px 0;border-top:1px solid var(--line);text-align:center}',
+      '.help-vote p{margin:0 0 10px;font-size:13.5px;color:var(--sub)}',
+      '.help-vote-btns{display:flex;justify-content:center;gap:8px}',
+      '.help-vote-btn{min-width:72px;padding:7px 14px;border:1px solid var(--field-border);border-radius:999px;background:transparent;color:var(--text);font-size:13px;cursor:pointer}',
+      '.help-vote-btn:hover{background:var(--hover)}',
+      '.help-vote-btn.on{background:var(--accent-fg);border-color:var(--accent-fg);color:#fff}',
+      '.help-ask{padding:6px 22px 4px}',
+      '.home-search{display:flex;align-items:center;gap:10px;width:100%;padding:13px 16px;border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--muted);font-size:14px;cursor:pointer;text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.04);transition:border-color .15s ease}',
+      '.home-search:hover{border-color:var(--field-border)}',
+      '.home-search span{flex:1}',
       // Messages view
       '.msgs-head{padding:16px 20px;text-align:center;font-weight:600;font-size:15px;border-bottom:1px solid var(--line);color:var(--text)}',
       '.msgs-body{flex:1;min-height:0;display:flex;flex-direction:column}',
@@ -788,6 +872,12 @@
     var TICKETS_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>';
+    var HELP_ICON =
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    var SEARCH_ICON =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
     var SPARK_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>';
     var CLIP_ICON =
@@ -867,6 +957,7 @@
     }
 
     var ticketNavBtns = [];
+    var helpOn = config.help_tab === true && config.help_articles !== false;
     function setTicketsTabVisible(show) {
       ticketNavBtns.forEach(function (btn) { btn.style.display = show ? '' : 'none'; });
     }
@@ -888,6 +979,13 @@
       ticketNavBtns.push(tBtn);
       nav.appendChild(hBtn);
       nav.appendChild(mBtn);
+      if (helpOn) {
+        var helpBtn = el('button', 'nav-btn' + (activeTab === 'help' ? ' active' : ''));
+        helpBtn.type = 'button';
+        helpBtn.innerHTML = HELP_ICON + '<span>Help</span>';
+        helpBtn.addEventListener('click', function () { setView('help'); });
+        nav.appendChild(helpBtn);
+      }
       nav.appendChild(tBtn);
       return nav;
     }
@@ -941,6 +1039,18 @@
     );
     homeBody.appendChild(homeHero);
     homeBody.appendChild(homeCard);
+    if (helpOn) {
+      var homeSearch = el('button', 'home-search');
+      homeSearch.type = 'button';
+      homeSearch.innerHTML = '<span></span>' + SEARCH_ICON;
+      homeSearch.firstChild.textContent = 'Search for help';
+      homeSearch.addEventListener('click', function () {
+        setView('help');
+        showHelpHome();
+        setTimeout(function () { helpInput.focus(); }, 30);
+      });
+      homeBody.appendChild(homeSearch);
+    }
     if (homeLinks.length) {
       var linkIcons = {
         book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
@@ -1202,6 +1312,276 @@
     ticketsBody.appendChild(myTickets);
     ticketsView.appendChild(ticketsBody);
     ticketsView.appendChild(makeNav('tickets'));
+
+    // 2c. Help tab: search, collections and articles from the Help Center
+    var helpView = el('div', 'view');
+    var helpArtView = el('div', 'view');
+    var helpInput = el('input', '');
+    var helpBody = el('div', 'help-body');
+    var helpArtBody = el('div', 'help-art-body');
+    var helpTopTitle = el('div', 'help-top-title', 'Help');
+    var helpData = null;
+    var helpLoading = null;
+    var helpOpenCol = null;
+    var helpSearchTimer = null;
+    var helpLogTimer = null;
+    var helpQuery = '';
+    var helpArtFrom = 'help';
+    function helpApi(path, opts) {
+      return fetch(base + '/api/widget/' + encodeURIComponent(key) + '/help' + path, opts).then(function (r) {
+        if (!r.ok) throw new Error('help ' + r.status);
+        return r.status === 204 ? null : r.json();
+      });
+    }
+    function helpRow(title, sub, onClick) {
+      var row = el('button', 'help-row');
+      row.type = 'button';
+      var main = el('span', 'help-row-main');
+      main.appendChild(el('span', 'help-row-title', title || ''));
+      if (sub) main.appendChild(el('span', 'help-row-sub', sub));
+      row.appendChild(main);
+      row.appendChild(el('span', 'help-chev', '›'));
+      row.addEventListener('click', onClick);
+      return row;
+    }
+    function articleRows(list, into) {
+      list.forEach(function (a) {
+        into.appendChild(helpRow(a.title, a.snippet || a.description, function () { openArticle(a.id, a.title); }));
+      });
+    }
+    function helpSiteLink(into) {
+      if (!helpData || !helpData.help_url) return;
+      var a = el('a', 'help-site', 'Open Help Center ↗');
+      a.href = helpData.help_url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      into.appendChild(a);
+    }
+    function askUs(question) {
+      setView('chat');
+      if (question) {
+        input.value = question;
+        send.disabled = false;
+      }
+    }
+    function loadHelp() {
+      if (helpData) return Promise.resolve(helpData);
+      if (!helpLoading) {
+        helpLoading = helpApi('').then(function (d) { helpData = d; return d; })
+          .catch(function (e) { helpLoading = null; throw e; });
+      }
+      return helpLoading;
+    }
+    function showHelpHome() {
+      helpOpenCol = null;
+      if (helpQuery) return;
+      helpBody.textContent = '';
+      if (!helpData) {
+        helpBody.appendChild(el('div', 'help-empty', 'Loading…'));
+        loadHelp().then(showHelpHome).catch(function () {
+          helpBody.textContent = '';
+          helpBody.appendChild(el('div', 'help-empty', 'Couldn\u2019t load help articles. Please try again.'));
+        });
+        return;
+      }
+      if (!helpData.total) {
+        helpBody.appendChild(el('div', 'help-empty', 'No help articles yet.'));
+        return;
+      }
+      if (helpData.popular && helpData.popular.length) {
+        helpBody.appendChild(el('p', 'help-label', 'Popular'));
+        articleRows(helpData.popular, helpBody);
+      }
+      if (helpData.collections.length) {
+        helpBody.appendChild(el('p', 'help-label', 'Collections'));
+        helpData.collections.forEach(function (c) {
+          var n = c.articles.length;
+          helpBody.appendChild(helpRow(c.title, n + (n === 1 ? ' article' : ' articles'), function () { showCollection(c); }));
+        });
+      }
+      if (helpData.other.length) {
+        helpBody.appendChild(el('p', 'help-label', helpData.collections.length ? 'More articles' : 'Articles'));
+        articleRows(helpData.other, helpBody);
+      }
+      helpSiteLink(helpBody);
+    }
+    function showCollection(c) {
+      helpOpenCol = c;
+      helpBody.textContent = '';
+      var back = el('button', 'help-back');
+      back.type = 'button';
+      back.innerHTML = BACK_ICON + '<span>All collections</span>';
+      back.addEventListener('click', showHelpHome);
+      helpBody.appendChild(back);
+      var head = el('div', 'help-col-head');
+      head.appendChild(el('p', 'help-col-title', c.title));
+      if (c.description) head.appendChild(el('p', 'help-col-desc', c.description));
+      helpBody.appendChild(head);
+      articleRows(c.articles, helpBody);
+      helpBody.scrollTop = 0;
+    }
+    function runHelpSearch(q) {
+      helpApi('/search?q=' + encodeURIComponent(q)).then(function (hits) {
+        if (q !== helpQuery) return;
+        helpBody.textContent = '';
+        if (!hits.length) {
+          var empty = el('div', 'help-empty');
+          empty.appendChild(el('div', '', 'No articles match \u201c' + q + '\u201d.'));
+          var ask = el('button', 'cta', 'Ask us instead');
+          ask.type = 'button';
+          ask.addEventListener('click', function () { askUs(q); });
+          empty.appendChild(ask);
+          helpBody.appendChild(empty);
+          return;
+        }
+        helpBody.appendChild(el('p', 'help-label', hits.length + (hits.length === 1 ? ' result' : ' results')));
+        articleRows(hits, helpBody);
+      }).catch(function () {});
+    }
+    helpInput.type = 'search';
+    helpInput.placeholder = 'Search for help';
+    helpInput.setAttribute('aria-label', 'Search for help');
+    helpInput.maxLength = 200;
+    helpInput.addEventListener('input', function () {
+      var q = helpInput.value.trim();
+      helpQuery = q;
+      clearTimeout(helpSearchTimer);
+      clearTimeout(helpLogTimer);
+      if (!q) {
+        if (helpOpenCol) showCollection(helpOpenCol); else showHelpHome();
+        return;
+      }
+      helpSearchTimer = setTimeout(function () { runHelpSearch(q); }, 220);
+      // Tell the team what people looked for, once they stop typing.
+      helpLogTimer = setTimeout(function () {
+        if (q.length >= 2) helpApi('/search?log=true&q=' + encodeURIComponent(q)).catch(function () {});
+      }, 1500);
+    });
+    helpView.appendChild(el('div', 'msgs-head', 'Help'));
+    var helpSearchWrap = el('div', 'help-search');
+    helpSearchWrap.innerHTML = SEARCH_ICON;
+    helpSearchWrap.appendChild(helpInput);
+    helpView.appendChild(helpSearchWrap);
+    helpView.appendChild(helpBody);
+    helpView.appendChild(makeNav('help'));
+
+    var helpTop = el('div', 'help-top');
+    var helpBackBtn = el('button', 'icon-btn');
+    helpBackBtn.type = 'button';
+    helpBackBtn.setAttribute('aria-label', 'Back');
+    helpBackBtn.innerHTML = BACK_ICON;
+    helpBackBtn.addEventListener('click', function () { setView(helpArtFrom); });
+    helpTop.appendChild(helpBackBtn);
+    helpTop.appendChild(helpTopTitle);
+    helpArtView.appendChild(helpTop);
+    helpArtView.appendChild(helpArtBody);
+    helpArtView.appendChild(makeNav('help'));
+
+    function voteKey(id) { return 'helpassist_vote_' + key + '_' + id; }
+    function readVote(id) {
+      try { var v = localStorage.getItem(voteKey(id)); return v === 'yes' ? true : v === 'no' ? false : null; } catch (e) { return null; }
+    }
+    function articleLinkId(href) {
+      var m = /\/help\/[^/]+\/articles\/(\d+)-/.exec(href || '');
+      return m && href.indexOf(base) === 0 ? Number(m[1]) : null;
+    }
+    function openArticle(id, title) {
+      if (activeView !== 'help-article') helpArtFrom = activeView === 'home' ? 'home' : 'help';
+      helpTopTitle.textContent = title || 'Help';
+      helpArtBody.textContent = '';
+      helpArtBody.appendChild(el('div', 'help-empty', 'Loading…'));
+      setView('help-article');
+      helpApi('/articles/' + id).then(function (a) {
+        helpTopTitle.textContent = a.title || 'Help';
+        helpArtBody.textContent = '';
+        var art = el('div', 'help-art');
+        if (a.collection) art.appendChild(el('p', 'help-art-col', a.collection));
+        art.appendChild(el('h1', '', a.title || ''));
+        if (a.description) art.appendChild(el('p', 'help-art-desc', a.description));
+        if (a.updated_ms) {
+          art.appendChild(el('p', 'help-art-date', 'Updated ' + new Date(a.updated_ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })));
+        }
+        var content = el('div', '');
+        content.innerHTML = a.body_html || '';  // cleaned by the server when the article was saved
+        content.querySelectorAll('a[href]').forEach(function (link) {
+          var href = link.getAttribute('href') || '';
+          if (href.charAt(0) === '#') return;
+          if (articleLinkId(href) == null) {
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+          }
+        });
+        content.addEventListener('click', function (e) {
+          var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+          if (!link) return;
+          var href = link.getAttribute('href') || '';
+          if (href.charAt(0) === '#') {
+            e.preventDefault();
+            var target = null;
+            try { target = content.querySelector('#' + CSS.escape(decodeURIComponent(href.slice(1)))); } catch (err) {}
+            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+          }
+          var other = articleLinkId(href);
+          if (other != null) {
+            e.preventDefault();
+            openArticle(other, link.textContent);
+          }
+        });
+        art.appendChild(content);
+        helpArtBody.appendChild(art);
+
+        var vote = el('div', 'help-vote');
+        vote.appendChild(el('p', '', 'Did this answer your question?'));
+        var btns = el('div', 'help-vote-btns');
+        var current = readVote(a.id);
+        var yes = el('button', 'help-vote-btn', 'Yes');
+        var no = el('button', 'help-vote-btn', 'No');
+        yes.type = no.type = 'button';
+        function paint() {
+          yes.classList.toggle('on', current === true);
+          no.classList.toggle('on', current === false);
+        }
+        function castVote(helpful) {
+          if (current === helpful) return;
+          var previous = current;
+          current = helpful;
+          paint();
+          try { localStorage.setItem(voteKey(a.id), helpful ? 'yes' : 'no'); } catch (e) {}
+          helpApi('/articles/' + a.id + '/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ helpful: helpful, previous: previous }),
+          }).catch(function () {});
+        }
+        yes.addEventListener('click', function () { castVote(true); });
+        no.addEventListener('click', function () { castVote(false); });
+        paint();
+        btns.appendChild(yes);
+        btns.appendChild(no);
+        vote.appendChild(btns);
+        helpArtBody.appendChild(vote);
+
+        var askWrap = el('div', 'help-ask');
+        var ask = el('button', 'cta', 'Still need help? Chat with us');
+        ask.type = 'button';
+        ask.addEventListener('click', function () { askUs(''); });
+        askWrap.appendChild(ask);
+        helpArtBody.appendChild(askWrap);
+        if (a.url) {
+          var full = el('a', 'help-site', 'Open in Help Center ↗');
+          full.href = a.url;
+          full.target = '_blank';
+          full.rel = 'noopener noreferrer';
+          helpArtBody.appendChild(full);
+        }
+        helpArtBody.scrollTop = 0;
+        helpApi('/articles/' + a.id + '/view', { method: 'POST' }).catch(function () {});
+      }).catch(function () {
+        helpArtBody.textContent = '';
+        helpArtBody.appendChild(el('div', 'help-empty', 'This article isn\u2019t available right now.'));
+      });
+    }
 
     // 3. Chat View
     var chatView = el('div', 'view');
@@ -1669,6 +2049,8 @@
     panel.appendChild(homeView);
     panel.appendChild(msgsView);
     panel.appendChild(ticketsView);
+    panel.appendChild(helpView);
+    panel.appendChild(helpArtView);
     panel.appendChild(chatView);
     if (showPoweredBy) {
       var pb = el('div', 'powered-by');
@@ -1695,7 +2077,10 @@
       homeView.classList.toggle('active', name === 'home');
       msgsView.classList.toggle('active', name === 'messages');
       ticketsView.classList.toggle('active', name === 'tickets');
+      helpView.classList.toggle('active', name === 'help');
+      helpArtView.classList.toggle('active', name === 'help-article');
       chatView.classList.toggle('active', name === 'chat');
+      if (name === 'help' && !helpQuery && !helpOpenCol) showHelpHome();
       if ((name === 'home' || name === 'chat') && window.parent && window.parent !== window) {
         try {
           window.parent.postMessage({ type: 'instaflow-preview-view', view: name }, window.location.origin);

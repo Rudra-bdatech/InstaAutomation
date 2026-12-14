@@ -57,6 +57,7 @@ from app.core.security import (
     verify_widget_token,
     widget_identity_hash,
 )
+from app.models.help import HelpArticle
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -412,10 +413,13 @@ async def widget_test_page(
     header_color_2: str = "",
     header_gradient_type: str = "",
     header_gradient_angle: str = "",
+    header_gradient_height: str = "",
+    header_solid_height: str = "",
     input_placeholder: str = "",
     show_attachments: str = "",
     show_emoji: str = "",
     show_voice: str = "",
+    help_tab: str = "",
     sound_enabled: str = "",
     proactive_enabled: str = "",
     proactive_message: str = "",
@@ -496,12 +500,17 @@ async def widget_test_page(
         attrs.append(f"data-header-gradient-type='{header_gradient_type}'")
     if header_gradient_angle.strip():
         attrs.append(f"data-header-gradient-angle='{_clamp_int(header_gradient_angle, 135, 0, 360)}'")
+    if header_gradient_height.strip():
+        attrs.append(f"data-header-gradient-height='{_clamp_int(header_gradient_height, 80, 10, 100)}'")
+    if header_solid_height.strip():
+        attrs.append(f"data-header-solid-height='{_clamp_int(header_solid_height, 50, 10, 100)}'")
     if input_placeholder.strip():
         attrs.append(f"data-input-placeholder='{html.escape(input_placeholder.strip()[:80], quote=True)}'")
     for attr_name, raw_val in (
         ("show-attachments", show_attachments),
         ("show-emoji", show_emoji),
         ("show-voice", show_voice),
+        ("help-tab", help_tab),
         ("sound-enabled", sound_enabled),
         ("proactive-enabled", proactive_enabled),
     ):
@@ -678,7 +687,22 @@ async def widget_config(
             )
     # Whoever has the Inbox open right now comes first (otherwise keep the team order).
     team_avatars.sort(key=lambda t: not t["online"])
+    # The Help tab only shows when it's switched on and there is something to read
+    # (the Chat Editor's preview can switch it on before saving, never without articles).
+    help_articles = bool(
+        await db.scalar(
+            select(HelpArticle.id)
+            .where(
+                HelpArticle.project_id == project.id,
+                HelpArticle.internal.is_(False),
+                HelpArticle.published_body_html.is_not(None),
+            )
+            .limit(1)
+        )
+    )
     return {
+        "help_tab": bool(ws.get("help_tab")) and help_articles,
+        "help_articles": help_articles,
         "title": str(ws.get("title") or project.name),
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
@@ -702,6 +726,8 @@ async def widget_config(
         if ws.get("header_gradient_type") in {"diagonal", "vertical", "horizontal", "glow", "custom"}
         else "glow",
         "header_gradient_angle": _clamp_int(ws.get("header_gradient_angle"), 135, 0, 360),
+        "header_gradient_height": _clamp_int(ws.get("header_gradient_height"), 80, 10, 100),
+        "header_solid_height": _clamp_int(ws.get("header_solid_height"), 50, 10, 100),
         "input_placeholder": str(ws.get("input_placeholder") or "Ask a question…")[:80],
         "show_attachments": True if ws.get("show_attachments") is None else bool(ws.get("show_attachments")),
         "show_emoji": True if ws.get("show_emoji") is None else bool(ws.get("show_emoji")),

@@ -386,3 +386,102 @@ async def test_weekly_views(api_client: AsyncClient, db_session: AsyncSession) -
     assert stats["period_views"] == 1 and stats["top_articles"][0]["period_views"] == 1
     month = (await api_client.get("/api/help/stats?days=30")).json()
     assert month["period_views"] == 8
+
+
+async def test_widget_help_tab(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    site_origin = "https://shop.example"
+    shop = Project(name="Tab Shop", widget_key="tabkey", widget_origins=[site_origin])
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    hdr = {"Origin": site_origin}
+
+    # Off until switched on, and hidden while nothing is published.
+    cfg = (await api_client.get("/api/widget/tabkey/config", headers=hdr)).json()
+    assert cfg["help_tab"] is False
+    r = await api_client.patch(
+        f"/api/projects/{shop.id}/chat-editor", json={"widget_settings": {"help_tab": 1}}
+    )
+    assert r.status_code == 200 and r.json()["widget_settings"]["help_tab"] is True
+    cfg = (await api_client.get("/api/widget/tabkey/config", headers=hdr)).json()
+    assert cfg["help_tab"] is False and cfg["help_articles"] is False  # nothing published yet
+    count = await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")
+    assert count.json() == {"published": 0}
+
+    col = (await api_client.post("/api/help/collections", json={"title": "Orders"})).json()
+    art = (
+        await api_client.post(
+            "/api/help/articles", json={"title": "Track my order", "collection_id": col["id"]}
+        )
+    ).json()
+    await api_client.patch(
+        f"/api/help/articles/{art['id']}",
+        json={"body_html": '<p>Use the <a href="/help/tab-shop">tracking page</a>.</p>'},
+    )
+    await api_client.post(f"/api/help/articles/{art['id']}/publish")
+    secret = (await api_client.post("/api/help/articles", json={"title": "Team notes"})).json()
+    await api_client.patch(
+        f"/api/help/articles/{secret['id']}", json={"body_html": "<p>x</p>", "internal": True}
+    )
+    await api_client.post(f"/api/help/articles/{secret['id']}/publish")
+
+    cfg = (await api_client.get("/api/widget/tabkey/config", headers=hdr)).json()
+    assert cfg["help_tab"] is True
+    count = await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")
+    assert count.json() == {"published": 1}  # the team-only article doesn't count
+    home = (await api_client.get("/api/widget/tabkey/help", headers=hdr)).json()
+    assert [c["title"] for c in home["collections"]] == ["Orders"]
+    assert [a["title"] for a in home["collections"][0]["articles"]] == ["Track my order"]
+    assert home["total"] == 1 and home["other"] == []
+    assert home["help_url"].endswith("/help/tab-shop")
+
+    hits = (await api_client.get("/api/widget/tabkey/help/search?q=tracking", headers=hdr)).json()
+    assert [h["title"] for h in hits] == ["Track my order"]
+    none = await api_client.get("/api/widget/tabkey/help/search?q=notes", headers=hdr)
+    assert none.json() == []
+
+    path = f"/api/widget/tabkey/help/articles/{art['id']}"
+    body = (await api_client.get(path, headers=hdr)).json()
+    base = get_settings().BASE_URL.rstrip("/")
+    assert f'href="{base}/help/tab-shop"' in body["body_html"]
+    assert body["collection"] == "Orders" and body["url"].startswith(base)
+    hidden = await api_client.get(f"/api/widget/tabkey/help/articles/{secret['id']}", headers=hdr)
+    assert hidden.status_code == 404
+
+    # Reads and votes count, like on the help site.
+    api_client.cookies.clear()
+    assert (await api_client.post(f"{path}/view", headers=hdr)).status_code == 204
+    assert (
+        await api_client.post(f"{path}/feedback", json={"helpful": True}, headers=hdr)
+    ).status_code == 204
+    article = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == art["id"]))
+    assert article is not None
+    await db_session.refresh(article)
+    assert (article.views, article.helpful) == (1, 1)
+
+    # Other websites can't read it.
+    evil = await api_client.get(
+        "/api/widget/tabkey/help", headers={"Origin": "https://evil.example"}
+    )
+    assert evil.status_code == 403
+
+
+async def test_widget_gradient_height(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    site_origin = "https://grad.example"
+    p = Project(name="Grad", widget_key="gradkey", widget_origins=[site_origin])
+    db_session.add(p)
+    await db_session.commit()
+    await _login(api_client, p)
+    hdr = {"Origin": site_origin}
+    cfg = (await api_client.get("/api/widget/gradkey/config", headers=hdr)).json()
+    assert cfg["header_gradient_height"] == 80  # the old look stays the default
+    assert cfg["header_solid_height"] == 50
+    for sent, kept in ((30, 30), (500, 100), (2, 10)):
+        await api_client.patch(
+            f"/api/projects/{p.id}/chat-editor",
+            json={"widget_settings": {"header_gradient_height": sent}},
+        )
+        cfg = (await api_client.get("/api/widget/gradkey/config", headers=hdr)).json()
+        assert cfg["header_gradient_height"] == kept
+    page = await api_client.get("/widget/test?key=gradkey&header_gradient_height=40")
+    assert "data-header-gradient-height='40'" in page.text

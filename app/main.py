@@ -34,6 +34,7 @@ from app.api.routes import (
     team,
     tickets,
     widget,
+    widget_help,
 )
 from app.core.config import get_settings
 from app.core.database import engine
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(help_public.router)
     app.include_router(tickets.router)
     app.include_router(widget.router)
+    app.include_router(widget_help.router)
     app.include_router(legal.router)
 
     # Serve compiled React SPA in production

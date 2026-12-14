@@ -106,10 +106,13 @@ export interface ProjectDetail extends ProjectSummary {
     header_color_2?: string;
     header_gradient_type?: HeaderGradientType;
     header_gradient_angle?: number;
+    header_gradient_height?: number;
+    header_solid_height?: number;
     input_placeholder?: string;
     show_attachments?: boolean;
     show_emoji?: boolean;
     show_voice?: boolean;
+    help_tab?: boolean;
     sound_enabled?: boolean;
     proactive_enabled?: boolean;
     proactive_message?: string;

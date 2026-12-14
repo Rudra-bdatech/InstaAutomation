@@ -244,7 +244,7 @@ async def help_search_page(
     project = await _site(db, slug)
     hits = site.search(await site.published_articles(db, project.id), q, limit=30) if q else []
     if q:
-        await _log_search(db, request, project, q, len(hits))
+        await log_search(db, request, project, q, len(hits))
     results = [{**_article_card(project, h.article), "snippet": h.snippet} for h in hits]
     return _page("help/search.html", _ctx(request, project, q=q, results=results))
 
@@ -297,7 +297,7 @@ async def help_search_api(
         return []
     hits = site.search(await site.published_articles(db, project.id), q, limit=8)
     if log:  # sent once the visitor stops typing, not for every keystroke
-        await _log_search(db, request, project, q, len(hits))
+        await log_search(db, request, project, q, len(hits))
     return [{**_article_card(project, h.article), "snippet": h.snippet} for h in hits]
 
 
@@ -315,7 +315,13 @@ async def count_view(
 ) -> None:
     """Sent by the page's script, so bots that don't run JavaScript aren't counted."""
     project = await _site(db, slug)
-    ip = client_ip(request)
+    await record_article_view(db, project, article_id, client_ip(request))
+
+
+async def record_article_view(
+    db: AsyncSession, project: Project, article_id: int, ip: str
+) -> None:
+    """Count one read (once per visitor per half hour). Also used by the chat widget."""
     if not await get_redis().set(f"instaflow:helpview:{article_id}:{ip}", 1, nx=True, ex=1800):
         return
     counted = await db.execute(
@@ -346,7 +352,14 @@ async def article_feedback(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     project = await _site(db, slug)
-    if not await _rate_ok(f"instaflow:helpfb:{client_ip(request)}", 30, 3600):
+    await apply_feedback(db, project, article_id, body, client_ip(request))
+
+
+async def apply_feedback(
+    db: AsyncSession, project: Project, article_id: int, body: FeedbackIn, ip: str
+) -> None:
+    """Record a "Was this helpful?" vote. Also used by the chat widget."""
+    if not await _rate_ok(f"instaflow:helpfb:{ip}", 30, 3600):
         raise HTTPException(status_code=429, detail="Too many votes")
     a = await db.scalar(
         select(HelpArticle).where(
@@ -368,7 +381,7 @@ async def article_feedback(
     await db.commit()
 
 
-async def _log_search(db: AsyncSession, request: Request, project: Project, q: str,
+async def log_search(db: AsyncSession, request: Request, project: Project, q: str,
                       results: int) -> None:
     """Remember the search for the team's stats (a few per visitor per minute at most)."""
     key = " ".join(q.lower().split())[:200]
