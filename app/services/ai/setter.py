@@ -48,6 +48,8 @@ async def generate_ai_reply(
     system_prompt: str,
     conversation_history: list[dict[str, str]],
     temperature: float = 0.4,
+    max_tokens: int = 400,
+    request_seconds: float = 15.0,
 ) -> str | None:
     """Generate a concise reply with Gemini. None if no key, an error, or the free limit is hit."""
     settings = get_settings()
@@ -62,13 +64,13 @@ async def generate_ai_reply(
     payload = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
-        "generationConfig": {"temperature": temperature, "maxOutputTokens": 400},
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
     }
     models = [settings.GEMINI_MODEL]
     if settings.GEMINI_FALLBACK_MODEL and settings.GEMINI_FALLBACK_MODEL != settings.GEMINI_MODEL:
         models.append(settings.GEMINI_FALLBACK_MODEL)
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=request_seconds) as client:
         for model in models:
             try:
                 return await _generate(client, model, payload)

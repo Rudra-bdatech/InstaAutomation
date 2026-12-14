@@ -668,3 +668,44 @@ async def test_sections_inside_collections(
     await _login(api_client, other)
     r = await api_client.patch(f"/api/help/sections/{delays['id']}", json={"title": "Mine"})
     assert r.status_code == 404
+
+
+async def test_ai_writing_help(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services import help_ai
+
+    shop = Project(name="AI Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    fake = AsyncMock(
+        return_value="```html\n<p>Returns take <b>5 days</b>.</p><script>x</script>\n```"
+    )
+    monkeypatch.setattr(help_ai, "generate_ai_reply", fake)
+
+    r = await api_client.post(
+        "/api/help/ai",
+        json={"action": "shorter", "html": "<p>Our returns usually take 5 days.</p>"},
+    )
+    assert r.status_code == 200
+    # Code fences and unsafe tags are removed; the instruction reached the model.
+    assert r.json()["html"] == "<p>Returns take <b>5 days</b>.</p>"
+    sent = fake.call_args.kwargs["conversation_history"][0]["text"]
+    assert "shorter" in sent and "Our returns usually take 5 days." in sent
+
+    fake.return_value = '"How long refunds take and how to track them."'
+    r = await api_client.post(
+        "/api/help/ai", json={"action": "describe", "html": "<p>Refunds...</p>", "title": "Refunds"}
+    )
+    assert r.json() == {"text": "How long refunds take and how to track them."}
+
+    # Unknown action, empty article, and the AI failing.
+    for bad in ({"action": "poem", "html": "<p>x</p>"}, {"action": "improve", "html": "<p> </p>"}):
+        assert (await api_client.post("/api/help/ai", json=bad)).status_code == 400
+    fake.return_value = None
+    r = await api_client.post("/api/help/ai", json={"action": "improve", "html": "<p>x</p>"})
+    assert r.status_code == 503 and "busy" in r.json()["detail"]

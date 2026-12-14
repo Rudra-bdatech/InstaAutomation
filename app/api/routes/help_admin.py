@@ -8,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, get_project
+from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.redis import get_redis
 from app.models.help import (
     HelpArticle,
     HelpArticleVersion,
@@ -18,6 +20,7 @@ from app.models.help import (
     HelpSection,
 )
 from app.models.project import Project
+from app.services import help_ai
 from app.services import help_center as hc
 from app.services import help_site as site
 
@@ -462,6 +465,63 @@ async def order_articles(
             rows[aid].section_id = body.section_id
     await db.commit()
     return {"ok": True}
+
+
+# --- AI writing help --------------------------------------------------------------------
+
+
+class AiIn(BaseModel):
+    action: str = Field(max_length=20)
+    html: str = Field(default="", max_length=help_ai.MAX_INPUT_CHARS)
+    title: str = Field(default="", max_length=200)
+
+
+@router.post("/ai")
+async def ai_write(
+    body: AiIn, project: Project = Depends(get_project)
+) -> dict[str, str]:
+    """Rewrites part of an article (or writes its description). Nothing is saved here:
+    the editor puts the result in, so Undo still works."""
+    if body.action != "describe" and body.action not in help_ai.ACTIONS:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown action")
+    if not hc.html_to_text(body.html).strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Write something first"
+        )
+    if not get_settings().GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AI isn't set up on this server"
+        )
+    if not await _ai_rate_ok(project.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many AI requests. Try again in a minute.",
+        )
+    if body.action == "describe":
+        text = await help_ai.describe(body.title, body.html)
+        if not text:
+            raise _ai_busy()
+        return {"text": text}
+    html = await help_ai.rewrite(body.html, body.action)
+    if not html:
+        raise _ai_busy()
+    return {"html": html}
+
+
+def _ai_busy() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="The AI is busy (free daily limit or a hiccup). Try again in a minute.",
+    )
+
+
+async def _ai_rate_ok(project_id: int) -> bool:
+    r = get_redis()
+    key = f"instaflow:{project_id}:help-ai"
+    count = int(await r.incr(key))
+    if count == 1:
+        await r.expire(key, 60)
+    return count <= 20
 
 
 # --- articles ------------------------------------------------------------------------------

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import {
+  EditorContent,
+  getHTMLFromFragment,
+  useEditor,
+  useEditorState,
+  type Editor,
+} from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Image from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extensions';
@@ -29,6 +35,7 @@ import {
   Minus,
   Quote,
   Redo2,
+  Sparkles,
   SquareCode,
   Strikethrough,
   Table2,
@@ -37,6 +44,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DarkSelect } from './DarkSelect';
@@ -118,12 +126,14 @@ function Toolbar({
   onVideo,
   onLink,
   uploading,
+  ai,
 }: {
   editor: Editor;
   onImage: () => void;
   onVideo: () => void;
   onLink: () => void;
   uploading: boolean;
+  ai?: React.ReactNode;
 }) {
   const s = useEditorState({
     editor,
@@ -152,6 +162,8 @@ function Toolbar({
   const sep = <span className="w-px h-5 bg-white/[0.08] mx-1 shrink-0" />;
   return (
     <div className="flex items-center gap-0.5 overflow-x-auto px-2 py-1.5 [&>*]:shrink-0">
+      {ai}
+      {ai && sep}
       <button type="button" title="Undo" disabled={!s.canUndo} className={`${toolBtn(false)} disabled:opacity-30`} onClick={() => c().undo().run()}><Undo2 size={15} /></button>
       <button type="button" title="Redo" disabled={!s.canRedo} className={`${toolBtn(false)} disabled:opacity-30`} onClick={() => c().redo().run()}><Redo2 size={15} /></button>
       {sep}
@@ -201,6 +213,109 @@ function Toolbar({
         </>
       )}
     </div>
+  );
+}
+
+const AI_ACTIONS: { key: string; label: string }[] = [
+  { key: 'improve', label: 'Improve writing' },
+  { key: 'grammar', label: 'Fix spelling & grammar' },
+  { key: 'shorter', label: 'Make shorter' },
+  { key: 'longer', label: 'Make longer' },
+  { key: 'simpler', label: 'Simplify language' },
+  { key: 'friendly', label: 'Friendlier tone' },
+  { key: 'formal', label: 'More formal tone' },
+];
+
+/** "AI" in the toolbar: rewrites the selected text, or the whole article when nothing is
+ *  selected. The result goes in as one edit, so Undo brings the old text back. */
+function AiMenu({ editor, onError }: { editor: Editor; onError: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const hasSelection = useEditorState({ editor, selector: ({ editor: e }) => !e.state.selection.empty });
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('[data-ai-menu]')) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+
+  const run = async (action: string) => {
+    setOpen(false);
+    const { from, to, empty } = editor.state.selection;
+    const range = empty ? { from: 0, to: editor.state.doc.content.size } : { from, to };
+    const html = empty
+      ? editor.getHTML()
+      : getHTMLFromFragment(editor.state.doc.slice(from, to).content, editor.schema);
+    setBusy(action);
+    try {
+      const res = await api('/api/help/ai', { method: 'POST', ...jsonBody({ action, html }) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.html) {
+        onError(typeof data?.detail === 'string' ? data.detail : 'The AI could not rewrite this. Try again.');
+        return;
+      }
+      editor.chain().focus().insertContentAt(range, data.html).run();
+    } catch {
+      onError('The AI could not rewrite this. Try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        data-ai-menu
+        title="Write with AI"
+        disabled={busy != null}
+        onClick={() => {
+          const r = btnRef.current?.getBoundingClientRect();
+          if (r) setPos({ left: r.left, top: r.bottom + 6 });
+          setOpen((o) => !o);
+        }}
+        className={`${toolBtn(open).replace('text-zinc-400', 'text-violet-300')} gap-1.5 px-2.5 text-[13px] font-medium disabled:opacity-70`}
+      >
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+        {busy ? 'Writing…' : 'AI'}
+      </button>
+      {open && pos && createPortal(
+        <div
+          data-ai-menu
+          style={{ left: pos.left, top: pos.top }}
+          className="fixed z-[80] w-60 rounded-2xl bg-[#1c1d22] border border-white/[0.08] shadow-2xl p-1.5 apple-enter"
+        >
+          <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-zinc-500">
+            {hasSelection ? 'Rewrite the selected text' : 'Rewrite the whole article (select text to change just part)'}
+          </p>
+          {AI_ACTIONS.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              onClick={() => void run(a.key)}
+              className="w-full text-left px-2.5 py-1.5 rounded-lg text-sm text-zinc-200 hover:bg-white/[0.07]"
+            >
+              {a.label}
+            </button>
+          ))}
+          <p className="px-2.5 pt-1.5 pb-1 text-[11px] text-zinc-500 border-t border-white/[0.06] mt-1">
+            Check the result before publishing. Undo (Ctrl+Z) brings the old text back.
+          </p>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -525,6 +640,29 @@ export function HelpArticleEditor({
   };
   uploadRef.current = (file, pos) => void uploadImage(file, pos);
 
+  const [describing, setDescribing] = useState(false);
+  const writeDescription = async () => {
+    if (!editor) return;
+    setDescribing(true);
+    try {
+      const res = await api('/api/help/ai', {
+        method: 'POST',
+        ...jsonBody({ action: 'describe', html: editor.getHTML(), title }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.text) {
+        setError(typeof data?.detail === 'string' ? data.detail : 'The AI could not write a description. Try again.');
+        return;
+      }
+      setDescription(data.text);
+      queueSave({ description: data.text });
+    } catch {
+      setError('The AI could not write a description. Try again.');
+    } finally {
+      setDescribing(false);
+    }
+  };
+
   const moveTo = async (value: string, sectionId: number | null = null) => {
     const cid = value === 'none' ? null : Number(value);
     const res = await api(`/api/help/articles/${articleId}`, {
@@ -667,16 +805,30 @@ export function HelpArticleEditor({
               maxLength={200}
               className="w-full resize-none bg-transparent text-[32px] leading-tight font-semibold tracking-tight text-white placeholder-zinc-600 focus:outline-none"
             />
-            <input
-              value={description}
-              onChange={(e) => {
-                setDescription(e.target.value);
-                queueSave({ description: e.target.value });
-              }}
-              placeholder="Short description — shown under the title, in search results and on Google"
-              maxLength={300}
-              className="w-full mt-2 bg-transparent text-[15px] text-zinc-400 placeholder-zinc-600 focus:outline-none"
-            />
+            <div className="group/desc flex items-center gap-2 mt-2">
+              <input
+                value={description}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  queueSave({ description: e.target.value });
+                }}
+                placeholder="Short description — shown under the title, in search results and on Google"
+                maxLength={300}
+                className="flex-1 min-w-0 bg-transparent text-[15px] text-zinc-400 placeholder-zinc-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void writeDescription()}
+                disabled={describing}
+                title="Write the description with AI, from the article"
+                className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-violet-300 hover:bg-white/[0.07] disabled:opacity-70 ${
+                  description.trim() && !describing ? 'opacity-0 group-hover/desc:opacity-100 focus:opacity-100' : ''
+                }`}
+              >
+                {describing ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                {describing ? 'Writing…' : 'Write with AI'}
+              </button>
+            </div>
             <div className="sticky top-0 z-10 mt-6 -mx-2 rounded-2xl bg-[#17181c]/90 backdrop-blur-xl border border-white/[0.06]">
               <Toolbar
                 editor={editor}
@@ -684,6 +836,7 @@ export function HelpArticleEditor({
                 onImage={() => fileRef.current?.click()}
                 onVideo={() => setPrompt('video')}
                 onLink={() => setPrompt('link')}
+                ai={<AiMenu editor={editor} onError={setError} />}
               />
             </div>
             <div className="mt-6">
