@@ -314,6 +314,7 @@ function formatWait(mins: number): string {
   if (mins < 1440) return `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim();
   return `${Math.floor(mins / 1440)}d`;
 }
+type FoldGroup = 'views' | 'teams' | 'channels' | 'tags';
 type ListSort = 'newest' | 'oldest' | 'waiting' | 'needs_reply';
 const LIST_SORTS: { value: ListSort; label: string }[] = [
   { value: 'newest', label: 'Newest first' },
@@ -567,6 +568,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [viewError, setViewError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  // Which groups in the Inbox's left column are folded closed (remembered in this browser).
+  const [folded, setFolded] = useState<Record<FoldGroup, boolean>>(() => {
+    const base: Record<FoldGroup, boolean> = { views: false, teams: false, channels: false, tags: true };
+    try {
+      const raw = window.localStorage.getItem('instaflow:inbox_folds');
+      return raw ? { ...base, ...(JSON.parse(raw) as Partial<Record<FoldGroup, boolean>>) } : base;
+    } catch {
+      return base;
+    }
+  });
+  const toggleFold = (group: FoldGroup) => {
+    setFolded((cur) => {
+      const next = { ...cur, [group]: !cur[group] };
+      try {
+        window.localStorage.setItem('instaflow:inbox_folds', JSON.stringify(next));
+      } catch {
+        // Private mode: the choice just isn't remembered.
+      }
+      return next;
+    });
+  };
   const [listSort, setListSort] = useState<ListSort>(() => {
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem('instaflow:inbox_sort') : null;
     return LIST_SORTS.some((o) => o.value === saved) ? (saved as ListSort) : 'newest';
@@ -2024,7 +2046,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         />
       )}
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5">
+      <div className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5 min-h-0 overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between px-1 mb-3">
           <span className="text-sm font-semibold text-white">Inbox</span>
         </div>
@@ -2050,7 +2072,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           ))}
         </div>
         <div className="flex items-center justify-between px-1 mt-5 mb-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Views</span>
+          <FoldTitle
+            label="Views"
+            open={!folded.views}
+            onToggle={() => toggleFold('views')}
+            summary={folded.views ? views.find((v) => v.id === activeViewId)?.name : undefined}
+          />
           <span className="flex items-center gap-0.5 -mr-1">
             <InfoTip text="Views are saved shortcuts for the Inbox. Pick the chats you want to see (status, channel, who they're assigned to, waiting for a reply, tags), give them a name, and they're one click away. Keep a view to yourself or share it with your team. Click + to make one; hover over a view and click the pencil to change or delete it." />
             <button
@@ -2064,6 +2091,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </button>
           </span>
         </div>
+        {!folded.views && (
         <div className="space-y-1 text-xs">
           {views.length === 0 && (
             <button
@@ -2110,12 +2138,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           ))}
         </div>
+        )}
         {teamViews.length > 0 && (
           <>
             <div className="flex items-center justify-between px-1 mt-5 mb-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Teams</span>
+              <FoldTitle
+                label="Teams"
+                open={!folded.teams}
+                onToggle={() => toggleFold('teams')}
+                summary={folded.teams ? teamViews.find((v) => v.id === activeViewId)?.name : undefined}
+              />
               <InfoTip text="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup." />
             </div>
+            {!folded.teams && (
             <div className="space-y-1 text-xs">
               {teamViews.map((v) => (
                 <button
@@ -2135,11 +2170,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               ))}
             </div>
+            )}
           </>
         )}
-        <div className="px-1 mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          Channels
+        <div className="flex items-center px-1 mt-5 mb-2">
+          <FoldTitle
+            label="Channels"
+            open={!folded.channels}
+            onToggle={() => toggleFold('channels')}
+            summary={
+              folded.channels && channelFilter !== 'all'
+                ? channelOptions.find((c) => c.id === channelFilter)?.label
+                : undefined
+            }
+          />
         </div>
+        {!folded.channels && (
         <div className="space-y-1 text-xs">
           {channelOptions.map((c) => (
             <button
@@ -2173,12 +2219,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </button>
           ))}
         </div>
+        )}
         {allTags.length > 0 && (
-          <div className="mt-5 pt-3 border-t border-[#262629] space-y-1 text-xs overflow-y-auto">
-            <div className="flex items-center justify-between px-2.5 pb-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                Tags
-              </span>
+          <div className="mt-5 space-y-1 text-xs">
+            <div className="flex items-center justify-between px-1 mb-2">
+              <FoldTitle
+                label="Tags"
+                open={!folded.tags}
+                onToggle={() => toggleFold('tags')}
+                summary={folded.tags && tagFilter ? `#${tagFilter}` : undefined}
+              />
               {tagFilter && (
                 <button
                   type="button"
@@ -2189,7 +2239,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               )}
             </div>
-            {allTags.map((tg) => {
+            {!folded.tags && allTags.map((tg) => {
               const cnt = threads.filter(
                 (t) => inStatusFilter(t) && inChannel(t) && (t.tags ?? []).includes(tg),
               ).length;
@@ -4857,6 +4907,35 @@ function BotGlyph({ className }: { className?: string }) {
 }
 
 /** Small channel mark on the corner of a contact's avatar. */
+/** A group title in the Inbox's left column that folds the group open or closed. */
+function FoldTitle({
+  label,
+  open,
+  onToggle,
+  summary,
+}: {
+  label: string;
+  open: boolean;
+  onToggle: () => void;
+  /** What's picked inside the group, shown while it's folded so the filter is never hidden. */
+  summary?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="group/fold flex items-center gap-1 min-w-0 -ml-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 hover:text-zinc-300 transition-colors"
+    >
+      <ChevronDown className={`w-3 h-3 shrink-0 transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
+      <span className="shrink-0">{label}</span>
+      {summary && (
+        <span className="truncate normal-case tracking-normal font-medium text-[10.5px] text-sky-300/90">· {summary}</span>
+      )}
+    </button>
+  );
+}
+
 const AVATAR_TINTS = [
   'bg-emerald-950 border-emerald-800/60 text-emerald-300',
   'bg-sky-950 border-sky-800/60 text-sky-300',
