@@ -167,6 +167,7 @@ interface ThreadItem {
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
   last_message: string;
+  last_message_at?: number | null;
 }
 
 interface MessageItem {
@@ -344,6 +345,24 @@ function formatWindow(ms: number): string {
   const hrs = Math.floor(ms / 3_600_000);
   const mins = Math.floor((ms % 3_600_000) / 60_000);
   return `${hrs}h ${mins}m`;
+}
+
+// Time of a chat's last message for the list: "now", "5m", "3:45 PM", "Yesterday", "Mon", "12 Dec".
+function formatListTime(ms: number, now: number): string {
+  const diff = now - ms;
+  if (diff < 60_000) return 'now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
+  const at = new Date(ms);
+  const today = new Date(now);
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  if (ms >= dayStart) return at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (ms >= dayStart - 86_400_000) return 'Yesterday';
+  if (ms >= dayStart - 6 * 86_400_000) return at.toLocaleDateString([], { weekday: 'short' });
+  return at.toLocaleDateString([], {
+    day: 'numeric',
+    month: 'short',
+    ...(at.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}),
+  });
 }
 
 const GROUP_MS = 2 * 60 * 1000; // same sender within 2 minutes: one group, one time
@@ -2467,11 +2486,29 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           {formatWait(wait.mins)}
                         </span>
                       )}
-                      {t.channel !== 'web' && (
-                        <span className="text-[10px] text-zinc-500">
-                          {formatWindow(t.window_remaining_ms)}
+                      {t.channel !== 'web' && t.window_remaining_ms < 4 * 3_600_000 && (
+                        <span
+                          title={
+                            t.window_remaining_ms > 0
+                              ? `${formatWindow(t.window_remaining_ms)} left to reply on this channel`
+                              : 'The reply window on this channel has closed'
+                          }
+                          className={`text-[9.5px] font-medium ${t.window_remaining_ms > 0 ? 'text-amber-300' : 'text-rose-300'}`}
+                        >
+                          {t.window_remaining_ms > 0
+                            ? `${Math.max(1, Math.ceil(t.window_remaining_ms / 3_600_000))}h left`
+                            : 'Expired'}
                         </span>
                       )}
+                      {t.last_message_at ? (
+                        <time
+                          dateTime={new Date(t.last_message_at).toISOString()}
+                          title={`Last message ${new Date(t.last_message_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`}
+                          className={`text-[10px] tabular-nums ${isUnread ? 'text-[#4da3ff] font-semibold' : 'text-zinc-500'}`}
+                        >
+                          {formatListTime(t.last_message_at, nowTick)}
+                        </time>
+                      ) : null}
                     </span>
                   </div>
                   {typingSubs[t.subscriber_id] ? (
