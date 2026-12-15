@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
@@ -645,11 +646,37 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerMenuListRef = useRef<HTMLDivElement | null>(null);
+  // The ⋯ menu is drawn over the whole page (not inside the chat column, which can be narrow
+  // and would cut it off), placed under the button and kept inside the window.
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!snoozeOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const place = () => {
+      const btn = headerMenuRef.current?.getBoundingClientRect();
+      if (!btn) return;
+      const width = 240;
+      const left = Math.min(Math.max(8, btn.right - width), window.innerWidth - width - 8);
+      const top = btn.bottom + 8;
+      setMenuPos({ top, left, maxHeight: Math.max(160, window.innerHeight - top - 12) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [snoozeOpen]);
 
   useEffect(() => {
     if (!snoozeOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(target) &&
+        !headerMenuListRef.current?.contains(target)
+      ) {
         setSnoozeOpen(false);
       }
     };
@@ -2312,10 +2339,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
 
-                  {snoozeOpen && (
+                  {snoozeOpen && menuPos && createPortal(
                     <div
+                      ref={headerMenuListRef}
                       role="menu"
-                      className="absolute right-0 mt-2 z-30 w-60 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden divide-y divide-white/[0.06]"
+                      style={{ top: menuPos.top, left: menuPos.left, maxHeight: menuPos.maxHeight }}
+                      className="fixed z-[80] w-60 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto overflow-x-hidden divide-y divide-white/[0.06]"
                     >
                       {leadDetails && (
                         <div className="py-1.5">
@@ -2438,7 +2467,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </button>
                         )}
                       </div>
-                    </div>
+                    </div>,
+                    document.body,
                   )}
                 </div>
 
