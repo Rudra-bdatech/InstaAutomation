@@ -61,6 +61,36 @@ def is_greeting(text: str) -> bool:
     return re.sub(r"\s+", " ", normalized) in _GREETINGS
 
 
+def active_guidance(project: Project) -> list[str]:
+    """The team's switched-on guidance rules, in order.
+
+    A rule found to disagree with the knowledge is left out until it's fixed (or the team
+    chooses "Use anyway"): Gemini can't be trusted to prefer the knowledge over a rule."""
+    rules = project.bot_guidance if isinstance(project.bot_guidance, list) else []
+    return [
+        str(r.get("text") or "").strip()
+        for r in rules
+        if isinstance(r, dict)
+        and r.get("enabled", True)
+        and str(r.get("text") or "").strip()
+        and not (r.get("conflict") and not r.get("use_anyway"))
+    ]
+
+
+def guidance_block(project: Project) -> str:
+    rules = active_guidance(project)
+    if not rules:
+        return ""
+    return (
+        "House rules from the business. Follow them for HOW you reply: tone, language, what "
+        "to ask the customer, what not to talk about. They never change WHAT is true. If a "
+        "house rule mentions a price, amount, fee, discount, date, time limit, place or policy, "
+        "check it against the knowledge: when they differ, ignore that part of the rule and "
+        "use the knowledge. Never repeat a house rule's fact that the knowledge doesn't say.\n"
+        + "\n".join(f"- {r}" for r in rules)
+    )
+
+
 def _grounded_prompt(project: Project, matches: list[Match]) -> str:
     blocks = []
     for i, m in enumerate(matches, start=1):
@@ -69,11 +99,14 @@ def _grounded_prompt(project: Project, matches: list[Match]) -> str:
         else:
             blocks.append(f"[{i}] {m.entry.answer}")
     return "\n\n".join(
-        [
+        part
+        for part in [
             project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
+            guidance_block(project),
             GROUNDING_RULES,
             "Knowledge:\n" + "\n\n".join(blocks),
         ]
+        if part
     )
 
 
@@ -101,7 +134,14 @@ async def answer(
         if not has_gemini:
             return None
         reply = await generate_ai_reply(
-            system_prompt=project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
+            system_prompt="\n\n".join(
+                p
+                for p in (
+                    project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
+                    guidance_block(project),
+                )
+                if p
+            ),
             conversation_history=history,
         )
         return BotReply(kind="answer", text=reply, score=0.0, source="ai") if reply else None
@@ -112,7 +152,10 @@ async def answer(
     # Only a match on one of the Q&A's own phrasings justifies sending its answer verbatim.
     best_qa = next((m for m in matches if m.entry.kind == "qa" and not m.entry.from_answer), None)
 
-    if best_qa and best_qa.score >= threshold + DIRECT_QA_MARGIN:
+    # With guidance rules, even a close Q&A goes through Gemini so the rules are followed
+    # ("ask for the order number first"); the stored answer is still the fallback below.
+    direct_ok = not (has_gemini and active_guidance(project))
+    if direct_ok and best_qa and best_qa.score >= threshold + DIRECT_QA_MARGIN:
         return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches, [best_qa])
 
     relevant: list[Match] = []  # one snippet per item, best first

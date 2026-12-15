@@ -25,6 +25,7 @@ from app.core.database import get_db
 from app.models.help import HelpArticle
 from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
+from app.services.bot import guidance
 from app.services.bot.crawler import validate_public_url
 from app.services.bot.health import bot_health
 from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
@@ -583,3 +584,117 @@ async def test_bot(
             "still be loading; try again in a minute.",
         ) from exc
     return result
+
+
+# --- guidance rules and batch testing ----------------------------------------------------------
+
+
+class RuleIn(BaseModel):
+    id: str = Field(default="", max_length=40)
+    text: str = Field(min_length=1, max_length=guidance.MAX_RULE_CHARS)
+    enabled: bool = True
+    use_anyway: bool = False  # the team keeps a rule despite a possible clash
+
+
+class GuidanceIn(BaseModel):
+    rules: list[RuleIn] = Field(max_length=guidance.MAX_RULES)
+
+
+class RuleCheckIn(BaseModel):
+    id: str = Field(default="", max_length=40)
+    text: str = Field(min_length=1, max_length=guidance.MAX_RULE_CHARS)
+
+
+class BatchIn(BaseModel):
+    questions: list[str] = Field(min_length=1, max_length=200)
+
+
+@router.get("/guidance")
+async def get_guidance(project: Project = Depends(get_project)) -> dict[str, Any]:
+    return {
+        "rules": guidance.clean_rules(list(project.bot_guidance or [])),
+        "test_questions": list(project.bot_test_questions or []),
+        "max_rules": guidance.MAX_RULES,
+        "max_questions": guidance.MAX_TEST_QUESTIONS,
+    }
+
+
+@router.put("/guidance")
+async def save_guidance(
+    body: GuidanceIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    project.bot_guidance = guidance.clean_rules(
+        [r.model_dump() for r in body.rules], stored=list(project.bot_guidance or [])
+    )
+    await db.commit()
+    return {"rules": project.bot_guidance}
+
+
+@router.post("/guidance/check")
+async def check_guidance(
+    body: RuleCheckIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Does this rule state a fact the knowledge contradicts? (runs on the worker)
+
+    With the rule's `id`, the outcome is saved on the rule: a clashing rule is paused (the bot
+    leaves it out) until it's edited, checked again, or kept with "Use anyway"."""
+    text = body.text.strip()
+    job = await _enqueue(request, "check_guidance_job", project.id, text)
+    try:
+        result: dict[str, Any] = await job.result(timeout=TEST_TIMEOUT_SECONDS)
+    except TimeoutError:
+        result = {"status": "error", "message": "", "source": ""}
+    if body.id:
+        await db.refresh(project)  # a save may have landed while the check ran
+        rules = guidance.record_check(list(project.bot_guidance or []), body.id, text, result)
+        if rules is not None:
+            project.bot_guidance = rules
+            await db.commit()
+    return {**result, "rules": guidance.clean_rules(list(project.bot_guidance or []))}
+
+
+@router.get("/batch-test")
+async def get_batch_test(project: Project = Depends(get_project)) -> dict[str, Any]:
+    return {"run": await guidance.get_batch(project.id)}
+
+
+@router.post("/batch-test", status_code=status.HTTP_202_ACCEPTED)
+async def start_batch_test(
+    body: BatchIn,
+    request: Request,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Save the question list and run it through the bot in the background."""
+    questions = guidance.clean_questions(body.questions)
+    if not questions:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail="Add at least one question.")
+    current = await guidance.get_batch(project.id)
+    if current and current.get("state") == "running":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="A test is already running. Stop it or wait for it to finish.")
+    project.bot_test_questions = questions
+    await db.commit()
+    run = guidance.new_batch(questions)
+    await guidance.set_batch(project.id, run)
+    try:
+        await _enqueue(request, "batch_test_job", project.id, run["id"])
+    except HTTPException:
+        await guidance.clear_batch(project.id)
+        raise
+    return {"run": run}
+
+
+@router.post("/batch-test/stop")
+async def stop_batch_test(project: Project = Depends(get_project)) -> dict[str, Any]:
+    run = await guidance.get_batch(project.id)
+    if run and run.get("state") == "running":
+        run["state"] = "stopped"
+        await guidance.set_batch(project.id, run)
+    return {"run": run}

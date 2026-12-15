@@ -10,6 +10,8 @@ from app.core.config import get_settings
 from app.workers.tasks import (
     analyze_tickets,
     backfill_missed_comments,
+    batch_test_job,
+    check_guidance_job,
     check_mailboxes,
     close_resolved_tickets,
     delete_media_job,
@@ -46,6 +48,9 @@ class WorkerSettings:
         embed_knowledge_job,
         test_bot_answer,
         suggest_answer_job,
+        check_guidance_job,
+        # Up to 30 questions, paced for Gemini's free tier.
+        func(batch_test_job, timeout=900),
         suggest_reply_job,
         widget_bot_reply,
         email_missed_replies_job,

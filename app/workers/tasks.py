@@ -20,7 +20,7 @@ from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import ticket_ai
 from app.services.alerts import send_alert
-from app.services.bot import ig_buttons, ticket_flow
+from app.services.bot import guidance, ig_buttons, ticket_flow
 from app.services.bot.citations import strip_citations
 from app.services.bot.crawler import sync_source
 from app.services.bot.engine import answer
@@ -591,6 +591,23 @@ async def suggest_answer_job(ctx: dict[str, Any], project_id: int, question: str
         if project is None:
             return {"status": "error"}
         return await suggest_answer(db, project, question)
+
+
+async def check_guidance_job(ctx: dict[str, Any], project_id: int, text: str) -> dict[str, Any]:
+    """Does a new guidance rule state a fact the project's knowledge contradicts?"""
+    async with AsyncSessionLocal() as db:
+        await embed_pending_items(db, project_id)
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None:
+            return {"status": "error", "message": "", "source": ""}
+        return await guidance.check_rule(db, project, text)
+
+
+async def batch_test_job(ctx: dict[str, Any], project_id: int, batch_id: str) -> None:
+    """Run the Knowledge page's "Test many questions" list through the bot (sends nothing)."""
+    async with AsyncSessionLocal() as db:
+        await embed_pending_items(db, project_id)
+        await guidance.run_batch(db, project_id, batch_id)
 
 
 async def analyze_tickets(ctx: dict[str, Any]) -> None:

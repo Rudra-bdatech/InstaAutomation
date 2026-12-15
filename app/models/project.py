@@ -46,6 +46,13 @@ class Project(Base):
     handoff_message: Mapped[str] = mapped_column(
         Text, default=DEFAULT_HANDOFF_MESSAGE, nullable=False
     )
+    # Plain-English rules for how the bot behaves: [{"id", "text", "enabled"}]. Facts still
+    # come only from the knowledge.
+    bot_guidance: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONVariant, default=list, nullable=False
+    )
+    # The team's saved list for "Test many questions" on the Knowledge page.
+    bot_test_questions: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
 
     widget_key: Mapped[str] = mapped_column(
         String(64), unique=True, default=new_widget_key, nullable=False

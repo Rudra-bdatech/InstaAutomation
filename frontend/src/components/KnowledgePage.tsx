@@ -4,6 +4,7 @@ import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
 import { UnansweredQuestions } from './UnansweredQuestions';
+import { BatchTestCard, BotRulesCard } from './BotGuidance';
 import { FormattedText } from './FormattedText';
 
 interface QA {
@@ -694,7 +695,9 @@ export function KnowledgePage({
         </div>
 
         <div className="space-y-4">
+          <BotRulesCard key={`rules-${projectId}`} />
           {testCard}
+          <BatchTestCard key={`batch-${projectId}`} />
       <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
         </div>
       </div>
