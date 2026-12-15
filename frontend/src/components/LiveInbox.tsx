@@ -63,6 +63,7 @@ import {
   Wand2,
   Undo2,
   BookOpen,
+  ArrowDownUp,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -309,6 +310,13 @@ function formatWait(mins: number): string {
   if (mins < 1440) return `${Math.floor(mins / 60)}h ${mins % 60 ? `${mins % 60}m` : ''}`.trim();
   return `${Math.floor(mins / 1440)}d`;
 }
+type ListSort = 'newest' | 'oldest' | 'waiting' | 'needs_reply';
+const LIST_SORTS: { value: ListSort; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'waiting', label: 'Waiting longest' },
+  { value: 'needs_reply', label: 'Needs reply first' },
+];
 type ChannelFilter = 'all' | 'web' | 'instagram' | 'email' | 'whatsapp';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
@@ -555,6 +563,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [viewError, setViewError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [listSort, setListSort] = useState<ListSort>(() => {
+    const saved = typeof window !== 'undefined' ? window.localStorage.getItem('instaflow:inbox_sort') : null;
+    return LIST_SORTS.some((o) => o.value === saved) ? (saved as ListSort) : 'newest';
+  });
+  const changeListSort = (next: ListSort) => {
+    setListSort(next);
+    try {
+      window.localStorage.setItem('instaflow:inbox_sort', next);
+    } catch {
+      // Private mode: the choice just isn't remembered.
+    }
+  };
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -1733,6 +1753,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       t.subscriber_id.toLowerCase().includes(q)
     );
   });
+  // Order the list the way the person picked. Ties fall back to the newest message.
+  {
+    const lastAt = (t: (typeof threads)[number]) => t.last_message_at ?? 0;
+    const waitMins = (t: (typeof threads)[number]) => waitOf(t, nowTick)?.mins ?? -1;
+    filteredThreads.sort((a, b) => {
+      if (listSort === 'oldest') return lastAt(a) - lastAt(b);
+      if (listSort === 'waiting') {
+        const diff = waitMins(b) - waitMins(a);
+        if (diff !== 0) return diff;
+      }
+      if (listSort === 'needs_reply') {
+        const diff = Number(Boolean(b.needs_human)) - Number(Boolean(a.needs_human));
+        if (diff !== 0) return diff;
+      }
+      return lastAt(b) - lastAt(a);
+    });
+  }
 
   const toggleSelectSub = (subId: string) => {
     setSelectedSubs((cur) =>
@@ -2170,16 +2207,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
               {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectMode((v) => !v);
-                setSelectedSubs([]);
-              }}
-              className="text-[11px] text-zinc-400 hover:text-white transition-colors"
-            >
-              {selectMode ? 'Done' : 'Select'}
-            </button>
+            <span className="flex items-center gap-2 shrink-0">
+              <DarkSelect
+                ariaLabel="Sort chats"
+                align="right"
+                icon={<ArrowDownUp className="w-3 h-3 text-zinc-400" />}
+                className="[&>button]:py-1 [&>button]:px-2 [&>button]:text-[11px]"
+                value={listSort}
+                onChange={(v) => changeListSort(v as ListSort)}
+                options={LIST_SORTS}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode((v) => !v);
+                  setSelectedSubs([]);
+                }}
+                className="text-[11px] text-zinc-400 hover:text-white transition-colors"
+              >
+                {selectMode ? 'Done' : 'Select'}
+              </button>
+            </span>
           </div>
           {selectMode && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#1c1c1f] border border-[#262629] px-2 py-1.5 text-[11px]">

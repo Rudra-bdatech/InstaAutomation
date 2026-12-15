@@ -260,7 +260,7 @@ async def list_threads(
             await db.scalars(
                 select(Lead)
                 .where(Lead.project_id == project.id)
-                .order_by(desc(Lead.last_inbound_at))
+                .order_by(desc(Lead.last_inbound_at).nulls_last(), desc(Lead.created_at))
                 .limit(100)
             )
         ).all()
