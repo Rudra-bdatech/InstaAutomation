@@ -4,6 +4,7 @@ import {
   Camera,
   Check,
   FlaskConical,
+  Megaphone,
   MessageSquare,
   Plus,
   Sparkles,
@@ -26,7 +27,38 @@ interface AgentOption {
   role: string;
 }
 
-export type AutomationsSection = 'chatbot' | 'instagram';
+export type AutomationsSection = 'chatbot' | 'instagram' | 'banners';
+
+/** Phone-size switcher between the Automations sections (the sidebar has them on computers). */
+export function AutomationsTabs({
+  section,
+  onChange,
+}: {
+  section: AutomationsSection;
+  onChange: (s: AutomationsSection) => void;
+}) {
+  const tabs: [AutomationsSection, string, typeof MessageSquare][] = [
+    ['chatbot', 'Chatbot', MessageSquare],
+    ['instagram', 'Instagram', Camera],
+    ['banners', 'Banners', Megaphone],
+  ];
+  return (
+    <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
+      {tabs.map(([id, label, Icon]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onChange(id)}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
+            section === id ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" /> {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const card = 'bg-[#1a1a1d] border border-white/[0.06] rounded-2xl p-5 space-y-4';
 const inputCls =
@@ -161,26 +193,7 @@ export function ChatbotAutomationsPage({
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div className="md:hidden inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
-        <button
-          type="button"
-          onClick={() => onSectionChange('chatbot')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
-            section === 'chatbot' ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
-          }`}
-        >
-          <MessageSquare className="w-3.5 h-3.5" /> Chatbot
-        </button>
-        <button
-          type="button"
-          onClick={() => onSectionChange('instagram')}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
-            section === 'instagram' ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
-          }`}
-        >
-          <Camera className="w-3.5 h-3.5" /> Instagram
-        </button>
-      </div>
+      <AutomationsTabs section={section} onChange={onSectionChange} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

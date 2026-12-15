@@ -32,6 +32,7 @@ import {
   BarChart3,
   Bell,
   Camera,
+  Megaphone,
   ChevronDown,
   ChevronRight,
   Download,
@@ -52,7 +53,8 @@ const HelpCenterPage = lazy(() =>
 );
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
-import { ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
+import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
+import { BannersPage } from './components/BannersPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
@@ -104,7 +106,8 @@ function parsePath(): {
     return { tab: 'flows', flowId: Number(idStr), settingsSection: 'general', automationsSection: 'instagram' };
   }
   if (segment === 'automations') {
-    const automationsSection: AutomationsSection = idStr === 'instagram' ? 'instagram' : 'chatbot';
+    const automationsSection: AutomationsSection =
+      idStr === 'instagram' ? 'instagram' : idStr === 'banners' ? 'banners' : 'chatbot';
     return { tab: 'flows', flowId: null, settingsSection: 'general', automationsSection };
   }
   const tab = (VALID_TABS as readonly string[]).includes(segment)
@@ -158,6 +161,10 @@ export default function App() {
           lerp: 0.1,
           wheelMultiplier: 0.95,
           allowNestedScroll: 'smooth',
+          // Measure the scroll height live: inner scroll areas only watch their first child,
+          // so opening a card further down (Notes, Conversations...) left the old limit in
+          // place and the wheel stopped short.
+          naiveDimensions: true,
           prevent: (node) => Boolean(node.closest('.react-flow, [data-lenis-prevent]')),
         });
       } else if (!shouldEnable && lenis) {
@@ -867,6 +874,16 @@ export default function App() {
             setAutomationsSection('instagram');
           },
         },
+        {
+          label: 'Banners',
+          icon: Megaphone,
+          active: tab === 'flows' && automationsSection === 'banners',
+          go: () => {
+            setEditingFlowId(null);
+            setTab('flows');
+            setAutomationsSection('banners');
+          },
+        },
       ];
     }
     if (id === 'settings' && role === 'admin') {
@@ -1093,6 +1110,22 @@ export default function App() {
                       >
                         <Camera className="w-4 h-4 shrink-0" />
                         <span className="whitespace-nowrap">Instagram</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingFlowId(null);
+                          setTab('flows');
+                          setAutomationsSection('banners');
+                        }}
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && automationsSection === 'banners'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Megaphone className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Banners</span>
                       </button>
                     </div>
                   )}
@@ -1349,24 +1382,17 @@ export default function App() {
               />
             )}
 
+            {tab === 'flows' && automationsSection === 'banners' && (
+              <BannersPage
+                projectId={projectId}
+                section={automationsSection}
+                onSectionChange={setAutomationsSection}
+              />
+            )}
+
             {tab === 'flows' && automationsSection === 'instagram' && (
               <>
-                <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setAutomationsSection('chatbot')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" /> Chatbot
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAutomationsSection('instagram')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.12] text-white"
-                  >
-                    <Camera className="w-3.5 h-3.5" /> Instagram
-                  </button>
-                </div>
+                <AutomationsTabs section="instagram" onChange={setAutomationsSection} />
                 <AutomationsPage
                   flows={flows}
                   onCreate={handleCreateFlow}

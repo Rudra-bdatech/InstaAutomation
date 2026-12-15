@@ -58,6 +58,7 @@ from app.core.security import (
     verify_widget_token,
     widget_identity_hash,
 )
+from app.models.banner import WebsiteBanner
 from app.models.help import HelpArticle
 from app.models.lead import Lead
 from app.models.message import Message
@@ -65,6 +66,7 @@ from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
+from app.services import banners as banner_svc
 from app.services import tickets as ticket_svc
 from app.services.bot import ticket_flow
 from app.services.chatbot_rules import apply_chatbot_rules
@@ -707,7 +709,19 @@ async def widget_config(
         )
     )
     suggested = await _suggested_articles(db, project) if help_articles else None
+    live_banners = [
+        banner_svc.for_widget(b)
+        for b in (
+            await db.scalars(
+                select(WebsiteBanner)
+                .where(WebsiteBanner.project_id == project.id, WebsiteBanner.enabled.is_(True))
+                .order_by(WebsiteBanner.sort_order, WebsiteBanner.id)
+            )
+        ).all()
+        if banner_svc.is_live(b, now_ms)
+    ]
     return {
+        "banners": live_banners,
         "suggested_articles": suggested,
         "help_tab": bool(ws.get("help_tab")) and help_articles,
         "help_articles": help_articles,

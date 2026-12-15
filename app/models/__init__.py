@@ -1,5 +1,6 @@
 """Export all ORM models for Alembic discovery and application imports."""
 
+from app.models.banner import BannerSignup, WebsiteBanner
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
 from app.models.help import (
@@ -44,6 +45,8 @@ __all__ = [
     "HelpArticleView",
     "HelpFeedback",
     "InboxTeam",
+    "WebsiteBanner",
+    "BannerSignup",
     "InboxView",
     "KnowledgeDoc",
     "KnowledgeItem",
