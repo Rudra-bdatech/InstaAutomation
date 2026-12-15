@@ -6,6 +6,7 @@ import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
+import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -158,6 +159,7 @@ interface ThreadItem {
   wait_paused_ms?: number | null;
   reply_target_min?: number;
   tags?: string[];
+  fields?: Record<string, FieldValue>;
   current_user?: string;
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
@@ -260,6 +262,7 @@ interface LeadDetails {
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
   tags: string[];
+  fields?: Record<string, FieldValue>;
 }
 
 interface LiveInboxProps {
@@ -540,6 +543,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
+  const { fields: customFields } = useCustomFields(projectId);
+  const chatFields = customFields.filter((f) => f.applies_to === 'chat');
+  const chatFieldIds = new Set(chatFields.map((f) => f.id));
   const [replyText, setReplyText] = useState('');
   // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
   const [ccList, setCcList] = useState<string[]>([]);
@@ -992,6 +998,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         }
         return;
       }
+      if (event.type === 'conversation.fields' && subId) {
+        const values = ((event.data as { fields?: Record<string, FieldValue> } | undefined)?.fields) ?? {};
+        setThreads((cur) => cur.map((t) => (t.subscriber_id === subId ? { ...t, fields: values } : t)));
+        if (subId === activeSubId) setLeadDetails((cur) => (cur ? { ...cur, fields: values } : cur));
+        return;
+      }
       if (event.type === 'conversation.rated' && subId) {
         if (subId === activeSubId && event.data) {
           const rated = event.data as unknown as NonNullable<LeadDetails['conversation_rating']>;
@@ -1361,6 +1373,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   };
 
+  /** Fill in (or clear) a custom field on the open chat. Returns an error message or null. */
+  const saveChatField = async (fieldId: string, value: FieldValue | null): Promise<string | null> => {
+    if (!activeSubId) return 'No chat open';
+    const sid = activeSubId;
+    const res = await api(`/api/inbox/threads/${encodeURIComponent(sid)}/fields`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ values: { [fieldId]: value } }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) return typeof data?.detail === 'string' ? data.detail : 'Couldn’t save. Try again.';
+    const values = (data?.fields ?? {}) as Record<string, FieldValue>;
+    setThreads((cur) => cur.map((t) => (t.subscriber_id === sid ? { ...t, fields: values } : t)));
+    setLeadDetails((cur) => (cur && cur.subscriber_id === sid ? { ...cur, fields: values } : cur));
+    return null;
+  };
+
   const saveAssignedTo = async (assignedTo: string) => {
     if (!activeSubId) return;
     const res = await api(`/api/inbox/threads/${activeSubId}`, {
@@ -1572,6 +1601,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       channelOf,
       statusOf,
       overdue: (x) => Boolean(waitOf(x, nowTick)?.overdue),
+      fieldIds: chatFieldIds,
     });
   const viewCount = (f: ViewFilters) => threads.filter((t) => inView(t, f)).length;
 
@@ -1861,6 +1891,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           draft={viewDraft}
           tags={allTags}
           people={teamMembers}
+          customFields={chatFields}
           count={viewCount}
           saving={viewSaving}
           error={viewError}
@@ -1930,7 +1961,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               <button
                 type="button"
                 onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
-                title={describeFilters(v.filters, teamMembers)}
+                title={describeFilters(v.filters, teamMembers, chatFields)}
                 className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 ${
                   activeViewId === v.id ? 'text-white font-medium' : 'text-zinc-400 group-hover:text-zinc-200'
                 }`}
@@ -4096,6 +4127,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           ]}
                         />
                       </div>
+                      {chatFields.map((f) => (
+                        <div key={`${leadDetails.subscriber_id}:${f.id}`} className="py-2">
+                          <FieldInput
+                            field={f}
+                            value={leadDetails.fields?.[f.id]}
+                            onSave={(v) => saveChatField(f.id, v)}
+                          />
+                        </div>
+                      ))}
                       <div className="py-2.5 flex items-center justify-between gap-2">
                         <span className="text-zinc-400">Initiated at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.created_at_ms)}</span>

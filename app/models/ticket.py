@@ -53,6 +53,8 @@ class Ticket(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)  # only with a Gemini key
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # fingerprint
     analyzed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Custom field values by field id (see app.services.custom_fields).
+    fields: Mapped[dict[str, Any]] = mapped_column(JSONVariant, default=dict, nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(

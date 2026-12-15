@@ -50,7 +50,7 @@ async def test_views_are_personal_unless_shared(
     )
     assert v["filters"] == {
         "status": "open", "channels": ["web", "email"], "tags": ["refund"],
-        "assignee": "__me__", "waiting": "waiting", "needs_human": False,
+        "assignee": "__me__", "waiting": "waiting", "needs_human": False, "fields": {},
     }
     team = (await api_client.post("/api/inbox/views", json={
         "name": "Bot handoffs", "shared": True, "filters": {"needs_human": True, "status": "any"},

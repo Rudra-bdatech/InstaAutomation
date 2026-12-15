@@ -33,6 +33,14 @@ class ViewFilters(BaseModel):
     assignee: str = Field(default="", max_length=64)
     waiting: Literal["any", "waiting", "overdue"] = "any"
     needs_human: bool = False  # only chats the bot handed to the team
+    # Custom chat fields, by field id: "__set__" filled in, "__empty__" not filled in, or the
+    # exact answer ("yes"/"no" for yes-no fields, a choice for dropdowns).
+    fields: dict[str, str] = Field(default_factory=dict, max_length=20)
+
+    @field_validator("fields")
+    @classmethod
+    def _clean_fields(cls, fields: dict[str, str]) -> dict[str, str]:
+        return {k[:24]: v.strip()[:60] for k, v in fields.items() if k and v.strip()}
 
     @field_validator("tags")
     @classmethod

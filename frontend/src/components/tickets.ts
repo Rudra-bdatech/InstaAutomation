@@ -22,6 +22,8 @@ export interface Ticket {
   rating_comment: string | null;
   created_at_ms: number;
   updated_at_ms: number;
+  /** Custom field values by field id. */
+  fields?: Record<string, string | number | boolean>;
   contact?: { name: string | null; username: string | null };
 }
 

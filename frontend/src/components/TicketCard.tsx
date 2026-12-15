@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
+import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import {
   CATEGORIES,
   STATUS_LABEL,
@@ -144,6 +145,7 @@ export function TicketCard({
   const [creating, setCreating] = useState(false);
   const [subject, setSubject] = useState('');
   const [now, setNow] = useState(Date.now());
+  const ticketFields = useCustomFields().fields.filter((f) => f.applies_to === 'ticket');
 
   const load = useCallback(async () => {
     const res = await api(`/api/tickets?subscriber_id=${encodeURIComponent(subscriberId)}`);
@@ -176,6 +178,18 @@ export function TicketCard({
       setError(typeof data?.detail === 'string' ? data.detail : 'Could not update the ticket');
     }
     await load();
+  };
+
+  /** Fill in (or clear) a custom field on a ticket. Returns an error message or null. */
+  const saveField = async (ticket: Ticket, fieldId: string, value: FieldValue | null): Promise<string | null> => {
+    const res = await api(`/api/tickets/${ticket.id}`, {
+      method: 'PATCH',
+      ...jsonBody({ fields: { [fieldId]: value } }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) return typeof data?.detail === 'string' ? data.detail : 'Couldn’t save. Try again.';
+    setTickets((cur) => (cur ? cur.map((t) => (t.id === ticket.id ? { ...t, fields: data?.fields ?? {} } : t)) : cur));
+    return null;
   };
 
   const create = async (e: React.FormEvent) => {
@@ -286,6 +300,18 @@ export function TicketCard({
               />
             </div>
           </div>
+          {ticketFields.length > 0 && (
+            <div className="space-y-2 text-xs">
+              {ticketFields.map((f) => (
+                <FieldInput
+                  key={`${active.id}:${f.id}`}
+                  field={f}
+                  value={active.fields?.[f.id]}
+                  onSave={(v) => saveField(active, f.id, v)}
+                />
+              ))}
+            </div>
+          )}
           <div className="flex gap-2">
             <button
               disabled={busy}

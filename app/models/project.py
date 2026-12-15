@@ -51,6 +51,10 @@ class Project(Base):
     bot_guidance: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONVariant, default=list, nullable=False
     )
+    # Custom fields for chats and tickets (see app.services.custom_fields).
+    custom_fields: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONVariant, default=list, nullable=False
+    )
     # The team's saved list for "Test many questions" on the Knowledge page.
     bot_test_questions: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
 

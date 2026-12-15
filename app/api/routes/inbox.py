@@ -27,6 +27,7 @@ from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
+from app.services import custom_fields as cf
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.chat_routing import waiting_since
 from app.services.chat_summary import rewrite_reply, summarize_chat
@@ -264,6 +265,7 @@ async def list_threads(
     now_ms = int(time.time() * 1000)
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
     hours_open = within_working_hours(project, now_ms)
+    chat_fields = cf.definitions(project.custom_fields, "chat")
     tag_rows = (
         await db.execute(
             select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
@@ -307,6 +309,7 @@ async def list_threads(
                 "wait_paused_ms": waited if since and not hours_open else None,
                 "reply_target_min": reply_target_min,
                 "tags": tags_by_sub.get(lead.subscriber_id, []),
+                "fields": cf.shown_values(meta.get("fields"), chat_fields),
                 "current_user": user["sub"],
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
                 "last_message": _preview(last_msg) if last_msg else "",
@@ -519,6 +522,9 @@ async def get_thread(
             "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
             "agent_seen_at_ms": meta.get("agent_seen_at_ms"),
             "conversation_rating": meta.get("conversation_rating"),
+            "fields": cf.shown_values(
+                meta.get("fields"), cf.definitions(project.custom_fields, "chat")
+            ),
             "tags": tags,
         },
         "messages": [

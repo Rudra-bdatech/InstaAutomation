@@ -303,6 +303,7 @@ def serialize(ticket: Ticket) -> dict[str, Any]:
         "rating": ticket.rating,
         "rating_comment": ticket.rating_comment,
         "previous_ticket_id": ticket.previous_ticket_id,
+        "fields": dict(ticket.fields or {}),
         "created_at_ms": ticket.created_at_ms,
         "updated_at_ms": ticket.updated_at_ms,
     }

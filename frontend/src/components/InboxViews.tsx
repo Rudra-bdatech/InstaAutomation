@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, Users, X } from 'lucide-react';
 import { DarkSelect } from './DarkSelect';
+import type { CustomField, FieldValue } from './CustomFields';
 
 /* Inbox views: a named, saved set of Inbox filters (personal or shared with the team). */
 
@@ -15,6 +16,9 @@ export interface ViewFilters {
   assignee: string;
   waiting: 'any' | 'waiting' | 'overdue';
   needs_human: boolean;
+  /** Custom chat fields by id: '__set__' filled in, '__empty__' not, or the exact answer
+   *  ('yes' / 'no' for yes-no fields). */
+  fields?: Record<string, string>;
 }
 
 export interface InboxViewItem {
@@ -34,7 +38,17 @@ export const EMPTY_FILTERS: ViewFilters = {
   assignee: '',
   waiting: 'any',
   needs_human: false,
+  fields: {},
 };
+
+function fieldMatches(want: string, value: FieldValue | undefined): boolean {
+  const filled = value !== undefined && value !== null && value !== '';
+  if (want === '__set__') return filled;
+  if (want === '__empty__') return !filled;
+  if (!filled) return false;
+  if (typeof value === 'boolean') return (value ? 'yes' : 'no') === want;
+  return String(value).toLowerCase() === want.toLowerCase();
+}
 
 /** Does a chat belong in this view? Blocked chats never do (they have their own folder). */
 export function matchesView<
@@ -47,6 +61,7 @@ export function matchesView<
     current_user?: string;
     waiting_since_ms?: number | null;
     needs_human?: boolean;
+    fields?: Record<string, FieldValue>;
   },
 >(
   t: T,
@@ -56,6 +71,8 @@ export function matchesView<
     channelOf: (t: T) => string;
     statusOf: (t: T) => string;
     overdue: (t: T) => boolean;
+    /** The project's chat field ids; conditions on other (deleted) fields are skipped. */
+    fieldIds?: Set<string>;
   },
 ): boolean {
   if (t.status === 'blocked') return false;
@@ -70,11 +87,20 @@ export function matchesView<
   if (f.waiting === 'waiting' && !t.waiting_since_ms) return false;
   if (f.waiting === 'overdue' && !ctx.overdue(t)) return false;
   if (f.needs_human && !t.needs_human) return false;
+  for (const [id, want] of Object.entries(f.fields ?? {})) {
+    // A view keeps working if one of its fields was deleted: that condition is skipped.
+    if (ctx.fieldIds && !ctx.fieldIds.has(id)) continue;
+    if (!fieldMatches(want, t.fields?.[id])) return false;
+  }
   return true;
 }
 
 /** A short line describing a view's conditions, e.g. "Open · Email · #refund · Unassigned". */
-export function describeFilters(f: ViewFilters, people: { username: string; display_name: string }[]): string {
+export function describeFilters(
+  f: ViewFilters,
+  people: { username: string; display_name: string }[],
+  customFields: CustomField[] = [],
+): string {
   const parts: string[] = [];
   parts.push(f.status === 'any' ? 'Any status' : STATUS_LABEL[f.status]);
   if (f.channels.length) parts.push(f.channels.map((c) => CHANNEL_LABEL[c]).join(', '));
@@ -85,6 +111,13 @@ export function describeFilters(f: ViewFilters, people: { username: string; disp
   if (f.waiting === 'waiting') parts.push('Waiting for reply');
   if (f.waiting === 'overdue') parts.push('Overdue');
   if (f.needs_human) parts.push('Handed over by bot');
+  for (const [id, want] of Object.entries(f.fields ?? {})) {
+    const field = customFields.find((c) => c.id === id);
+    if (!field) continue;
+    const answer =
+      want === '__set__' ? 'filled in' : want === '__empty__' ? 'empty' : want === 'yes' ? 'Yes' : want === 'no' ? 'No' : want;
+    parts.push(`${field.label}: ${answer}`);
+  }
   return parts.join(' · ');
 }
 
@@ -125,6 +158,7 @@ export function ViewEditor({
   draft,
   tags,
   people,
+  customFields = [],
   count,
   saving,
   error,
@@ -136,6 +170,8 @@ export function ViewEditor({
   /** Tags in use in this project's chats. */
   tags: string[];
   people: { username: string; display_name: string }[];
+  /** The project's custom chat fields. */
+  customFields?: CustomField[];
   /** How many loaded chats match the draft right now. */
   count: (f: ViewFilters) => number;
   saving: boolean;
@@ -271,6 +307,49 @@ export function ViewEditor({
               Only chats the bot handed to the team
             </label>
           </div>
+
+          {customFields.length > 0 && (
+            <div>
+              <Label>Custom fields</Label>
+              <div className="space-y-2">
+                {customFields.map((cf) => {
+                  const current = d.filters.fields?.[cf.id] ?? '';
+                  const answers =
+                    cf.type === 'select'
+                      ? cf.options.map((o) => ({ value: o, label: o }))
+                      : cf.type === 'yesno'
+                        ? [
+                            { value: 'yes', label: 'Yes' },
+                            { value: 'no', label: 'No' },
+                          ]
+                        : [];
+                  return (
+                    <div key={cf.id} className="flex items-center justify-between gap-3">
+                      <span className="text-sm text-zinc-300 truncate">{cf.label}</span>
+                      <DarkSelect
+                        ariaLabel={`Filter by ${cf.label}`}
+                        align="right"
+                        className="min-w-[140px] max-w-[200px]"
+                        value={current}
+                        onChange={(v) => {
+                          const next = { ...(d.filters.fields ?? {}) };
+                          if (v) next[cf.id] = v;
+                          else delete next[cf.id];
+                          set({ fields: next });
+                        }}
+                        options={[
+                          { value: '', label: 'Any' },
+                          { value: '__set__', label: 'Filled in' },
+                          { value: '__empty__', label: 'Empty' },
+                          ...answers,
+                        ]}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {allTags.length > 0 && (
             <div>

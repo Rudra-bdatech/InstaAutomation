@@ -21,6 +21,7 @@ from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
+from app.services import custom_fields as cf
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -361,6 +362,7 @@ async def get_reports(
     recent_ratings.sort(key=lambda x: -x["at_ms"])
 
     return {
+        "fields": await _field_breakdown(db, project, list(per_sub_msgs), lead_by_sub, since_ms),
         "days": days,
         "summary": {
             "conversations": len(per_sub_msgs),
@@ -388,3 +390,58 @@ async def get_reports(
             "recent": recent_ratings[:10],
         },
     }
+
+
+async def _field_breakdown(
+    db: AsyncSession,
+    project: Project,
+    active_subs: list[str],
+    lead_by_sub: dict[str, Lead],
+    since_ms: int,
+) -> list[dict[str, Any]]:
+    """How often each answer was picked for dropdown and yes/no fields, in the period.
+
+    Chat fields count the chats with messages in the period; ticket fields count the tickets
+    opened in it."""
+    fields = [
+        f for f in cf.definitions(project.custom_fields) if f.get("type") in ("select", "yesno")
+    ]
+    if not fields:
+        return []
+    chat_values = [
+        ((lead_by_sub[s].metadata_json or {}).get("fields") or {}) for s in active_subs
+    ]
+    ticket_values: list[dict[str, Any]] = []
+    if any(f["applies_to"] == "ticket" for f in fields):
+        ticket_values = [
+            dict(v or {})
+            for v in (
+                await db.scalars(
+                    select(Ticket.fields).where(
+                        Ticket.project_id == project.id, Ticket.created_at_ms >= since_ms
+                    )
+                )
+            ).all()
+        ]
+    out: list[dict[str, Any]] = []
+    for f in fields:
+        rows = chat_values if f["applies_to"] == "chat" else ticket_values
+        counts: dict[str, int] = {}
+        for values in rows:
+            if f["id"] in values:
+                label = cf.display(f, values[f["id"]])
+                counts[label] = counts.get(label, 0) + 1
+        order = f["options"] if f["type"] == "select" else ["Yes", "No"]
+        out.append(
+            {
+                "id": f["id"],
+                "label": f["label"],
+                "applies_to": f["applies_to"],
+                "total": len(rows),
+                "filled": sum(counts.values()),
+                "values": [
+                    {"value": v, "count": counts.get(v, 0)} for v in order
+                ],
+            }
+        )
+    return out

@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
+from app.services import custom_fields as cf
 from app.services.tickets import lead_phone
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
@@ -173,6 +174,7 @@ async def export_chats(
         ).all()
     } if per_chat else {}
     tags = await _tags(db, project.id)
+    chat_fields = cf.definitions(project.custom_fields, "chat")
     rows: list[list[Any]] = []
     for sid, c in sorted(per_chat.items(), key=lambda kv: -kv[1]["last"]):
         lead = leads.get(sid)
@@ -198,12 +200,17 @@ async def export_chats(
                 c["customer"],
                 rating,
                 comment,
+                *[
+                    cf.display(f, ((lead.metadata_json or {}).get("fields") or {}).get(f["id"]))
+                    for f in chat_fields
+                ],
             ]
         )
     header = [
         "Contact", "Username", "Email", "Channel", "Status", "Assigned to", "Tags",
         "First message", "Last message", "First reply (minutes)", "Messages",
         "Customer messages", "Rating (1-5)", "Rating comment",
+        *[f["label"] for f in chat_fields],
     ]
     return _csv(header, rows, f"{_slug(project)}-chats-last-{days}-days.csv")
 

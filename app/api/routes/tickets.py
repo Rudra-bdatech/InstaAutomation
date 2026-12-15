@@ -18,6 +18,7 @@ from app.models.lead import Lead
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
+from app.services import custom_fields as cf
 from app.services import ticket_ai
 from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
@@ -36,6 +37,8 @@ class TicketUpdate(BaseModel):
     status: str | None = None
     assignee: str | None = None
     category: str | None = None
+    # Custom field values to set, by field id (None or "" clears one).
+    fields: dict[str, str | int | float | bool | None] | None = Field(default=None, max_length=20)
 
 
 class NoteIn(BaseModel):
@@ -285,6 +288,14 @@ async def update_ticket(
                 f"{user.get('sub')} assigned you ticket #TKT-{ticket.id}",
                 ticket.subject,
             )
+    if body.fields:
+        try:
+            ticket.fields = cf.set_values(
+                ticket.fields, cf.definitions(project.custom_fields, "ticket"), body.fields
+            )
+        except cf.FieldError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        await db.commit()
     try:
         if assignee_set or body.category is not None:
             await svc.update_fields(

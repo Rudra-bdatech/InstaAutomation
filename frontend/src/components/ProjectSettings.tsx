@@ -25,8 +25,10 @@ import {
   Tag,
   Trash2,
   Users,
+  ListChecks,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { CustomFieldsCard } from './CustomFields';
 import { FONT_IDS, FontPicker } from './FontPicker';
 import { EmailSettingsCard } from './EmailSettingsCard';
 import { SavedRepliesCard } from './SavedRepliesCard';
@@ -495,6 +497,16 @@ export function ProjectSettings({
                   <div className={card}>
                     <SavedRepliesCard projectId={projectId} />
                   </div>
+                </div>
+
+                <SectionTitle
+                  icon={<ListChecks className="w-4 h-4 text-sky-300" />}
+                  tint="bg-sky-500/15"
+                  title="Custom fields"
+                  info="Extra boxes your team fills in on every chat or ticket, like Order ID, Issue type or Priority customer. They show in the Inbox details panel and on tickets, can be used to filter Inbox views, and appear in Reports and the chats CSV export."
+                />
+                <div className={card}>
+                  <CustomFieldsCard key={projectId} />
                 </div>
               </div>
 

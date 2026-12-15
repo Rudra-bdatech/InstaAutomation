@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Bot, Clock, Download, Loader2, MessageSquare, Star, Users } from 'lucide-react';
+import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users } from 'lucide-react';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
 
@@ -47,6 +47,15 @@ interface ReportData {
       at_ms: number;
     }[];
   };
+  /** Dropdown and yes/no custom fields: how often each answer was picked. */
+  fields?: {
+    id: string;
+    label: string;
+    applies_to: 'chat' | 'ticket';
+    total: number;
+    filled: number;
+    values: { value: string; count: number }[];
+  }[];
 }
 
 const RANGES = [7, 30, 90] as const;
@@ -381,6 +390,49 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           )}
         </div>
       </div>
+
+      {data && data.fields && data.fields.length > 0 && (
+        <div className={card}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-1">
+            <ListChecks className="w-4 h-4 text-sky-300" />
+            <span>Custom fields</span>
+          </div>
+          <p className="text-xs text-zinc-500 mb-4">
+            Answers your team picked, for chats active and tickets opened in this period.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {data.fields.map((f) => {
+              const top = Math.max(1, ...f.values.map((v) => v.count));
+              return (
+                <div key={f.id} className="min-w-0">
+                  <div className="flex items-baseline justify-between gap-2 mb-2">
+                    <span className="text-sm text-zinc-200 truncate">{f.label}</span>
+                    <span className="shrink-0 text-[11px] text-zinc-500">
+                      {f.filled} of {f.total} {f.applies_to === 'chat' ? 'chats' : 'tickets'} filled in
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {f.values.map((v) => (
+                      <div key={v.value} className="flex items-center gap-2.5 text-xs">
+                        <span className="w-28 truncate text-zinc-300" title={v.value}>
+                          {v.value}
+                        </span>
+                        <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
+                          <div
+                            style={{ width: `${Math.round((v.count / top) * 100)}%` }}
+                            className="h-full bg-sky-400/80 rounded-full"
+                          />
+                        </div>
+                        <span className="w-8 text-right text-zinc-400 tabular-nums">{v.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Bot & Knowledge Health (moved from Knowledge page) */}
       <BotHealthCard projectId={projectId} />
