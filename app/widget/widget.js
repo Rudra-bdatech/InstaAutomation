@@ -234,6 +234,83 @@
       bannerLift = px;
       if (liftLauncher) liftLauncher(px);
     }
+    var padded = 0;
+    function setBottomPad(px) {
+      // A bottom bar leaves room under the page, so the site's footer can still be reached.
+      if (px === padded) return;
+      var body = document.body;
+      var current = parseFloat(window.getComputedStyle(body).paddingBottom) || 0;
+      body.style.paddingBottom = Math.max(0, current - padded + px) + 'px';
+      padded = px;
+    }
+
+    // Websites often keep their menu stuck to the top of the screen (position fixed or sticky),
+    // or place it at the very top with position absolute. Adding space above the page doesn't
+    // move those, so the banner would cover them. Instead we move them down by the part of the
+    // banner that is on screen, and put them back when the banner goes.
+    var moved = [];  // { el, base, kind, inline, priority }
+    var room = 0;
+    var roomScrolls = true;
+    function placeMoved() {
+      var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+      var onScreen = roomScrolls ? Math.max(0, room - y) : room;
+      for (var i = 0; i < moved.length; i++) {
+        var m = moved[i];
+        m.el.style.setProperty('top', (m.base + (m.kind === 'absolute' ? room : onScreen)) + 'px', 'important');
+      }
+    }
+    function putBack() {
+      for (var i = 0; i < moved.length; i++) {
+        var m = moved[i];
+        m.el.style.removeProperty('top');
+        if (m.inline) m.el.style.setProperty('top', m.inline, m.priority);
+      }
+      moved = [];
+    }
+    function findTopThings(h) {
+      var found = [];
+      var vh = window.innerHeight || 800;
+      var y = window.pageYOffset || 0;
+      var all = document.body.getElementsByTagName('*');
+      for (var i = 0; i < all.length && i < 6000; i++) {
+        var node = all[i];
+        if (node.hasAttribute('data-helpassist-banner') || node.hasAttribute('data-helpassist-chat')) continue;
+        var cs = window.getComputedStyle(node);
+        var position = cs.position;
+        if (position !== 'fixed' && position !== 'sticky' && position !== 'absolute') continue;
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        var r = node.getBoundingClientRect();
+        if (!r.width || !r.height || r.height > vh * 0.6) continue;  // skip overlays and big backgrounds
+        var base;
+        if (position === 'fixed') {
+          if (r.top < -1 || r.top >= h) continue;
+          base = r.top;
+        } else if (position === 'sticky') {
+          base = parseFloat(cs.top);
+          if (isNaN(base) || base >= h) continue;
+        } else {
+          var parent = node.offsetParent;
+          if (parent && parent !== document.body && parent !== document.documentElement) continue;
+          if (r.top + y >= h) continue;
+          base = parseFloat(cs.top);
+          if (isNaN(base)) continue;
+        }
+        found.push({
+          el: node, base: base, kind: position,
+          inline: node.style.getPropertyValue('top'), priority: node.style.getPropertyPriority('top'),
+        });
+      }
+      return found;
+    }
+    function makeRoom(h, scrolls) {
+      putBack();
+      room = h;
+      roomScrolls = scrolls;
+      if (!h || !document.body) return;
+      moved = findTopThings(h);
+      placeMoved();
+    }
+    window.addEventListener('scroll', function () { if (moved.length) placeMoved(); }, { passive: true });
 
     function hide(place, remember) {
       var cur = shown[place];
@@ -246,14 +323,16 @@
       }
       if (cur.host && cur.host.parentNode) cur.host.parentNode.removeChild(cur.host);
       shown[place] = null;
-      if (place === 'top') setPush(0);
-      else setLift(0);
+      if (place === 'top') { setPush(0); makeRoom(0, true); }
+      else { setLift(0); setBottomPad(0); }
     }
 
     function draw(place, b) {
       var host = document.createElement('div');
       var floating = b.style === 'floating';
-      host.style.cssText = 'position:fixed;left:0;right:0;z-index:2147482999;' + (place === 'top' ? 'top:0;' : 'bottom:0;') + (floating ? 'pointer-events:none;' : '');
+      // A full-width top bar is part of the page: it scrolls away instead of covering content.
+      var scrolls = place === 'top' && !floating && !b.stay_on_screen;
+      host.style.cssText = 'position:' + (scrolls ? 'absolute' : 'fixed') + ';left:0;right:0;z-index:2147482999;' + (place === 'top' ? 'top:0;' : 'bottom:0;') + (floating ? 'pointer-events:none;' : '');
       host.setAttribute('data-helpassist-banner', String(b.id));
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       var size = b.text_size === 'small' ? 13 : b.text_size === 'large' ? 16 : 14;
@@ -364,10 +443,17 @@
       root.appendChild(wrap);
       document.body.appendChild(host);
       var measure = function () {
+        if (!host.isConnected) return;  // the website removed it; hide() tidies up
         var h = Math.ceil(host.getBoundingClientRect().height);
         if (shown[place] && shown[place].host === host) {
-          if (place === 'top' && b.push_page && !floating) setPush(h);
-          if (place === 'bottom') setLift(h);
+          if (place === 'top' && !floating && (scrolls || b.push_page)) {
+            setPush(h);
+            if (h !== room || !moved.length) makeRoom(h, scrolls);
+          }
+          if (place === 'bottom') {
+            setLift(h);
+            if (!floating) setBottomPad(h);
+          }
         }
       };
       return { host: host, measure: measure };
@@ -391,6 +477,10 @@
           entry.host = drawn.host;
           drawn.measure();
           if (window.ResizeObserver) new ResizeObserver(drawn.measure).observe(drawn.host);
+          if (place === 'top') {
+            // Menus built by the site's own script can appear a moment later.
+            setTimeout(function () { if (shown.top === entry && room) makeRoom(room, roomScrolls); }, 1500);
+          }
           countView(pick);
         }, Math.max(0, Number(pick.delay_seconds || 0)) * 1000);
       });
@@ -410,6 +500,11 @@
       };
     });
     window.addEventListener('popstate', refresh);
+    var resizeTimer = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () { if (room) makeRoom(room, roomScrolls); }, 200);
+    });
     if (mobileQuery) {
       if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', refresh);
       else if (mobileQuery.addListener) mobileQuery.addListener(refresh);
@@ -556,6 +651,7 @@
 
     var host = el('div');
     host.style.cssText = 'position:fixed;z-index:2147483000;bottom:0;' + pos + ':0;';
+    host.setAttribute('data-helpassist-chat', '');
     // Smooth-scroll libraries (Lenis, Locomotive) hijack wheel/touch events page-wide.
     host.setAttribute('data-lenis-prevent', '');
     host.setAttribute('data-scroll-lock-scrollable', '');

@@ -17,6 +17,7 @@ DEFAULT_DESIGN: dict[str, Any] = {
     "placement": "top",  # top | bottom
     "style": "bar",  # bar (full width) | floating (a card with rounded corners)
     "push_page": True,  # a top bar moves the page down instead of covering it
+    "stay_on_screen": False,  # a top bar stays pinned while scrolling (off: it scrolls away)
     "align": "center",  # left | center
     "text_size": "medium",  # small | medium | large
     "bold": False,
@@ -85,7 +86,7 @@ def clean_design(raw: dict[str, Any], *, strict: bool = True) -> dict[str, Any]:
     for name in _COLOURS:
         value = str(d[name] or "").strip()
         out[name] = value if _HEX.fullmatch(value) else DEFAULT_DESIGN[name]
-    for name in ("push_page", "bold", "link_new_tab", "dismissible"):
+    for name in ("push_page", "stay_on_screen", "bold", "link_new_tab", "dismissible"):
         out[name] = bool(d[name])
     out["gradient_angle"] = _int(d["gradient_angle"], 90, 0, 360)
     out["reshow_days"] = _int(d["reshow_days"], 7, 1, 365)

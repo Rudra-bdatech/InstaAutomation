@@ -29,6 +29,7 @@ interface Design {
   placement: Placement;
   style: 'bar' | 'floating';
   push_page: boolean;
+  stay_on_screen: boolean;
   align: 'left' | 'center';
   text_size: 'small' | 'medium' | 'large';
   bold: boolean;
@@ -80,6 +81,7 @@ const DEFAULT_DESIGN: Design = {
   placement: 'top',
   style: 'bar',
   push_page: true,
+  stay_on_screen: false,
   align: 'center',
   text_size: 'medium',
   bold: false,
@@ -214,7 +216,7 @@ function BannerPreview({ d, phone, place }: { d: Design; phone: boolean; place: 
 
 function PreviewFrame({ d }: { d: Design }) {
   const [phone, setPhone] = useState(false);
-  const pushes = d.placement === 'top' && d.style === 'bar' && d.push_page;
+  const pushes = d.placement === 'top' && d.style === 'bar';
   const fakePage = (
     <div className="p-4 space-y-3">
       <div className="flex items-center justify-between">
@@ -272,9 +274,9 @@ function PreviewFrame({ d }: { d: Design }) {
       </div>
       <p className="text-[11px] text-zinc-500 leading-relaxed">
         {d.placement === 'top' && d.style === 'bar'
-          ? pushes
-            ? 'The page moves down so the bar doesn’t cover it.'
-            : 'The bar covers the top of the page.'
+          ? d.stay_on_screen
+            ? 'The page moves down and the bar stays at the top while visitors scroll.'
+            : 'The page moves down, and the bar scrolls away with it.'
           : d.placement === 'bottom'
             ? 'Your chat button moves up so the banner doesn’t cover it.'
             : 'The card floats over the page.'}
@@ -490,8 +492,10 @@ function BannerEditor({
             </div>
             {d.placement === 'top' && d.style === 'bar' && (
               <div className="space-y-1">
-                <Toggle checked={d.push_page} onChange={(v) => set({ push_page: v })} label="Move the page down instead of covering it" />
-                <p className="text-[11px] text-zinc-500 pl-1">Turn this off if your website’s menu is fixed to the top and ends up hidden.</p>
+                <Toggle checked={d.stay_on_screen} onChange={(v) => set({ stay_on_screen: v })} label="Keep it on screen while scrolling" />
+                <p className="text-[11px] text-zinc-500 pl-1">
+                  Off: the bar sits above your website and scrolls away with it. On: it stays at the top while visitors scroll (good for urgent notices). Either way your website moves down, and a menu that sticks to the top moves down with it, so nothing is covered.
+                </p>
               </div>
             )}
             <Field label="Background">
