@@ -1,0 +1,164 @@
+"""Teams: admins make named groups of teammates; chats can then be given to a team."""
+
+import time
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_inbox_project, get_project
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.inbox_team import InboxTeam
+from app.models.project import Project
+from app.models.team import ProjectMember, TeamUser
+
+router = APIRouter(prefix="/api/inbox/teams", tags=["inbox-teams"])
+
+MAX_TEAMS = 20
+
+
+class TeamIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    members: list[str] = Field(default_factory=list, max_length=100)
+
+
+class TeamPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=40)
+    members: list[str] | None = Field(default=None, max_length=100)
+
+
+def team_out(team: InboxTeam, me: str | None = None) -> dict[str, Any]:
+    return {
+        "id": team.id,
+        "name": team.name,
+        "members": list(team.members or []),
+        "mine": bool(me and me in (team.members or [])),
+    }
+
+
+async def project_teams(db: AsyncSession, project_id: int) -> list[InboxTeam]:
+    return list(
+        (
+            await db.scalars(
+                select(InboxTeam)
+                .where(InboxTeam.project_id == project_id)
+                .order_by(InboxTeam.name, InboxTeam.id)
+            )
+        ).all()
+    )
+
+
+async def _clean_members(db: AsyncSession, project: Project, members: list[str]) -> list[str]:
+    """Usernames kept as given, minus repeats; each must be on this project."""
+    wanted = list(dict.fromkeys(m.strip() for m in members if m.strip()))
+    allowed = set(
+        (
+            await db.scalars(
+                select(TeamUser.username)
+                .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+                .where(TeamUser.is_active.is_(True), ProjectMember.project_id == project.id)
+            )
+        ).all()
+    )
+    allowed.add(get_settings().ADMIN_USERNAME)
+    unknown = [m for m in wanted if m not in allowed]
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{unknown[0]} isn't a teammate on this project",
+        )
+    return wanted
+
+
+def _clean_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Give the team a name")
+    return name
+
+
+async def _check_unique(db: AsyncSession, project: Project, name: str, skip: int | None) -> None:
+    for t in await project_teams(db, project.id):
+        if t.id != skip and t.name.lower() == name.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"There's already a team called “{t.name}”",
+            )
+
+
+async def _team(db: AsyncSession, project: Project, team_id: int) -> InboxTeam:
+    team = await db.scalar(
+        select(InboxTeam).where(InboxTeam.id == team_id, InboxTeam.project_id == project.id)
+    )
+    if team is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
+    return team
+
+
+@router.get("")
+async def list_teams(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    """The project's teams (everyone on the project sees them)."""
+    return [team_out(t, user.get("sub")) for t in await project_teams(db, project.id)]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_team(
+    body: TeamIn,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Make a team (admins only)."""
+    if len(await project_teams(db, project.id)) >= MAX_TEAMS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"You can have up to {MAX_TEAMS} teams"
+        )
+    name = _clean_name(body.name)
+    await _check_unique(db, project, name, None)
+    team = InboxTeam(
+        project_id=project.id,
+        name=name,
+        members=await _clean_members(db, project, body.members),
+        created_at_ms=int(time.time() * 1000),
+    )
+    db.add(team)
+    await db.commit()
+    return team_out(team)
+
+
+@router.patch("/{team_id}")
+async def update_team(
+    team_id: int,
+    body: TeamPatch,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Rename a team or change who is in it (admins only)."""
+    team = await _team(db, project, team_id)
+    if body.name is not None:
+        name = _clean_name(body.name)
+        await _check_unique(db, project, name, team.id)
+        team.name = name
+    if body.members is not None:
+        team.members = await _clean_members(db, project, body.members)
+    await db.commit()
+    return team_out(team)
+
+
+@router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_team(
+    team_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> Response:
+    """Delete a team. Its chats simply have no team any more (admins only)."""
+    team = await _team(db, project, team_id)
+    await db.delete(team)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

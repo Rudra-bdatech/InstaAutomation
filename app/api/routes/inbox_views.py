@@ -36,6 +36,8 @@ class ViewFilters(BaseModel):
     # Custom chat fields, by field id: "__set__" filled in, "__empty__" not filled in, or the
     # exact answer ("yes"/"no" for yes-no fields, a choice for dropdowns).
     fields: dict[str, str] = Field(default_factory=dict, max_length=20)
+    # "" any team, "__mine__" teams the viewer is in, "__none__" no team, else a team id
+    team: str = Field(default="", pattern=r"^(|__mine__|__none__|\d{1,9})$")
 
     @field_validator("fields")
     @classmethod

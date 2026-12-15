@@ -26,9 +26,11 @@ import {
   Trash2,
   Users,
   ListChecks,
+  UsersRound,
 } from 'lucide-react';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { CustomFieldsCard } from './CustomFields';
+import { InboxTeamsCard } from './InboxTeams';
 import { FONT_IDS, FontPicker } from './FontPicker';
 import { EmailSettingsCard } from './EmailSettingsCard';
 import { SavedRepliesCard } from './SavedRepliesCard';
@@ -497,6 +499,16 @@ export function ProjectSettings({
                   <div className={card}>
                     <SavedRepliesCard projectId={projectId} />
                   </div>
+                </div>
+
+                <SectionTitle
+                  icon={<UsersRound className="w-4 h-4 text-violet-300" />}
+                  tint="bg-violet-500/15"
+                  title="Teams"
+                  info="Groups of teammates by the work they do, like Billing or Delivery. In the Inbox, a chat can be given to a team: everyone in it sees the chat in their team's folder and gets a notification, so nothing waits on one person."
+                />
+                <div className={card}>
+                  <InboxTeamsCard key={projectId} />
                 </div>
 
                 <SectionTitle

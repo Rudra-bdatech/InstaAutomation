@@ -14,12 +14,14 @@ from sqlalchemy import String, cast, delete, desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
+from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.help import HelpArticle
+from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
 from app.models.notification import Notification
@@ -102,6 +104,7 @@ class UpdateLeadRequest(BaseModel):
     phone: str | None = None
     stage: str | None = None
     assigned_to: str | None = None
+    team_id: int | None = None  # the team the chat is given to (None: no team)
 
 
 class NoteRequest(BaseModel):
@@ -266,6 +269,7 @@ async def list_threads(
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
     hours_open = within_working_hours(project, now_ms)
     chat_fields = cf.definitions(project.custom_fields, "chat")
+    team_ids = {t.id for t in await project_teams(db, project.id)}
     tag_rows = (
         await db.execute(
             select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
@@ -301,6 +305,7 @@ async def list_threads(
                 "snoozed_until": lead.snoozed_until,
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
+                "team_id": meta.get("team_id") if meta.get("team_id") in team_ids else None,
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
                 "waiting_since_ms": since,
                 # The reply clock only runs in working hours: the screen counts on from
@@ -502,6 +507,9 @@ async def get_thread(
             "notes": meta.get("notes", []),
             "entry_source": meta.get("entry_source"),
             "assigned_to": meta.get("assigned_to"),
+            "team_id": meta.get("team_id")
+            if meta.get("team_id") in {t.id for t in await project_teams(db, project.id)}
+            else None,
             "current_user": user["sub"],
             "profile_pic_url": lead.profile_pic_url,
             "channel": lead.channel,
@@ -843,6 +851,25 @@ async def _notify_assigned(
     )
 
 
+async def _notify_team(
+    db: AsyncSession, project: Project, lead: Lead, team: InboxTeam, user: dict[str, Any]
+) -> None:
+    """Bell entry for everyone in the team a chat was just sent to (except whoever sent it)."""
+    members = [m for m in (team.members or []) if m != user.get("sub")]
+    if not members:
+        return
+    actor = (await _agent_profile_from_user(db, user))["name"]
+    await add_notifications(
+        db,
+        project.id,
+        members,
+        "chat",
+        lead.subscriber_id,
+        f"{actor} sent a chat to {team.name}",
+        contact_name(lead),
+    )
+
+
 @router.post("/api/inbox/threads/bulk")
 async def bulk_update_threads(
     body: BulkThreadRequest,
@@ -1098,6 +1125,21 @@ async def update_lead_details(
                 await _notify_assigned(db, project, lead, assignee, user)
             meta["assigned_to"] = assignee
         meta_changed = True
+    if "team_id" in body.model_fields_set:
+        if body.team_id is None:
+            meta.pop("team_id", None)
+        else:
+            team = next(
+                (t for t in await project_teams(db, project.id) if t.id == body.team_id), None
+            )
+            if team is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail="That team no longer exists"
+                )
+            if meta.get("team_id") != team.id:
+                await _notify_team(db, project, lead, team, user)
+            meta["team_id"] = team.id
+        meta_changed = True
     if meta_changed:
         lead.metadata_json = meta
     await db.commit()
@@ -1107,9 +1149,19 @@ async def update_lead_details(
         project.id,
         subscriber_id,
         "lead.updated",
-        {"stage": lead.stage, "assigned_to": assigned_to, "assigned_agent": assigned_agent},
+        {
+            "stage": lead.stage,
+            "assigned_to": assigned_to,
+            "assigned_agent": assigned_agent,
+            "team_id": (lead.metadata_json or {}).get("team_id"),
+        },
     )
-    return {"status": "ok", "stage": lead.stage, "assigned_to": assigned_to}
+    return {
+        "status": "ok",
+        "stage": lead.stage,
+        "assigned_to": assigned_to,
+        "team_id": (lead.metadata_json or {}).get("team_id"),
+    }
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/notes")

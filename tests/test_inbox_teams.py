@@ -1,0 +1,136 @@
+"""Teams: admins make groups of teammates; chats can be given to a team."""
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.models.lead import Lead
+from app.models.project import Project
+
+
+async def _login(client: AsyncClient, username: str, password: str) -> None:
+    await client.post("/api/auth/logout")
+    resp = await client.post("/api/auth/login", json={"username": username, "password": password})
+    assert resp.status_code == 200
+
+
+async def _admin(client: AsyncClient) -> None:
+    s = get_settings()
+    await _login(client, s.ADMIN_USERNAME, s.ADMIN_PASSWORD)
+
+
+async def _setup(client: AsyncClient, db: AsyncSession) -> tuple[Project, Project]:
+    project = Project(name="Brand")
+    other = Project(name="Other")
+    db.add_all([project, other])
+    await db.commit()
+    client.headers["X-Project-Id"] = str(project.id)
+    await _admin(client)
+    for name, pid in (("priya", project.id), ("ravi", project.id), ("omar", other.id)):
+        made = await client.post("/api/team", json={
+            "username": name, "display_name": name.title(), "password": "secret-password",
+            "project_ids": [pid],
+        })
+        assert made.status_code == 201
+    return project, other
+
+
+async def test_admin_manages_teams(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    project, other = await _setup(api_client, db_session)
+
+    made = await api_client.post("/api/inbox/teams", json={
+        "name": "  Billing   team ", "members": ["priya", "priya", " ravi "],
+    })
+    assert made.status_code == 201
+    billing = made.json()
+    assert (billing["name"], billing["members"]) == ("Billing team", ["priya", "ravi"])
+
+    dup = await api_client.post("/api/inbox/teams", json={"name": "billing TEAM"})
+    assert dup.status_code == 400 and "already" in dup.json()["detail"]
+    outsider = await api_client.post("/api/inbox/teams", json={"name": "X", "members": ["omar"]})
+    assert outsider.status_code == 400  # omar is on another project
+    blank = await api_client.post("/api/inbox/teams", json={"name": "  "})
+    assert blank.status_code in (400, 422)
+
+    renamed = await api_client.patch(f"/api/inbox/teams/{billing['id']}", json={
+        "name": "Billing", "members": ["ravi"],
+    })
+    assert renamed.json()["members"] == ["ravi"]
+
+    # Teams belong to one project.
+    api_client.headers["X-Project-Id"] = str(other.id)
+    assert (await api_client.get("/api/inbox/teams")).json() == []
+    assert (await api_client.delete(f"/api/inbox/teams/{billing['id']}")).status_code == 404
+    api_client.headers["X-Project-Id"] = str(project.id)
+
+    # Teammates see teams (with "mine") but can't change them.
+    await _login(api_client, "ravi", "secret-password")
+    seen = (await api_client.get("/api/inbox/teams")).json()
+    assert [(t["name"], t["mine"]) for t in seen] == [("Billing", True)]
+    assert (await api_client.post("/api/inbox/teams", json={"name": "Mine"})).status_code == 403
+    assert (
+        await api_client.patch(f"/api/inbox/teams/{billing['id']}", json={"name": "Z"})
+    ).status_code == 403
+
+    await _admin(api_client)
+    assert (await api_client.delete(f"/api/inbox/teams/{billing['id']}")).status_code == 204
+    assert (await api_client.get("/api/inbox/teams")).json() == []
+
+
+async def test_chat_can_be_given_to_a_team(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, other = await _setup(api_client, db_session)
+    team = (await api_client.post("/api/inbox/teams", json={
+        "name": "Delivery", "members": ["priya", "ravi"],
+    })).json()
+    elsewhere = await api_client.post(
+        "/api/inbox/teams", json={"name": "Theirs"}, headers={"X-Project-Id": str(other.id)}
+    )
+    db_session.add(Lead(project_id=project.id, subscriber_id="web:1", channel="web",
+                        first_name="Asha"))
+    await db_session.commit()
+
+    await _login(api_client, "priya", "secret-password")
+    resp = await api_client.patch("/api/inbox/threads/web:1", json={"team_id": team["id"]})
+    assert resp.status_code == 200 and resp.json()["team_id"] == team["id"]
+    wrong = await api_client.patch(
+        "/api/inbox/threads/web:1", json={"team_id": elsewhere.json()["id"]}
+    )
+    assert wrong.status_code == 400  # another project's team
+
+    threads = (await api_client.get("/api/inbox/threads")).json()
+    assert threads[0]["team_id"] == team["id"]
+    detail = (await api_client.get("/api/inbox/threads/web:1")).json()
+    assert detail["lead"]["team_id"] == team["id"]
+
+    # Ravi (in the team) is told; Priya (who sent it) isn't.
+    await _login(api_client, "ravi", "secret-password")
+    items = (await api_client.get("/api/notifications")).json()["items"]
+    assert any(i["title"] == "Priya sent a chat to Delivery" for i in items)
+    await _login(api_client, "priya", "secret-password")
+    items = (await api_client.get("/api/notifications")).json()["items"]
+    assert not any("sent a chat to" in i["title"] for i in items)
+
+    # Setting a stage doesn't touch the team; null clears it.
+    await api_client.patch("/api/inbox/threads/web:1", json={"stage": "lead"})
+    assert (await api_client.get("/api/inbox/threads")).json()[0]["team_id"] == team["id"]
+    cleared = await api_client.patch("/api/inbox/threads/web:1", json={"team_id": None})
+    assert cleared.json()["team_id"] is None
+
+    # A deleted team no longer shows on its chats.
+    await api_client.patch("/api/inbox/threads/web:1", json={"team_id": team["id"]})
+    await _admin(api_client)
+    await api_client.delete(f"/api/inbox/teams/{team['id']}")
+    assert (await api_client.get("/api/inbox/threads")).json()[0]["team_id"] is None
+
+
+async def test_views_can_filter_by_team(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    await _setup(api_client, db_session)
+    for team in ("__mine__", "__none__", "12"):
+        resp = await api_client.post("/api/inbox/views", json={
+            "name": f"t{team}", "filters": {"team": team},
+        })
+        assert resp.status_code == 201 and resp.json()["filters"]["team"] == team
+    bad = await api_client.post("/api/inbox/views", json={"name": "x", "filters": {"team": "abc"}})
+    assert bad.status_code == 422

@@ -7,6 +7,7 @@ import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
+import { useInboxTeams } from './InboxTeams';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
@@ -43,6 +44,7 @@ import {
   Smartphone,
   Pencil,
   Users,
+  UsersRound,
   ShieldCheck,
   ShieldQuestion,
   Copy,
@@ -160,6 +162,7 @@ interface ThreadItem {
   reply_target_min?: number;
   tags?: string[];
   fields?: Record<string, FieldValue>;
+  team_id?: number | null;
   current_user?: string;
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
@@ -263,6 +266,7 @@ interface LeadDetails {
   window_remaining_ms: number;
   tags: string[];
   fields?: Record<string, FieldValue>;
+  team_id?: number | null;
 }
 
 interface LiveInboxProps {
@@ -546,6 +550,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const { fields: customFields } = useCustomFields(projectId);
   const chatFields = customFields.filter((f) => f.applies_to === 'chat');
   const chatFieldIds = new Set(chatFields.map((f) => f.id));
+  const { teams } = useInboxTeams(projectId);
+  const myTeamIds = new Set(teams.filter((t) => t.mine).map((t) => t.id));
   const [replyText, setReplyText] = useState('');
   // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
   const [ccList, setCcList] = useState<string[]>([]);
@@ -834,8 +840,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const list: InboxViewItem[] = await res.json();
     setViews(list);
     // A view that was deleted (or unshared) since last time: fall back to the folders.
-    setActiveViewId((cur) => (cur !== null && !list.some((v) => v.id === cur) ? null : cur));
+    // (Negative ids are team folders; they're checked against the teams list instead.)
+    setActiveViewId((cur) => (cur !== null && cur > 0 && !list.some((v) => v.id === cur) ? null : cur));
   };
+
+  const teamsLoaded = useRef(false);
+  useEffect(() => {
+    if (!teams.length && !teamsLoaded.current) return;
+    teamsLoaded.current = true;
+    setActiveViewId((cur) => (cur !== null && cur < 0 && !teams.some((t) => t.id === -cur) ? null : cur));
+  }, [teams]);
 
   useEffect(() => {
     if (activeViewId === null) window.localStorage.removeItem(viewKey);
@@ -1373,6 +1387,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   };
 
+  /** Give the open chat to a team (or to no team). */
+  const saveTeam = async (teamId: number | null) => {
+    if (!activeSubId) return;
+    const sid = activeSubId;
+    const res = await api(`/api/inbox/threads/${encodeURIComponent(sid)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ team_id: teamId }),
+    });
+    if (!res.ok) return;
+    setThreads((cur) => cur.map((t) => (t.subscriber_id === sid ? { ...t, team_id: teamId } : t)));
+    setLeadDetails((cur) => (cur && cur.subscriber_id === sid ? { ...cur, team_id: teamId } : cur));
+  };
+
   /** Fill in (or clear) a custom field on the open chat. Returns an error message or null. */
   const saveChatField = async (fieldId: string, value: FieldValue | null): Promise<string | null> => {
     if (!activeSubId) return 'No chat open';
@@ -1594,7 +1622,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     new Set(threads.flatMap((t) => t.tags ?? [])),
   ).sort((a, b) => a.localeCompare(b));
 
-  const activeView = views.find((v) => v.id === activeViewId) ?? null;
+  /** Each team is shown as a folder: a built-in view of its open chats (id = -team id). */
+  const teamViews: InboxViewItem[] = [...teams]
+    .sort((a, b) => Number(b.mine) - Number(a.mine))
+    .map((t) => ({
+      id: -t.id,
+      name: t.name,
+      shared: true,
+      owner: '',
+      mine: t.mine,
+      can_edit: false,
+      filters: { ...EMPTY_FILTERS, team: String(t.id) },
+    }));
+  const activeView = [...views, ...teamViews].find((v) => v.id === activeViewId) ?? null;
   const inView = (t: ThreadItem, f: ViewFilters) =>
     matchesView(t, f, {
       me: effectiveCurrentUser,
@@ -1602,6 +1642,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       statusOf,
       overdue: (x) => Boolean(waitOf(x, nowTick)?.overdue),
       fieldIds: chatFieldIds,
+      myTeamIds,
     });
   const viewCount = (f: ViewFilters) => threads.filter((t) => inView(t, f)).length;
 
@@ -1892,6 +1933,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           tags={allTags}
           people={teamMembers}
           customFields={chatFields}
+          teams={teams}
           count={viewCount}
           saving={viewSaving}
           error={viewError}
@@ -1961,7 +2003,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               <button
                 type="button"
                 onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
-                title={describeFilters(v.filters, teamMembers, chatFields)}
+                title={describeFilters(v.filters, teamMembers, chatFields, teams)}
                 className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 ${
                   activeViewId === v.id ? 'text-white font-medium' : 'text-zinc-400 group-hover:text-zinc-200'
                 }`}
@@ -1987,6 +2029,33 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           ))}
         </div>
+        {teamViews.length > 0 && (
+          <>
+            <div className="flex items-center justify-between px-1 mt-5 mb-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Teams</span>
+              <InfoTip text="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup." />
+            </div>
+            <div className="space-y-1 text-xs">
+              {teamViews.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
+                    activeViewId === v.id ? 'bg-[#262629] text-white font-medium' : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <UsersRound className="w-3 h-3 shrink-0 text-zinc-500" />
+                    <span className="truncate">{v.name}</span>
+                    {v.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">{viewCount(v.filters)}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         <div className="px-1 mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
           Channels
         </div>
@@ -2144,9 +2213,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           )}
           {/* Views (Mobile & Tablet < lg) */}
-          {views.length > 0 && (
+          {views.length + teamViews.length > 0 && (
           <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {views.map((v) => (
+            {[...views, ...teamViews].map((v) => (
               <button
                 key={v.id}
                 onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
@@ -2157,7 +2226,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {v.shared && <Users className="w-3 h-3" />}
+                {v.id < 0 ? <UsersRound className="w-3 h-3" /> : v.shared && <Users className="w-3 h-3" />}
                 <span className="max-w-[9rem] truncate">{v.name}</span>
                 <span className="text-[10px] text-zinc-400">{viewCount(v.filters)}</span>
               </button>
@@ -4087,6 +4156,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           )}
                         </div>
                       </div>
+                      {teams.length > 0 && (
+                        <div className="py-2 flex items-center justify-between gap-2">
+                          <span className="text-zinc-400">Team</span>
+                          <DarkSelect
+                            ariaLabel="Chat team"
+                            align="right"
+                            className="min-w-[130px] max-w-[160px]"
+                            value={leadDetails.team_id ? String(leadDetails.team_id) : ''}
+                            onChange={(val) => void saveTeam(val ? Number(val) : null)}
+                            options={[
+                              { value: '', label: 'No team' },
+                              ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                            ]}
+                          />
+                        </div>
+                      )}
                       <div className="py-2 flex items-center justify-between gap-2">
                         <span className="text-zinc-400">Assigned to</span>
                         <DarkSelect

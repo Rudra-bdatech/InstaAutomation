@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Trash2, Users, X } from 'lucide-react';
 import { DarkSelect } from './DarkSelect';
 import type { CustomField, FieldValue } from './CustomFields';
+import type { InboxTeam } from './InboxTeams';
 
 /* Inbox views: a named, saved set of Inbox filters (personal or shared with the team). */
 
@@ -19,6 +20,8 @@ export interface ViewFilters {
   /** Custom chat fields by id: '__set__' filled in, '__empty__' not, or the exact answer
    *  ('yes' / 'no' for yes-no fields). */
   fields?: Record<string, string>;
+  /** '' any team, '__mine__' teams the viewer is in, '__none__' no team, else a team id. */
+  team?: string;
 }
 
 export interface InboxViewItem {
@@ -39,6 +42,7 @@ export const EMPTY_FILTERS: ViewFilters = {
   waiting: 'any',
   needs_human: false,
   fields: {},
+  team: '',
 };
 
 function fieldMatches(want: string, value: FieldValue | undefined): boolean {
@@ -62,6 +66,7 @@ export function matchesView<
     waiting_since_ms?: number | null;
     needs_human?: boolean;
     fields?: Record<string, FieldValue>;
+    team_id?: number | null;
   },
 >(
   t: T,
@@ -73,6 +78,8 @@ export function matchesView<
     overdue: (t: T) => boolean;
     /** The project's chat field ids; conditions on other (deleted) fields are skipped. */
     fieldIds?: Set<string>;
+    /** Ids of the teams the signed-in person is in. */
+    myTeamIds?: Set<number>;
   },
 ): boolean {
   if (t.status === 'blocked') return false;
@@ -87,6 +94,9 @@ export function matchesView<
   if (f.waiting === 'waiting' && !t.waiting_since_ms) return false;
   if (f.waiting === 'overdue' && !ctx.overdue(t)) return false;
   if (f.needs_human && !t.needs_human) return false;
+  if (f.team === '__none__' && t.team_id) return false;
+  if (f.team === '__mine__' && !(t.team_id && ctx.myTeamIds?.has(t.team_id))) return false;
+  if (f.team && f.team !== '__none__' && f.team !== '__mine__' && String(t.team_id ?? '') !== f.team) return false;
   for (const [id, want] of Object.entries(f.fields ?? {})) {
     // A view keeps working if one of its fields was deleted: that condition is skipped.
     if (ctx.fieldIds && !ctx.fieldIds.has(id)) continue;
@@ -100,6 +110,7 @@ export function describeFilters(
   f: ViewFilters,
   people: { username: string; display_name: string }[],
   customFields: CustomField[] = [],
+  teams: InboxTeam[] = [],
 ): string {
   const parts: string[] = [];
   parts.push(f.status === 'any' ? 'Any status' : STATUS_LABEL[f.status]);
@@ -111,6 +122,9 @@ export function describeFilters(
   if (f.waiting === 'waiting') parts.push('Waiting for reply');
   if (f.waiting === 'overdue') parts.push('Overdue');
   if (f.needs_human) parts.push('Handed over by bot');
+  if (f.team === '__mine__') parts.push('My teams');
+  else if (f.team === '__none__') parts.push('No team');
+  else if (f.team) parts.push(`Team: ${teams.find((t) => String(t.id) === f.team)?.name ?? 'deleted team'}`);
   for (const [id, want] of Object.entries(f.fields ?? {})) {
     const field = customFields.find((c) => c.id === id);
     if (!field) continue;
@@ -159,6 +173,7 @@ export function ViewEditor({
   tags,
   people,
   customFields = [],
+  teams = [],
   count,
   saving,
   error,
@@ -172,6 +187,8 @@ export function ViewEditor({
   people: { username: string; display_name: string }[];
   /** The project's custom chat fields. */
   customFields?: CustomField[];
+  /** The project's teams. */
+  teams?: InboxTeam[];
   /** How many loaded chats match the draft right now. */
   count: (f: ViewFilters) => number;
   saving: boolean;
@@ -307,6 +324,24 @@ export function ViewEditor({
               Only chats the bot handed to the team
             </label>
           </div>
+
+          {teams.length > 0 && (
+            <div>
+              <Label>Team</Label>
+              <DarkSelect
+                ariaLabel="Team"
+                className="w-full"
+                value={d.filters.team ?? ''}
+                onChange={(v) => set({ team: v })}
+                options={[
+                  { value: '', label: 'Any team' },
+                  { value: '__mine__', label: 'My teams (whoever opens the view)' },
+                  { value: '__none__', label: 'No team' },
+                  ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                ]}
+              />
+            </div>
+          )}
 
           {customFields.length > 0 && (
             <div>
