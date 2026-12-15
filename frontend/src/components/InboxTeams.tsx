@@ -186,7 +186,7 @@ export function InboxTeamsCard() {
             e.preventDefault();
             void save();
           }}
-          className="rounded-2xl border border-white/[0.08] bg-black/20 p-4 space-y-4"
+          className="space-y-4 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
         >
           <div className="text-sm font-medium text-white">{draft.id === null ? 'New team' : 'Edit team'}</div>
           <div className="space-y-1.5">

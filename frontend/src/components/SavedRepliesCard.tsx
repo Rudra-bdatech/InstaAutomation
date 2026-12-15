@@ -143,6 +143,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
   return (
     <div className="space-y-4">
+      {!adding && (
       <div className="flex items-center justify-end">
         <button
           type="button"
@@ -153,6 +154,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
           Add reply
         </button>
       </div>
+      )}
 
       {/* Add form */}
       {adding && (
@@ -165,6 +167,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
           busy={busy}
           titleRef={titleRef}
           label="Add"
+          flat
         />
       )}
 
@@ -286,6 +289,7 @@ function ReplyForm({
   busy,
   titleRef,
   label,
+  flat = false,
 }: {
   form: ReplyFormState;
   team: { username: string; display_name: string }[];
@@ -295,9 +299,11 @@ function ReplyForm({
   busy: boolean;
   titleRef: React.RefObject<HTMLInputElement>;
   label: string;
+  /** The add form sits straight in the card; editing a reply keeps the boxed look of the list. */
+  flat?: boolean;
 }) {
   return (
-    <div className="space-y-2.5 rounded-xl p-3 bg-white/[0.02] border border-white/[0.07]">
+    <div className={flat ? 'space-y-2.5' : 'space-y-2.5 rounded-xl p-3 bg-white/[0.02] border border-white/[0.07]'}>
       <input
         ref={titleRef}
         type="text"

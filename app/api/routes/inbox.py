@@ -319,6 +319,11 @@ async def list_threads(
                 "window_remaining_ms": _window_remaining_ms(lead, now_ms),
                 "last_message": _preview(last_msg) if last_msg else "",
                 "last_message_at": last_msg.created_at_ms if last_msg else None,
+                # Who wrote the last message (lead, bot or agent): the list marks team replies.
+                "last_message_role": last_msg.role if last_msg else None,
+                "started_at_ms": (
+                    int(lead.created_at.timestamp() * 1000) if lead.created_at else None
+                ),
             }
         )
     return threads
