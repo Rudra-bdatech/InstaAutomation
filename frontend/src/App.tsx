@@ -1392,7 +1392,19 @@ export default function App() {
               />
             )}
 
-            {tab === 'knowledge' && <KnowledgePage projectId={projectId} />}
+            {tab === 'knowledge' && (
+              <KnowledgePage
+                projectId={projectId}
+                onOpenHelpArticle={
+                  role === 'admin'
+                    ? (id) => {
+                        setHelpArticleToOpen(id);
+                        setTab('help-center');
+                      }
+                    : undefined
+                }
+              />
+            )}
 
             {role === 'admin' && tab === 'help-center' && (
               <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>

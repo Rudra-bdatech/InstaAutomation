@@ -953,3 +953,47 @@ async def test_not_helpful_reasons(api_client: AsyncClient, db_session: AsyncSes
     # Deleting the article removes its feedback too.
     await api_client.delete(f"/api/help/articles/{art['id']}")
     assert (await db_session.execute(select(HelpFeedback))).scalars().all() == []
+
+
+async def test_article_from_answer(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services import help_ai
+
+    shop = Project(name="Answer Shop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "test-key")
+    fake = AsyncMock(
+        return_value=(
+            "TITLE: Is delivery free?\n"
+            "DESCRIPTION: When your order ships for free.\n"
+            "BODY:\n<p><strong>Delivery is free</strong> on all orders above Rs 999.</p>"
+        )
+    )
+    monkeypatch.setattr(help_ai, "generate_ai_reply", fake)
+    r = await api_client.post(
+        "/api/help/articles/from-answer",
+        json={
+            "question": "is delivery free if I order for 1500 rupees?",
+            "answer": "Yes! Delivery is free for your order since it's above Rs 999.",
+        },
+    )
+    assert r.status_code == 201, r.text
+    a = r.json()
+    assert (a["title"], a["status"]) == ("Is delivery free?", "draft")
+    assert "Rs 999" in a["body_html"]
+    sent = fake.call_args.kwargs["conversation_history"][0]["text"]
+    assert "Customer: is delivery free if I order for 1500 rupees?" in sent
+    assert "Company (chatbot): Yes! Delivery is free" in sent
+
+    fake.return_value = None  # the AI is busy
+    r = await api_client.post(
+        "/api/help/articles/from-answer", json={"question": "q?", "answer": "a."}
+    )
+    assert r.status_code == 503
+    assert (await api_client.post("/api/help/articles/from-answer", json={"question": "q?"})
+            ).status_code == 422

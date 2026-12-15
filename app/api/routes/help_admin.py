@@ -645,6 +645,56 @@ class FromChatIn(BaseModel):
     subscriber_id: str = Field(min_length=1, max_length=128)
 
 
+class FromAnswerIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    answer: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/articles/from-answer", status_code=status.HTTP_201_CREATED)
+async def article_from_answer(
+    body: FromAnswerIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+    admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Drafts a general help article from a customer question and an answer (e.g. one the
+    "Suggest answer" AI drafted from the knowledge). Customer specifics are left out."""
+    if not get_settings().GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="AI isn't set up on this server"
+        )
+    if not await _ai_rate_ok(project.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many AI requests. Try again in a minute.",
+        )
+    transcript = help_ai.chat_transcript([("lead", body.question), ("bot", body.answer)])
+    draft = await help_ai.draft_from_chat(transcript)
+    if not isinstance(draft, help_ai.ChatDraft):
+        raise _ai_busy()
+    return await _save_draft(db, project, admin, draft)
+
+
+async def _save_draft(
+    db: AsyncSession, project: Project, admin: dict[str, Any], draft: help_ai.ChatDraft
+) -> dict[str, Any]:
+    at = hc.now_ms()
+    a = HelpArticle(
+        project_id=project.id,
+        slug=await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(draft.title)),
+        title=draft.title,
+        description=draft.description,
+        body_html=draft.body_html,
+        author=str(admin.get("sub") or ""),
+        position=at // 1000,
+        created_at_ms=at,
+        updated_at_ms=at,
+    )
+    db.add(a)
+    await db.commit()
+    return _article_out(project, a, full=True)
+
+
 @router.post("/articles/from-chat", status_code=status.HTTP_201_CREATED)
 async def article_from_chat(
     body: FromChatIn,
@@ -690,21 +740,7 @@ async def article_from_chat(
         )
     if not isinstance(draft, help_ai.ChatDraft):
         raise _ai_busy()
-    at = hc.now_ms()
-    a = HelpArticle(
-        project_id=project.id,
-        slug=await hc.unique_slug(db, HelpArticle, project.id, hc.slugify(draft.title)),
-        title=draft.title,
-        description=draft.description,
-        body_html=draft.body_html,
-        author=str(admin.get("sub") or ""),
-        position=at // 1000,
-        created_at_ms=at,
-        updated_at_ms=at,
-    )
-    db.add(a)
-    await db.commit()
-    return _article_out(project, a, full=True)
+    return await _save_draft(db, project, admin, draft)
 
 
 @router.get("/articles/{article_id}")

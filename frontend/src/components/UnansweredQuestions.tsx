@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { EyeOff, Loader2, Pencil, Sparkles, X } from 'lucide-react';
+import { BookOpen, EyeOff, Loader2, Pencil, Sparkles, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 
 interface MissGroup {
@@ -32,6 +32,30 @@ const NOTES: Partial<Record<Draft['status'], string>> = {
   error: 'Couldn’t draft an answer right now (the AI may be busy). Try again, or write it below.',
 };
 
+/** The suggested answer (plain text, maybe with **bold** and "- " lists) as article HTML. */
+function answerToHtml(text: string): string {
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const inline = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (lines.length && lines.every((l) => /^[-•*]\s+/.test(l))) {
+        return `<ul>${lines.map((l) => `<li><p>${inline(l.replace(/^[-•*]\s+/, ''))}</p></li>`).join('')}</ul>`;
+      }
+      return `<p>${lines.map(inline).join('<br>')}</p>`;
+    })
+    .join('');
+}
+
+/** A tidy article title from how a customer typed the question. */
+function titleFrom(question: string): string {
+  const t = question.trim().replace(/\s+/g, ' ').slice(0, 200);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 function uniqueAlts(question: string, candidates: string[]): string[] {
   const seen = new Set([question.trim().toLowerCase()]);
   const out: string[] = [];
@@ -45,8 +69,16 @@ function uniqueAlts(question: string, candidates: string[]): string[] {
   return out;
 }
 
-export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> }) {
+export function UnansweredQuestions({
+  onAdded,
+  onOpenHelpArticle,
+}: {
+  onAdded: () => Promise<void>;
+  /** Admins only: set when the Help Center is available, to start an article from a question. */
+  onOpenHelpArticle?: (articleId: number) => void;
+}) {
   const [groups, setGroups] = useState<MissGroup[]>([]);
+  const [articleKey, setArticleKey] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +121,49 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
         status: 'ready',
       };
     });
+  };
+
+  // A draft help article for the question. If the knowledge now covers it, the AI's answer
+  // (from that knowledge only) fills it in; otherwise it starts empty for the team to write.
+  const startArticle = async (g: MissGroup) => {
+    if (!onOpenHelpArticle) return;
+    setError(null);
+    setArticleKey(g.key);
+    try {
+      const sug = await api('/api/knowledge/suggest', { method: 'POST', ...jsonBody({ question: g.question }) });
+      const data = sug.ok ? await sug.json().catch(() => null) : null;
+      if (data?.status === 'ok' && data.answer) {
+        // Turn the one-customer answer into a general article (no amounts or details from this customer).
+        const general = await api('/api/help/articles/from-answer', {
+          method: 'POST',
+          ...jsonBody({ question: g.question, answer: String(data.answer) }),
+        });
+        if (general.ok) {
+          const article: { id: number } = await general.json();
+          await groupAction(g, 'dismiss');
+          onOpenHelpArticle(article.id);
+          return;
+        }
+      }
+      // Not covered by the knowledge (or the AI is busy): start it for the team to write.
+      const created = await api('/api/help/articles', { method: 'POST', ...jsonBody({ title: titleFrom(g.question) }) });
+      if (!created.ok) {
+        const d = await created.json().catch(() => null);
+        setError(typeof d?.detail === 'string' ? d.detail : 'Could not create the article.');
+        return;
+      }
+      const article: { id: number } = await created.json();
+      if (data?.status === 'ok' && data.answer) {
+        await api(`/api/help/articles/${article.id}`, {
+          method: 'PATCH',
+          ...jsonBody({ body_html: answerToHtml(String(data.answer)) }),
+        });
+      }
+      await groupAction(g, 'dismiss');
+      onOpenHelpArticle(article.id);
+    } finally {
+      setArticleKey(null);
+    }
   };
 
   const saveDraft = async (e: React.FormEvent) => {
@@ -161,6 +236,18 @@ export function UnansweredQuestions({ onAdded }: { onAdded: () => Promise<void> 
                   <span className="sm:hidden">Write</span>
                   <span className="hidden sm:inline">Write answer</span>
                 </button>
+                {onOpenHelpArticle && (
+                  <button
+                    onClick={() => void startArticle(g)}
+                    disabled={articleKey !== null}
+                    title="Start a help article for this question (opens it as a draft in the Help Center)"
+                    className={`${smallBtn} flex-1 sm:flex-initial justify-center disabled:opacity-50`}
+                  >
+                    {articleKey === g.key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5 text-sky-300" />}
+                    <span className="sm:hidden">Article</span>
+                    <span className="hidden sm:inline">{articleKey === g.key ? 'Starting…' : 'Help article'}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => groupAction(g, 'ignore')}
                   title="Not relevant: hide this question now and if it’s asked again"

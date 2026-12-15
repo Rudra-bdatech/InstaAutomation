@@ -66,7 +66,14 @@ async function errorText(res: Response): Promise<string> {
   return typeof data?.detail === 'string' ? data.detail : 'Something went wrong';
 }
 
-export function KnowledgePage({ projectId }: { projectId: number }) {
+export function KnowledgePage({
+  projectId,
+  onOpenHelpArticle,
+}: {
+  projectId: number;
+  /** Admins only: opens a help article (e.g. one started from an unanswered question). */
+  onOpenHelpArticle?: (articleId: number) => void;
+}) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [qasExpanded, setQasExpanded] = useState(false);
@@ -688,7 +695,7 @@ export function KnowledgePage({ projectId }: { projectId: number }) {
 
         <div className="space-y-4">
           {testCard}
-      <UnansweredQuestions onAdded={load} />
+      <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
         </div>
       </div>
     </div>
