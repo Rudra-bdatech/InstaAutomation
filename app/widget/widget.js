@@ -211,6 +211,15 @@
       send('/banner-event', { banner_id: b.id, kind: 'view' });
     }
 
+    function countClick(b) {
+      // Like views: once a day per visitor, so the click rate stays a share of the people who saw it.
+      var k = 'helpassist_banner_click_' + key + '_' + b.id;
+      var today = new Date().toISOString().slice(0, 10);
+      if (read(k) === today) return;
+      store(k, today);
+      send('/banner-event', { banner_id: b.id, kind: 'click' });
+    }
+
     var shown = { top: null, bottom: null };  // placement -> { banner, host, timer }
     var pushed = 0;
 
@@ -292,13 +301,13 @@
         var a = el('a', 'btn', b.button_label);
         a.href = b.link_url;
         if (b.link_new_tab) { a.target = '_blank'; a.rel = 'noopener'; }
-        a.addEventListener('click', function () { send('/banner-event', { banner_id: b.id, kind: 'click' }); });
+        a.addEventListener('click', function () { countClick(b); });
         bar.appendChild(a);
       } else if (b.action === 'chat') {
         var c = el('button', 'btn', b.button_label);
         c.type = 'button';
         c.addEventListener('click', function () {
-          send('/banner-event', { banner_id: b.id, kind: 'click' });
+          countClick(b);
           if (window.HelpAssistChat && window.HelpAssistChat.open) window.HelpAssistChat.open();
         });
         bar.appendChild(c);

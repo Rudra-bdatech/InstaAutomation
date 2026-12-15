@@ -612,7 +612,7 @@ function BannerStats({ banner, onChanged }: { banner: Banner; onChanged: () => v
   const [emails, setEmails] = useState<Signup[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const rate = banner.views ? Math.round((banner.clicks / banner.views) * 1000) / 10 : 0;
+  const rate = banner.views ? Math.min(100, Math.round((banner.clicks / banner.views) * 1000) / 10) : 0;
 
   useEffect(() => {
     if (banner.design.action !== 'email') return;
@@ -832,7 +832,7 @@ export function BannersPage({
           )}
           <ul className="space-y-3">
             {banners.map((b, i) => {
-              const rate = b.views ? Math.round((b.clicks / b.views) * 1000) / 10 : 0;
+              const rate = b.views ? Math.min(100, Math.round((b.clicks / b.views) * 1000) / 10) : 0;
               return (
                 <li key={b.id} className={`${card} !p-0 overflow-hidden`}>
                   <button type="button" onClick={() => setEditing(b)} className="block w-full text-left" aria-label={`Edit ${b.name}`}>
@@ -868,7 +868,7 @@ export function BannersPage({
                       </span>
                     ) : (
                       <span className="flex items-center gap-0.5">
-                        <Switch checked={b.enabled} onChange={() => void toggle(b)} label="" />
+                        <Switch checked={b.enabled} onChange={() => void toggle(b)} label={`Show ${b.name} on the website`} />
                         <button type="button" aria-label="Move up" onClick={() => void move(i, -1)} className="p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]">
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>

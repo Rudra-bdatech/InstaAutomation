@@ -94,14 +94,18 @@ def clean_design(raw: dict[str, Any], *, strict: bool = True) -> dict[str, Any]:
     out["email_placeholder"] = _text(d["email_placeholder"], 40, "Your email")
     out["thanks_text"] = _text(d["thanks_text"], 120, "Thanks! We'll be in touch.")
     link = str(d["link_url"] or "").strip()[:500]
-    out["link_url"] = link if link.startswith(("https://", "http://", "/")) else ""
+    if link and not link.startswith(("https://", "http://", "/")):
+        # People type "example.com/sale"; anything else (javascript:, mailto:...) is dropped.
+        bare = re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$", link, re.I)
+        link = "https://" + link if bare else ""
+    out["link_url"] = link
     out["pages_only"] = clean_path_rules(d["pages_only"])
     out["pages_hide"] = clean_path_rules(d["pages_hide"])
     if strict:
         if not out["text"]:
             raise BannerError("Write the banner's message.")
         if out["action"] == "link" and not out["link_url"]:
-            raise BannerError("Add the link the button opens (starting with https://).")
+            raise BannerError("Add the link the button opens, like yourwebsite.com/sale.")
     return out
 
 
