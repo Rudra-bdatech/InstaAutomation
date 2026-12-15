@@ -11,6 +11,7 @@ from app.models.help import (
     HelpSearch,
     HelpSection,
 )
+from app.models.inbox_view import InboxView
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
@@ -41,6 +42,7 @@ __all__ = [
     "HelpSection",
     "HelpArticleView",
     "HelpFeedback",
+    "InboxView",
     "KnowledgeDoc",
     "KnowledgeItem",
     "Lead",

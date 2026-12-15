@@ -5,6 +5,8 @@ import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { DarkSelect } from './DarkSelect';
+import { InfoTip } from './SettingsUi';
+import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
 import {
   Inbox,
@@ -39,6 +41,7 @@ import {
   MapPin,
   Smartphone,
   Pencil,
+  Users,
   ShieldCheck,
   ShieldQuestion,
   Copy,
@@ -515,6 +518,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [views, setViews] = useState<InboxViewItem[]>([]);
+  const viewKey = `instaflow:inbox_view:${projectId}`;
+  const [activeViewId, setActiveViewId] = useState<number | null>(() => {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(`instaflow:inbox_view:${projectId}`) : null;
+    return raw ? Number(raw) || null : null;
+  });
+  const [viewDraft, setViewDraft] = useState<ViewDraft | null>(null);
+  const [viewSaving, setViewSaving] = useState(false);
+  const [viewError, setViewError] = useState<string | null>(null);
   const [searchResults, setSearchResults] = useState<SearchHit[] | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   useEffect(() => {
@@ -810,9 +822,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   };
 
+  const loadViews = async () => {
+    const res = await api('/api/inbox/views');
+    if (!res.ok) return;
+    const list: InboxViewItem[] = await res.json();
+    setViews(list);
+    // A view that was deleted (or unshared) since last time: fall back to the folders.
+    setActiveViewId((cur) => (cur !== null && !list.some((v) => v.id === cur) ? null : cur));
+  };
+
+  useEffect(() => {
+    if (activeViewId === null) window.localStorage.removeItem(viewKey);
+    else window.localStorage.setItem(viewKey, String(activeViewId));
+  }, [activeViewId, viewKey]);
+
   useEffect(() => {
     void loadThreads();
     void loadTeam();
+    void loadViews();
     if (initialSubscriberId) void openThread(initialSubscriberId);
     api(`/api/saved-replies?project_id=${projectId}`)
       .then((r) => r.ok ? r.json() : [])
@@ -1538,9 +1565,76 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     new Set(threads.flatMap((t) => t.tags ?? [])),
   ).sort((a, b) => a.localeCompare(b));
 
+  const activeView = views.find((v) => v.id === activeViewId) ?? null;
+  const inView = (t: ThreadItem, f: ViewFilters) =>
+    matchesView(t, f, {
+      me: effectiveCurrentUser,
+      channelOf,
+      statusOf,
+      overdue: (x) => Boolean(waitOf(x, nowTick)?.overdue),
+    });
+  const viewCount = (f: ViewFilters) => threads.filter((t) => inView(t, f)).length;
+
+  /** The folder/channel/tag picked right now, as view conditions (for "Save as view"). */
+  const currentAsFilters = (): ViewFilters => {
+    const f: ViewFilters = { ...EMPTY_FILTERS };
+    if (filter === 'mine') Object.assign(f, { status: 'any', assignee: '__me__' });
+    else if (filter === 'unassigned') Object.assign(f, { status: 'open', assignee: '__none__' });
+    else if (filter === 'overdue') Object.assign(f, { status: 'any', waiting: 'overdue' });
+    else if (filter === 'snoozed' || filter === 'closed') f.status = filter;
+    if (channelFilter !== 'all') f.channels = [channelFilter];
+    if (tagFilter) f.tags = [tagFilter];
+    return f;
+  };
+
+  const saveView = async (d: ViewDraft) => {
+    setViewSaving(true);
+    setViewError(null);
+    const body = { name: d.name, shared: d.shared, filters: d.filters };
+    const res = d.id
+      ? await api(`/api/inbox/views/${d.id}`, { method: 'PATCH', ...jsonBody(body) })
+      : await api('/api/inbox/views', { method: 'POST', ...jsonBody(body) });
+    setViewSaving(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setViewError(typeof data?.detail === 'string' ? data.detail : 'Couldn’t save the view. Try again.');
+      return;
+    }
+    const saved: InboxViewItem = await res.json();
+    setViewDraft(null);
+    await loadViews();
+    setActiveViewId(saved.id);
+  };
+
+  const deleteView = async (id: number) => {
+    setViewSaving(true);
+    const res = await api(`/api/inbox/views/${id}`, { method: 'DELETE' });
+    setViewSaving(false);
+    if (!res.ok && res.status !== 404) {
+      setViewError('Couldn’t delete the view. Try again.');
+      return;
+    }
+    setViewDraft(null);
+    if (activeViewId === id) setActiveViewId(null);
+    await loadViews();
+  };
+
+  const openViewEditor = (v: InboxViewItem | null) => {
+    setViewError(null);
+    setViewDraft(
+      v
+        ? { id: v.id, name: v.name, shared: v.shared, filters: v.filters, canDelete: v.can_edit }
+        : { name: '', shared: false, filters: currentAsFilters() },
+    );
+  };
+
   const filteredThreads = threads.filter((t) => {
-    if (!inStatusFilter(t) || !inChannel(t)) return false;
-    if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
+    if (activeView) {
+      if (!inView(t, activeView.filters)) return false;
+    } else {
+      if (!inStatusFilter(t) || !inChannel(t)) return false;
+      if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
+    }
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -1762,6 +1856,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
   return (
     <div className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden select-none">
+      {viewDraft && (
+        <ViewEditor
+          draft={viewDraft}
+          tags={allTags}
+          people={teamMembers}
+          count={viewCount}
+          saving={viewSaving}
+          error={viewError}
+          onSave={(d) => void saveView(d)}
+          onDelete={viewDraft.id && viewDraft.canDelete ? () => void deleteView(viewDraft.id!) : null}
+          onClose={() => setViewDraft(null)}
+        />
+      )}
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
       <div className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5">
         <div className="flex items-center justify-between px-1 mb-3">
@@ -1771,9 +1878,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           {filterOptions.map((f) => (
             <button
               key={f.id}
-              onClick={() => setFilter(f.id)}
+              onClick={() => {
+                setActiveViewId(null);
+                setFilter(f.id);
+              }}
               className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors ${
-                filter === f.id
+                !activeView && filter === f.id
                   ? 'bg-[#262629] text-white font-medium'
                   : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
               }`}
@@ -1785,6 +1895,67 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </button>
           ))}
         </div>
+        <div className="flex items-center justify-between px-1 mt-5 mb-2">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Views</span>
+          <span className="flex items-center gap-0.5 -mr-1">
+            <InfoTip text="Views are saved shortcuts for the Inbox. Pick the chats you want to see (status, channel, who they're assigned to, waiting for a reply, tags), give them a name, and they're one click away. Keep a view to yourself or share it with your team. Click + to make one; hover over a view and click the pencil to change or delete it." />
+            <button
+              type="button"
+              onClick={() => openViewEditor(null)}
+              title="Save the current filters as a view"
+              aria-label="New view"
+              className="p-1 rounded-md text-zinc-500 hover:text-white hover:bg-[#1c1c1f]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </span>
+        </div>
+        <div className="space-y-1 text-xs">
+          {views.length === 0 && (
+            <button
+              type="button"
+              onClick={() => openViewEditor(null)}
+              className="w-full text-left px-2.5 py-2 rounded-lg text-zinc-500 hover:bg-[#1c1c1f] hover:text-zinc-300 leading-snug"
+            >
+              Save filters you use often, like “Refunds waiting”.
+            </button>
+          )}
+          {views.map((v) => (
+            <div
+              key={v.id}
+              className={`group relative flex items-center rounded-lg transition-colors ${
+                activeViewId === v.id ? 'bg-[#262629]' : 'hover:bg-[#1c1c1f]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
+                title={describeFilters(v.filters, teamMembers)}
+                className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 ${
+                  activeViewId === v.id ? 'text-white font-medium' : 'text-zinc-400 group-hover:text-zinc-200'
+                }`}
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  {v.shared && <Users className="w-3 h-3 shrink-0 text-zinc-500" aria-label="Shared with the team" />}
+                  <span className="truncate">{v.name}</span>
+                </span>
+                <span className={`px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300 ${v.can_edit ? 'group-hover:opacity-0' : ''}`}>
+                  {viewCount(v.filters)}
+                </span>
+              </button>
+              {v.can_edit && (
+                <button
+                  type="button"
+                  onClick={() => openViewEditor(v)}
+                  aria-label={`Edit view ${v.name}`}
+                  className="absolute right-1.5 p-1 rounded-md text-zinc-500 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100"
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
         <div className="px-1 mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
           Channels
         </div>
@@ -1792,11 +1963,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           {channelOptions.map((c) => (
             <button
               key={c.id}
-              onClick={() => !c.soon && setChannelFilter(c.id)}
+              onClick={() => {
+                if (c.soon) return;
+                setActiveViewId(null);
+                setChannelFilter(c.id);
+              }}
               disabled={c.soon}
               title={c.soon ? 'WhatsApp is coming soon' : undefined}
               className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
-                channelFilter === c.id
+                !activeView && channelFilter === c.id
                   ? 'bg-[#262629] text-white font-medium'
                   : c.soon
                     ? 'text-zinc-600 cursor-default'
@@ -1841,9 +2016,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 <button
                   key={tg}
                   type="button"
-                  onClick={() => setTagFilter((cur) => (cur === tg ? null : tg))}
+                  onClick={() => {
+                    setActiveViewId(null);
+                    setTagFilter((cur) => (cur === tg ? null : tg));
+                  }}
                   className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors ${
-                    tagFilter === tg
+                    !activeView && tagFilter === tg
                       ? 'bg-[#262629] text-white font-medium'
                       : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
                   }`}
@@ -1869,8 +2047,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         <div className="p-3 border-b border-[#262629] space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-white">
-              {filteredThreads.length} {filterOptions.find((f) => f.id === filter)?.label || 'Open'}
-              {tagFilter ? ` · #${tagFilter}` : ''}
+              {filteredThreads.length}{' '}
+              {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
+              {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
             </span>
             <button
               type="button"
@@ -1933,14 +2112,55 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </div>
             </div>
           )}
+          {/* Views (Mobile & Tablet < lg) */}
+          {views.length > 0 && (
+          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {views.map((v) => (
+              <button
+                key={v.id}
+                onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
+                onDoubleClick={() => v.can_edit && openViewEditor(v)}
+                className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 transition-colors ${
+                  activeViewId === v.id
+                    ? 'bg-sky-500/15 text-sky-200 font-medium'
+                    : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {v.shared && <Users className="w-3 h-3" />}
+                <span className="max-w-[9rem] truncate">{v.name}</span>
+                <span className="text-[10px] text-zinc-400">{viewCount(v.filters)}</span>
+              </button>
+            ))}
+            {activeView?.can_edit && (
+              <button
+                type="button"
+                onClick={() => openViewEditor(activeView)}
+                aria-label={`Edit view ${activeView.name}`}
+                className="shrink-0 min-h-[32px] px-2 rounded-lg bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openViewEditor(null)}
+              className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1 bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200"
+            >
+              <Plus className="w-3.5 h-3.5" /> View
+            </button>
+          </div>
+          )}
           {/* Compact Filter Pills (Mobile & Tablet < lg) */}
           <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
             {filterOptions.map((f) => (
               <button
                 key={f.id}
-                onClick={() => setFilter(f.id)}
+                onClick={() => {
+                setActiveViewId(null);
+                setFilter(f.id);
+              }}
                 className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 transition-colors ${
-                  filter === f.id
+                  !activeView && filter === f.id
                     ? 'bg-[#262629] text-white font-medium'
                     : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
                 }`}
@@ -1949,6 +2169,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 <span className="text-[10px] text-zinc-400">{f.count}</span>
               </button>
             ))}
+            {views.length === 0 && (
+              <button
+                type="button"
+                onClick={() => openViewEditor(null)}
+                className="shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1 bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200"
+              >
+                <Plus className="w-3.5 h-3.5" /> View
+              </button>
+            )}
           </div>
           <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
             {channelOptions
@@ -1956,9 +2185,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               .map((c) => (
                 <button
                   key={c.id}
-                  onClick={() => setChannelFilter(c.id)}
+                  onClick={() => {
+                    setActiveViewId(null);
+                    setChannelFilter(c.id);
+                  }}
                   className={`shrink-0 min-h-[32px] px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 transition-colors ${
-                    channelFilter === c.id
+                    !activeView && channelFilter === c.id
                       ? 'bg-[#262629] text-white font-medium'
                       : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
                   }`}
