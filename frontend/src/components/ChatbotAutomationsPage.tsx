@@ -4,7 +4,6 @@ import {
   Camera,
   Check,
   FlaskConical,
-  Megaphone,
   MessageSquare,
   Plus,
   Sparkles,
@@ -27,7 +26,7 @@ interface AgentOption {
   role: string;
 }
 
-export type AutomationsSection = 'chatbot' | 'instagram' | 'banners';
+export type AutomationsSection = 'chatbot' | 'instagram';
 
 /** Phone-size switcher between the Automations sections (the sidebar has them on computers). */
 export function AutomationsTabs({
@@ -40,7 +39,6 @@ export function AutomationsTabs({
   const tabs: [AutomationsSection, string, typeof MessageSquare][] = [
     ['chatbot', 'Chatbot', MessageSquare],
     ['instagram', 'Instagram', Camera],
-    ['banners', 'Banners', Megaphone],
   ];
   return (
     <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">

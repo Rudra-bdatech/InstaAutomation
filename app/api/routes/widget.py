@@ -709,7 +709,7 @@ async def widget_config(
         )
     )
     suggested = await _suggested_articles(db, project) if help_articles else None
-    live_banners = [
+    live_banners = [] if not banner_svc.enabled_for(project) else [
         banner_svc.for_widget(b)
         for b in (
             await db.scalars(

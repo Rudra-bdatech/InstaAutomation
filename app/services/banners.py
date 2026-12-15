@@ -110,6 +110,11 @@ def clean_design(raw: dict[str, Any], *, strict: bool = True) -> dict[str, Any]:
     return out
 
 
+def enabled_for(project: Any) -> bool:
+    """Banners are switched on for this project in Settings (off unless turned on)."""
+    return bool((getattr(project, "widget_settings", None) or {}).get("banners_enabled"))
+
+
 def is_live(banner: WebsiteBanner, now_ms: int) -> bool:
     """Switched on, and today is within its dates."""
     if not banner.enabled:

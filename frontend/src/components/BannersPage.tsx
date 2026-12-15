@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api, downloadFile, jsonBody } from '../api';
 import { InfoTip, Switch } from './SettingsUi';
-import { AutomationsTabs, type AutomationsSection } from './ChatbotAutomationsPage';
+import { SettingsTabs, type SettingsSection } from './ProjectSettings';
 
 /* Website banners: a message bar shown on the client's website by the chat script. */
 
@@ -700,12 +700,10 @@ function BannerStats({ banner, onChanged }: { banner: Banner; onChanged: () => v
 
 export function BannersPage({
   projectId,
-  section,
   onSectionChange,
 }: {
   projectId: number;
-  section: AutomationsSection;
-  onSectionChange: (s: AutomationsSection) => void;
+  onSectionChange: (s: SettingsSection) => void;
 }) {
   const [banners, setBanners] = useState<Banner[] | null>(null);
   const [editing, setEditing] = useState<Banner | 'new' | null>(null);
@@ -782,7 +780,7 @@ export function BannersPage({
 
   return (
     <div className="max-w-4xl space-y-6">
-      <AutomationsTabs section={section} onChange={onSectionChange} />
+      <SettingsTabs section="banners" onChange={onSectionChange} showBanners />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-[-0.02em] text-white">

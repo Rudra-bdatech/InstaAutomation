@@ -12,6 +12,7 @@ import {
   Home,
   Instagram,
   Link2,
+  Megaphone,
   MessageSquare,
   Monitor,
   Moon,
@@ -80,7 +81,41 @@ function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   return err ? { kind: 'error', text: err } : null;
 }
 
-export type SettingsSection = 'general' | 'chat-editor';
+export type SettingsSection = 'general' | 'chat-editor' | 'banners';
+
+/** Phone-size switcher between the Settings sections (the sidebar has them on computers). */
+export function SettingsTabs({
+  section,
+  onChange,
+  showBanners,
+}: {
+  section: SettingsSection;
+  onChange: (s: SettingsSection) => void;
+  showBanners: boolean;
+}) {
+  const tabs: [SettingsSection, string, typeof MessageSquare][] = [
+    ['general', 'General & Setup', SlidersHorizontal],
+    ['chat-editor', 'Chat Editor', MessageSquare],
+  ];
+  if (showBanners) tabs.push(['banners', 'Banners', Megaphone]);
+  return (
+    <div className="flex md:hidden flex-wrap items-center gap-2 border-b border-white/[0.06] pb-3">
+      {tabs.map(([id, label, Icon]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onChange(id)}
+          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
+            section === id ? 'bg-white text-[#0a0a0a]' : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" />
+          <span>{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function ProjectSettings({
   projectId,
@@ -182,31 +217,9 @@ export function ProjectSettings({
     aiSystemPrompt !== project.ai_system_prompt ||
     handoffMessage !== project.handoff_message;
 
+  const bannersOn = Boolean(project.widget_settings?.banners_enabled);
   const mobileSwitcher = role === 'admin' && (
-    <div className="flex md:hidden items-center gap-2 border-b border-white/[0.06] pb-3">
-      <button
-        type="button"
-        onClick={() => onSectionChange('general')}
-        className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${isGeneral
-          ? 'bg-white text-[#0a0a0a]'
-          : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
-          }`}
-      >
-        <SlidersHorizontal className="w-3.5 h-3.5" />
-        <span>General & Setup</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onSectionChange('chat-editor')}
-        className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${isChatEditor
-          ? 'bg-white text-[#0a0a0a]'
-          : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
-          }`}
-      >
-        <MessageSquare className="w-3.5 h-3.5" />
-        <span>Chat Editor</span>
-      </button>
-    </div>
+    <SettingsTabs section={isGeneral ? 'general' : 'chat-editor'} onChange={onSectionChange} showBanners={bannersOn} />
   );
 
   const banners = (
@@ -519,6 +532,44 @@ export function ProjectSettings({
                 />
                 <div className={card}>
                   <CustomFieldsCard key={projectId} />
+                </div>
+
+                <SectionTitle
+                  icon={<Megaphone className="w-4 h-4 text-amber-300" />}
+                  tint="bg-amber-500/15"
+                  title="Website banners"
+                  info="A message bar on your website, like “Sale ends Sunday” or “Closed on 25 Dec”, with a button that opens a link, starts a chat or collects emails. It's shown by your chat script, so there's nothing new to install. Switching this off hides every banner from the website straight away; your banners are kept."
+                />
+                <div className={card}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm text-white">Use website banners</p>
+                      <p className="text-xs text-zinc-500 mt-0.5">
+                        {bannersOn
+                          ? 'On: “Website banners” is in the Settings menu.'
+                          : 'Off: no banners show on your website, and the page is hidden from the menu.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {saved === 'banners' && <span className="text-xs text-emerald-400">Saved</span>}
+                      <Switch
+                        checked={bannersOn}
+                        onChange={(v) =>
+                          void save({ widget_settings: { ...project.widget_settings, banners_enabled: v } }, 'banners')
+                        }
+                        label="Use website banners"
+                      />
+                    </div>
+                  </div>
+                  {bannersOn && (
+                    <button
+                      type="button"
+                      onClick={() => onSectionChange('banners')}
+                      className="apple-press inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.1] text-white"
+                    >
+                      <Megaphone className="w-3.5 h-3.5" /> Open website banners
+                    </button>
+                  )}
                 </div>
               </div>
 

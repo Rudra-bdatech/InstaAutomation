@@ -282,6 +282,7 @@ async def list_projects(
         {
             **_summary(p),
             "team_chat_editor": bool((p.widget_settings or {}).get("team_chat_editor")),
+            "banners_enabled": bool((p.widget_settings or {}).get("banners_enabled")),
         }
         for p in projects
     ]
@@ -543,7 +544,7 @@ async def update_project(
                 ws[key] = clean_path_rules(ws[key])
         if "suggested_articles" in ws:
             ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
-        for key in ("show_on_mobile", "help_tab"):
+        for key in ("show_on_mobile", "help_tab", "banners_enabled"):
             if key in ws:
                 ws[key] = bool(ws[key])
         if "chatbot_rules" in ws:

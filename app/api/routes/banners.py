@@ -288,6 +288,8 @@ async def _public_banner(
 ) -> WebsiteBanner:
     project = await _project_by_key(db, key)
     _check_origin(project, _request_origin(request))
+    if not svc.enabled_for(project):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Banner not found")
     banner = await db.scalar(
         select(WebsiteBanner).where(
             WebsiteBanner.id == banner_id, WebsiteBanner.project_id == project.id

@@ -8,6 +8,7 @@ export interface ProjectSummary {
   ig_connected: boolean;
   ig_handle: string;
   team_chat_editor?: boolean;
+  banners_enabled?: boolean;
 }
 
 export type WidgetTheme = 'light' | 'dark' | 'auto';
@@ -147,6 +148,7 @@ export interface ProjectDetail extends ProjectSummary {
     powered_by_text?: string;
     powered_by_url?: string;
     team_chat_editor?: boolean;
+    banners_enabled?: boolean;
   };
   ticket_settings: TicketSettings;
 }

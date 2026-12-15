@@ -106,15 +106,22 @@ function parsePath(): {
     return { tab: 'flows', flowId: Number(idStr), settingsSection: 'general', automationsSection: 'instagram' };
   }
   if (segment === 'automations') {
-    const automationsSection: AutomationsSection =
-      idStr === 'instagram' ? 'instagram' : idStr === 'banners' ? 'banners' : 'chatbot';
+    if (idStr === 'banners') {
+      // Banners moved to Settings; old links still work.
+      return { tab: 'settings', flowId: null, settingsSection: 'banners', automationsSection: 'chatbot' };
+    }
+    const automationsSection: AutomationsSection = idStr === 'instagram' ? 'instagram' : 'chatbot';
     return { tab: 'flows', flowId: null, settingsSection: 'general', automationsSection };
   }
   const tab = (VALID_TABS as readonly string[]).includes(segment)
     ? (segment as Tab)
     : 'dashboard';
   const settingsSection: SettingsSection =
-    tab === 'settings' && idStr === 'chat-editor' ? 'chat-editor' : 'general';
+    tab === 'settings' && idStr === 'chat-editor'
+      ? 'chat-editor'
+      : tab === 'settings' && idStr === 'banners'
+        ? 'banners'
+        : 'general';
   return { tab, flowId: null, settingsSection, automationsSection: 'chatbot' };
 }
 
@@ -438,6 +445,14 @@ export default function App() {
   }, [authed, role, tab, contactSearch, projectId]);
 
   useEffect(() => {
+    // Banners switched off (or an old link): show General & Setup, where the switch is.
+    const activeProject = projects.find((p) => p.id === projectId);
+    if (tab === 'settings' && settingsSection === 'banners' && activeProject && !(role === 'admin' && activeProject.banners_enabled)) {
+      setSettingsSection('general');
+    }
+  }, [tab, settingsSection, projects, projectId, role]);
+
+  useEffect(() => {
     const activeProject = projects.find((p) => p.id === projectId);
     if (role === 'agent' && tab === 'settings' && projects.length > 0 && !activeProject?.team_chat_editor) {
       setTab('inbox');
@@ -552,6 +567,7 @@ export default function App() {
 
   const currentProject = projects.find((p) => p.id === projectId);
   const canAgentChatEditor = role === 'agent' && Boolean(currentProject?.team_chat_editor);
+  const bannersOn = role === 'admin' && Boolean(currentProject?.banners_enabled);
 
   if (editingFlowId !== null && role === 'admin') {
     return (
@@ -874,16 +890,6 @@ export default function App() {
             setAutomationsSection('instagram');
           },
         },
-        {
-          label: 'Banners',
-          icon: Megaphone,
-          active: tab === 'flows' && automationsSection === 'banners',
-          go: () => {
-            setEditingFlowId(null);
-            setTab('flows');
-            setAutomationsSection('banners');
-          },
-        },
       ];
     }
     if (id === 'settings' && role === 'admin') {
@@ -906,6 +912,19 @@ export default function App() {
             setSettingsSection('chat-editor');
           },
         },
+        ...(bannersOn
+          ? [
+              {
+                label: 'Website banners',
+                icon: Megaphone,
+                active: tab === 'settings' && settingsSection === 'banners',
+                go: () => {
+                  setTab('settings');
+                  setSettingsSection('banners');
+                },
+              },
+            ]
+          : []),
       ];
     }
     return undefined;
@@ -1111,22 +1130,6 @@ export default function App() {
                         <Camera className="w-4 h-4 shrink-0" />
                         <span className="whitespace-nowrap">Instagram</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingFlowId(null);
-                          setTab('flows');
-                          setAutomationsSection('banners');
-                        }}
-                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
-                          active && automationsSection === 'banners'
-                            ? 'bg-white/[0.06] text-white font-medium'
-                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
-                        }`}
-                      >
-                        <Megaphone className="w-4 h-4 shrink-0" />
-                        <span className="whitespace-nowrap">Banners</span>
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1209,6 +1212,23 @@ export default function App() {
                         <MessageSquare className="w-4 h-4 shrink-0" />
                         <span className="whitespace-nowrap">Chat Editor</span>
                       </button>
+                      {bannersOn && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTab('settings');
+                            setSettingsSection('banners');
+                          }}
+                          className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                            active && settingsSection === 'banners'
+                              ? 'bg-white/[0.06] text-white font-medium'
+                              : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                          }`}
+                        >
+                          <Megaphone className="w-4 h-4 shrink-0" />
+                          <span className="whitespace-nowrap">Website banners</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1382,13 +1402,6 @@ export default function App() {
               />
             )}
 
-            {tab === 'flows' && automationsSection === 'banners' && (
-              <BannersPage
-                projectId={projectId}
-                section={automationsSection}
-                onSectionChange={setAutomationsSection}
-              />
-            )}
 
             {tab === 'flows' && automationsSection === 'instagram' && (
               <>
@@ -1483,11 +1496,15 @@ export default function App() {
               />
             )}
 
-            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && (
+            {role === 'admin' && tab === 'settings' && settingsSection === 'banners' && bannersOn && (
+              <BannersPage projectId={projectId} onSectionChange={setSettingsSection} />
+            )}
+
+            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && !(settingsSection === 'banners' && bannersOn && role === 'admin') && (
               <ProjectSettings
                 projectId={projectId}
                 role={role}
-                section={role === 'agent' ? 'chat-editor' : settingsSection}
+                section={role === 'agent' ? 'chat-editor' : settingsSection === 'banners' ? 'general' : settingsSection}
                 onSectionChange={setSettingsSection}
                 onProjectChanged={loadProjects}
               />

@@ -15,7 +15,10 @@ SITE = "https://shop.example.com"
 
 
 async def _setup(client: AsyncClient, db: AsyncSession) -> Project:
-    project = Project(name="Shop", widget_key="shop-key", widget_origins=[SITE])
+    project = Project(
+        name="Shop", widget_key="shop-key", widget_origins=[SITE],
+        widget_settings={"banners_enabled": True},
+    )
     db.add(project)
     await db.commit()
     s = get_settings()
@@ -161,3 +164,32 @@ async def test_only_admins(api_client: AsyncClient, db_session: AsyncSession) ->
         "/api/auth/login", json={"username": "priya", "password": "secret-password"}
     )
     assert (await api_client.get("/api/banners")).status_code == 403
+
+
+async def test_banners_switched_off_in_settings(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Off in Settings: the website gets no banners and their buttons stop counting."""
+    project = await _setup(api_client, db_session)
+    made = await api_client.post("/api/banners", json={
+        "name": "Sale", "enabled": True, "design": {"text": "Sale", "action": "chat"},
+    })
+    banner_id = made.json()["id"]
+    resp = await api_client.patch(
+        f"/api/projects/{project.id}",
+        json={"widget_settings": {**(project.widget_settings or {}), "banners_enabled": False}},
+    )
+    assert resp.status_code == 200
+    listed = (await api_client.get("/api/projects")).json()
+    assert next(p for p in listed if p["id"] == project.id)["banners_enabled"] is False
+    config = (await api_client.get(
+        "/api/widget/shop-key/config", headers={"Origin": SITE}
+    )).json()
+    assert config["banners"] == []
+    event = await api_client.post(
+        "/api/widget/shop-key/banner-event",
+        json={"banner_id": banner_id, "kind": "click"}, headers={"Origin": SITE},
+    )
+    assert event.status_code == 404
+    # The banner itself is kept, ready for when banners are switched back on.
+    assert [b["id"] for b in (await api_client.get("/api/banners")).json()] == [banner_id]
