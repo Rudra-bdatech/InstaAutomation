@@ -445,13 +445,13 @@ export function ProjectSettings({
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}
                   tint="bg-violet-500/15"
                   title="AI replies"
-                  info="Your chatbot, on the free Gemini tier"
+                  info="Configure your AI chatbot's auto-replies, personality/tone, and hand-off message. It uses your Knowledge page to answer questions and hands off to your team when it doesn't know."
                 />
                 <div className={card}>
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-1.5 text-sm font-medium text-white min-w-0">
                       <span>Reply with AI</span>
-                      <InfoTip text="Answers messages when no automation matches. Pauses for 24 hours after a teammate replies." />
+                      <InfoTip text="When ON, the AI answers messages using your Knowledge base whenever no Automation rule matches (and pauses for 24 hours after a teammate replies). When OFF, the chat widget stays on your site, but all messages go straight to your human team in Live Inbox." />
                     </div>
                     <Switch checked={aiEnabled} onChange={setAiEnabled} label="Reply with AI" />
                   </div>
@@ -505,7 +505,7 @@ export function ProjectSettings({
                     <div>
                       <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.01em] text-white">
                         <span>Saved replies</span>
-                        <InfoTip text="Pre-written responses your agents can insert using / in the inbox" />
+                        <InfoTip text="Why use it: Save reusable answers for common questions so your team replies faster and stays consistent. How to use: 1) Click + Add reply and write your message. 2) Optionally add macro actions to auto-tag, assign, or close/snooze the chat (or enable 1-click send). 3) In Live Inbox, type / in the reply box to pick and insert it." />
                       </h2>
                     </div>
                   </div>

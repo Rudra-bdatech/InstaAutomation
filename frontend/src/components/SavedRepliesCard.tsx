@@ -143,19 +143,6 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
   return (
     <div className="space-y-4">
-      {!adding && (
-      <div className="flex items-center justify-end">
-        <button
-          type="button"
-          onClick={startAdd}
-          className="apple-press flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 transition-colors"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add reply
-        </button>
-      </div>
-      )}
-
       {/* Add form */}
       {adding && (
         <ReplyForm
@@ -173,8 +160,8 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
       {/* Reply list */}
       {replies.length === 0 && !adding && (
-        <p className="text-xs text-zinc-500 text-center py-4">
-          No saved replies yet. Add one above.
+        <p className="text-xs text-zinc-400 leading-relaxed">
+          No saved replies yet.
         </p>
       )}
 
@@ -276,6 +263,16 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
           )
         )}
       </div>
+
+      {!adding && (
+        <button
+          type="button"
+          onClick={startAdd}
+          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
+        >
+          <Plus className="w-4 h-4" /> Add reply
+        </button>
+      )}
     </div>
   );
 }
