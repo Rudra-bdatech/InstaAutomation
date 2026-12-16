@@ -1040,6 +1040,13 @@ function LivePreview({
 type IdentifyMode = 'anonymous' | 'form' | 'login';
 type Stack = 'nextjs' | 'php' | 'python' | 'spa' | 'html';
 
+type EnvStack = 'nextjs' | 'vite' | 'other';
+const ENV_STACKS: { id: EnvStack; label: string }[] = [
+  { id: 'nextjs', label: 'Next.js' },
+  { id: 'vite', label: 'Vite (React, Vue, Svelte)' },
+  { id: 'other', label: 'PHP, Python, WordPress, other' },
+];
+
 const MODES: { id: IdentifyMode; title: string; detail: string }[] = [
   {
     id: 'anonymous',
@@ -3004,6 +3011,7 @@ function WebsiteChatSetup({
   const [emailPoweredBy, setEmailPoweredBy] = useState(savedPoweredBy);
   const [stack, setStack] = useState<Stack>('nextjs');
   const [installWith, setInstallWith] = useState<'ai' | 'manual'>('ai');
+  const [envStack, setEnvStack] = useState<EnvStack>('nextjs');
   const [showSecret, setShowSecret] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [rotateConfirm, setRotateConfirm] = useState<'key' | 'secret' | null>(null);
@@ -3031,6 +3039,15 @@ function WebsiteChatSetup({
     widgetKey: project.widget_key,
     allowedSites: origins.split('\n').map((x) => x.trim()).filter(Boolean),
   });
+
+  const envPrefix = envStack === 'nextjs' ? 'NEXT_PUBLIC_' : envStack === 'vite' ? 'VITE_' : '';
+  const envRows: { name: string; value: string; secret?: boolean }[] = [
+    { name: `${envPrefix}INSTAFLOW_URL`, value: origin },
+    { name: `${envPrefix}INSTAFLOW_WIDGET_KEY`, value: project.widget_key },
+    ...(mode === 'login'
+      ? [{ name: 'INSTAFLOW_WIDGET_SECRET', value: project.widget_secret, secret: true }]
+      : []),
+  ];
 
   const copy = async (text: string, what: string) => {
     try {
@@ -3280,16 +3297,67 @@ function WebsiteChatSetup({
                   })}
                 </pre>
               </div>
-              {mode === 'login' && (
-                <div>
-                  <div className="text-xs font-medium text-white mb-1">c) Set env vars in your hosting provider and redeploy</div>
-                  <p className="text-[11px] text-zinc-400">
-                    Go to your hosting provider (Vercel, Netlify, Coolify…), set the same env vars with the production values,
-                    and trigger a redeploy. The AI will list the exact names and values at the end of its reply.
-                    Variables baked in at build time only take effect after a redeploy.
-                  </p>
+              <div>
+                <div className="text-xs font-medium text-white mb-1">
+                  {mode === 'login' ? 'c) ' : ''}Add these to your hosting provider and redeploy
                 </div>
-              )}
+                <p className="text-[11px] text-zinc-400 mb-2">
+                  Your .env file stays on your computer, so the live site needs the same values in Vercel, Netlify,
+                  Coolify or wherever it's hosted (usually Settings → Environment Variables). Then redeploy: these values
+                  only take effect in a new build.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mb-2" role="radiogroup" aria-label="Website type">
+                  {ENV_STACKS.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={envStack === s.id}
+                      onClick={() => setEnvStack(s.id)}
+                      className={chipBtn(envStack === s.id)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="rounded-xl border border-white/[0.06] bg-black/20 divide-y divide-white/[0.06]">
+                  {envRows.map((row) => (
+                    <div key={row.name} className="flex items-center gap-2 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-mono text-zinc-100 break-all">{row.name}</div>
+                        <div className="text-[11px] font-mono text-zinc-500 break-all">
+                          {row.secret && !showSecret ? '•'.repeat(24) : row.value}
+                          {row.secret && <span className="font-sans text-amber-300/80"> · secret, mark it as Sensitive</span>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Copy ${row.name} value`}
+                        onClick={() => copy(row.value, `env-${row.name}`)}
+                        className={smallBtn}
+                      >
+                        {copied === `env-${row.name}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1.5">
+                  <p className="text-[11px] text-zinc-500">
+                    Copy all gives every line at once: paste it into Vercel's Key field, or Coolify's Developer view.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => copy(envRows.map((r) => `${r.name}=${r.value}`).join('\n'), 'env-all')}
+                    className={`${smallBtn} shrink-0`}
+                  >
+                    {copied === 'env-all' ? 'Copied' : 'Copy all'}
+                  </button>
+                </div>
+              </div>
               <div>
                 <div className="text-xs font-medium text-white mb-1">{mode === 'login' ? 'd) ' : ''}Test it</div>
                 <p className="text-[11px] text-zinc-400">
