@@ -47,7 +47,7 @@ import {
 import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
-import { InfoTip } from './SettingsUi';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 
 export const COLLECTION_ICONS: Record<string, LucideIcon> = {
   book: BookOpen,
@@ -196,6 +196,53 @@ function CollectionDialog({
   );
 }
 
+const HELP_CENTER_TOUR: TourStep[] = [
+  {
+    title: 'Welcome to your Help Center',
+    body: 'This is a public website of help articles that your customers can search and read on their own. Your chatbot also reads every published article and uses it to answer questions. Here is a 1-minute tour.',
+  },
+  {
+    target: 'new-article',
+    title: 'Write an article',
+    body: 'Start here. Write a guide like "How do I track my order?", then publish it. Drafts stay hidden from customers until you publish them.',
+  },
+  {
+    target: 'import',
+    title: 'Already have help pages?',
+    body: 'Paste a link to your current help site (Zendesk, Intercom, Freshdesk, WordPress…) and each page becomes an article, so you don\'t have to rewrite them.',
+  },
+  {
+    target: 'collections',
+    title: 'Collections',
+    body: 'Group articles into topics like "Shipping" or "Returns". They show as categories on your help site. Use + to add one, and drag to change the order.',
+  },
+  {
+    target: 'articles',
+    title: 'Your articles',
+    body: 'Search, filter by Published or Drafts, and click an article to edit it. Tick the boxes to publish, move or delete many at once.',
+  },
+  {
+    target: 'views',
+    title: 'Insights',
+    body: 'See what customers search for and which searches found nothing. That is your list of articles to write next.',
+  },
+  {
+    target: 'site-settings',
+    title: 'Make it yours',
+    body: 'Set the web address, logo, brand colour, header image and footer links, and switch the help site on or off.',
+  },
+  {
+    target: 'view-site',
+    title: 'See it live',
+    body: 'Open your help site exactly as customers see it.',
+  },
+  {
+    target: 'tour-button',
+    title: 'Need this again?',
+    body: 'Click "Take a tour" any time to replay this guide.',
+  },
+];
+
 export function HelpCenterPage({
   projectId,
   projectName,
@@ -233,6 +280,7 @@ export function HelpCenterPage({
     document.querySelector('main')?.scrollTo({ top: 0 });
   }, [editingId]);
   const [view, setView] = useState<'articles' | 'insights'>('articles');
+  const tour = useTour('help-center', data !== null);
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -615,20 +663,25 @@ export function HelpCenterPage({
 
   return (
     <div className="space-y-4">
+      <PageTour steps={HELP_CENTER_TOUR} open={tour.open} onClose={tour.close} />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[200px]">
-          <h2 className="flex items-center gap-2 text-lg md:text-xl font-bold text-white">
-            <span>
-              Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
-            </span>
-            <InfoTip text="What it is: Your public self-service FAQ & documentation website where customers can search and read help articles on their own—and your AI chatbot automatically uses published articles to answer questions and link back to them. How to use: 1) Create Collections (e.g. Shipping, Returns) to organize topics. 2) Click + New article (or Import) to write and publish guides. 3) Customize branding in Site settings, preview via View help site, and track what customers search in Insights." />
+        <div className="flex-1 min-w-[200px] flex items-center gap-2">
+          <h2 className="text-lg md:text-xl font-bold text-white">
+            Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
           </h2>
+          <TourButton
+            onClick={() => {
+              setView('articles');
+              tour.start();
+            }}
+          />
         </div>
         {data?.help_url && (
           <a
             href={data.help_url}
             target="_blank"
             rel="noreferrer"
+            data-tour="view-site"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
           >
             <ExternalLink size={14} /> View help site
@@ -637,6 +690,7 @@ export function HelpCenterPage({
         <button
           type="button"
           onClick={() => setSiteOpen(true)}
+          data-tour="site-settings"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
         >
           <Settings size={14} /> Site settings
@@ -644,6 +698,7 @@ export function HelpCenterPage({
         <button
           type="button"
           onClick={() => setImportOpen(true)}
+          data-tour="import"
           disabled={!data}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50"
         >
@@ -653,6 +708,7 @@ export function HelpCenterPage({
           type="button"
           onClick={() => void newArticle()}
           disabled={creating || !data}
+          data-tour="new-article"
           className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50"
         >
           {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} New article
@@ -672,7 +728,7 @@ export function HelpCenterPage({
         </div>
       )}
 
-      <div className="flex items-center gap-1 rounded-full bg-white/[0.05] p-1 w-fit">
+      <div data-tour="views" className="flex items-center gap-1 rounded-full bg-white/[0.05] p-1 w-fit">
         {(['articles', 'insights'] as const).map((v) => (
           <button
             key={v}
@@ -698,7 +754,7 @@ export function HelpCenterPage({
       ) : (
         <div className="grid md:grid-cols-[240px_1fr] gap-5 items-start">
           {/* Collections */}
-          <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-2 space-y-0.5 md:sticky md:top-4">
+          <div data-tour="collections" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-2 space-y-0.5 md:sticky md:top-4">
             {navRow('all', filter === 'all', <><FileText size={15} /> <span className="flex-1 text-left">All articles</span><span className="text-xs text-zinc-500">{data.articles.length}</span></>, () => setFilter('all'))}
             <div className="flex items-center justify-between px-3 pt-3 pb-1">
               <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Collections</p>
@@ -756,7 +812,7 @@ export function HelpCenterPage({
           </div>
 
           {/* Articles */}
-          <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+          <div data-tour="articles" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-4 border-b border-white/[0.05]">
               {visible.length > 0 && (
                 <button

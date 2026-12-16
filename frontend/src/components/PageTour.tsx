@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Compass, X } from 'lucide-react';
+
+/* First-visit guided tour: dims the page, highlights one element at a time (found by its
+   data-tour attribute) and explains it. Seen state is per browser, per page. */
+
+export interface TourStep {
+  /** data-tour value of the element to highlight; leave out for a centred card. */
+  target?: string;
+  title: string;
+  body: string;
+}
+
+const seenKey = (id: string) => `instaflow:tour:${id}`;
+const MARGIN = 12;
+const PAD = 6;
+const CARD_W = 340;
+
+export function useTour(id: string, ready: boolean) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      if (!localStorage.getItem(seenKey(id))) setOpen(true);
+    } catch {
+      /* storage blocked: skip the automatic tour */
+    }
+  }, [id, ready]);
+  const close = useCallback(() => {
+    setOpen(false);
+    try {
+      localStorage.setItem(seenKey(id), '1');
+    } catch {
+      /* storage blocked */
+    }
+  }, [id]);
+  return { open, start: () => setOpen(true), close };
+}
+
+export function TourButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-tour="tour-button"
+      className="apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white"
+    >
+      <Compass size={13} /> Take a tour
+    </button>
+  );
+}
+
+function findTarget(step: TourStep | undefined): HTMLElement | null {
+  if (!step?.target) return null;
+  const el = document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? el : null;
+}
+
+export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: boolean; onClose: () => void }) {
+  const [index, setIndex] = useState(0);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const [cardH, setCardH] = useState(180);
+  const [cardEl, setCardEl] = useState<HTMLDivElement | null>(null);
+
+  // Steps whose element isn't on screen (e.g. a button that only shows later) are skipped.
+  const shown = steps.filter((s) => !s.target || findTarget(s) !== null);
+  const step = shown[Math.min(index, shown.length - 1)];
+  const last = index >= shown.length - 1;
+
+  useEffect(() => {
+    if (open) setIndex(0);
+  }, [open]);
+
+  const measure = useCallback(() => {
+    const el = findTarget(step);
+    setRect(el ? el.getBoundingClientRect() : null);
+  }, [step]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = findTarget(step);
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    measure();
+    const t = window.setTimeout(measure, 350);
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, [open, step, measure]);
+
+  useLayoutEffect(() => {
+    if (cardEl) setCardH(cardEl.getBoundingClientRect().height);
+  }, [cardEl, step]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowRight') (last ? onClose() : setIndex((i) => i + 1));
+      else if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, last, onClose]);
+
+  if (!open || !step) return null;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(CARD_W, vw - MARGIN * 2);
+  let top: number;
+  let left: number;
+  if (rect) {
+    const below = rect.bottom + PAD + 10;
+    top = below + cardH <= vh - MARGIN ? below : Math.max(MARGIN, rect.top - PAD - 10 - cardH);
+    left = Math.min(Math.max(MARGIN, rect.left + rect.width / 2 - width / 2), vw - width - MARGIN);
+  } else {
+    top = Math.max(MARGIN, vh / 2 - cardH / 2);
+    left = vw / 2 - width / 2;
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-label={step.title}>
+      {rect ? (
+        <div
+          className="fixed rounded-xl ring-2 ring-sky-400/80 transition-all duration-200 pointer-events-none"
+          style={{
+            top: rect.top - PAD,
+            left: rect.left - PAD,
+            width: rect.width + PAD * 2,
+            height: rect.height + PAD * 2,
+            boxShadow: '0 0 0 9999px rgba(0,0,0,0.62)',
+          }}
+        />
+      ) : (
+        <div className="fixed inset-0 bg-black/60" />
+      )}
+      <div
+        ref={setCardEl}
+        className="fixed rounded-2xl bg-[#1b1c21] border border-white/[0.1] shadow-2xl p-4 apple-enter"
+        style={{ top, left, width }}
+      >
+        <div className="flex items-start gap-2">
+          <p className="flex-1 text-[15px] font-semibold text-white">{step.title}</p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close tour"
+            className="-mr-1 -mt-1 p-1 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.08]"
+          >
+            <X size={15} />
+          </button>
+        </div>
+        <p className="mt-1.5 text-[13px] leading-relaxed text-zinc-300">{step.body}</p>
+        <div className="mt-4 flex items-center gap-2">
+          <span className="text-[11px] text-zinc-500 mr-auto">
+            {index + 1} of {shown.length}
+          </span>
+          {index === 0 ? (
+            <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-full text-xs text-zinc-400 hover:text-white">
+              Skip tour
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIndex((i) => i - 1)}
+              className="px-3 py-1.5 rounded-full text-xs text-zinc-200 bg-white/[0.07] hover:bg-white/[0.12]"
+            >
+              Back
+            </button>
+          )}
+          <button
+            type="button"
+            autoFocus
+            onClick={() => (last ? onClose() : setIndex((i) => i + 1))}
+            className="px-4 py-1.5 rounded-full text-xs font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200"
+          >
+            {last ? 'Done' : index === 0 ? 'Show me' : 'Next'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
