@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin, get_current_user, load_project
 from app.core.database import get_db
+from app.core.redis import get_redis
 from app.models.help import HelpArticle
 from app.models.knowledge import BotReplyLog
 from app.models.lead import Lead
@@ -19,7 +20,7 @@ from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
 from app.services.chatbot_rules import clean_chatbot_rules
 from app.services.conversations import schedule_media_cleanup
-from app.services.media.cleanup import forget_cached, project_media
+from app.services.media.cleanup import delete_unused_media, forget_cached, project_media
 from app.services.tickets import clean_settings, ticket_settings
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -558,6 +559,23 @@ async def update_project(
     return _detail(project)
 
 
+async def _clear_project_redis(project_id: int) -> None:
+    """Remove all Redis keys scoped to a deleted project."""
+    try:
+        redis = get_redis()
+        for pattern in (f"instaflow:{project_id}:*", f"instaflow:email:bot:{project_id}*"):
+            batch: list[str] = []
+            async for key in redis.scan_iter(match=pattern, count=200):
+                batch.append(key)
+                if len(batch) >= 200:
+                    await redis.delete(*batch)
+                    batch.clear()
+            if batch:
+                await redis.delete(*batch)
+    except Exception:
+        pass
+
+
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: int,
@@ -574,7 +592,12 @@ async def delete_project(
     await forget_cached(db, mids)
     await db.delete(project)
     await db.commit()
-    await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
+    await _clear_project_redis(project_id)
+    arq = getattr(request.app.state, "arq", None)
+    if arq is not None:
+        await schedule_media_cleanup(arq, media)
+    elif media:
+        await delete_unused_media(db, media)
 
 
 @router.post("/{project_id}/disconnect-instagram")

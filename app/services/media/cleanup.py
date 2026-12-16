@@ -9,6 +9,7 @@ Only files InstaFlow uploaded itself are touched: our cloud name, under "instafl
 """
 
 import asyncio
+import json
 import logging
 import re
 from typing import Any
@@ -19,8 +20,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.flow import Flow
+from app.models.help import HelpArticle, HelpArticleVersion
+from app.models.lead import Lead
 from app.models.message import MediaCache, Message
 from app.models.project import Project
+from app.models.ticket import Ticket
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +77,7 @@ async def conversation_media(
 
 
 async def project_media(db: AsyncSession, project: Project) -> tuple[list[str], list[str]]:
-    """Every Cloudinary file of a project: chats, automations and the chatbot's logo."""
+    """Every Cloudinary file of a project: chats, automations, help center, tickets and settings."""
     rows = (
         await db.execute(
             select(Message.attachments, Message.mid).where(Message.project_id == project.id)
@@ -86,9 +90,41 @@ async def project_media(db: AsyncSession, project: Project) -> tuple[list[str], 
         )
     ).all():
         urls += _URL_IN_TEXT.findall(f"{draft} {published}")
-    avatar = (project.widget_settings or {}).get("avatar_url")
-    if isinstance(avatar, str) and avatar.startswith("https://res.cloudinary.com/"):
-        urls.append(avatar)
+    for body, published_body in (
+        await db.execute(
+            select(HelpArticle.body_html, HelpArticle.published_body_html).where(
+                HelpArticle.project_id == project.id
+            )
+        )
+    ).all():
+        urls += _URL_IN_TEXT.findall(f"{body} {published_body or ''}")
+    for rev_body in (
+        await db.scalars(
+            select(HelpArticleVersion.body_html)
+            .join(HelpArticle, HelpArticleVersion.article_id == HelpArticle.id)
+            .where(HelpArticle.project_id == project.id)
+        )
+    ).all():
+        urls += _URL_IN_TEXT.findall(rev_body or "")
+    for video_url in (
+        await db.scalars(
+            select(Ticket.video_url).where(
+                Ticket.project_id == project.id, Ticket.video_url.is_not(None)
+            )
+        )
+    ).all():
+        urls += _URL_IN_TEXT.findall(video_url or "")
+    for pic_url in (
+        await db.scalars(
+            select(Lead.profile_pic_url).where(
+                Lead.project_id == project.id, Lead.profile_pic_url.is_not(None)
+            )
+        )
+    ).all():
+        urls += _URL_IN_TEXT.findall(pic_url or "")
+    for settings_blob in (project.widget_settings, project.help_settings):
+        if settings_blob:
+            urls += _URL_IN_TEXT.findall(json.dumps(settings_blob))
     return list(dict.fromkeys(urls)), mids
 
 
@@ -112,7 +148,7 @@ async def forget_cached(db: AsyncSession, mids: list[str]) -> None:
 
 
 async def still_used(db: AsyncSession, url: str) -> bool:
-    """True if any message, automation, chatbot setting or saved copy still uses the file."""
+    """True if any message, automation, help article, ticket, setting or saved copy still uses the file."""
     checks = [
         select(Message.id).where(cast(Message.attachments, String).contains(url)).limit(1),
         select(MediaCache.mid).where(MediaCache.cloudinary_url == url).limit(1),
@@ -122,7 +158,23 @@ async def still_used(db: AsyncSession, url: str) -> bool:
             | cast(Flow.published_graph, String).contains(url)
         )
         .limit(1),
-        select(Project.id).where(cast(Project.widget_settings, String).contains(url)).limit(1),
+        select(HelpArticle.id)
+        .where(
+            HelpArticle.body_html.contains(url)
+            | HelpArticle.published_body_html.contains(url)
+        )
+        .limit(1),
+        select(HelpArticleVersion.id)
+        .where(HelpArticleVersion.body_html.contains(url))
+        .limit(1),
+        select(Ticket.id).where(Ticket.video_url.contains(url)).limit(1),
+        select(Lead.subscriber_id).where(Lead.profile_pic_url.contains(url)).limit(1),
+        select(Project.id)
+        .where(
+            cast(Project.widget_settings, String).contains(url)
+            | cast(Project.help_settings, String).contains(url)
+        )
+        .limit(1),
     ]
     for stmt in checks:
         if await db.scalar(stmt) is not None:
