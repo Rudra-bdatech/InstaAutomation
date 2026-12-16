@@ -38,25 +38,40 @@ export function useTour(id: string, ready: boolean) {
   return { open, start: () => setOpen(true), close };
 }
 
-export function TourButton({ onClick }: { onClick: () => void }) {
+export function TourButton({
+  onClick,
+  compact = false,
+  className = '',
+}: {
+  onClick: () => void;
+  compact?: boolean;
+  className?: string;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
       data-tour="tour-button"
-      className="apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white"
+      aria-label="Take a tour"
+      title="Take a tour"
+      className={`apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white ${
+        compact ? 'p-1.5' : 'px-3 py-1'
+      } ${className}`}
     >
-      <Compass size={13} /> Take a tour
+      <Compass size={13} />
+      {!compact && 'Take a tour'}
     </button>
   );
 }
 
 function findTarget(step: TourStep | undefined): HTMLElement | null {
   if (!step?.target) return null;
-  const el = document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 ? el : null;
+  // The same marker can sit on a desktop and a phone version; use the one on screen.
+  for (const el of document.querySelectorAll<HTMLElement>(`[data-tour="${step.target}"]`)) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return el;
+  }
+  return null;
 }
 
 export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: boolean; onClose: () => void }) {
@@ -123,11 +138,26 @@ export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: bo
   if (rect) {
     const below = rect.bottom + PAD + 10;
     const above = rect.top - PAD - 10 - cardH;
-    if (below + cardH <= vh - MARGIN) top = below;
-    else if (above >= MARGIN) top = above;
-    // No room on either side: sit inside the section, just under its title.
-    else top = Math.min(Math.max(MARGIN, rect.top + 56), vh - cardH - MARGIN);
-    left = Math.min(Math.max(MARGIN, rect.left + rect.width / 2 - width / 2), vw - width - MARGIN);
+    const sideTop = Math.min(Math.max(MARGIN, rect.top), vh - cardH - MARGIN);
+    const centredLeft = Math.min(Math.max(MARGIN, rect.left + rect.width / 2 - width / 2), vw - width - MARGIN);
+    if (below + cardH <= vh - MARGIN) {
+      top = below;
+      left = centredLeft;
+    } else if (above >= MARGIN) {
+      top = above;
+      left = centredLeft;
+    } else if (rect.right + PAD + 12 + width <= vw - MARGIN) {
+      // Tall, narrow section (like a side column): put the card beside it.
+      top = sideTop;
+      left = rect.right + PAD + 12;
+    } else if (rect.left - PAD - 12 - width >= MARGIN) {
+      top = sideTop;
+      left = rect.left - PAD - 12 - width;
+    } else {
+      // No room anywhere: sit inside the section, just under its title.
+      top = Math.min(Math.max(MARGIN, rect.top + 56), vh - cardH - MARGIN);
+      left = centredLeft;
+    }
   } else {
     top = Math.max(MARGIN, vh / 2 - cardH / 2);
     left = vw / 2 - width / 2;

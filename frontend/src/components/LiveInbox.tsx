@@ -10,6 +10,7 @@ import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { useInboxTeams } from './InboxTeams';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import {
   Inbox,
   MessageCircle,
@@ -548,6 +549,68 @@ function fileExt(name: string): string {
   const ext = (name.split('.').pop() || '').toUpperCase();
   return ext && ext.length <= 5 && ext !== name.toUpperCase() ? ext : 'File';
 }
+
+const INBOX_TOUR: TourStep[] = [
+  {
+    title: 'Welcome to your Inbox',
+    body: 'Every conversation from your website chat, Instagram and email lands here. The bot answers first, and when it can\'t, it hands the chat to your team. Here is a 1-minute tour.',
+  },
+  {
+    target: 'inbox-filters',
+    title: 'Folders and filters',
+    body: 'Open shows chats waiting to be dealt with, Mine shows the ones assigned to you, and Overdue shows people waiting too long. Below, Views save filters you use often, and Teams, Channels and Tags narrow the list.',
+  },
+  {
+    target: 'chat-list',
+    title: 'Your chats',
+    body: 'Each card shows who it is, their last message and how long ago. A blue dot means unread, and an amber "Needs reply" means the bot handed it to you.',
+  },
+  {
+    target: 'list-tools',
+    title: 'Sort and search',
+    body: 'Sort by newest, oldest, waiting longest or needs reply first. Search looks through messages, notes, names and emails. Select lets you close or assign many chats at once.',
+  },
+  {
+    target: 'reply-box',
+    title: 'Reply here',
+    body: 'Your reply goes to the customer on the channel they used. Once you reply, the bot pauses in this chat so you and the bot don\'t talk over each other.',
+  },
+  {
+    target: 'note',
+    title: 'Internal notes',
+    body: 'Switch to a note to write something only your team can see. Type @ and a name to mention a teammate.',
+  },
+  {
+    target: 'quick-replies',
+    title: 'Quick replies',
+    body: 'Saved answers you send often. You can also type / in the reply box to pick one.',
+  },
+  {
+    target: 'ai',
+    title: 'AI helpers',
+    body: 'Suggest a reply from your Knowledge, rewrite your draft, or summarize a long chat before you jump in.',
+  },
+  {
+    target: 'bot-toggle',
+    title: 'Bot on or off',
+    body: 'A green dot means the bot replies here automatically. Click to pause it while you handle the chat yourself, and click again to let it reply.',
+  },
+  {
+    target: 'close-chat',
+    title: 'Close when done',
+    body: 'Close marks the chat as done and moves it out of Open. The ••• menu next to it has assign, snooze and download.',
+  },
+  {
+    target: 'details-toggle',
+    title: 'Customer details',
+    body: 'Show or hide the details panel: email, location, the pages they visited, tags, notes and tickets.',
+  },
+  {
+    target: 'tour-button',
+    title: 'Need this again?',
+    body: 'Click "Take a tour" (the compass button) any time to replay this guide.',
+  },
+];
 
 export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
@@ -1819,6 +1882,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     });
   }
 
+  // The reply tools only exist inside a chat, so the tour opens the newest one (not on phones,
+  // where opening a chat hides the list).
+  const tour = useTour('inbox', true);
+  const firstSubId = filteredThreads[0]?.subscriber_id;
+  useEffect(() => {
+    if (tour.open && !activeSubId && firstSubId && window.innerWidth >= 768) void openThread(firstSubId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tour.open, activeSubId, firstSubId]);
+  const startTour = () => tour.start();
+
   const toggleSelectSub = (subId: string) => {
     setSelectedSubs((cur) =>
       cur.includes(subId) ? cur.filter((id) => id !== subId) : [...cur, subId],
@@ -2046,10 +2119,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           onClose={() => setViewDraft(null)}
         />
       )}
+      <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5 min-h-0 overflow-y-auto overscroll-contain">
-        <div className="flex items-center justify-between px-1 mb-3">
+      <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5 min-h-0 overflow-y-auto overscroll-contain">
+        <div className="flex items-center justify-between gap-2 px-1 mb-3">
           <span className="text-sm font-semibold text-white">Inbox</span>
+          <TourButton onClick={startTour} />
         </div>
         <div className="space-y-1 text-xs">
           {filterOptions.map((f) => (
@@ -2275,8 +2350,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         className={`${
           activeSubId ? 'hidden md:flex' : 'flex'
         } w-full md:w-[var(--list-w)] shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden`}
+        data-tour="chat-list"
       >
-        <div className="p-3 border-b border-[#262629] space-y-2">
+        <div className="p-3 border-b border-[#262629] space-y-2" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-white">
               {filteredThreads.length}{' '}
@@ -2284,6 +2360,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
             </span>
             <span className="flex items-center gap-2 shrink-0">
+              <TourButton compact className="lg:hidden" onClick={startTour} />
               <DarkSelect
                 ariaLabel="Sort chats"
                 align="right"
@@ -2841,6 +2918,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 ) : (
                   <button
                     onClick={() => setConversationStatus('closed')}
+                    data-tour="close-chat"
                     title="Close: mark this conversation as done"
                     className="apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
                   >
@@ -3014,6 +3092,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </div>
 
                 <button
+                  data-tour="details-toggle"
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
                   title={showDetails ? 'Hide details' : 'Show details'}
                   onClick={() => setShowDetails((v) => !v)}
@@ -3613,6 +3692,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     </div>
                   )}
                   <textarea
+                    data-tour="reply-box"
                     ref={textareaRef}
                     rows={1}
                     value={replyText}
@@ -3716,6 +3796,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </ToolBtn>
                       )}
                       <ToolBtn
+                        tour="note"
                         label={isInternalNote ? 'Back to replying to the customer' : 'Internal note: only your team sees it'}
                         align="left"
                         active={isInternalNote}
@@ -3729,6 +3810,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         {isInternalNote && <span className="text-[11px] font-medium pr-0.5">Note</span>}
                       </ToolBtn>
                       <ToolBtn
+                        tour="quick-replies"
                         label="Quick replies (type /)"
                         active={slashOpen}
                         onClick={() => {
@@ -3831,6 +3913,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       )}
                       <span className="w-px h-4 bg-white/[0.1] mx-0.5 sm:mx-1 shrink-0" aria-hidden />
                       <ToolBtn
+                        tour="ai"
                         label="Suggest a reply from your Knowledge"
                         tone="violet"
                         disabled={suggesting || !activeSubId}
@@ -3915,6 +3998,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       )}
                       {leadDetails && leadDetails.status !== 'blocked' && (
                         <ToolBtn
+                          tour="bot-toggle"
                           label={
                             leadDetails.status === 'paused'
                               ? 'Bot is paused here. Click to let it reply again'
@@ -5057,7 +5141,9 @@ function ToolBtn({
   disabled = false,
   tone = 'plain',
   align = 'center',
+  tour,
 }: {
+  tour?: string;
   label: string;
   onClick: () => void;
   children: ReactNode;
@@ -5080,6 +5166,7 @@ function ToolBtn({
       aria-pressed={active || undefined}
       disabled={disabled}
       onClick={onClick}
+      data-tour={tour}
       className={`group relative apple-press h-8 min-w-7 sm:min-w-8 px-1.5 sm:px-2 rounded-full inline-flex items-center justify-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
         active ? on : `${idle} hover:bg-white/[0.08]`
       }`}
