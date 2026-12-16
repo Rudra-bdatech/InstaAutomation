@@ -82,7 +82,11 @@ export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: bo
   useLayoutEffect(() => {
     if (!open) return;
     const el = findTarget(step);
-    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (el) {
+      // Tall sections scroll to their top, so their title stays in view.
+      const tall = el.getBoundingClientRect().height > window.innerHeight * 0.6;
+      el.scrollIntoView({ block: tall ? 'start' : 'center', behavior: 'smooth' });
+    }
     measure();
     const t = window.setTimeout(measure, 350);
     window.addEventListener('resize', measure);
@@ -118,7 +122,11 @@ export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: bo
   let left: number;
   if (rect) {
     const below = rect.bottom + PAD + 10;
-    top = below + cardH <= vh - MARGIN ? below : Math.max(MARGIN, rect.top - PAD - 10 - cardH);
+    const above = rect.top - PAD - 10 - cardH;
+    if (below + cardH <= vh - MARGIN) top = below;
+    else if (above >= MARGIN) top = above;
+    // No room on either side: sit inside the section, just under its title.
+    else top = Math.min(Math.max(MARGIN, rect.top + 56), vh - cardH - MARGIN);
     left = Math.min(Math.max(MARGIN, rect.left + rect.width / 2 - width / 2), vw - width - MARGIN);
   } else {
     top = Math.max(MARGIN, vh / 2 - cardH / 2);

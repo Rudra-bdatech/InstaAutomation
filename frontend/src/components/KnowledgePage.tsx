@@ -7,6 +7,7 @@ import { UnansweredQuestions } from './UnansweredQuestions';
 import { BatchTestCard, BotRulesCard } from './BotGuidance';
 import { FormattedText } from './FormattedText';
 import { InfoTip } from './SettingsUi';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 
 interface QA {
   id: number;
@@ -55,6 +56,48 @@ const primaryBtn =
   'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50';
 const iconBtn = 'p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]';
 
+const KNOWLEDGE_TOUR: TourStep[] = [
+  {
+    title: 'This is what your bot knows',
+    body: 'Your chatbot answers customers only from what you add on this page (plus your published Help Center articles). If it can\'t find an answer, it hands the chat to your team instead of guessing. Here is a 1-minute tour.',
+  },
+  {
+    target: 'qa',
+    title: 'Questions & answers',
+    body: 'The quickest way to teach the bot. Add a question and the exact answer you want. When a customer asks something similar, the bot replies with your answer. Templates gives you common questions to fill in, and Bulk paste adds many at once.',
+  },
+  {
+    target: 'docs',
+    title: 'Documents & URLs',
+    body: 'Upload a PDF or Word file, or add a link to your website or docs. The bot reads them and answers in its own words. When you change the page or file, click Sync now or Update file.',
+  },
+  {
+    target: 'rules',
+    title: 'Bot rules',
+    body: 'Tell the bot how to behave, like briefing a new teammate: its tone, topics to avoid, when to hand over to a person. Prices and other facts still come only from your knowledge.',
+  },
+  {
+    target: 'test',
+    title: 'Test the bot',
+    body: 'Ask a question the way a customer would. You see the reply and where it came from. Nothing is sent to anyone, so test as much as you like.',
+  },
+  {
+    target: 'batch',
+    title: 'Test many questions',
+    body: 'Paste a list of real customer questions, one per line, to check all the answers at once.',
+  },
+  {
+    target: 'unanswered',
+    title: 'Unanswered questions',
+    body: 'Questions the bot couldn\'t answer and passed to your team, most-asked first. Answer one once and the bot knows it next time. Checking this every few days is the best way to make the bot smarter.',
+  },
+  {
+    target: 'tour-button',
+    title: 'Need this again?',
+    body: 'Click "Take a tour" any time to replay this guide.',
+  },
+];
+
 const SOURCE_LABEL: Record<string, string> = {
   qa: 'Answered from a saved Q&A',
   ai: 'Written by Gemini from your knowledge',
@@ -80,6 +123,7 @@ export function KnowledgePage({
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [qasExpanded, setQasExpanded] = useState(false);
   const [qas, setQas] = useState<QA[]>([]);
+  const tour = useTour('knowledge', project != null);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -286,7 +330,7 @@ export function KnowledgePage({
   };
 
   const testCard = (
-    <form onSubmit={runTest} className={card}>
+    <form onSubmit={runTest} className={card} data-tour="test">
       <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Test the bot</div>
       <div className="flex gap-2">
         <input
@@ -329,10 +373,12 @@ export function KnowledgePage({
 
   return (
     <div className="space-y-4">
-      <div>
+      <PageTour steps={KNOWLEDGE_TOUR} open={tour.open} onClose={tour.close} />
+      <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg md:text-xl font-bold text-white">
           Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>
         </h2>
+        <TourButton onClick={tour.start} />
       </div>
 
       {project && !project.ai_enabled && (
@@ -363,7 +409,7 @@ export function KnowledgePage({
           }}
         />
       )}
-      <section className={card}>
+      <section className={card} data-tour="qa">
         <div className="flex items-center justify-between gap-2">
           {qas.length > 0 ? (
             <button
@@ -552,7 +598,7 @@ export function KnowledgePage({
         )}
       </section>
 
-      <section className={card}>
+      <section className={card} data-tour="docs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate">Documents &amp; URLs ({docs.length})</div>
@@ -694,10 +740,16 @@ export function KnowledgePage({
         </div>
 
         <div className="space-y-4">
-          <BotRulesCard key={`rules-${projectId}`} />
+          <div data-tour="rules">
+            <BotRulesCard key={`rules-${projectId}`} />
+          </div>
           {testCard}
-          <BatchTestCard key={`batch-${projectId}`} />
-      <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
+          <div data-tour="batch">
+            <BatchTestCard key={`batch-${projectId}`} />
+          </div>
+          <div data-tour="unanswered">
+            <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
+          </div>
         </div>
       </div>
     </div>
