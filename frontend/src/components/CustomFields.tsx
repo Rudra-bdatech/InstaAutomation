@@ -259,9 +259,11 @@ export function CustomFieldsCard() {
 
       {fields.length === 0 && !draft && (
         <p className="text-xs text-zinc-400 leading-relaxed">
-          Add boxes your team fills in on every chat or ticket, like <span className="text-zinc-200">Order ID</span>,{' '}
-          <span className="text-zinc-200">Issue type</span> or <span className="text-zinc-200">Priority customer</span>.
-          You can then filter by them in Inbox views and see them in Reports.
+          Optional: track structured details like <span className="text-zinc-200">Order ID</span>,{' '}
+          <span className="text-zinc-200">Issue type</span>, or <span className="text-zinc-200">Priority customer</span>{' '}
+          so your team has context at a glance. Once added, fill them in from the Inbox{' '}
+          <span className="text-zinc-200">Details → Information</span> panel (or on tickets) to filter Inbox views,
+          spot trends in Reports, and include them in CSV exports.
         </p>
       )}
 

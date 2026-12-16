@@ -518,7 +518,7 @@ export function ProjectSettings({
                   icon={<UsersRound className="w-4 h-4 text-violet-300" />}
                   tint="bg-violet-500/15"
                   title="Teams"
-                  info="Groups of teammates by the work they do, like Billing or Delivery. In the Inbox, a chat can be given to a team: everyone in it sees the chat in their team's folder and gets a notification, so nothing waits on one person."
+                  info="Why use it: Group existing teammates into departments (like Billing or Delivery) so chats go to a shared queue instead of waiting on one person. (To add or invite people first, use the Team page in the sidebar.) How to use: 1) Create a team here and pick its members. 2) In any chat, assign it under Inbox → Details → Team. 3) Members see it under TEAMS in their Inbox sidebar and get notified."
                 />
                 <div className={card}>
                   <InboxTeamsCard key={projectId} />
@@ -528,7 +528,7 @@ export function ProjectSettings({
                   icon={<ListChecks className="w-4 h-4 text-sky-300" />}
                   tint="bg-sky-500/15"
                   title="Custom fields"
-                  info="Extra boxes your team fills in on every chat or ticket, like Order ID, Issue type or Priority customer. They show in the Inbox details panel and on tickets, can be used to filter Inbox views, and appear in Reports and the chats CSV export."
+                  info="Why use it: Track key details (like Order ID, Issue type, or Priority) so teammates see context at a glance without scrolling through messages, can filter urgent queues, and can see what drives support volume. How to use: 1) Add fields here for Chats or Tickets. 2) Fill them in inside Inbox → Details → Information (or on a Ticket). 3) Filter Inbox views, view breakdowns in Reports, or export them to CSV. (Optional—leave empty if you don't need structured tracking yet.)"
                 />
                 <div className={card}>
                   <CustomFieldsCard key={projectId} />
