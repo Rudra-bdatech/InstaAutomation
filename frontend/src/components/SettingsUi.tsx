@@ -1,17 +1,45 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
 
 /**
- * Subtle (i) icon that reveals a concise explanation on hover or focus.
+ * Subtle (i) toggletip that reveals a concise explanation on hover, focus, or click/tap.
  * The tip floats over the page and moves itself to stay fully on screen,
  * so it is never cut off by the menu, the card or the window edge.
  */
 export function InfoTip({ text }: { text: string }) {
+  const tipId = useId();
   const iconRef = useRef<HTMLButtonElement | null>(null);
   const tipRef = useRef<HTMLSpanElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const open = hovered || focused || pinned;
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useEffect(() => {
+    if (!pinned) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (iconRef.current?.contains(target) || tipRef.current?.contains(target)) return;
+      setPinned(false);
+      setHovered(false);
+      setFocused(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPinned(false);
+        setHovered(false);
+        setFocused(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [pinned]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -47,13 +75,20 @@ export function InfoTip({ text }: { text: string }) {
       <button
         ref={iconRef}
         type="button"
-        aria-label={text}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        aria-label="More information"
+        aria-expanded={open}
+        aria-controls={open ? tipId : undefined}
+        onClick={() => setPinned((p) => !p)}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
+          if (e.key === 'Escape') {
+            setPinned(false);
+            setHovered(false);
+            setFocused(false);
+          }
         }}
         className="text-zinc-500 hover:text-zinc-200 focus:text-zinc-200 focus:outline-none p-0.5 rounded-full transition-colors"
       >
@@ -62,14 +97,17 @@ export function InfoTip({ text }: { text: string }) {
       {open &&
         createPortal(
           <span
+            id={tipId}
             ref={tipRef}
             role="tooltip"
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             style={{
               left: pos?.left ?? 0,
               top: pos?.top ?? 0,
               visibility: pos ? 'visible' : 'hidden',
             }}
-            className="pointer-events-none fixed z-[1000] w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/[0.14] bg-[#18191d] px-3.5 py-2.5 text-xs font-normal leading-relaxed text-zinc-100 shadow-2xl"
+            className="fixed z-[1000] w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/[0.14] bg-[#18191d] px-3.5 py-2.5 text-xs font-normal leading-relaxed text-zinc-100 shadow-2xl"
           >
             {text}
           </span>,

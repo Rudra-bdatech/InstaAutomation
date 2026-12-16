@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, EyeOff, Loader2, Pencil, Sparkles, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { InfoTip } from './SettingsUi';
 
 interface MissGroup {
   key: string;
@@ -193,11 +194,9 @@ export function UnansweredQuestions({
 
   return (
     <section className={card}>
-      <div>
+      <div className="flex items-center gap-1.5">
         <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Unanswered questions ({groups.length})</div>
-        <div className="text-[11px] text-zinc-500">
-          Questions the bot handed to your team, most-asked first. Answer them once and the bot knows them next time.
-        </div>
+        <InfoTip text="Questions the bot handed to your team, most-asked first. Answer them once and the bot knows them next time." />
       </div>
       {error && (
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg">{error}</div>

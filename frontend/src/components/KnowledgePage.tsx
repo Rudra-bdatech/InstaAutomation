@@ -6,6 +6,7 @@ import { KnowledgeTemplates } from './KnowledgeTemplates';
 import { UnansweredQuestions } from './UnansweredQuestions';
 import { BatchTestCard, BotRulesCard } from './BotGuidance';
 import { FormattedText } from './FormattedText';
+import { InfoTip } from './SettingsUi';
 
 interface QA {
   id: number;
@@ -552,31 +553,29 @@ export function KnowledgePage({
       </section>
 
       <section className={card}>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <div className="text-[15px] font-semibold tracking-[-0.015em] text-white min-w-0 truncate">Documents &amp; URLs ({docs.length})</div>
-            <label
-              title="Upload file"
-              aria-label="Upload file"
-              className={`inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}
-            >
-              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">Upload</span>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".pdf,.docx,.txt,.md"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void upload(f);
-                }}
-              />
-            </label>
+            <InfoTip text="Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them." />
           </div>
-          <div className="text-[11px] text-zinc-500">
-            Upload PDF, Word (.docx), .txt/.md (up to 10 MB), or add a public URL. Use Update file or Sync now whenever you edit them.
-          </div>
+          <label
+            title="Upload file"
+            aria-label="Upload file"
+            className={`inline-flex items-center justify-center gap-1.5 text-xs min-w-[36px] min-h-[36px] px-2.5 sm:px-3 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100 cursor-pointer shrink-0 ${uploading ? 'opacity-50 pointer-events-none' : ''}`}
+          >
+            {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">Upload</span>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.docx,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void upload(f);
+              }}
+            />
+          </label>
         </div>
         <form onSubmit={addUrl} className="space-y-1.5">
           <div className="flex items-center gap-2">
@@ -603,18 +602,18 @@ export function KnowledgePage({
               )}
             </button>
           </div>
-          <label className="flex items-center gap-2 text-[12px] text-zinc-300 cursor-pointer select-none w-fit">
-            <input
-              type="checkbox"
-              checked={wholeSite}
-              onChange={(e) => setWholeSite(e.target.checked)}
-              className="accent-sky-500 w-3.5 h-3.5"
-            />
-            Include every page under this link (for help sites and docs)
-          </label>
-          <p className="text-[11px] text-zinc-500">
-            Works on public HTML pages or <code className="text-zinc-300">.txt/.md</code> files. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&amp;As for those.
-          </p>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <label className="flex items-center gap-2 text-[12px] text-zinc-300 cursor-pointer select-none w-fit">
+              <input
+                type="checkbox"
+                checked={wholeSite}
+                onChange={(e) => setWholeSite(e.target.checked)}
+                className="accent-sky-500 w-3.5 h-3.5"
+              />
+              Include every page under this link (for help sites and docs)
+            </label>
+            <InfoTip text="Works on public HTML pages or .txt/.md files. Pages behind a login or 100% client-side JS can’t be read—upload a file or paste Q&As for those." />
+          </div>
         </form>
         <div className="divide-y divide-[#262629]">
           {docs.map((d) => (

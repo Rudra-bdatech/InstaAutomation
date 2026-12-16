@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { FormattedText } from './FormattedText';
-import { Switch } from './SettingsUi';
+import { InfoTip, Switch } from './SettingsUi';
 
 /* Bot rules ("guidance"): plain-English instructions for how the bot behaves, and
    "Test many questions": run a list of questions through the bot at once. */
@@ -173,21 +173,18 @@ export function BotRulesCard() {
 
   return (
     <section className={card}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 shrink-0 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center">
             <ScrollText className="w-[18px] h-[18px]" />
           </div>
-          <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Bot rules</div>
-            <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-              Tell the bot how to behave, like you’d brief a new teammate. Facts (prices, policies, times) still come
-              only from your knowledge.
-            </p>
+            <InfoTip text="Tell the bot how to behave, like you’d brief a new teammate. Facts (prices, policies, times) still come only from your knowledge." />
           </div>
         </div>
         {rules && rules.length > 0 && (
-          <span className="text-[11px] text-zinc-500 shrink-0 mt-1">
+          <span className="text-[11px] text-zinc-500 shrink-0">
             {rules.length}/{maxRules}
           </span>
         )}
@@ -544,15 +541,13 @@ export function BatchTestCard() {
 
   return (
     <section className={card}>
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <div className="w-9 h-9 shrink-0 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center">
           <ListChecks className="w-[18px] h-[18px]" />
         </div>
-        <div className="min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Test many questions</div>
-          <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-            Paste questions customers ask, one per line, and see how the bot answers each. Nothing is sent to customers.
-          </p>
+          <InfoTip text="Paste questions customers ask, one per line, and see how the bot answers each. Nothing is sent to customers." />
         </div>
       </div>
 
