@@ -1086,6 +1086,7 @@ const hash = user
   data-user-name={user?.name}
   data-user-email={user?.email}
   data-user-hash={hash}
+  data-user-pic={user?.image} // optional: their profile picture URL
   strategy="afterInteractive"
 />`;
     case 'php':
@@ -1097,6 +1098,7 @@ $hash = $user ? hash_hmac('sha256', strtolower($user->email), getenv('INSTAFLOW_
   data-user-name="<?= htmlspecialchars($user->name) ?>"
   data-user-email="<?= htmlspecialchars($user->email) ?>"
   data-user-hash="<?= $hash ?>"
+  data-user-pic="<?= htmlspecialchars($user->avatar_url ?? '') ?>"
   <?php endif; ?>
   async></script>`;
     case 'python':
@@ -1112,13 +1114,13 @@ user_hash = hmac.new(
 # In the template, before </body>:
 # <script src="${origin}/widget.js" data-key="${key}"
 #   data-user-name="{{ user.name }}" data-user-email="{{ user.email }}"
-#   data-user-hash="{{ user_hash }}" async></script>`;
+#   data-user-hash="{{ user_hash }}" data-user-pic="{{ user.avatar_url }}" async></script>`;
     case 'spa':
       return `<!-- 1. In index.html, before </body>: -->
 <script src="${origin}/widget.js" data-key="${key}" async></script>
 
 // 2. After login (your API computes the hash on the server, never in the browser):
-window.HelpAssistChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi });
+window.HelpAssistChat.identify({ name: user.name, email: user.email, hash: userHashFromYourApi, pic: user.avatarUrl });
 
 // 3. After logout, so the next person on this browser starts a fresh chat:
 window.HelpAssistChat.reset();`;
@@ -1209,17 +1211,17 @@ function buildAiPrompt(opts: {
       'c) Send it to the widget. Pick the approach that matches this project:',
       '',
       '   Next.js, React, Vue and other JavaScript apps (keeps pages static and cacheable):',
-      '   - Add a server endpoint, e.g. GET /api/helpassist/identity, that returns { name, email, hash } for the logged-in user,',
+      '   - Add a server endpoint, e.g. GET /api/helpassist/identity, that returns { name, email, hash, pic } for the logged-in user (pic = their profile picture URL, if the project has one),',
       '     returns 401 when nobody is logged in, and sends Cache-Control: no-store.',
       '   - Add a small client component (or app start-up code) that calls this endpoint once the page loads and, if it succeeds, calls',
-      '     window.HelpAssistChat.identify({ name, email, hash }). The widget script loads asynchronously, so wait until',
+      '     window.HelpAssistChat.identify({ name, email, hash, pic }). The widget script loads asynchronously, so wait until',
       '     window.HelpAssistChat exists (check every few hundred milliseconds, give up after about 10 seconds).',
       '     In Next.js, render this client component from the root layout; the layout itself stays static.',
       '   - Call window.HelpAssistChat.identify again after a successful login, and window.HelpAssistChat.reset() after logout.',
       '',
       '   Server-rendered templates (PHP, Laravel, Django, Flask, Rails, WordPress), where pages are built per request anyway:',
       '   - Add these attributes to the script tag when a user is logged in, and leave all three out when nobody is:',
-      '     data-user-name="<user\'s name>" data-user-email="<user\'s email>" data-user-hash="<hash>"',
+      '     data-user-name="<user\'s name>" data-user-email="<user\'s email>" data-user-hash="<hash>" data-user-pic="<profile picture URL>"',
       '   - Escape the values for HTML.',
       '',
       'Security rules (important):',

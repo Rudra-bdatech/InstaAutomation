@@ -286,6 +286,38 @@ async def test_wrong_or_missing_hash_is_shown_but_not_verified(
     assert (lead.email, lead.identity_verified) == ("ceo@example.com", False)
 
 
+async def test_profile_picture_kept_only_for_verified_users(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    pic = "https://cdn.example.com/asha.jpg"
+    good = widget_identity_hash(site_project.widget_secret, "asha@example.com")
+    verified = await _session(
+        api_client, user={"name": "Asha", "email": "asha@example.com", "hash": good, "pic": pic}
+    )
+    await _send(api_client, verified["token"])
+    faked = await _session(
+        api_client,
+        user={"name": "CEO", "email": "ceo@example.com", "hash": "0" * 64, "pic": pic},
+    )
+    await _send(api_client, faked["token"])
+    scripted = await _session(
+        api_client,
+        user={"name": "Bo", "email": "bo@example.com",
+              "hash": widget_identity_hash(site_project.widget_secret, "bo@example.com"),
+              "pic": "javascript:alert(1)"},
+    )
+    await _send(api_client, scripted["token"])
+
+    pics = {
+        lead.email: lead.profile_pic_url for lead in (await db_session.scalars(select(Lead))).all()
+    }
+    assert pics == {"asha@example.com": pic, "ceo@example.com": None, "bo@example.com": None}
+
+
 async def test_pre_chat_form_required_when_switched_on(
     api_client: AsyncClient,
     db_session: AsyncSession,

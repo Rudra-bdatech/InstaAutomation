@@ -114,6 +114,7 @@ class UserIn(BaseModel):
     name: str | None = Field(default=None, max_length=128)
     email: str | None = Field(default=None, max_length=256)
     hash: str | None = Field(default=None, max_length=128)
+    pic: str | None = Field(default=None, max_length=1024)
 
 
 class ContactIn(BaseModel):
@@ -223,7 +224,8 @@ def _resolve_visitor(
             else:
                 digest = hashlib.sha256(f"{project.id}:{email}".encode()).hexdigest()[:24]
                 vid = f"u{digest}"
-            return WidgetVisitor(project.id, vid, _clean_name(user.name), email, True)
+            pic = _clean_avatar_url(user.pic) or None
+            return WidgetVisitor(project.id, vid, _clean_name(user.name), email, True, pic)
         return WidgetVisitor(project.id, anonymous_id, _clean_name(user.name), email, False)
     if body.contact:
         email = _clean_email(body.contact.email)
@@ -233,7 +235,10 @@ def _resolve_visitor(
             )
         return WidgetVisitor(project.id, anonymous_id, _clean_name(body.contact.name), email)
     if body.new_conversation and current is not None:
-        return WidgetVisitor(project.id, anonymous_id, current.name, current.email, current.verified)
+        return WidgetVisitor(
+            project.id, anonymous_id, current.name, current.email, current.verified,
+            current.profile_pic_url,
+        )
     return current or WidgetVisitor(project.id, anonymous_id)
 
 
@@ -243,6 +248,8 @@ def _apply_identity(lead: Lead, visitor: WidgetVisitor) -> None:
     if visitor.email:
         lead.email = visitor.email
         lead.identity_verified = visitor.verified
+    if visitor.profile_pic_url:
+        lead.profile_pic_url = visitor.profile_pic_url
 
 
 WIDGET_THEMES = ("light", "dark", "auto")
@@ -855,6 +862,7 @@ async def widget_session(
                 visitor.name or prev_lead.first_name,
                 visitor.email or prev_lead.email,
                 visitor.verified or prev_lead.identity_verified,
+                visitor.profile_pic_url or prev_lead.profile_pic_url,
             )
     subscriber_id = _subscriber_id(visitor.visitor_id)
 

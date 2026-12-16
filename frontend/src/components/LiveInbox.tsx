@@ -242,6 +242,7 @@ interface LeadDetails {
   email?: string | null;
   phone?: string | null;
   identity_verified?: boolean;
+  profile_pic_url?: string | null;
   page_url?: string | null;
   visited_pages?: string[];
   user_agent?: string | null;
@@ -2745,8 +2746,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <div className="w-8 h-8 rounded-full bg-emerald-950/90 border border-emerald-700/40 flex items-center justify-center text-[11px] font-semibold text-emerald-300 shrink-0">
+                <div className="relative w-8 h-8 rounded-full bg-emerald-950/90 border border-emerald-700/40 flex items-center justify-center text-[11px] font-semibold text-emerald-300 shrink-0">
                   {initialsOf(leadDetails?.username || leadDetails?.first_name)}
+                  <FaceImg url={leadDetails?.profile_pic_url} />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
@@ -3200,8 +3202,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             (hasNext ? (
                               <div className="w-6 shrink-0" aria-hidden="true" />
                             ) : (
-                              <div className="w-6 h-6 rounded-full bg-[#1c1d22] border border-white/[0.08] flex items-center justify-center text-[9px] font-semibold text-zinc-300 shrink-0 mb-4">
+                              <div className="relative w-6 h-6 rounded-full bg-[#1c1d22] border border-white/[0.08] flex items-center justify-center text-[9px] font-semibold text-zinc-300 shrink-0 mb-4">
                                 {initialsOf(leadDetails?.username || leadDetails?.first_name)}
+                                <FaceImg url={leadDetails?.profile_pic_url} />
                               </div>
                             ))}
 
@@ -4033,6 +4036,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   <div className="flex items-center gap-3 px-1">
                     <div className="relative w-12 h-12 shrink-0 rounded-full bg-gradient-to-b from-emerald-400/35 to-emerald-950/90 border border-emerald-400/30 shadow-[0_6px_20px_rgba(16,185,129,0.16)] flex items-center justify-center text-sm font-semibold text-emerald-100">
                       {initialsOf(leadDetails.username || leadDetails.first_name)}
+                      <FaceImg url={leadDetails.profile_pic_url} />
                       <span
                         className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[#121316] ${
                           activeStatus === 'open'
@@ -4961,6 +4965,21 @@ function avatarTint(subscriberId: string): string {
 
 function tagDot(tag: string): string {
   return TAG_DOTS[hashOf(tag.toLowerCase()) % TAG_DOTS.length];
+}
+
+function FaceImg({ url }: { url?: string | null }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [url]);
+  if (!url || broken) return null;
+  return (
+    <img
+      src={url}
+      alt=""
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+      className="absolute inset-0 w-full h-full rounded-full object-cover"
+    />
+  );
 }
 
 function ListAvatar({ url, initials, tint }: { url?: string | null; initials: string; tint: string }) {

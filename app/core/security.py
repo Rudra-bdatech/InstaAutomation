@@ -170,6 +170,7 @@ class WidgetVisitor:
     name: str | None = None
     email: str | None = None
     verified: bool = False
+    profile_pic_url: str | None = None
 
 
 def create_widget_token(visitor: WidgetVisitor) -> str:
@@ -181,6 +182,8 @@ def create_widget_token(visitor: WidgetVisitor) -> str:
         data["e"] = visitor.email
     if visitor.verified:
         data["v"] = 1
+    if visitor.profile_pic_url:
+        data["p"] = visitor.profile_pic_url
     return _widget_serializer().dumps(data)
 
 
@@ -196,12 +199,14 @@ def verify_widget_token(token: str) -> WidgetVisitor | None:
     if not isinstance(pid, int) or not isinstance(vid, str) or not vid:
         return None
     name, email = data.get("n"), data.get("e")
+    pic = data.get("p")
     return WidgetVisitor(
         project_id=pid,
         visitor_id=vid,
         name=name if isinstance(name, str) else None,
         email=email if isinstance(email, str) else None,
         verified=data.get("v") == 1,
+        profile_pic_url=pic if isinstance(pic, str) else None,
     )
 
 

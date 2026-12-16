@@ -7,10 +7,11 @@
  *   <script src="..." data-key="WIDGET_KEY"
  *           data-user-name="Asha Rao" data-user-email="asha@example.com"
  *           data-user-hash="HMAC_SHA256(widget secret, lower-cased email), made on your server"
+ *           data-user-pic="https://example.com/asha.jpg"   (optional profile picture)
  *           async></script>
  *
  * Single-page apps can also call, after login / logout:
- *   HelpAssistChat.identify({ name, email, hash });   HelpAssistChat.reset();
+ *   HelpAssistChat.identify({ name, email, hash, pic });   HelpAssistChat.reset();
  *   (window.HelpAssistChat still works for sites set up before the rename.)
  */
 (function () {
@@ -58,6 +59,7 @@
       name: script.getAttribute('data-user-name') || null,
       email: email,
       hash: script.getAttribute('data-user-hash') || null,
+      pic: script.getAttribute('data-user-pic') || null,
     };
   }
 
@@ -4148,7 +4150,7 @@
     var queued = api._queue;
     api = {
       identify: function (user) {
-        state.user = user && user.email ? { name: user.name || null, email: user.email, hash: user.hash || null } : null;
+        state.user = user && user.email ? { name: user.name || null, email: user.email, hash: user.hash || null, pic: user.pic || null } : null;
         renderHomeHeadline();
         if (state.started) postSession({}).then(applySession).catch(function () {});
       },
