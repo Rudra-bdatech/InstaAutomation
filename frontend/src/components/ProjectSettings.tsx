@@ -358,7 +358,7 @@ export function ProjectSettings({
             <header>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
               <p className="text-xs text-zinc-500 mt-1">
-                Instagram and email connections, AI replies, team availability, and website chat setup.
+                Instagram and email connections, AI replies, team availability, and website chatbot setup.
               </p>
             </header>
 
@@ -3127,7 +3127,7 @@ function WebsiteChatSetup({
       <SectionTitle
         icon={<Globe className="w-4 h-4 text-sky-300" />}
         tint="bg-sky-500/15"
-        title="Website chat"
+        title="Website chatbot"
         info="Set it up in three steps, then save"
       />
       <div className={`${card} !space-y-0`}>

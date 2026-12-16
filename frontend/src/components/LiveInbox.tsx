@@ -5028,7 +5028,7 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
     );
   }
   return (
-    <span title="Website chat" className={`${base} bg-[#0b0d0c]`}>
+    <span title="Website chatbot" className={`${base} bg-[#0b0d0c]`}>
       <BotGlyph className="w-2.5 h-2.5" />
     </span>
   );
