@@ -8,6 +8,7 @@ export interface ContactItem {
   first_name: string | null;
   email?: string | null;
   channel?: string;
+  profile_pic_url?: string | null;
   status: string;
   stage: string;
   created_at: string;
@@ -38,6 +39,21 @@ function detail(c: ContactItem): string {
   if (c.email) return c.email;
   if (c.username && c.first_name) return `@${c.username}`;
   return c.channel === 'instagram' ? 'No email yet' : 'Anonymous visitor';
+}
+
+function ContactPic({ url }: { url?: string | null }) {
+  const [broken, setBroken] = useState(false);
+  if (!url || broken) return null;
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+      className="absolute inset-0 w-full h-full rounded-full object-cover"
+    />
+  );
 }
 
 function initials(name: string): string {
@@ -159,9 +175,10 @@ export function ContactsPage({
                   className="group w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors"
                 >
                   <span
-                    className={`w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 ${tint(c.subscriber_id)}`}
+                    className={`relative w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 ${tint(c.subscriber_id)}`}
                   >
                     {initials(name)}
+                    <ContactPic url={c.profile_pic_url} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-white truncate">{name}</span>

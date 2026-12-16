@@ -111,6 +111,7 @@ async def list_contacts(
             "first_name": lead.first_name,
             "email": lead.email,
             "channel": lead.channel,
+            "profile_pic_url": lead.profile_pic_url,
             "status": lead.status,
             "stage": lead.stage,
             "created_at": lead.created_at.isoformat(),
