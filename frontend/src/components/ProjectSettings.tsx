@@ -3399,15 +3399,15 @@ function WebsiteChatSetup({
               </div>
             </>
           )}
-          <div className="flex flex-wrap gap-3 text-[11px]">
-            <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">
+          <div className="flex flex-wrap gap-2">
+            <a href={`/widget/test?key=${encodeURIComponent(project.widget_key)}`} target="_blank" rel="noreferrer" className="apple-press inline-flex items-center gap-1.5 text-xs font-medium px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100">
               Open preview in a new tab
             </a>
-            <button type="button" onClick={() => setRotateConfirm('key')} className="text-zinc-400 hover:text-white">
+            <button type="button" onClick={() => setRotateConfirm('key')} className="apple-press text-xs font-medium px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100">
               Create new widget key
             </button>
             {mode === 'login' && (
-              <button type="button" onClick={() => setRotateConfirm('secret')} className="text-zinc-400 hover:text-white">
+              <button type="button" onClick={() => setRotateConfirm('secret')} className="apple-press text-xs font-medium px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100">
                 Create new secret
               </button>
             )}
