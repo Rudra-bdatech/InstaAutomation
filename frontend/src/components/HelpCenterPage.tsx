@@ -47,6 +47,7 @@ import {
 import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
+import { InfoTip } from './SettingsUi';
 
 export const COLLECTION_ICONS: Record<string, LucideIcon> = {
   book: BookOpen,
@@ -616,12 +617,12 @@ export function HelpCenterPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[200px]">
-          <h2 className="text-lg md:text-xl font-bold text-white">
-            Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
+          <h2 className="flex items-center gap-2 text-lg md:text-xl font-bold text-white">
+            <span>
+              Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
+            </span>
+            <InfoTip text="What it is: Your public self-service FAQ & documentation website where customers can search and read help articles on their own—and your AI chatbot automatically uses published articles to answer questions and link back to them. How to use: 1) Create Collections (e.g. Shipping, Returns) to organize topics. 2) Click + New article (or Import) to write and publish guides. 3) Customize branding in Site settings, preview via View help site, and track what customers search in Insights." />
           </h2>
-          <p className="text-xs text-zinc-500 mt-1">
-            Articles your customers can read on their own. The chatbot answers from published articles and links to them.
-          </p>
         </div>
         {data?.help_url && (
           <a
