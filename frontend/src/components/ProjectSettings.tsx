@@ -648,7 +648,7 @@ interface PreviewValues {
 const THEMES: { id: WidgetTheme; label: string }[] = [
   { id: 'light', label: 'Light' },
   { id: 'dark', label: 'Dark' },
-  { id: 'auto', label: 'Match visitor’s device' },
+  { id: 'auto', label: "Match visitor's device" },
 ];
 
 const HEADER_STYLES: { id: HeaderStyle; label: string }[] = [
@@ -1175,7 +1175,7 @@ function buildAiPrompt(opts: {
     '- Server-rendered sites (PHP, Laravel, Django, Flask, Rails, WordPress): INSTAFLOW_URL and INSTAFLOW_WIDGET_KEY',
     'Put the values above in the local env file (.env.local or .env), add the names with empty values to .env.example if it exists,',
     'and if this project already loads the widget from a hard-coded address, replace that with these variables.',
-    'Tell me at the end that the same variables must be set in the production hosting settings, with the production HelpAssist address and key.',
+    `At the end, give me the exact variable names and values to set in the production hosting provider (Vercel, Netlify, Coolify, etc.) using this project's naming convention, with the production HelpAssist address (${origin}) and widget key (${widgetKey})${mode === 'login' ? ', plus the name for the secret (value: I will paste it from the HelpAssist settings page)' : ''}. Remind me that public variables that are baked in at build time require a redeploy after they are set.`,
     '',
     '## 2. Load the widget on every page',
     'Add the script once, in the shared root layout/template (not on individual pages), just before </body>:',
@@ -1942,7 +1942,7 @@ function ChatEditorSettings({
         <div>
           <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
             <span>Theme</span>
-            <InfoTip text="Light or dark to match each visitor’s phone or computer. The preview follows your own device." />
+            <InfoTip text="Light or dark to match each visitor's phone or computer. The preview follows your own device." />
           </label>
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
             {THEMES.map((t) => (
@@ -3112,7 +3112,7 @@ function WebsiteChatSetup({
         info="Set it up in three steps, then save"
       />
       <div className={`${card} !space-y-0`}>
-        <Step n={1} title="Where can the chat appear?" info="One website per line. The chat won’t load anywhere else.">
+        <Step n={1} title="Where can the chat appear?" info="One website per line. The chat won't load anywhere else.">
           <textarea
             rows={2}
             value={origins}
@@ -3145,8 +3145,8 @@ function WebsiteChatSetup({
           {mode === 'login' && (
             <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
               <span className="flex items-center gap-1.5">
-                <span>Also ask visitors who aren’t logged in for their name and email</span>
-                <InfoTip text="Visitors who aren’t signed in on your site will fill a short name & email form before chatting." />
+                <span>Also ask visitors who aren't logged in for their name and email</span>
+                <InfoTip text="Visitors who aren't signed in on your site will fill a short name & email form before chatting." />
               </span>
               <Switch checked={askLoggedOut} onChange={setAskLoggedOut} label="Also ask logged-out visitors for their details" />
             </div>
@@ -3154,7 +3154,7 @@ function WebsiteChatSetup({
           <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-1">
             <span className="flex items-center gap-1.5">
               <span>Always ask for email and phone before raising a ticket</span>
-              <InfoTip text="When off, visitors aren’t asked again if their email or phone is already saved." />
+              <InfoTip text="When off, visitors aren't asked again if their email or phone is already saved." />
             </span>
             <Switch
               checked={alwaysAskTicketContact}
@@ -3192,7 +3192,7 @@ function WebsiteChatSetup({
             <div className="space-y-3">
               {mode === 'login' && (
                 <div>
-                  <div className="text-xs font-medium text-white mb-1">a) Put this line in your website’s .env file</div>
+                  <div className="text-xs font-medium text-white mb-1">a) Put this line in your website's .env file</div>
                   <div className="flex items-center gap-2">
                     <code className="flex-1 min-w-0 bg-black/20 border border-white/[0.06] rounded-xl px-3 py-2 text-[11px] text-zinc-300 break-all">
                       INSTAFLOW_WIDGET_SECRET=
@@ -3237,14 +3237,14 @@ function WebsiteChatSetup({
                     </button>
                   </div>
                   <p className="text-[11px] text-zinc-500 mt-1">
-                    You paste this yourself. The prompt below doesn’t contain the secret, so it never ends up in an AI chat.
+                    You paste this yourself. The prompt below doesn't contain the secret, so it never ends up in an AI chat.
                   </p>
                 </div>
               )}
               <div>
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <div className="text-xs font-medium text-white">
-                    {mode === 'login' ? 'b) ' : ''}Copy this prompt and paste it into your AI tool, inside your website’s project
+                    {mode === 'login' ? 'b) ' : ''}Copy this prompt and paste it into your AI tool, inside your website's project
                   </div>
                   <button onClick={() => copy(aiPrompt, 'prompt')} className="apple-press shrink-0 text-xs px-3.5 py-1.5 rounded-full bg-white text-[#0a0a0a] font-medium hover:bg-zinc-200">
                     {copied === 'prompt' ? 'Copied!' : 'Copy prompt'}
@@ -3278,11 +3278,24 @@ function WebsiteChatSetup({
                   })}
                 </pre>
               </div>
-              <p className="text-[11px] text-zinc-400">
-                {mode === 'login' ? 'c) ' : ''}When the AI is done, open your website and send a chat message. It appears in your
-                Inbox{mode === 'login' ? ' with the person’s name and a Verified badge when they’re logged in' : ''}.
-                The prompt follows your choices above, so set steps 1 to 3 first.
-              </p>
+              {mode === 'login' && (
+                <div>
+                  <div className="text-xs font-medium text-white mb-1">c) Set env vars in your hosting provider and redeploy</div>
+                  <p className="text-[11px] text-zinc-400">
+                    Go to your hosting provider (Vercel, Netlify, Coolify…), set the same env vars with the production values,
+                    and trigger a redeploy. The AI will list the exact names and values at the end of its reply.
+                    Variables baked in at build time only take effect after a redeploy.
+                  </p>
+                </div>
+              )}
+              <div>
+                <div className="text-xs font-medium text-white mb-1">{mode === 'login' ? 'd) ' : ''}Test it</div>
+                <p className="text-[11px] text-zinc-400">
+                  Open your website and send a chat message
+                  {mode === 'login' ? " — it should appear in your Inbox with the person's name and a Verified badge when they're logged in" : ' — it should appear in your Inbox'}.
+                  The prompt follows your choices above, so set steps 1 to 3 first.
+                </p>
+              </div>
             </div>
           ) : (
             <>
@@ -3290,7 +3303,7 @@ function WebsiteChatSetup({
                 <>
                   <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
                     <li>
-                      Copy this secret into your website’s server settings as{' '}
+                      Copy this secret into your website's server settings as{' '}
                       <code className="text-zinc-100">INSTAFLOW_WIDGET_SECRET</code>. Never put it in browser code.
                     </li>
                     <li>Pick your website type and paste the code, using your own “current user”.</li>
