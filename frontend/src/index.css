@@ -463,3 +463,8 @@
 
 /* Reply box send button: Apple blue with a white arrow, in both themes. */
 .send-blue { background-color: #0a84ff; color: #ffffff; }
+
+/* Contacts-style default avatar: grey gradient, white initials (both themes). */
+.avatar-apple { background: linear-gradient(180deg, #a5a5ad 0%, #74747c 100%); color: #ffffff; }
+.apple-blue-text { color: #0a84ff; }
+:root[data-theme="light"] .apple-blue-text { color: #007aff; }
