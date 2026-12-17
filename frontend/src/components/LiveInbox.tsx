@@ -2331,10 +2331,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5 min-h-0 overflow-y-auto overscroll-contain">
         <div className="flex items-center justify-between gap-2 px-1 mb-3">
           <span className="text-sm font-semibold text-white">Inbox</span>
-          <TourButton onClick={startTour} />
+          <TourButton compact={tour.seen} onClick={startTour} />
         </div>
         <div className="space-y-1 text-xs">
-          {filterOptions.map((f) => (
+          {filterOptions
+            .filter((f) => f.id !== 'blocked' || f.count > 0 || (!activeView && filter === 'blocked'))
+            .map((f) => (
             <button
               key={f.id}
               onClick={() => {
@@ -2348,9 +2350,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               }`}
             >
               <span>{f.label}</span>
-              <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
-                {f.count}
-              </span>
+              {f.count > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] ${
+                    f.id === 'overdue'
+                      ? 'bg-amber-500/15 text-amber-300 font-semibold'
+                      : 'bg-[#1c1c1f] text-zinc-300'
+                  }`}
+                >
+                  {f.count}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -2404,9 +2414,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   {v.shared && <Users className="w-3 h-3 shrink-0 text-zinc-500" aria-label="Shared with the team" />}
                   <span className="truncate">{v.name}</span>
                 </span>
-                <span className={`px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300 ${v.can_edit ? 'group-hover:opacity-0' : ''}`}>
-                  {viewCount(v.filters)}
-                </span>
+                {viewCount(v.filters) > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300 ${v.can_edit ? 'group-hover:opacity-0' : ''}`}>
+                    {viewCount(v.filters)}
+                  </span>
+                )}
               </button>
               {v.can_edit && (
                 <button
@@ -2449,7 +2461,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     <span className="truncate">{v.name}</span>
                     {v.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
                   </span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">{viewCount(v.filters)}</span>
+                  {viewCount(v.filters) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">{viewCount(v.filters)}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -2482,7 +2496,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               title={c.soon ? 'WhatsApp is coming soon' : undefined}
               className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
                 !activeView && channelFilter === c.id
-                  ? 'bg-[#262629] text-white font-medium'
+                  ? 'bg-[#1c1c1f] ring-1 ring-inset ring-white/[0.09] text-white font-medium'
                   : c.soon
                     ? 'text-zinc-600 cursor-default'
                     : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
@@ -2495,9 +2509,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               {c.soon ? (
                 <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#1c1c1f] text-zinc-500">Soon</span>
               ) : (
-                <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
-                  {channelCount(c.id)}
-                </span>
+                channelCount(c.id) > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#262629] text-[10px] text-zinc-300">
+                    {channelCount(c.id)}
+                  </span>
+                )
               )}
             </button>
           ))}
@@ -2541,9 +2557,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   }`}
                 >
                   <span className="truncate">#{tg}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
-                    {cnt}
-                  </span>
+                  {cnt > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
+                      {cnt}
+                    </span>
+                  )}
                 </button>
               );
             })}

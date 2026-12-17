@@ -19,6 +19,14 @@ const CARD_W = 340;
 
 export function useTour(id: string, ready: boolean) {
   const [open, setOpen] = useState(false);
+  // Once seen, pages can show a smaller "Take a tour" button.
+  const [seen, setSeen] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(seenKey(id)));
+    } catch {
+      return false;
+    }
+  });
   useEffect(() => {
     if (!ready) return;
     try {
@@ -29,13 +37,14 @@ export function useTour(id: string, ready: boolean) {
   }, [id, ready]);
   const close = useCallback(() => {
     setOpen(false);
+    setSeen(true);
     try {
       localStorage.setItem(seenKey(id), '1');
     } catch {
       /* storage blocked */
     }
   }, [id]);
-  return { open, start: () => setOpen(true), close };
+  return { open, seen, start: () => setOpen(true), close };
 }
 
 export function TourButton({
