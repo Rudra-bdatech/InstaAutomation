@@ -2771,7 +2771,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             />
           </div>
         </div>
-        <div className={`flex-1 overflow-y-auto scroll-quiet py-1.5 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
+        <div className={`flex-1 overflow-y-auto scroll-quiet py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
           {searchResults !== null && (
             <>
               <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -2785,7 +2785,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   <div
                     key={r.subscriber_id}
                     onClick={() => openThread(r.subscriber_id)}
-                    className={`mx-1.5 px-2.5 py-2.5 rounded-md cursor-pointer flex gap-2.5 items-start transition-colors ${
+                    className={`mx-1 px-2 py-2.5 rounded-lg cursor-pointer flex gap-2 items-start transition-colors ${
                       activeSubId === r.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
                     }`}
                   >
@@ -2847,13 +2847,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
-                className={`group/row relative mx-1.5 px-2.5 py-2.5 rounded-md cursor-pointer flex gap-2.5 items-start transition-colors ${
+                className={`group/row relative mx-1 px-2 py-2.5 rounded-lg cursor-pointer flex gap-2 items-start transition-colors ${
                   activeSubId === t.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
                 }`}
               >
                 {/* Like Mail: a hairline from where the text starts, hidden around the picked row. */}
                 {activeSubId !== t.subscriber_id && (
-                  <span aria-hidden className="absolute -bottom-px right-2.5 left-[56px] h-px bg-white/[0.06] group-hover/row:opacity-0" />
+                  <span aria-hidden className="absolute -bottom-px right-2 left-[52px] h-px bg-white/[0.06] group-hover/row:opacity-0" />
                 )}
                 {selectMode && (
                   <input
@@ -2907,6 +2907,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <span className="truncate">{plainPreview(t.last_message)}</span>
                       </div>
                     )}
+                    {(t.mentioned_me || isUnread) && (
                     <span className="flex items-center gap-1.5 shrink-0">
                       {t.mentioned_me && (
                         <span
@@ -2925,6 +2926,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </span>
                       )}
                     </span>
+                    )}
                   </div>
                   {(hasChips || t.assigned_to) && (
                     <div className="flex items-center gap-1 flex-wrap mt-1.5">
