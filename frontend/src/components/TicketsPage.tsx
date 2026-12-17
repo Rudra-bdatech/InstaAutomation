@@ -14,7 +14,7 @@ const FILTERS = [
 ] as const;
 
 const toggle = (active: boolean) =>
-  `text-xs px-3 h-8 rounded-lg border whitespace-nowrap transition-colors ${
+  `text-xs px-3.5 h-8 rounded-full border whitespace-nowrap transition-colors ${
     active
       ? 'bg-white/[0.12] text-white border-white/[0.2] font-medium'
       : 'bg-[#141416] text-zinc-400 border-[#262629] hover:text-zinc-200'
@@ -164,12 +164,12 @@ export function TicketsPage({
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-lg bg-[#141416] border border-[#262629] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-[#141416] border border-[#262629] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
           {FILTERS.map((f) => (
             <button
               key={f.id || 'all'}
               onClick={() => setFilter(f.id)}
-              className={`text-xs px-3 h-7 rounded-md whitespace-nowrap transition-colors ${
+              className={`text-xs px-3 h-7 rounded-full whitespace-nowrap transition-colors ${
                 filter === f.id ? 'bg-white/[0.12] text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -190,7 +190,7 @@ export function TicketsPage({
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search #TKT, name, email…"
             aria-label="Search tickets"
-            className="w-full h-8 bg-[#141416] border border-[#262629] rounded-lg pl-8 pr-3 text-base md:text-xs text-white placeholder-zinc-600"
+            className="w-full h-8 bg-[#141416] border border-[#262629] rounded-full pl-8 pr-3 text-base md:text-xs text-white placeholder-zinc-600"
           />
         </label>
       </div>
