@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -12,10 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.redis import publish_inbox_event
 from app.models.lead import Lead, LeadTag
 from app.models.project import Project
-from app.services.bot.respond import deliver_bot_message
+from app.services.bot.respond import BOT_PAUSE_MS, deliver_bot_message
+from app.services.conversations import lock_lead
 
 _TRIGGERS = {"message_contains", "first_message", "ticket_raised"}
 _MATCH_MODES = {"any", "all"}
+# Rules that already fired in the current conversation (cleared when the chat is closed).
+FIRED_KEY = "rules_fired"
 
 
 def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
@@ -62,14 +66,19 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
     return cleaned
 
 
+def _has_word(text: str, term: str) -> bool:
+    """Whole words only (plurals count): "refund" matches "refunds", "price" not "priceless"."""
+    return re.search(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)", text) is not None
+
+
 def _matches_keywords(text: str, keywords_raw: str, match_mode: str) -> bool:
     terms = [t.strip().lower() for t in keywords_raw.split(",") if t.strip()]
     if not terms:
         return False
     lower = text.lower()
     if match_mode == "all":
-        return all(term in lower for term in terms)
-    return any(term in lower for term in terms)
+        return all(_has_word(lower, term) for term in terms)
+    return any(_has_word(lower, term) for term in terms)
 
 
 async def _ensure_tag(db: AsyncSession, project_id: int, subscriber_id: str, tag: str) -> bool:
@@ -99,10 +108,14 @@ async def apply_chatbot_rules(
     if not rules:
         return {"matched": [], "skip_ai": False}
 
+    await lock_lead(db, lead)  # work on the latest details; others wait for our commit
     matched_ids: list[str] = []
     skip_ai = False
     meta = dict(lead.metadata_json or {})
     meta_changed = False
+    # Each rule acts once per conversation, and stays quiet while a teammate is chatting.
+    fired = [str(r) for r in (meta.get(FIRED_KEY) or []) if isinstance(r, str)]
+    human_handling = bool(lead.bot_paused_at and now_ms - lead.bot_paused_at < BOT_PAUSE_MS)
     added_tags: list[str] = []
     new_notes: list[dict[str, Any]] = []
     reply_texts: list[str] = []
@@ -114,15 +127,19 @@ async def apply_chatbot_rules(
             continue
         if trigger == "message_contains" and not _matches_keywords(text, rule["keywords"], rule["match_mode"]):
             continue
+        if rule["id"] in fired:
+            continue
 
         matched_ids.append(rule["id"])
+        fired.append(rule["id"])
+        meta_changed = True
         if rule["add_tag"]:
             if await _ensure_tag(db, project.id, lead.subscriber_id, rule["add_tag"]):
                 added_tags.append(rule["add_tag"])
-        if rule["assign_to"]:
+        if rule["assign_to"] and not meta.get("assigned_to"):
+            # Only an unowned chat is assigned: a rule never takes a chat from a teammate.
             meta["assigned_to"] = rule["assign_to"]
-            meta_changed = True
-        if rule["hand_off"]:
+        if rule["hand_off"] and not human_handling:
             lead.needs_human = True
             lead.bot_paused_at = now_ms
             skip_ai = True
@@ -138,14 +155,16 @@ async def apply_chatbot_rules(
             meta["notes"] = notes[:100]
             new_notes.append(note)
             meta_changed = True
-        if rule["auto_reply"]:
+        if rule["auto_reply"] and not human_handling:
             reply_texts.append(rule["auto_reply"])
             skip_ai = True
 
     if not matched_ids:
+        await db.commit()  # release the lock
         return {"matched": [], "skip_ai": False}
 
     if meta_changed:
+        meta[FIRED_KEY] = fired[-100:]
         lead.metadata_json = meta
     await db.commit()
 

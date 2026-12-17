@@ -39,7 +39,7 @@ const AUTOMATIONS_TOUR: TourStep[] = [
   {
     target: 'rules',
     title: 'When… then…',
-    body: 'Pick When the rule runs: a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). An auto-reply or hand-off means the AI bot will not answer that message.',
+    body: 'Pick When the rule runs: a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). Keywords match whole words (plurals count), so “price” won’t match “priceless”. Each rule acts once per conversation, never takes a chat from a teammate, and sends no auto-reply while a teammate is chatting. An auto-reply or hand-off means the AI bot will not answer that message.',
   },
   {
     target: 'save',
@@ -186,6 +186,12 @@ const chipBtn = (active: boolean) =>
       : 'border-white/[0.08] text-zinc-400 hover:text-white'
   }`;
 
+/** Same as the server: whole words only (plurals count), so "price" doesn't match "priceless". */
+function hasWord(text: string, term: string): boolean {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?:s|es)?(?![\\p{L}\\p{N}_])`, 'u').test(text);
+}
+
 function newRule(): ChatbotRule {
   return {
     id: Math.random().toString(36).slice(2, 10),
@@ -295,7 +301,7 @@ export function ChatbotAutomationsPage({
       .filter(Boolean);
     if (!terms.length) return false;
     const lower = testMessage.toLowerCase();
-    return r.match_mode === 'all' ? terms.every((t) => lower.includes(t)) : terms.some((t) => lower.includes(t));
+    return r.match_mode === 'all' ? terms.every((t) => hasWord(lower, t)) : terms.some((t) => hasWord(lower, t));
   });
 
   if (!project) {

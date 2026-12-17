@@ -40,6 +40,7 @@ from app.services.conversations import (
     STATUSES,
     apply_status,
     delete_conversation,
+    lock_lead,
     publish_status,
     reopen_on_message,
     schedule_media_cleanup,
@@ -493,6 +494,8 @@ async def get_thread(
     meta = dict(lead.metadata_json or {})
     latest_lead_ms = max((m.created_at_ms for m in msgs if m.role == "lead"), default=0)
     if latest_lead_ms and latest_lead_ms > int(meta.get("agent_seen_at_ms") or 0):
+        await lock_lead(db, lead)  # don't erase a note a chatbot rule is adding right now
+        meta = dict(lead.metadata_json or {})
         meta["agent_seen_at_ms"] = now_ms
         lead.metadata_json = meta
         await db.commit()
@@ -501,6 +504,8 @@ async def get_thread(
     if meta.get("ip") and (location is None or location.get("ip") != meta["ip"]):
         # Looked up once per visitor IP, the first time someone opens the chat.
         location = {**(await locate_ip(meta["ip"]) or {}), "ip": meta["ip"]}
+        await lock_lead(db, lead)
+        meta = dict(lead.metadata_json or {})
         meta["geo"] = location
         lead.metadata_json = meta
         await db.commit()
@@ -1410,6 +1415,7 @@ async def mark_agent_seen(
     """Record that a teammate has read the visitor's latest messages."""
     lead = await _get_lead(db, project, subscriber_id)
     now_ms = int(time.time() * 1000)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     meta["agent_seen_at_ms"] = now_ms
     lead.metadata_json = meta

@@ -30,6 +30,23 @@ def apply_status(lead: Lead, status: str, now_ms: int, snoozed_until: int | None
     lead.closed_at = now_ms if status == CLOSED else None
     if status == CLOSED:
         lead.needs_human = False
+        # The next conversation starts fresh: chatbot rules may fire again.
+        if (lead.metadata_json or {}).get("rules_fired"):
+            lead.metadata_json = {
+                k: v for k, v in (lead.metadata_json or {}).items() if k != "rules_fired"
+            }
+
+
+async def lock_lead(db: AsyncSession, lead: Lead) -> None:
+    """Reload the contact and lock its row until the next commit.
+
+    Several things update a contact's details (metadata_json) at once: a chatbot rule adding a
+    note while the Inbox marks the chat as seen. Without the lock the later write would put back
+    an older copy and erase the other one's change. Pending changes are flushed first, so
+    nothing the caller already set is lost. (SQLite, used in tests, ignores the lock.)
+    """
+    await db.flush()
+    await db.refresh(lead, with_for_update=True)
 
 
 async def publish_status(lead: Lead) -> None:
