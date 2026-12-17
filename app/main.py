@@ -23,6 +23,7 @@ from app.api.routes import (
     help_admin,
     help_public,
     inbox,
+    inbox_scheduled,
     inbox_teams,
     inbox_views,
     knowledge,
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(inbox_views.router)
     app.include_router(custom_fields.router)
     app.include_router(inbox_teams.router)
+    app.include_router(inbox_scheduled.router)
     app.include_router(banners.router)
     app.include_router(notifications.router)
     app.include_router(exports.router)

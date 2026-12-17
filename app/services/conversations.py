@@ -91,6 +91,14 @@ async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: 
             LeadTag.project_id == project_id, LeadTag.subscriber_id == subscriber_id
         )
     )
+    from app.models.scheduled_reply import ScheduledReply
+
+    await db.execute(
+        delete(ScheduledReply).where(
+            ScheduledReply.project_id == project_id,
+            ScheduledReply.subscriber_id == subscriber_id,
+        )
+    )
     await db.execute(
         delete(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
     )

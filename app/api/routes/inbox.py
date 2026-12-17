@@ -14,6 +14,7 @@ from sqlalchemy import String, cast, delete, desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
+from app.api.routes.inbox_scheduled import thread_scheduled
 from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
@@ -557,6 +558,9 @@ async def get_thread(
             ),
             "tags": tags,
         },
+        "scheduled": await thread_scheduled(db, project.id, subscriber_id)
+        if lead.channel == "email"
+        else [],
         "messages": [
             {
                 "id": m.id,

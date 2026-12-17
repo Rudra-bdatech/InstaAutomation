@@ -576,6 +576,14 @@ async def wake_snoozed_conversations(ctx: dict[str, Any]) -> None:
         await wake_snoozed(db, int(time.time() * 1000))
 
 
+async def send_scheduled_replies(ctx: dict[str, Any]) -> None:
+    """Cron: send email replies a teammate scheduled for now or earlier ("Schedule send")."""
+    from app.api.routes.inbox_scheduled import send_due_replies
+
+    async with AsyncSessionLocal() as db:
+        await send_due_replies(db, int(time.time() * 1000))
+
+
 async def route_chats(ctx: dict[str, Any]) -> None:
     """Cron: round-robin assign waiting chats and alert on overdue ones (opt-in per project)."""
     from app.services.chat_routing import run_chat_routing

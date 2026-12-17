@@ -73,6 +73,8 @@ import {
   Maximize2,
   Minimize2,
   Type,
+  CalendarClock,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -621,6 +623,50 @@ const INBOX_TOUR: TourStep[] = [
   },
 ];
 
+interface ScheduledItem {
+  id: number;
+  text: string;
+  cc: string[] | null;
+  bcc: string[];
+  send_at_ms: number;
+  status: 'scheduled' | 'sending' | 'failed';
+  error: string | null;
+  author: string;
+  created_at_ms: number;
+}
+
+/** A time `days` from today at `hour`:00, in the teammate's own timezone. */
+function dayAt(days: number, hour: number): number {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(hour, 0, 0, 0);
+  return d.getTime();
+}
+
+function nextMondayAt(hour: number): number {
+  const d = new Date();
+  d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
+  d.setHours(hour, 0, 0, 0);
+  return d.getTime();
+}
+
+function scheduleLabel(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/** Value for <input type="datetime-local"> in local time. */
+function localInputValue(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [articleBusy, setArticleBusy] = useState(false);
@@ -702,6 +748,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [bccOpen, setBccOpen] = useState(false);
   const [emailExpanded, setEmailExpanded] = useState(false);
   const [fmtOpen, setFmtOpen] = useState(false);
+  const [scheduled, setScheduled] = useState<ScheduledItem[]>([]);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [schedulePick, setSchedulePick] = useState('');
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+  const [scheduledBusyId, setScheduledBusyId] = useState<number | null>(null);
+  const scheduleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!scheduleOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!scheduleRef.current?.contains(e.target as Node)) setScheduleOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [scheduleOpen]);
   const [suggesting, setSuggesting] = useState(false);
   const [summary, setSummary] = useState<
     { subId: string; loading: boolean; problem?: string; done?: string; waiting?: string; note?: string } | null
@@ -974,6 +1035,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     if (res.ok) {
       const d = await res.json();
       setMessages(d.messages || []);
+      setScheduled(d.scheduled || []);
       setLeadDetails(d.lead || null);
       if (d.current_user || d.lead?.current_user) {
         setCurrentUser(d.current_user || d.lead.current_user);
@@ -1396,6 +1458,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
   useEffect(() => {
     activeSubRef.current = activeSubId;
+    setScheduleOpen(false);
+    setScheduleError('');
     setPendingMacro(null);
     setCcEdited(false);
     setBccList([]);
@@ -1468,6 +1532,67 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       el.focus();
       el.setSelectionRange(selA, selB);
     });
+  };
+
+  const clearEmailComposer = () => {
+    setCcEdited(false);
+    setCcInput('');
+    setCcOpen(false);
+    setBccList([]);
+    setBccInput('');
+    setBccOpen(false);
+    setEmailExpanded(false);
+    setReplyText('');
+    setRewriteUndo(null);
+  };
+
+  const scheduleReply = async (sendAtMs: number) => {
+    if (!activeSubId || !replyText.trim() || scheduleBusy) return;
+    setScheduleBusy(true);
+    setScheduleError('');
+    try {
+      const res = await api(`/api/inbox/threads/${encodeURIComponent(activeSubId)}/scheduled`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: replyText.trim(),
+          send_at_ms: sendAtMs,
+          ...(ccEdited ? { cc: ccList } : {}),
+          ...(bccList.length ? { bcc: bccList } : {}),
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        setScheduleError(typeof err?.detail === 'string' ? err.detail : 'Could not schedule it.');
+        return;
+      }
+      setScheduleOpen(false);
+      clearEmailComposer();
+      await openThread(activeSubId);
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  const scheduledAction = async (item: ScheduledItem, action: 'cancel' | 'send' | 'edit') => {
+    if (!activeSubId || scheduledBusyId !== null) return;
+    setScheduledBusyId(item.id);
+    try {
+      const res = await api(
+        action === 'send' ? `/api/inbox/scheduled/${item.id}/send` : `/api/inbox/scheduled/${item.id}`,
+        { method: action === 'send' ? 'POST' : 'DELETE' },
+      );
+      if (res.ok && action === 'edit') {
+        // Back into the composer, ready to change and send or schedule again.
+        setIsInternalNote(false);
+        setReplyText((cur) => (cur.trim() ? `${cur.trimEnd()}\n\n${item.text}` : item.text));
+        if (item.bcc.length) setBccList(item.bcc);
+        requestAnimationFrame(() => textareaRef.current?.focus());
+      }
+      await openThread(activeSubId);
+    } finally {
+      setScheduledBusyId(null);
+    }
   };
 
   // Esc shrinks the big email window back (unless a quick-reply or mention list used it).
@@ -1714,6 +1839,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       setActiveSubId(null);
       setLeadDetails(null);
       setMessages([]);
+      setScheduled([]);
       setShowDetails(false);
       await loadThreads();
     }
@@ -3564,6 +3690,74 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       </div>
                     </div>
                   ))}
+                {scheduled.map((item) => {
+                  const failed = item.status === 'failed';
+                  const customerWroteSince = messages.some(
+                    (m) => m.role === 'lead' && m.created_at_ms > item.created_at_ms,
+                  );
+                  const busy = scheduledBusyId === item.id || item.status === 'sending';
+                  return (
+                    <div key={`sched-${item.id}`} className="flex flex-col items-end gap-1">
+                      <div
+                        className={`max-w-[80%] rounded-2xl rounded-br-md px-4 py-2.5 border border-dashed text-[13.5px] leading-relaxed ${
+                          failed
+                            ? 'border-red-400/50 bg-red-950/20 text-zinc-200'
+                            : 'border-emerald-400/35 bg-emerald-950/10 text-zinc-300'
+                        }`}
+                      >
+                        <FormattedText text={item.text} />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[11px]">
+                        {failed ? (
+                          <span className="inline-flex items-center gap-1 text-red-300">
+                            <AlertTriangle className="w-3 h-3" />
+                            Not sent: {item.error || 'something went wrong'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-emerald-300/90">
+                            <CalendarClock className="w-3 h-3" />
+                            {item.status === 'sending' ? 'Sending…' : `Scheduled for ${scheduleLabel(item.send_at_ms)}`}
+                          </span>
+                        )}
+                        {item.bcc.length > 0 && <span className="text-zinc-500">Bcc {item.bcc.join(', ')}</span>}
+                        {item.status !== 'sending' && (
+                          <span className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void scheduledAction(item, 'send')}
+                              className="px-2 py-0.5 rounded-full bg-white/[0.07] text-zinc-200 hover:bg-white/[0.14] disabled:opacity-40"
+                            >
+                              {failed ? 'Try again' : 'Send now'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void scheduledAction(item, 'edit')}
+                              className="px-2 py-0.5 rounded-full bg-white/[0.07] text-zinc-200 hover:bg-white/[0.14] disabled:opacity-40"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void scheduledAction(item, 'cancel')}
+                              className="px-2 py-0.5 rounded-full text-zinc-400 hover:text-red-300 hover:bg-red-500/10 disabled:opacity-40"
+                            >
+                              Cancel
+                            </button>
+                          </span>
+                        )}
+                      </div>
+                      {customerWroteSince && !failed && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-300">
+                          <AlertTriangle className="w-3 h-3" />
+                          The customer wrote after you scheduled this. Check it still fits.
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
                 {activeSubId && typingSubs[activeSubId] && (
                   <div className="flex items-end gap-2" aria-live="polite">
                     <div className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-[#1a1b20] border border-white/[0.07] px-3.5 py-3">
@@ -4225,6 +4419,65 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             />
                           </span>
                         </ToolBtn>
+                      )}
+                      {leadDetails?.channel === 'email' && !isInternalNote && (
+                        <div className="relative" ref={scheduleRef}>
+                          <ToolBtn
+                            label="Schedule send"
+                            align="right"
+                            active={scheduleOpen}
+                            disabled={!replyText.trim() || sending}
+                            onClick={() => {
+                              setScheduleError('');
+                              setSchedulePick(localInputValue(dayAt(1, 9)));
+                              setScheduleOpen((v) => !v);
+                            }}
+                          >
+                            <CalendarClock className="w-4 h-4" />
+                          </ToolBtn>
+                          {scheduleOpen && (
+                            <div className="absolute bottom-full right-0 mb-2 z-30 w-64 rounded-xl bg-[#16171b] border border-white/[0.1] shadow-2xl p-1.5 text-[12.5px]">
+                              <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-medium text-zinc-500">Schedule send</div>
+                              {[
+                                { label: 'Tomorrow morning', at: dayAt(1, 8) },
+                                { label: 'Tomorrow afternoon', at: dayAt(1, 13) },
+                                { label: 'Monday morning', at: nextMondayAt(8) },
+                              ].map((o) => (
+                                <button
+                                  key={o.label}
+                                  type="button"
+                                  disabled={scheduleBusy}
+                                  onClick={() => void scheduleReply(o.at)}
+                                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-zinc-200 hover:bg-white/[0.07] disabled:opacity-50"
+                                >
+                                  <span>{o.label}</span>
+                                  <span className="text-[11px] text-zinc-500">{scheduleLabel(o.at)}</span>
+                                </button>
+                              ))}
+                              <div className="mt-1 pt-2 px-2.5 pb-1.5 border-t border-white/[0.06]">
+                                <label className="block text-[11px] text-zinc-500 mb-1">Pick date & time</label>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="datetime-local"
+                                    value={schedulePick}
+                                    min={localInputValue(Date.now() + 60_000)}
+                                    onChange={(e) => setSchedulePick(e.target.value)}
+                                    className="flex-1 min-w-0 bg-white/[0.05] border border-white/[0.08] rounded-md px-2 py-1 text-zinc-200 [color-scheme:dark] focus:outline-none focus:border-white/25"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!schedulePick || scheduleBusy}
+                                    onClick={() => void scheduleReply(new Date(schedulePick).getTime())}
+                                    className="px-2.5 py-1 rounded-md bg-white text-zinc-950 font-medium hover:bg-zinc-200 disabled:opacity-40"
+                                  >
+                                    {scheduleBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Set'}
+                                  </button>
+                                </div>
+                                {scheduleError && <p className="mt-1.5 text-[11px] text-red-300">{scheduleError}</p>}
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       )}
                       <button
                         type="button"
