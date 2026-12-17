@@ -22,6 +22,7 @@ from app.services import custom_fields as cf
 from app.services import ticket_ai
 from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
+from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.notifications import add_notifications
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
@@ -241,6 +242,10 @@ async def create_ticket(
         )
     except svc.TicketExists as exc:
         raise _exists(exc) from exc
+    # The same "Ticket raised" chatbot rules run as when the bot raises one.
+    await apply_chatbot_rules(
+        db, project, lead, trigger="ticket_raised", text=body.subject or "", now_ms=svc.now_ms()
+    )
     return svc.serialize(ticket)
 
 

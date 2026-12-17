@@ -325,3 +325,42 @@ async def test_solved_answers_feed_the_health_card(
     assert [log.feedback for log in logs] == ["solved", "not_solved", None]
     h = await bot_health(db_session, shop, NOW + 1)
     assert (h["solved"], h["not_solved"], h["solved_rate"]) == (1, 1, 50)
+
+
+async def test_teammate_ticket_runs_ticket_raised_rules(
+    admin: AsyncClient, db_session: AsyncSession, shop: Project
+) -> None:
+    from app.models.lead import LeadTag
+    from app.services.chatbot_rules import clean_chatbot_rules
+
+    shop.widget_settings = {
+        "chatbot_rules": clean_chatbot_rules(
+            [
+                {
+                    "id": "onticket",
+                    "name": "Ticket follow-up",
+                    "trigger": "ticket_raised",
+                    "add_tag": "ticket",
+                    "internal_note": "Check the order history",
+                }
+            ]
+        )
+    }
+    db_session.add(Lead(project_id=shop.id, subscriber_id="web:t", channel="web"))
+    await db_session.commit()
+
+    created = await admin.post(
+        "/api/tickets", json={"subscriber_id": "web:t", "subject": "Refund follow-up"}
+    )
+    assert created.status_code == 201
+
+    shop_id = shop.id
+    db_session.expire_all()
+    lead = await db_session.get(Lead, (shop_id, "web:t"))
+    assert lead is not None
+    notes = [n["text"] for n in (lead.metadata_json or {}).get("notes", [])]
+    assert notes == ["Check the order history"]
+    tags = (
+        await db_session.scalars(select(LeadTag.tag).where(LeadTag.subscriber_id == "web:t"))
+    ).all()
+    assert list(tags) == ["ticket"]
