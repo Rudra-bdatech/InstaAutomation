@@ -73,8 +73,24 @@ class ManualReplyRequest(BaseModel):
     attachment_size: int | None = Field(default=None, ge=0, le=100 * 1024 * 1024)
     # Email only: who is copied on this reply (None = keep the conversation's list).
     cc: list[str] | None = Field(default=None, max_length=20)
+    # Email only: hidden copies for this one reply (not kept for the conversation).
+    bcc: list[str] | None = Field(default=None, max_length=20)
     # A published Help Center article, sent as a card the visitor can open in the chat.
     article_id: int | None = None
+
+
+def _email_compose(project: Project, lead: Lead) -> dict[str, str]:
+    """What the email composer shows: the fixed sender and the subject the reply will use."""
+    from app.services.email_channel import reply_subject
+
+    thread = dict((lead.metadata_json or {}).get("email_thread") or {})
+    settings_ = dict(project.email_settings or {})
+    return {
+        "from_address": str(project.email_address or ""),
+        "from_name": str(settings_.get("from_name") or project.name or ""),
+        "to": str(lead.email or lead.subscriber_id.removeprefix("email:")),
+        "subject": reply_subject(str(thread.get("subject") or f"Your message to {project.name}")),
+    }
 
 
 class StatusRequest(BaseModel):
@@ -524,6 +540,7 @@ async def get_thread(
             "email_cc": list((meta.get("email_thread") or {}).get("cc") or [])
             if lead.channel == "email"
             else [],
+            "email_compose": _email_compose(project, lead) if lead.channel == "email" else None,
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,
             "created_at_ms": int(lead.created_at.timestamp() * 1000) if lead.created_at else None,
@@ -702,6 +719,18 @@ async def send_manual_reply(
             meta = dict(lead.metadata_json or {})
             meta["email_thread"] = {**dict(meta.get("email_thread") or {}), "cc": cc}
             lead.metadata_json = meta
+        bcc: list[str] = []
+        if body.bcc:
+            contact = (lead.email or subscriber_id.removeprefix("email:")).lower()
+            mailbox = str(project.email_address or "").lower()
+            typed = [c.strip().lower() for c in body.bcc if c.strip()]
+            bcc = clean_cc(typed, {contact, mailbox})
+            bad = [c for c in typed if c not in bcc and c not in {contact, mailbox}]
+            if bad:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Not a valid email address: {bad[0][:80]}",
+                )
         signer = (await _agent_profile_from_user(db, user))["name"]
         try:
             mid = await send_email_reply(
@@ -712,6 +741,7 @@ async def send_manual_reply(
                 automated=False,
                 attachment=attachment,
                 sender_name=None if signer == "Team" else signer,
+                bcc=bcc,
             )
         except MailboxError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc

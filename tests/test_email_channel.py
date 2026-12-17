@@ -418,3 +418,60 @@ def test_signature_text() -> None:
     assert mail.with_signature("Hi", "", "Ana") == "Hi"
     assert mail.with_signature("Hi", "— {name}", "Ana") == "Hi\n\n— Ana"
     assert mail.clean_cc(["A@x.com", "a@x.com", "bad", "me@x.com"], {"me@x.com"}) == ["a@x.com"]
+
+
+def test_email_formatting_italic_and_links() -> None:
+    t = "See _our guide_ at [the help page](https://x.co/a_b_c?q=1&r=2) or https://x.co/_p_."
+    html_out = mail._html_body(t)
+    assert "<em>our guide</em>" in html_out
+    assert '<a href="https://x.co/a_b_c?q=1&amp;r=2">the help page</a>' in html_out
+    # Underscores inside a web address are left alone.
+    assert '<a href="https://x.co/_p_.">' in html_out and "<em>p</em>" not in html_out
+    assert mail.plain_text(t).startswith("See our guide at the help page (https://x.co/a_b_c")
+    # Text can't inject markup, and link targets stay http(s) only.
+    bad = mail._html_body('<b>hi</b> [x](javascript:alert(1)) "q"')
+    assert "<b>" not in bad and 'href="javascript' not in bad
+
+
+async def test_composer_details_and_bcc(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    p = await _project(db_session)
+    p.email_settings = {**(p.email_settings or {}), "from_name": "Shop Support"}
+    await db_session.commit()
+    parsed = mail.parse_email(_raw(Cc="Ravi <ravi@gmail.com>"))
+    assert parsed is not None
+    await email_inbox.import_email(db_session, p, parsed, bot_on=False)
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(p.id)
+
+    lead = (await api_client.get("/api/inbox/threads/email:asha@gmail.com")).json()["lead"]
+    assert lead["email_compose"] == {
+        "from_address": SUPPORT,
+        "from_name": "Shop Support",
+        "to": "asha@gmail.com",
+        "subject": "Re: Where is my order?",
+    }
+
+    sent: list[Any] = []
+    with patch.object(mail, "send", new=AsyncMock(side_effect=lambda cfg, msg: sent.append(msg))):
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply",
+            json={"text": "Done.", "bcc": ["Boss@Shop.in", "ravi@gmail.com", "asha@gmail.com"]},
+        )
+        assert r.status_code == 200, r.text
+        # BCC is for one reply only: the next reply has none.
+        r = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply", json={"text": "Next."}
+        )
+        bad = await api_client.post(
+            "/api/inbox/threads/email:asha@gmail.com/reply", json={"text": "x", "bcc": ["nope"]}
+        )
+    assert bad.status_code == 400
+    first, second = sent
+    # People already on To or Cc are never hidden copies too.
+    assert first["Bcc"] == "boss@shop.in" and first["Cc"] == "ravi@gmail.com"
+    assert second["Bcc"] is None

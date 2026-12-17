@@ -552,18 +552,37 @@ _URL = re.compile(r"(https?://[^\s<>\"]+)")
 
 
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
+_ITALIC = re.compile(r"(?<![\w*])_([^_\n]+?)_(?!\w)")
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
 _BULLET = re.compile(r"^(\s*)[*-]\s+", re.M)
 
 
 def plain_text(text: str) -> str:
-    """Chat formatting (**bold**, * bullets) as tidy plain text for the email."""
-    return _BULLET.sub(r"\1• ", _BOLD.sub(r"\1", text))
+    """Chat formatting (**bold**, _italic_, [links](url), * bullets) as tidy plain text."""
+    text = _LINK.sub(r"\1 (\2)", text)
+    return _BULLET.sub(r"\1• ", _ITALIC.sub(r"\1", _BOLD.sub(r"\1", text)))
 
 
 def _html_body(text: str) -> str:
-    escaped = _BULLET.sub(r"\1• ", html.escape(text))
-    escaped = _BOLD.sub(r"<strong>\1</strong>", escaped)
-    linked = _URL.sub(r'<a href="\1">\1</a>', escaped)
+    escaped = _BULLET.sub(r"\1• ", html.escape(text, quote=False))
+    # Links are set aside first, so bold/italic rules never touch their addresses.
+    links: list[str] = []
+
+    def keep(html_link: str) -> str:
+        links.append(html_link)
+        return f"\x00{len(links) - 1}\x00"
+
+    def named(m: re.Match[str]) -> str:
+        url = html.escape(html.unescape(m.group(2)), quote=True)
+        return keep(f'<a href="{url}">{m.group(1)}</a>')
+
+    def bare(m: re.Match[str]) -> str:
+        url = html.escape(html.unescape(m.group(1)), quote=True)
+        return keep(f'<a href="{url}">{m.group(1)}</a>')
+
+    escaped = _URL.sub(bare, _LINK.sub(named, escaped))
+    escaped = _ITALIC.sub(r"<em>\1</em>", _BOLD.sub(r"<strong>\1</strong>", escaped))
+    linked = re.sub(r"\x00(\d+)\x00", lambda m: links[int(m.group(1))], escaped)
     return (
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;'
         'color:#111">' + linked.replace("\n", "<br>") + "</div>"
@@ -607,6 +626,7 @@ def build_reply(
     references: list[str],
     automated: bool,
     cc: list[str] | None = None,
+    bcc: list[str] | None = None,
 ) -> EmailMessage:
     msg = EmailMessage()
     name = " ".join((cfg.from_name or "").split())[:80]
@@ -615,6 +635,10 @@ def build_reply(
     copies = clean_cc(cc or [], {to.lower(), cfg.address.lower()})
     if copies:
         msg["Cc"] = ", ".join(copies)
+    # smtplib delivers to Bcc addresses and strips the header, so nobody else sees them.
+    hidden = clean_cc(bcc or [], {to.lower(), cfg.address.lower(), *copies})
+    if hidden:
+        msg["Bcc"] = ", ".join(hidden)
     msg["Subject"] = reply_subject(subject)[:250]
     msg["Message-ID"] = make_msgid(domain=cfg.address.rsplit("@", 1)[-1])
     if in_reply_to:

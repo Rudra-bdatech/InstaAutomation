@@ -312,6 +312,7 @@ async def send_email_reply(
     automated: bool,
     attachment: dict[str, Any] | None = None,
     sender_name: str | None = None,
+    bcc: list[str] | None = None,
 ) -> str:
     """Email `text` to the contact in the same thread. Returns the new Message-ID.
 
@@ -349,6 +350,7 @@ async def send_email_reply(
         list(thread.get("refs") or []),
         automated,
         cc=[] if automated else list(thread.get("cc") or []),
+        bcc=[] if automated else bcc,
     )
     try:
         await mail.send(cfg, msg)

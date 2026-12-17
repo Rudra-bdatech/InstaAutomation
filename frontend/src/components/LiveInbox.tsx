@@ -66,6 +66,13 @@ import {
   BookOpen,
   ArrowDownUp,
   CornerUpLeft,
+  Bold,
+  Italic,
+  List,
+  ListOrdered,
+  Maximize2,
+  Minimize2,
+  Type,
 } from 'lucide-react';
 
 interface EntrySource {
@@ -238,6 +245,8 @@ function VisitorLocation({ place }: { place: VisitorPlace }) {
 interface LeadDetails {
   subscriber_id: string;
   email_cc?: string[];
+  // Email only: the fixed sender and the subject the reply goes out with.
+  email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
   username: string | null;
   first_name: string | null;
   email?: string | null;
@@ -687,6 +696,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [ccEdited, setCcEdited] = useState(false);
   const [ccInput, setCcInput] = useState('');
   const [ccOpen, setCcOpen] = useState(false);
+  // Hidden copies (BCC) are for one reply only.
+  const [bccList, setBccList] = useState<string[]>([]);
+  const [bccInput, setBccInput] = useState('');
+  const [bccOpen, setBccOpen] = useState(false);
+  const [emailExpanded, setEmailExpanded] = useState(false);
+  const [fmtOpen, setFmtOpen] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [summary, setSummary] = useState<
     { subId: string; loading: boolean; problem?: string; done?: string; waiting?: string; note?: string } | null
@@ -1288,9 +1303,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
+    if (emailExpanded) {
+      el.style.height = '';
+      return;
+    }
     el.style.height = 'auto';
     el.style.height = `${Math.min(160, Math.max(40, el.scrollHeight))}px`;
-  }, [replyText]);
+  }, [replyText, emailExpanded]);
 
   const sendReply = async (attachmentUrl?: string) => {
     if (isInternalNote && !attachmentUrl) {
@@ -1322,12 +1341,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           text: replyText.trim() || ' ',
           attachment_url: attachmentUrl,
           ...(ccEdited && leadDetails?.channel === 'email' ? { cc: ccList } : {}),
+          ...(leadDetails?.channel === 'email' && bccList.length ? { bcc: bccList } : {}),
         }),
       });
       if (res.ok) {
         setCcEdited(false);
         setCcInput('');
         setCcOpen(false);
+        setBccList([]);
+        setBccInput('');
+        setBccOpen(false);
+        setEmailExpanded(false);
         const subId = activeSubId;
         const macroToRun = pendingMacro;
         setReplyText('');
@@ -1374,6 +1398,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     activeSubRef.current = activeSubId;
     setPendingMacro(null);
     setCcEdited(false);
+    setBccList([]);
+    setBccInput('');
+    setBccOpen(false);
+    setEmailExpanded(false);
   }, [activeSubId]);
 
   // Load who is copied whenever an email conversation opens or reloads (unless being edited).
@@ -1398,6 +1426,59 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     setCcList((cur) => cur.filter((x) => x !== addr));
     setCcEdited(true);
   };
+  const addBcc = () => {
+    const parts = bccInput.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const valid = parts.filter((x) => /^[^@\s<>"(),;:]+@[^@\s.]+(\.[^@\s.]+)+$/.test(x));
+    if (!valid.length) return;
+    setBccList((cur) => [...cur, ...valid.filter((x) => !cur.includes(x))].slice(0, 10));
+    setBccInput(parts.filter((x) => !valid.includes(x)).join(', '));
+  };
+  const removeBcc = (addr: string) => setBccList((cur) => cur.filter((x) => x !== addr));
+
+  // Email formatting buttons: they write the same light Markdown the timeline and email use.
+  const applyFormat = (kind: 'bold' | 'italic' | 'ul' | 'ol' | 'link') => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const { selectionStart: a, selectionEnd: b, value } = el;
+    const sel = value.slice(a, b);
+    let next: string;
+    let selA: number;
+    let selB: number;
+    if (kind === 'bold' || kind === 'italic') {
+      const m = kind === 'bold' ? '**' : '_';
+      const word = sel || (kind === 'bold' ? 'bold text' : 'italic text');
+      next = value.slice(0, a) + m + word + m + value.slice(b);
+      selA = a + m.length;
+      selB = selA + word.length;
+    } else if (kind === 'link') {
+      const word = sel || 'link text';
+      next = `${value.slice(0, a)}[${word}](https://)${value.slice(b)}`;
+      selA = a + word.length + 3;
+      selB = selA + 8; // "https://" is selected, ready to paste the address over it
+    } else {
+      const start = value.lastIndexOf('\n', a - 1) + 1;
+      const lines = value.slice(start, b).split('\n');
+      const out = lines.map((l, n) => (kind === 'ul' ? `- ${l}` : `${n + 1}. ${l}`)).join('\n');
+      next = value.slice(0, start) + out + value.slice(b);
+      selA = sel ? start : start + out.length;
+      selB = start + out.length;
+    }
+    setReplyText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(selA, selB);
+    });
+  };
+
+  // Esc shrinks the big email window back (unless a quick-reply or mention list used it).
+  useEffect(() => {
+    if (!emailExpanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) setEmailExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [emailExpanded]);
 
   const updateUpload = (id: string, patch: Partial<PendingUpload>) =>
     setPendingUploads((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
@@ -3503,10 +3584,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
             <div className="px-3 md:px-5 pb-3 md:pb-4 pt-1.5 bg-[#0b0c0e] shrink-0">
-              <div className="max-w-3xl mx-auto relative">
+              {(() => {
+                const composer = (
+              <div
+                className={
+                  emailExpanded
+                    ? 'fixed z-[70] inset-x-3 md:inset-x-[8%] xl:inset-x-[16%] top-[4vh] bottom-[4vh] flex flex-col'
+                    : 'max-w-3xl mx-auto relative'
+                }
+              >
                 {/* Slash Quick-Replies Popover */}
                 {slashOpen && slashMatches.length > 0 && (
-                  <div className="absolute bottom-full left-0 right-0 mb-2 z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden">
+                  <div className={`${emailExpanded ? 'absolute bottom-28 left-3 right-3' : 'absolute bottom-full left-0 right-0 mb-2'} z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden`}>
                     <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-500">
                       <span className="flex items-center gap-1.5">
                         <Zap className="w-3 h-3 text-emerald-400" /> Quick replies
@@ -3553,7 +3642,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 )}
 
                 {mentionOpen && (
-                  <div className="absolute bottom-full left-0 right-0 mb-2 z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden">
+                  <div className={`${emailExpanded ? 'absolute bottom-28 left-3 right-3' : 'absolute bottom-full left-0 right-0 mb-2'} z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden`}>
                     <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-500">
                       <span className="flex items-center gap-1.5">
                         <AtSign className="w-3 h-3 text-amber-400" /> Mention a teammate
@@ -3598,6 +3687,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 {/* Composer Card */}
                 <div
                   className={`rounded-2xl px-3.5 pt-2.5 pb-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors ${
+                    emailExpanded ? 'flex-1 min-h-0 flex flex-col' : ''
+                  } ${
                     isInternalNote
                       ? 'bg-amber-950/20 border border-amber-500/35 focus-within:border-amber-400/60'
                       : 'bg-[#191a1e] border border-white/[0.08] focus-within:border-white/[0.18]'
@@ -3634,45 +3725,127 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       </button>
                     </div>
                   )}
-                  {leadDetails?.channel === 'email' && !isInternalNote && (ccList.length > 0 || ccOpen) && (
-                    <div className="flex flex-wrap items-center gap-1.5 pb-1.5 mb-1 border-b border-white/[0.06] text-[11px]">
-                      <span className="text-zinc-500 font-medium mr-0.5" title="People copied on this email conversation">CC</span>
-                      {ccList.map((addr) => (
-                        <span key={addr} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-white/[0.07] text-zinc-200">
-                          {addr}
-                          <button
-                            type="button"
-                            onClick={() => removeCc(addr)}
-                            aria-label={`Stop copying ${addr}`}
-                            title="Stop copying this person"
-                            className="w-4 h-4 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.1] flex items-center justify-center"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                      {ccList.length < 10 && (
-                        <input
-                          value={ccInput}
-                          autoFocus={ccOpen && ccList.length === 0}
-                          onChange={(e) => setCcInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ',' || e.key === 'Tab') {
-                              if (ccInput.trim()) {
-                                e.preventDefault();
-                                addCc();
-                              }
-                            } else if (e.key === 'Backspace' && !ccInput && ccList.length) {
-                              removeCc(ccList[ccList.length - 1]);
-                            }
-                          }}
-                          onBlur={() => ccInput.trim() && addCc()}
-                          placeholder={ccList.length ? 'Add…' : 'Add an email address, then Enter'}
-                          className="flex-1 min-w-[140px] bg-transparent text-zinc-200 placeholder-zinc-500 focus:outline-none py-0.5"
-                        />
-                      )}
-                    </div>
-                  )}
+                  {leadDetails?.channel === 'email' && !isInternalNote && (() => {
+                    const compose = leadDetails.email_compose;
+                    const toAddr = compose?.to || leadDetails.email || '';
+                    const fromLine = !compose?.from_address
+                      ? ''
+                      : compose.from_name
+                        ? `${compose.from_name} <${compose.from_address}>`
+                        : compose.from_address;
+                    const showCc = ccList.length > 0 || ccOpen;
+                    const showBcc = bccList.length > 0 || bccOpen;
+                    const rowCls = emailExpanded
+                      ? 'flex items-center gap-2 min-h-[36px] py-1 border-b border-white/[0.06]'
+                      : 'flex items-center gap-2 min-h-[28px]';
+                    return (
+                      <div className={`text-[12px] ${emailExpanded ? 'mb-2' : 'pb-1.5 mb-1 border-b border-white/[0.06]'}`}>
+                        {emailExpanded && compose && (
+                          <div className={rowCls} title="Replies always go out from your connected support mailbox">
+                            <span className="w-14 shrink-0 text-zinc-500 font-medium">From</span>
+                            {fromLine ? (
+                              <>
+                                <span className="truncate text-zinc-300">{fromLine}</span>
+                                <Lock className="w-3 h-3 text-zinc-600 shrink-0" />
+                              </>
+                            ) : (
+                              <span className="truncate text-amber-300/90">
+                                No mailbox connected: connect one in Settings
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className={rowCls}>
+                          <span className={`${emailExpanded ? 'w-14' : ''} shrink-0 text-zinc-500 font-medium`}>To</span>
+                          <span className="inline-flex items-center min-w-0 px-2 py-0.5 rounded-full bg-white/[0.07] text-zinc-200">
+                            <span className="truncate">{toAddr}</span>
+                          </span>
+                          <span className="ml-auto flex items-center gap-0.5 shrink-0">
+                            {!showCc && (
+                              <button
+                                type="button"
+                                onClick={() => setCcOpen(true)}
+                                title="Copy someone on this conversation"
+                                className="px-1.5 py-0.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+                              >
+                                Cc
+                              </button>
+                            )}
+                            {!showBcc && (
+                              <button
+                                type="button"
+                                onClick={() => setBccOpen(true)}
+                                title="Hidden copy: they get this reply, nobody else sees them"
+                                className="px-1.5 py-0.5 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"
+                              >
+                                Bcc
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmailExpanded((v) => !v);
+                                requestAnimationFrame(() => textareaRef.current?.focus());
+                              }}
+                              aria-label={emailExpanded ? 'Shrink the email window' : 'Open a bigger email window'}
+                              title={emailExpanded ? 'Shrink (Esc)' : 'Bigger window'}
+                              className="ml-0.5 w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08] flex items-center justify-center"
+                            >
+                              {emailExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                            </button>
+                          </span>
+                        </div>
+                        {showCc && (
+                          <RecipientRow
+                            label="Cc"
+                            wide={emailExpanded}
+                            className={rowCls}
+                            hint="People copied on this email conversation"
+                            list={ccList}
+                            input={ccInput}
+                            onInput={setCcInput}
+                            onAdd={addCc}
+                            onRemove={removeCc}
+                            autoFocus={ccOpen && ccList.length === 0}
+                            onClose={() => {
+                              setCcOpen(false);
+                              setCcInput('');
+                            }}
+                          />
+                        )}
+                        {showBcc && (
+                          <RecipientRow
+                            label="Bcc"
+                            wide={emailExpanded}
+                            className={rowCls}
+                            hint="Hidden copy for this reply only: nobody else sees these people"
+                            list={bccList}
+                            input={bccInput}
+                            onInput={setBccInput}
+                            onAdd={addBcc}
+                            onRemove={removeBcc}
+                            autoFocus={bccOpen && bccList.length === 0}
+                            onClose={() => {
+                              setBccOpen(false);
+                              setBccInput('');
+                            }}
+                          />
+                        )}
+                        {compose?.subject &&
+                          (emailExpanded ? (
+                            <div className={rowCls} title="Kept the same so the reply stays in the customer's email thread">
+                              <span className="w-14 shrink-0 text-zinc-500 font-medium">Subject</span>
+                              <span className="truncate text-zinc-200">{compose.subject}</span>
+                            </div>
+                          ) : (
+                            <div className="truncate text-[11px] text-zinc-500" title={fromLine ? `From ${fromLine}` : undefined}>
+                              {compose.subject}
+                              {fromLine && <span className="text-zinc-600"> · from {compose.from_address}</span>}
+                            </div>
+                          ))}
+                      </div>
+                    );
+                  })()}
                   {pendingMacro && !isInternalNote && (
                     <div className="flex items-center justify-between gap-2 pb-1.5 mb-1 border-b border-emerald-400/15 text-[11px] text-emerald-200">
                       <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
@@ -3753,21 +3926,50 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           return;
                         }
                       }
-                      if (e.key === 'Enter' && (e.ctrlKey || !e.shiftKey)) {
+                      const sendKey = emailExpanded
+                        ? e.ctrlKey || e.metaKey
+                        : e.ctrlKey || !e.shiftKey;
+                      if (e.key === 'Enter' && sendKey) {
                         e.preventDefault();
                         void sendReply();
                       }
                     }}
                     placeholder={
-                      isInternalNote
+                      emailExpanded && !isInternalNote
+                        ? 'Write your email...'
+                        : isInternalNote
                         ? 'Write an internal note (never shown to visitor). Type @ to mention a teammate...'
                         : leadDetails?.channel === 'email'
                           ? 'Reply by email, / for quick replies...'
                           : 'Reply to visitor, / for quick replies...'
                     }
-                    className="w-full bg-transparent text-[13.5px] leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none min-h-[40px] max-h-[160px]"
+                    className={`w-full bg-transparent leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none ${
+                      emailExpanded ? 'flex-1 min-h-0 text-[14px]' : 'text-[13.5px] min-h-[40px] max-h-[160px]'
+                    }`}
                   />
 
+                  {leadDetails?.channel === 'email' && !isInternalNote && (emailExpanded || fmtOpen) && (
+                    <div className="flex items-center gap-0.5 pt-1.5 mt-1 border-t border-white/[0.06]">
+                      <ToolBtn label="Bold" align="left" onClick={() => applyFormat('bold')}>
+                        <Bold className="w-4 h-4" />
+                      </ToolBtn>
+                      <ToolBtn label="Italic" onClick={() => applyFormat('italic')}>
+                        <Italic className="w-4 h-4" />
+                      </ToolBtn>
+                      <ToolBtn label="Bulleted list" onClick={() => applyFormat('ul')}>
+                        <List className="w-4 h-4" />
+                      </ToolBtn>
+                      <ToolBtn label="Numbered list" onClick={() => applyFormat('ol')}>
+                        <ListOrdered className="w-4 h-4" />
+                      </ToolBtn>
+                      <ToolBtn label="Link: select text, then paste the address" onClick={() => applyFormat('link')}>
+                        <Link2 className="w-4 h-4" />
+                      </ToolBtn>
+                      {emailExpanded && (
+                        <span className="ml-auto text-[11px] text-zinc-500 pr-1">Enter for a new line · Ctrl+Enter to send</span>
+                      )}
+                    </div>
+                  )}
                   <div className="flex items-center justify-between pt-2 gap-2">
                     <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-wrap">
                       <label className="group relative apple-press w-7 sm:w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
@@ -3785,14 +3987,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           }}
                         />
                       </label>
-                      {leadDetails?.channel === 'email' && !isInternalNote && (
+                      {leadDetails?.channel === 'email' && !isInternalNote && !emailExpanded && (
                         <ToolBtn
-                          label="Copy someone on this email (CC)"
+                          label="Formatting: bold, italic, lists, links"
                           align="left"
-                          active={ccList.length > 0 || ccOpen}
-                          onClick={() => setCcOpen(true)}
+                          active={fmtOpen}
+                          onClick={() => setFmtOpen((v) => !v)}
                         >
-                          <span className="text-[10.5px] font-semibold tracking-wide">CC</span>
+                          <Type className="w-4 h-4" />
                         </ToolBtn>
                       )}
                       <ToolBtn
@@ -4047,6 +4249,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   </div>
                 </div>
               </div>
+                );
+                return emailExpanded
+                  ? createPortal(
+                      <>
+                        <div className="fixed inset-0 z-[69] bg-black/60 backdrop-blur-[2px]" onClick={() => setEmailExpanded(false)} />
+                        {composer}
+                      </>,
+                      document.body,
+                    )
+                  : composer;
+              })()}
             </div>
           </>
         ) : (
@@ -5119,6 +5332,90 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
 }
 
 /** A small text label that appears above a toolbar icon on hover or keyboard focus. */
+/** An email address row (Cc or Bcc): chips plus a box to type more, like Gmail. */
+function RecipientRow({
+  label,
+  hint,
+  list,
+  input,
+  onInput,
+  onAdd,
+  onRemove,
+  autoFocus,
+  wide,
+  className,
+  onClose,
+}: {
+  label: string;
+  hint: string;
+  list: string[];
+  input: string;
+  onInput: (v: string) => void;
+  onAdd: () => void;
+  onRemove: (addr: string) => void;
+  autoFocus: boolean;
+  wide: boolean;
+  className: string;
+  onClose: () => void;
+}) {
+  return (
+    <div className={`${className} flex-wrap`}>
+      <span className={`${wide ? 'w-14' : ''} shrink-0 text-zinc-500 font-medium`} title={hint}>
+        {label}
+      </span>
+      {list.map((addr) => (
+        <span key={addr} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-white/[0.07] text-zinc-200">
+          {addr}
+          <button
+            type="button"
+            onClick={() => onRemove(addr)}
+            aria-label={`Remove ${addr} from ${label}`}
+            className="w-4 h-4 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.1] flex items-center justify-center"
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {list.length < 10 && (
+        <input
+          value={input}
+          autoFocus={autoFocus}
+          aria-label={`${label} email addresses`}
+          onChange={(e) => onInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ',' || e.key === 'Tab') {
+              if (input.trim()) {
+                e.preventDefault();
+                onAdd();
+              }
+            } else if (e.key === 'Backspace' && !input) {
+              if (list.length) onRemove(list[list.length - 1]);
+              else onClose();
+            } else if (e.key === 'Escape' && !input && !list.length) {
+              e.preventDefault();
+              onClose();
+            }
+          }}
+          onBlur={() => input.trim() && onAdd()}
+          placeholder={list.length ? 'Add…' : 'Add an email address, then Enter'}
+          className="flex-1 min-w-[140px] bg-transparent text-zinc-200 placeholder-zinc-500 focus:outline-none py-0.5"
+        />
+      )}
+      {!list.length && (
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={`Hide ${label}`}
+          title={`Hide ${label}`}
+          className="ml-auto w-6 h-6 rounded-md text-zinc-500 hover:text-white hover:bg-white/[0.08] flex items-center justify-center shrink-0"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function ToolTip({ children, align = 'center' }: { children: ReactNode; align?: 'center' | 'left' | 'right' }) {
   return (
     <span
