@@ -1,6 +1,8 @@
 """Admin authentication and Meta OAuth login routes."""
 
+import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -385,6 +387,58 @@ async def update_my_avatar(
             setting.value = url or ""
     await db.commit()
     return {"avatar_url": url}
+
+
+_TOUR_ID = re.compile(r"^[a-z0-9-]{1,40}$")
+_MAX_TOURS = 60
+
+
+def _tours_key(user: dict[str, Any]) -> str:
+    """Seen guided tours are kept per person (teammates by id, the admin by username)."""
+    uid = user.get("uid")
+    return f"tours_seen:uid:{uid}" if uid is not None else f"tours_seen:{user['sub']}"
+
+
+async def _seen_tours(db: AsyncSession, key: str) -> tuple[AppSetting | None, list[str]]:
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == key))
+    if row is None or not row.value:
+        return row, []
+    try:
+        data = json.loads(row.value)
+    except ValueError:
+        return row, []
+    return row, [t for t in data if isinstance(t, str)] if isinstance(data, list) else []
+
+
+@router.get("/api/auth/me/tours")
+async def my_seen_tours(
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    """Which guided tours this person has already finished or closed (on any device)."""
+    _, seen = await _seen_tours(db, _tours_key(user))
+    return {"seen": seen}
+
+
+@router.post("/api/auth/me/tours/{tour_id}")
+async def mark_tour_seen(
+    tour_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    """Remember that this person has seen a tour, so it doesn't open by itself again."""
+    if not _TOUR_ID.match(tour_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown tour")
+    key = _tours_key(user)
+    row, seen = await _seen_tours(db, key)
+    if tour_id not in seen:
+        seen = [*seen, tour_id][-_MAX_TOURS:]
+        if row is None:
+            db.add(AppSetting(key=key, value=json.dumps(seen)))
+        else:
+            row.value = json.dumps(seen)
+        await db.commit()
+    return {"seen": seen}
 
 
 @router.get("/auth/meta/start")

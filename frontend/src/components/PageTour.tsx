@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Compass, X } from 'lucide-react';
+import { api } from '../api';
 
 /* First-visit guided tour: dims the page, highlights one element at a time (found by its
    data-tour attribute) and explains it. Seen state is per browser, per page. */
@@ -17,23 +18,36 @@ const MARGIN = 12;
 const PAD = 6;
 const CARD_W = 340;
 
+function seenInBrowser(id: string): boolean {
+  try {
+    return Boolean(localStorage.getItem(seenKey(id)));
+  } catch {
+    return false;
+  }
+}
+
+/* "Seen" is remembered on the person's account, so each tour opens once per person on any
+   device (and a teammate on a shared computer still gets theirs). The browser note is only a
+   fallback for when the server can't be reached. */
 export function useTour(id: string, ready: boolean) {
   const [open, setOpen] = useState(false);
   // Once seen, pages can show a smaller "Take a tour" button.
-  const [seen, setSeen] = useState(() => {
-    try {
-      return Boolean(localStorage.getItem(seenKey(id)));
-    } catch {
-      return false;
-    }
-  });
+  const [seen, setSeen] = useState(() => seenInBrowser(id));
   useEffect(() => {
     if (!ready) return;
-    try {
-      if (!localStorage.getItem(seenKey(id))) setOpen(true);
-    } catch {
-      /* storage blocked: skip the automatic tour */
-    }
+    let cancelled = false;
+    void api('/api/auth/me/tours')
+      .then((r) => (r.ok ? (r.json() as Promise<{ seen: string[] }>) : null))
+      .catch(() => null)
+      .then((data) => {
+        if (cancelled) return;
+        const done = data ? data.seen.includes(id) : seenInBrowser(id);
+        setSeen(done);
+        if (!done) setOpen(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [id, ready]);
   const close = useCallback(() => {
     setOpen(false);
@@ -43,6 +57,7 @@ export function useTour(id: string, ready: boolean) {
     } catch {
       /* storage blocked */
     }
+    void api(`/api/auth/me/tours/${encodeURIComponent(id)}`, { method: 'POST' }).catch(() => undefined);
   }, [id]);
   return { open, seen, start: () => setOpen(true), close };
 }
