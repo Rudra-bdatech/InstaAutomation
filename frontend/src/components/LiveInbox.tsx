@@ -2342,9 +2342,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
       <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet">
-        <div className="flex items-center justify-between gap-2 pl-2 pr-0.5 pt-1.5 mb-3">
-          <span className="text-[15px] font-semibold tracking-tight text-white">Inbox</span>
-          <TourButton compact={tour.seen} onClick={startTour} />
+        {/* iOS-style large title with a quiet summary line underneath */}
+        <div className="flex items-start justify-between gap-2 pl-2 pr-0.5 pt-2 mb-3">
+          <div className="min-w-0">
+            <div className="text-[22px] leading-[26px] font-bold tracking-[-0.022em] text-white">Inbox</div>
+            <div className="text-[12px] text-zinc-500 mt-0.5 tabular-nums truncate">
+              {(() => {
+                const open = filterOptions.find((f) => f.id === 'open')?.count ?? 0;
+                return open > 0 ? `${open} open` : 'All caught up';
+              })()}
+            </div>
+          </div>
+          <TourButton compact={tour.seen} onClick={startTour} className="mt-0.5" />
         </div>
         <div className="space-y-px text-[13px]">
           {filterOptions
