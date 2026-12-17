@@ -190,7 +190,7 @@ export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: bo
       )}
       <div
         ref={setCardEl}
-        className="fixed rounded-2xl bg-[#1b1c21] border border-white/[0.1] shadow-2xl p-4 apple-enter"
+        className="tour-card fixed rounded-2xl bg-[#1b1c21] border border-white/[0.1] shadow-2xl p-4 apple-enter"
         style={{ top, left, width }}
       >
         <div className="flex items-start gap-2">
@@ -226,7 +226,7 @@ export function PageTour({ steps, open, onClose }: { steps: TourStep[]; open: bo
             type="button"
             autoFocus
             onClick={() => (last ? onClose() : setIndex((i) => i + 1))}
-            className="px-4 py-1.5 rounded-full text-xs font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200"
+            className="send-blue px-4 py-1.5 rounded-full text-xs font-medium hover:brightness-110"
           >
             {last ? 'Done' : index === 0 ? 'Show me' : 'Next'}
           </button>

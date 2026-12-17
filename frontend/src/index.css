@@ -468,3 +468,10 @@
 .avatar-apple { background: linear-gradient(180deg, #a5a5ad 0%, #74747c 100%); color: #ffffff; }
 .apple-blue-text { color: #0a84ff; }
 :root[data-theme="light"] .apple-blue-text { color: #007aff; }
+
+/* Guided-tour card in light mode: white card, soft border and shadow. */
+:root[data-theme="light"] .tour-card {
+  background-color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+}
