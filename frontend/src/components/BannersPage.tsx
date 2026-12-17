@@ -17,6 +17,75 @@ import {
 } from 'lucide-react';
 import { api, downloadFile, jsonBody } from '../api';
 import { InfoTip, Switch } from './SettingsUi';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
+
+const BANNERS_TOUR: TourStep[] = [
+  {
+    title: 'What website banners are for',
+    body: 'A banner is a slim message bar at the top or bottom of your website, like “20% off until Sunday” or “Deliveries are delayed this week”. Every visitor sees it, not only people who open the chat. It is shown by the chat script you already installed, so there is nothing new to add to your website.',
+  },
+  {
+    title: 'Why use one',
+    body: 'Three common reasons: announce an offer or sale, share important news (holidays, delays, new products), or grow your email list. Each banner can have a button that opens a link, starts a chat with your team, or collects the visitor’s email.',
+  },
+  {
+    target: 'new-banner',
+    title: 'Make a banner',
+    body: 'New banner opens the editor with a live preview. A new banner starts switched off, so you can design it safely before anyone sees it.',
+  },
+  {
+    target: 'banner-list',
+    title: 'Your banners',
+    body: 'Each row shows the banner, its status (Live, Scheduled, Off…), views and how many people clicked. The switch turns it on or off on your real website straight away. Use the arrows to set the order: if two banners fit the same page, the higher one wins the top or bottom spot.',
+  },
+  {
+    title: 'Before switching one on',
+    body: 'Turning a banner on shows it to everyone visiting your website, so check the text and the preview first. Tip: set an End date so a sale banner hides itself when the sale finishes.',
+  },
+];
+
+const EDITOR_TOUR: TourStep[] = [
+  {
+    target: 'b-message',
+    title: '1. Message',
+    body: 'What the banner says, and a name only your team sees (like “Diwali sale”). Keep it short: one line reads best, especially on phones.',
+  },
+  {
+    target: 'b-look',
+    title: '2. Look',
+    body: 'Pick a ready-made style or your own colours, choose top or bottom of the page, and a full-width bar or a floating card.',
+  },
+  {
+    target: 'b-button',
+    title: '3. Button',
+    body: 'What the visitor can do: open a link (like your sale page), open the chat to talk to your team, or leave their email. Emails collected here can be downloaded as a spreadsheet.',
+  },
+  {
+    target: 'b-closing',
+    title: '4. Closing',
+    body: 'Let visitors close the banner with ×, and choose when it comes back after they close it.',
+  },
+  {
+    target: 'b-audience',
+    title: '5. Who sees it and where',
+    body: 'Show it only on certain pages (like /pricing), hide it on others, and choose phones, computers, new or returning visitors. Leave everything empty to show it to everyone, everywhere.',
+  },
+  {
+    target: 'b-schedule',
+    title: '6. Schedule',
+    body: 'Optional start and end dates. The banner appears and hides on its own, so you never forget to take a sale banner down.',
+  },
+  {
+    target: 'b-preview',
+    title: '7. Live preview',
+    body: 'Exactly what visitors will see. Switch between computer and phone to check both.',
+  },
+  {
+    target: 'b-save',
+    title: '8. Save, then switch on',
+    body: 'Save keeps your changes. The On/Off switch decides whether it shows on your real website: Off means saved but hidden. Only switch it On when it’s ready.',
+  },
+];
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
 
 /* Website banners: a message bar shown on the client's website by the chat script. */
@@ -297,9 +366,19 @@ interface Draft {
   ends: string;
 }
 
-function Section({ title, info, children }: { title: string; info?: string; children: React.ReactNode }) {
+function Section({
+  title,
+  info,
+  tour,
+  children,
+}: {
+  title: string;
+  info?: string;
+  tour?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className={`${card} space-y-4`}>
+    <div className={`${card} space-y-4`} data-tour={tour}>
       <div className="flex items-center gap-1.5 text-sm font-semibold text-white">
         {title}
         {info && <InfoTip text={info} />}
@@ -387,6 +466,7 @@ function BannerEditor({
   }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editorTour = useTour('banner-editor', true);
   const [pagesOnly, setPagesOnly] = useState((initial?.design.pages_only ?? []).join('\n'));
   const [pagesHide, setPagesHide] = useState((initial?.design.pages_hide ?? []).join('\n'));
   const d = draft.design;
@@ -423,11 +503,15 @@ function BannerEditor({
 
   return (
     <div className="space-y-4">
+      <PageTour steps={EDITOR_TOUR} open={editorTour.open} onClose={editorTour.close} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white">
-          <ArrowLeft className="w-4 h-4" /> All banners
-        </button>
-        <div className="flex items-center gap-3">
+        <span className="flex items-center gap-2">
+          <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white">
+            <ArrowLeft className="w-4 h-4" /> All banners
+          </button>
+          <TourButton compact={editorTour.seen} onClick={editorTour.start} />
+        </span>
+        <div className="flex items-center gap-3" data-tour="b-save">
           <Switch checked={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} label={draft.enabled ? 'On' : 'Off'} />
           <button
             type="button"
@@ -450,7 +534,7 @@ function BannerEditor({
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)] gap-4 items-start">
         <div className="space-y-4 min-w-0">
-          <Section title="Message">
+          <Section title="Message" tour="b-message">
             <Field label="Name (only your team sees it)">
               <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={60} placeholder="e.g. Diwali sale" className={inputCls} />
             </Field>
@@ -468,7 +552,7 @@ function BannerEditor({
             <Toggle checked={d.bold} onChange={(v) => set({ bold: v })} label="Bold text" />
           </Section>
 
-          <Section title="Look">
+          <Section title="Look" tour="b-look">
             <Field label="Ready-made styles">
               <div className="flex flex-wrap gap-2">
                 {THEMES.map((t) => {
@@ -513,7 +597,7 @@ function BannerEditor({
             )}
           </Section>
 
-          <Section title="Button" info="What the visitor can do from the banner. Open the chat starts a conversation in your chat window; Collect email saves the address to this banner's email list (download it as a spreadsheet).">
+          <Section title="Button" tour="b-button" info="What the visitor can do from the banner. Open the chat starts a conversation in your chat window; Collect email saves the address to this banner's email list (download it as a spreadsheet).">
             <Chips value={d.action} options={[['none', 'No button'], ['link', 'Open a link'], ['chat', 'Open the chat'], ['email', 'Collect email']]} onChange={(v) => {
               // Swap the button text to suit the new button, unless the team wrote their own.
               const defaults: Record<Action, string> = { none: 'Learn more', link: 'Shop now', chat: 'Chat with us', email: 'Subscribe' };
@@ -551,7 +635,7 @@ function BannerEditor({
             )}
           </Section>
 
-          <Section title="Closing">
+          <Section title="Closing" tour="b-closing">
             <Toggle checked={d.dismissible} onChange={(v) => set({ dismissible: v })} label="Visitors can close it (×)" />
             {d.dismissible && (
               <Field label="After a visitor closes it" hint="If you change the banner later, everyone sees the new version, even if they closed the old one.">
@@ -567,7 +651,7 @@ function BannerEditor({
             )}
           </Section>
 
-          <Section title="Who sees it and where" info="Page rules work like the chat button's: /pricing means that page and everything under it, / means the home page only, and * matches anything (like /blog/*).">
+          <Section title="Who sees it and where" tour="b-audience" info="Page rules work like the chat button's: /pricing means that page and everything under it, / means the home page only, and * matches anything (like /blog/*).">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Only on these pages" hint="One per line. Empty: every page.">
                 <textarea value={pagesOnly} onChange={(e) => setPagesOnly(e.target.value)} rows={3} placeholder={'/shop\n/pricing'} className={`${inputCls} resize-y font-mono text-xs`} />
@@ -589,7 +673,7 @@ function BannerEditor({
             </Field>
           </Section>
 
-          <Section title="Schedule" info="Leave both empty to show the banner whenever it's switched on. Dates use your computer's time zone.">
+          <Section title="Schedule" tour="b-schedule" info="Leave both empty to show the banner whenever it's switched on. Dates use your computer's time zone.">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Start">
                 <input type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} className={`${inputCls} [color-scheme:dark]`} />
@@ -602,7 +686,7 @@ function BannerEditor({
         </div>
 
         <div className="xl:sticky xl:top-4 space-y-4 min-w-0">
-          <div className={card}>
+          <div className={card} data-tour="b-preview">
             <PreviewFrame d={d} />
           </div>
           {initial && <BannerStats banner={initial} onChanged={onSaved} />}
@@ -759,6 +843,7 @@ export function BannersPage({
     await load();
   };
 
+  const tour = useTour('banners', banners !== null && !editing);
   const liveCount = useMemo(() => (banners ?? []).filter((b) => b.status === 'live').length, [banners]);
 
   if (editing) {
@@ -780,19 +865,19 @@ export function BannersPage({
 
   return (
     <div className="w-full space-y-6">
+      <PageTour steps={BANNERS_TOUR} open={tour.open} onClose={tour.close} />
       <SettingsTabs section="banners" onChange={onSectionChange} showBanners />
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-[-0.02em] text-white">
             Website banners
+            <TourButton compact={tour.seen} onClick={tour.start} />
             <InfoTip text="A message bar on your website, like “Sale ends Sunday” or “Delivery delays this week”. It's shown by your chat script, so there's nothing new to install. At most one banner shows at the top and one at the bottom: the first in this list that fits the page and the visitor." />
           </h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            Announce offers and news on your website, with a button to open a link, start a chat or collect emails.
-          </p>
         </div>
         <button
           type="button"
+          data-tour="new-banner"
           onClick={() => setEditing('new')}
           disabled={(banners?.length ?? 0) >= 20}
           className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-4 py-2 text-xs hover:bg-zinc-200 disabled:opacity-50"
@@ -815,12 +900,25 @@ export function BannersPage({
           <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
         </div>
       ) : banners.length === 0 ? (
-        <div className={`${card} text-center py-10 space-y-3`}>
+        <div className={`${card} text-center py-10 space-y-4`} data-tour="banner-list">
           <Megaphone className="w-8 h-8 mx-auto text-zinc-600" />
           <p className="text-sm text-zinc-300">No banners yet</p>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-            Make one for your next sale, a holiday notice or a newsletter sign-up. It shows on every website where your chat is installed.
+            A banner is a message bar every visitor sees on your website. It shows wherever your chat is installed, so
+            there's nothing new to set up.
           </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto text-left">
+            {[
+              ['Announce an offer', '“20% off until Sunday” with a button to your sale page.'],
+              ['Share important news', '“Closed for Diwali, back on Monday” or delivery delays.'],
+              ['Grow your email list', 'Ask visitors for their email and download the list later.'],
+            ].map(([t, d]) => (
+              <div key={t} className="rounded-xl bg-white/[0.04] border border-white/[0.06] px-3.5 py-3">
+                <div className="text-[13px] font-medium text-zinc-100">{t}</div>
+                <div className="text-[11.5px] text-zinc-500 mt-1 leading-snug">{d}</div>
+              </div>
+            ))}
+          </div>
           <button type="button" onClick={() => setEditing('new')} className="inline-flex items-center gap-1.5 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]">
             <Plus className="w-4 h-4" /> New banner
           </button>
@@ -832,7 +930,7 @@ export function BannersPage({
               {liveCount} live now. The first live banner that fits a page wins its spot (top or bottom); use the arrows to change the order.
             </p>
           )}
-          <ul className="space-y-3">
+          <ul className="space-y-3" data-tour="banner-list">
             {banners.map((b, i) => {
               const rate = b.views ? Math.min(100, Math.round((b.clicks / b.views) * 1000) / 10) : 0;
               return (
