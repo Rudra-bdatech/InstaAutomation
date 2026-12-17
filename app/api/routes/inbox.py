@@ -246,7 +246,9 @@ async def list_inbox_team(
             "username": settings.ADMIN_USERNAME,
             "display_name": "Admin",
             "role": "admin",
-            "avatar_url": admin_avatar_row.value if admin_avatar_row and admin_avatar_row.value else None,
+            "avatar_url": admin_avatar_row.value
+            if admin_avatar_row and admin_avatar_row.value
+            else None,
             "open_chats": open_chats.get(settings.ADMIN_USERNAME, 0),
             "open_tickets": open_tickets.get(settings.ADMIN_USERNAME, 0),
         }
@@ -475,6 +477,9 @@ async def get_thread(
             )
         ).all()
     )
+    profiles: dict[str, dict[str, Any] | None] = {}
+    for author in {m.author for m in msgs if m.role == "agent" and m.author}:
+        profiles[author] = await _inbox_agent_profile(db, author)
     tags = list(
         (
             await db.scalars(
@@ -491,9 +496,7 @@ async def get_thread(
         meta["agent_seen_at_ms"] = now_ms
         lead.metadata_json = meta
         await db.commit()
-        await publish_inbox_event(
-            project.id, subscriber_id, "agent.seen", {"at_ms": now_ms}
-        )
+        await publish_inbox_event(project.id, subscriber_id, "agent.seen", {"at_ms": now_ms})
     location = meta.get("geo") if isinstance(meta.get("geo"), dict) else None
     if meta.get("ip") and (location is None or location.get("ip") != meta["ip"]):
         # Looked up once per visitor IP, the first time someone opens the chat.
@@ -502,7 +505,9 @@ async def get_thread(
         lead.metadata_json = meta
         await db.commit()
     reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
-    visited_pages = meta.get("visited_pages") or ([meta["page_url"]] if meta.get("page_url") else [])
+    visited_pages = meta.get("visited_pages") or (
+        [meta["page_url"]] if meta.get("page_url") else []
+    )
     cache_by_mid: dict[str, MediaCache] = {}
     mids = [m.mid for m in msgs if m.mid]
     if mids:
@@ -570,6 +575,9 @@ async def get_thread(
                     m.attachments, cache_by_mid.get(m.mid) if m.mid else None
                 ),
                 "created_at_ms": m.created_at_ms,
+                # Who on the team sent it (name + photo), so each reply shows its sender.
+                "author": m.author if m.role == "agent" else None,
+                "agent": profiles.get(m.author) if m.role == "agent" and m.author else None,
             }
             for m in msgs
         ],
@@ -593,7 +601,9 @@ async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> di
     if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
-            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+            select(TeamUser).where(TeamUser.id == uid)
+            if uid
+            else select(TeamUser).where(TeamUser.username == username)
         )
         if member is not None:
             name = member.display_name
@@ -601,7 +611,9 @@ async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> di
         elif user.get("name"):
             name = str(user["name"])
     else:
-        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        setting = await db.scalar(
+            select(AppSetting).where(AppSetting.key == f"user_avatar:{username}")
+        )
         if setting is not None and setting.value:
             avatar_url = setting.value
         if username and username.lower() != "admin":
@@ -609,11 +621,15 @@ async def _agent_profile_from_user(db: AsyncSession, user: dict[str, Any]) -> di
     return {"name": name, "initials": _agent_initials(name), "avatar_url": avatar_url}
 
 
-async def _agent_profile_by_username(db: AsyncSession, username: str | None) -> dict[str, Any] | None:
+async def _agent_profile_by_username(
+    db: AsyncSession, username: str | None
+) -> dict[str, Any] | None:
     if not username:
         return None
     if username == get_settings().ADMIN_USERNAME:
-        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        setting = await db.scalar(
+            select(AppSetting).where(AppSetting.key == f"user_avatar:{username}")
+        )
         avatar_url = setting.value if setting is not None and setting.value else None
         label = "Team" if username.lower() == "admin" else username
         return {"name": label, "initials": _agent_initials(label), "avatar_url": avatar_url}
@@ -625,6 +641,18 @@ async def _agent_profile_by_username(db: AsyncSession, username: str | None) -> 
         "initials": _agent_initials(member.display_name),
         "avatar_url": member.avatar_url,
     }
+
+
+async def _inbox_agent_profile(db: AsyncSession, username: str) -> dict[str, Any] | None:
+    """A teammate's name and photo as the team sees it (the admin shows as "Admin", not "Team")."""
+    profile = await _agent_profile_by_username(db, username)
+    if (
+        profile is not None
+        and username == get_settings().ADMIN_USERNAME
+        and profile["name"] == "Team"
+    ):
+        profile = {**profile, "name": "Admin", "initials": "AD"}
+    return profile
 
 
 @router.post("/api/inbox/threads/{subscriber_id}/reply")

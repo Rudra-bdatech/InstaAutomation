@@ -109,3 +109,51 @@ async def test_first_reply_takes_an_unowned_chat(
     }
     assert leads["web:1"].metadata_json["assigned_to"] == s.ADMIN_USERNAME  # nobody owned it
     assert leads["web:2"].metadata_json["assigned_to"] == "udayan"  # the owner keeps it
+
+
+async def test_thread_shows_each_replys_sender(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project = Project(name="Shop")
+    db_session.add(project)
+    await db_session.flush()
+    db_session.add(Lead(project_id=project.id, subscriber_id="web:1", channel="web"))
+    agent = TeamUser(
+        username="udayan", display_name="Udayan Das", password_hash="x", is_active=True
+    )
+    db_session.add(agent)
+    await db_session.flush()
+    db_session.add(ProjectMember(project_id=project.id, user_id=agent.id))
+    s = get_settings()
+    for i, (role, author) in enumerate(
+        [
+            ("lead", None),
+            ("bot", None),
+            ("agent", "udayan"),
+            ("agent", s.ADMIN_USERNAME),
+            ("agent", None),
+        ]
+    ):
+        db_session.add(
+            Message(
+                project_id=project.id,
+                subscriber_id="web:1",
+                role=role,
+                text=f"m{i}",
+                author=author,
+                created_at_ms=1_000 + i,
+            )
+        )
+    await db_session.commit()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(project.id)
+    msgs = (await api_client.get("/api/inbox/threads/web:1")).json()["messages"]
+    by_text = {m["text"]: m for m in msgs}
+    assert by_text["m0"]["agent"] is None and by_text["m1"]["agent"] is None  # visitor, bot
+    assert by_text["m2"]["author"] == "udayan"
+    assert by_text["m2"]["agent"]["name"] == "Udayan Das"
+    assert by_text["m2"]["agent"]["initials"] == "UD"
+    assert by_text["m3"]["agent"]["name"] == "Admin"  # the team sees "Admin", not "Team"
+    assert by_text["m4"]["author"] is None and by_text["m4"]["agent"] is None  # older reply

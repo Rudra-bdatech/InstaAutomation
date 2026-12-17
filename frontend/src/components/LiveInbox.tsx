@@ -195,6 +195,9 @@ interface MessageItem {
   text: string;
   created_at_ms: number;
   attachments?: MessageAttachment[];
+  /** Username of the teammate who sent a team reply. */
+  author?: string | null;
+  agent?: { name: string; initials: string; avatar_url?: string | null } | null;
 }
 
 interface LeadNote {
@@ -400,7 +403,8 @@ const GAP_MS = 15 * 60 * 1000; // 15+ minutes between messages: a centred time l
 
 function senderOf(m: MessageItem): string {
   if (m.role === 'lead') return 'lead';
-  return m.role === 'bot' || m.role === 'assistant' ? 'bot' : 'agent';
+  // Each teammate is their own sender, so two people's replies never stack into one group.
+  return m.role === 'bot' || m.role === 'assistant' ? 'bot' : `agent:${m.author || ''}`;
 }
 
 function formatTime(ms: number): string {
@@ -3507,6 +3511,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     const mediaOnly = !(m.text || '').trim() && getMessageAttachments(m).length > 0;
                     // iMessage colours: grey for the customer, blue for your team, green for the bot.
                     const bubbleTone = isLead ? 'bubble-them' : sender === 'bot' ? 'bubble-bot' : 'bubble-me';
+                    // Team replies show who sent them: "You" for your own, otherwise the teammate's name.
+                    const isMine = !isLead && sender !== 'bot' && !!m.author && m.author === effectiveCurrentUser;
+                    const senderLabel = isLead
+                      ? ''
+                      : sender === 'bot'
+                        ? 'Bot'
+                        : isMine
+                          ? 'You'
+                          : m.agent?.name || 'Team';
 
                     return (
                       <div key={item.key} className={`space-y-4 ${cont ? '-mt-3' : ''}`}>
@@ -3655,7 +3668,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             {!hasNext && (
                               <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
                                 {!isLead && (
-                                  <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{sender === 'bot' ? 'Bot' : 'You'}</span>
+                                  <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{senderLabel}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
                                 {!isLead &&
@@ -3666,6 +3679,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               </span>
                             )}
                           </div>
+                          {!isLead &&
+                            (hasNext ? (
+                              <div className="w-6 shrink-0" aria-hidden="true" />
+                            ) : sender === 'bot' ? (
+                              <div
+                                title="Bot"
+                                className="w-6 h-6 rounded-full bubble-bot flex items-center justify-center shrink-0 mb-4"
+                              >
+                                <Bot className="w-3.5 h-3.5" />
+                              </div>
+                            ) : (
+                              <div
+                                title={senderLabel}
+                                className="avatar-apple relative w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-semibold shrink-0 mb-4"
+                              >
+                                {m.agent?.initials || 'T'}
+                                <FaceImg url={m.agent?.avatar_url} />
+                              </div>
+                            ))}
                         </div>
                       </div>
                     );
