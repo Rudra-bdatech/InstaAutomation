@@ -3911,12 +3911,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                 {/* Composer Card */}
                 <div
-                  className={`rounded-[20px] px-3.5 pt-2.5 pb-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)] transition-colors ${
+                  className={`rounded-[22px] px-3.5 pt-2.5 pb-2 shadow-[0_1px_2px_rgba(0,0,0,0.2),0_10px_30px_rgba(0,0,0,0.22)] transition-[border-color,box-shadow] duration-200 ${
                     emailExpanded ? 'flex-1 min-h-0 flex flex-col' : ''
                   } ${
                     isInternalNote
                       ? 'bg-amber-950/20 border border-amber-500/35 focus-within:border-amber-400/60'
-                      : 'bg-[#191a1e] border border-white/[0.08] focus-within:border-white/[0.18]'
+                      : 'bg-[#191a1e] border border-white/[0.08] focus-within:border-[#0a84ff]/60 focus-within:ring-4 focus-within:ring-[#0a84ff]/[0.12]'
                   }`}
                 >
                   {isInternalNote && (
@@ -4169,7 +4169,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           : 'Reply to visitor, / for quick replies...'
                     }
                     className={`w-full bg-transparent leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none ${
-                      emailExpanded ? 'flex-1 min-h-0 text-[14px]' : 'text-[13.5px] min-h-[40px] max-h-[160px]'
+                      emailExpanded ? 'flex-1 min-h-0 text-[14px]' : 'text-[14px] min-h-[40px] max-h-[160px]'
                     }`}
                   />
 
@@ -4515,11 +4515,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         disabled={!replyText.trim() || sending || savingNote}
                         onClick={() => void sendReply()}
                         title={isInternalNote ? 'Save internal note (Enter)' : 'Send reply (Enter)'}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                        className={`w-[30px] h-[30px] rounded-full flex items-center justify-center transition-all ${
                           replyText.trim() && !sending && !savingNote
                             ? isInternalNote
                               ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300 shadow-sm active:scale-95'
-                              : 'bg-white text-zinc-950 hover:bg-zinc-200 shadow-sm active:scale-95'
+                              : 'send-blue hover:brightness-110 shadow-sm active:scale-95'
                             : 'bg-white/[0.08] text-zinc-500 cursor-not-allowed'
                         }`}
                       >
