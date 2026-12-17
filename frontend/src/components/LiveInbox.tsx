@@ -2593,7 +2593,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         } w-full md:w-[var(--list-w)] shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden`}
         data-tour="chat-list"
       >
-        <div className="p-3 border-b border-[#262629] space-y-2" data-tour="list-tools">
+        <div className="px-3 pt-3 pb-2.5 border-b border-white/[0.06] space-y-2.5" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-semibold tracking-tight text-white">
               {filteredThreads.length}{' '}
@@ -2767,11 +2767,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search messages, notes, names, emails…"
-              className="w-full min-h-[40px] md:min-h-0 bg-[#1c1c1f] border border-[#262629] rounded-lg pl-8 pr-2.5 py-1.5 text-base md:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600"
+              className="w-full min-h-[40px] md:min-h-0 bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 py-1.5 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
             />
           </div>
         </div>
-        <div className={`flex-1 overflow-y-auto scroll-quiet ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
+        <div className={`flex-1 overflow-y-auto scroll-quiet py-1.5 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
           {searchResults !== null && (
             <>
               <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -2785,8 +2785,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   <div
                     key={r.subscriber_id}
                     onClick={() => openThread(r.subscriber_id)}
-                    className={`p-3 cursor-pointer flex gap-2.5 items-start transition-colors ${
-                      activeSubId === r.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/50'
+                    className={`mx-1.5 px-2.5 py-2.5 rounded-md cursor-pointer flex gap-2.5 items-start transition-colors ${
+                      activeSubId === r.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
                     }`}
                   >
                     <div className="relative w-8 h-8 shrink-0">
@@ -2847,15 +2847,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
-                className={`relative px-3 py-2.5 cursor-pointer flex gap-2.5 items-start transition-colors ${
-                  activeSubId === t.subscriber_id ? 'bg-[#1c1c1f]' : 'hover:bg-[#1c1c1f]/50'
+                className={`group/row relative mx-1.5 px-2.5 py-2.5 rounded-md cursor-pointer flex gap-2.5 items-start transition-colors ${
+                  activeSubId === t.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
                 }`}
               >
-                {activeSubId === t.subscriber_id && (
-                  <span aria-hidden className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r bg-[#0a84ff]" />
+                {/* Like Mail: a hairline from where the text starts, hidden around the picked row. */}
+                {activeSubId !== t.subscriber_id && (
+                  <span aria-hidden className="absolute -bottom-px right-2.5 left-[56px] h-px bg-white/[0.06] group-hover/row:opacity-0" />
                 )}
-                {/* The line between chats starts where the text starts, like a phone's message list. */}
-                <span aria-hidden className="absolute bottom-0 right-3 left-[58px] h-px bg-[#262629]" />
                 {selectMode && (
                   <input
                     type="checkbox"
@@ -2873,7 +2872,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="flex items-baseline gap-1.5 min-w-0">
-                      <span className={`text-[13px] leading-[18px] text-white truncate ${isUnread ? 'font-semibold' : 'font-medium'}`}>
+                      <span className={`text-[13.5px] leading-[18px] text-white truncate ${isUnread ? 'font-bold' : 'font-semibold'}`}>
                         {label}
                       </span>
                       {chatNo ? (
@@ -2886,7 +2885,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <time
                         dateTime={new Date(t.last_message_at).toISOString()}
                         title={`Last message ${new Date(t.last_message_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`}
-                        className={`shrink-0 text-[11px] tabular-nums ${isUnread ? 'text-[#4da3ff] font-semibold' : 'text-zinc-500'}`}
+                        className={`shrink-0 text-[12px] tabular-nums ${isUnread ? 'text-[#0a84ff] font-semibold' : 'text-zinc-500'}`}
                       >
                         {formatListTime(t.last_message_at, nowTick)}
                       </time>
@@ -2897,7 +2896,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <div className="text-xs leading-[18px] text-emerald-400 truncate">typing…</div>
                     ) : (
                       <div
-                        className={`flex items-center gap-1 min-w-0 text-xs leading-[18px] ${isUnread ? 'text-zinc-100 font-medium' : 'text-zinc-400'}`}
+                        className={`flex items-center gap-1 min-w-0 text-[13px] leading-[18px] ${isUnread ? 'text-zinc-100 font-medium' : 'text-zinc-400'}`}
                       >
                         {teamReplied && (
                           <CornerUpLeft
@@ -2928,16 +2927,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     </span>
                   </div>
                   {(hasChips || t.assigned_to) && (
-                    <div className="flex items-center gap-1 flex-wrap mt-1">
+                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
                       {t.needs_human && (
-                        <span title="The bot handed this chat to your team" className="shrink-0 px-1.5 rounded-md bg-amber-950 border border-amber-900 text-[9.5px] leading-4 font-medium text-amber-300">
+                        <span title="The bot handed this chat to your team" className="shrink-0 px-2 rounded-full bg-amber-950 text-[10.5px] leading-[18px] font-semibold text-amber-300">
                           Needs reply
                         </span>
                       )}
                       {t.assigned_to && (
                         <span
                           title={`Assigned to ${t.assigned_to}`}
-                          className="shrink-0 max-w-[90px] truncate px-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[9.5px] leading-4 text-zinc-300"
+                          className="shrink-0 max-w-[90px] truncate px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300"
                         >
                           @{t.assigned_to}
                         </span>
@@ -2950,10 +2949,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               : `Waiting ${formatWait(wait.mins)} for a reply`) +
                             (wait.paused ? ' (clock paused outside working hours)' : '')
                           }
-                          className={`inline-flex items-center gap-0.5 px-1.5 rounded-md text-[9.5px] leading-4 font-medium ${
-                            wait.overdue
-                              ? 'bg-rose-950 border border-rose-900 text-rose-300'
-                              : 'bg-white/[0.04] border border-white/[0.08] text-zinc-400'
+                          className={`inline-flex items-center gap-1 px-2 rounded-full text-[10.5px] leading-[18px] font-semibold tabular-nums ${
+                            wait.overdue ? 'bg-rose-950 text-rose-300' : 'bg-white/[0.06] text-zinc-400'
                           }`}
                         >
                           <Clock className="w-2.5 h-2.5" />
@@ -2977,7 +2974,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       {tags.slice(0, 1).map((tg) => (
                         <span
                           key={tg}
-                          className="inline-flex items-center gap-1 max-w-[100px] px-1.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[9.5px] leading-4 text-zinc-300"
+                          className="inline-flex items-center gap-1 max-w-[100px] px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300"
                         >
                           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagDot(tg)}`} />
                           <span className="truncate">{tg}</span>
