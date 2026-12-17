@@ -188,6 +188,7 @@
 :root[data-theme="light"] .bg-\[\#121316\]\/95,
 :root[data-theme="light"] .bg-\[\#131417\]\/90,
 :root[data-theme="light"] .bg-\[\#141416\],
+:root[data-theme="light"] .bg-\[\#1a1a1d\],
 :root[data-theme="light"] .bg-\[\#141518\]\/90 {
   background-color: #ffffff !important;
 }

@@ -19,6 +19,122 @@ import {
   type ProjectDetail,
 } from '../api';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
+
+const AUTOMATIONS_TOUR: TourStep[] = [
+  {
+    title: '“If this, then that” rules for your chats',
+    body: 'Each rule watches new customer messages on your website chat and email, and acts the moment one matches, before the AI bot answers. Rules can tag the chat, give it to a teammate, reply instantly, leave a private note or hand the chat to your team. They do not run on Instagram DMs.',
+  },
+  {
+    target: 'examples',
+    title: 'Start from an example',
+    body: 'Click any example to add a ready-made rule. You can change every part of it before saving. This is the quickest way to show how rules work.',
+  },
+  {
+    target: 'add-rule',
+    title: 'Or build your own',
+    body: 'Add rule creates a new rule for you to fill in. Give it a name so your team knows what it does.',
+  },
+  {
+    target: 'rules',
+    title: 'When… then…',
+    body: 'Pick When the rule runs: a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). An auto-reply or hand-off means the AI bot will not answer that message.',
+  },
+  {
+    target: 'save',
+    title: 'Save to switch rules on',
+    body: 'Rules only work after you click Save rules. Use the switch next to a rule’s name to turn it off without deleting it.',
+  },
+  {
+    target: 'test',
+    title: 'Try it safely',
+    body: 'Type a sample customer message here to see which rules would fire and what would happen. Nothing is sent and no chat changes.',
+  },
+  {
+    title: 'Test it for real',
+    body: 'Open your website chat in a private (incognito) window and send a message with your keywords. You should get the auto-reply straight away, and in the Inbox the chat shows the tag, the teammate, the note and “Needs reply”. Send a message without the keywords and the AI bot answers as usual.',
+  },
+];
+
+/** Ready-made rules the team can add with one click (and edit before saving). */
+const EXAMPLE_RULES: { label: string; rule: Omit<ChatbotRule, 'id'> }[] = [
+  {
+    label: 'Refund requests → team',
+    rule: {
+      name: 'Refund requests',
+      enabled: true,
+      trigger: 'message_contains',
+      keywords: 'refund, money back, chargeback',
+      match_mode: 'any',
+      add_tag: 'refund',
+      assign_to: '',
+      hand_off: true,
+      auto_reply: 'Sorry about that! A teammate will look at your refund shortly.',
+      internal_note: 'Check the order before refunding.',
+    },
+  },
+  {
+    label: 'Upset customers → urgent',
+    rule: {
+      name: 'Upset customers',
+      enabled: true,
+      trigger: 'message_contains',
+      keywords: 'urgent, complaint, angry, not working, worst',
+      match_mode: 'any',
+      add_tag: 'urgent',
+      assign_to: '',
+      hand_off: true,
+      auto_reply: '',
+      internal_note: 'Customer may be upset: please reply quickly.',
+    },
+  },
+  {
+    label: 'Pricing questions → sales tag',
+    rule: {
+      name: 'Pricing questions',
+      enabled: true,
+      trigger: 'message_contains',
+      keywords: 'price, pricing, cost, discount',
+      match_mode: 'any',
+      add_tag: 'sales-lead',
+      assign_to: '',
+      hand_off: false,
+      auto_reply: '',
+      internal_note: '',
+    },
+  },
+  {
+    label: 'Tag every new chat',
+    rule: {
+      name: 'New chats',
+      enabled: true,
+      trigger: 'first_message',
+      keywords: '',
+      match_mode: 'any',
+      add_tag: 'new-visitor',
+      assign_to: '',
+      hand_off: false,
+      auto_reply: '',
+      internal_note: '',
+    },
+  },
+  {
+    label: 'Ticket raised → note',
+    rule: {
+      name: 'Ticket follow-up',
+      enabled: true,
+      trigger: 'ticket_raised',
+      keywords: '',
+      match_mode: 'any',
+      add_tag: 'ticket',
+      assign_to: '',
+      hand_off: false,
+      auto_reply: '',
+      internal_note: 'The bot raised a ticket for this customer: please follow up.',
+    },
+  },
+];
 
 interface AgentOption {
   username: string;
@@ -104,6 +220,9 @@ export function ChatbotAutomationsPage({
   // Live simulator
   const [testTrigger, setTestTrigger] = useState<ChatbotTrigger>('message_contains');
   const [testMessage, setTestMessage] = useState('Hi, I want a refund for my last order');
+  const tour = useTour('chatbot-automations', project != null);
+  const addExample = (rule: Omit<ChatbotRule, 'id'>) =>
+    setRules((cur) => [...cur, { ...rule, id: Math.random().toString(36).slice(2, 10) }]);
 
   useEffect(() => {
     let cancelled = false;
@@ -190,18 +309,20 @@ export function ChatbotAutomationsPage({
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="w-full space-y-6">
       <AutomationsTabs section={section} onChange={onSectionChange} />
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <PageTour steps={AUTOMATIONS_TOUR} open={tour.open} onClose={tour.close} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
-          <p className="text-xs text-zinc-400 mt-1">
-            Auto-tag, route to teammates, and reply instantly on live website chats.
-          </p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
+            <TourButton compact={tour.seen} onClick={tour.start} />
+          </div>
         </div>
         <button
           type="button"
+          data-tour="add-rule"
           onClick={() => setRules((cur) => [...cur, newRule()])}
           className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-4 py-2 text-xs hover:bg-zinc-200"
         >
@@ -219,14 +340,28 @@ export function ChatbotAutomationsPage({
         icon={<Workflow className="w-4 h-4 text-sky-300" />}
         tint="bg-sky-500/15"
         title="Routing & Auto-reply Rules"
-        info="Runs immediately when a website visitor sends a message or raises a ticket"
+        info="Runs the moment a customer sends a message on website chat or email (not Instagram), or when the bot raises a ticket"
       />
-      <div className={card}>
+      <div className="flex flex-wrap items-center gap-1.5" data-tour="examples">
+        <span className="text-xs text-zinc-500 mr-1">Add an example:</span>
+        {EXAMPLE_RULES.map((ex) => (
+          <button
+            key={ex.label}
+            type="button"
+            onClick={() => addExample(ex.rule)}
+            className="apple-press inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.1]"
+          >
+            <Plus className="w-3 h-3" /> {ex.label}
+          </button>
+        ))}
+      </div>
+      <div className={card} data-tour="rules">
         {rules.length === 0 ? (
           <div className="py-6 text-center space-y-2">
             <p className="text-sm text-zinc-300">No chatbot rules yet</p>
-            <p className="text-xs text-zinc-500">
-              Create rules like “if message mentions refund → tag refund, assign to teammate, and hand off”.
+            <p className="text-xs text-zinc-500 max-w-md mx-auto">
+              Click an example above, or Add rule. For example: if a message mentions “refund”, tag it refund,
+              give it to a teammate and hand it off. Then click Save rules and try it in Test Rules Live below.
             </p>
           </div>
         ) : (
@@ -402,9 +537,15 @@ export function ChatbotAutomationsPage({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!rulesDirty} onClick={() => saveSettings('rules')} className={primaryBtn}>
+          <button
+            data-tour="save"
+            disabled={!rulesDirty}
+            onClick={() => saveSettings('rules')}
+            className={primaryBtn}
+          >
             Save rules
           </button>
+          {rulesDirty && <span className="text-xs text-amber-300">Unsaved changes: rules only work after saving.</span>}
           {saved === 'rules' && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
               <Check className="w-3.5 h-3.5" /> Saved
@@ -417,9 +558,9 @@ export function ChatbotAutomationsPage({
         icon={<FlaskConical className="w-4 h-4 text-violet-300" />}
         tint="bg-violet-500/15"
         title="Test Rules Live"
-        info="Preview which rules will fire before testing in the widget"
+        info="Type a sample customer message to see which rules would fire and what would happen. Nothing is sent."
       />
-      <div className={card}>
+      <div className={card} data-tour="test">
         <div className="flex flex-wrap gap-1.5">
           {(
             [
@@ -458,8 +599,21 @@ export function ChatbotAutomationsPage({
                 )}
                 {r.hand_off && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">Hand off</span>}
                 {r.auto_reply && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">Auto-reply</span>}
+                {r.internal_note && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">Note</span>}
               </div>
             ))}
+            {matchedPreview
+              .filter((r) => r.auto_reply)
+              .map((r) => (
+                <p key={`reply-${r.id}`} className="text-xs text-zinc-400">
+                  Customer gets instantly: <span className="text-zinc-200">“{r.auto_reply}”</span>
+                </p>
+              ))}
+            <p className="text-xs text-zinc-500">
+              {matchedPreview.some((r) => r.auto_reply || r.hand_off)
+                ? 'The AI bot will not answer this message.'
+                : 'The AI bot will still answer this message as usual.'}
+            </p>
           </div>
         )}
       </div>
