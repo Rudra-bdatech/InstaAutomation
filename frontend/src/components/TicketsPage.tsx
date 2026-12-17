@@ -14,10 +14,10 @@ const FILTERS = [
 ] as const;
 
 const toggle = (active: boolean) =>
-  `text-xs px-3.5 h-8 rounded-full border whitespace-nowrap transition-colors ${
+  `apple-press text-[13px] px-3.5 h-9 rounded-full border whitespace-nowrap transition-colors ${
     active
-      ? 'bg-white/[0.12] text-white border-white/[0.2] font-medium'
-      : 'bg-[#141416] text-zinc-400 border-[#262629] hover:text-zinc-200'
+      ? 'bg-white/[0.13] text-white border-white/[0.12] font-medium shadow-sm'
+      : 'bg-white/[0.05] text-zinc-400 border-white/[0.06] hover:text-zinc-200'
   }`;
 
 const VIEW_KEY = 'instaflow.tickets.view';
@@ -95,7 +95,7 @@ export function TicketsPage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg md:text-xl font-bold text-white">Tickets</h2>
+          <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Tickets</h2>
         </div>
         <div className="flex items-center gap-2">
           {teamLive !== null && (
@@ -164,13 +164,13 @@ export function TicketsPage({
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-[#141416] border border-[#262629] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
           {FILTERS.map((f) => (
             <button
               key={f.id || 'all'}
               onClick={() => setFilter(f.id)}
-              className={`text-xs px-3 h-7 rounded-full whitespace-nowrap transition-colors ${
-                filter === f.id ? 'bg-white/[0.12] text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              className={`apple-press px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
+                filter === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {f.label}
@@ -184,13 +184,13 @@ export function TicketsPage({
           Overdue
         </button>
         <label className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search #TKT, name, email…"
             aria-label="Search tickets"
-            className="w-full h-8 bg-[#141416] border border-[#262629] rounded-full pl-8 pr-3 text-base md:text-xs text-white placeholder-zinc-600"
+            className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
           />
         </label>
       </div>
