@@ -219,9 +219,9 @@
 :root[data-theme="light"] [class*="divide-white\/\[0."] > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(15, 23, 42, 0.08) !important;
 }
-:root[data-theme="light"] .text-white:not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]),
-:root[data-theme="light"] .text-zinc-100,
-:root[data-theme="light"] .text-zinc-200 {
+:root[data-theme="light"] .text-white:not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]):not(.bubble-me *):not(.bubble-bot *),
+:root[data-theme="light"] .text-zinc-100:not(.bubble-me *):not(.bubble-bot *),
+:root[data-theme="light"] .text-zinc-200:not(.bubble-me *):not(.bubble-bot *) {
   color: #18181b !important;
 }
 :root[data-theme="light"] .text-zinc-300 {
@@ -444,3 +444,19 @@
   background-color: rgba(0, 122, 255, 0.12) !important;
   color: #0f172a !important;
 }
+
+/* Conversation bubbles, iMessage style: grey for the customer, blue for your team,
+   green for the bot. Text and links inside always stay readable on the colour. */
+.bubble-them { background-color: #26262a; color: #f4f4f5; }
+.bubble-me { background-color: #0a84ff; color: #ffffff; }
+.bubble-bot { background-color: #1f7a3d; color: #ffffff; }
+.bubble-me a, .bubble-bot a { color: #ffffff !important; }
+.bubble-me [class*="text-zinc-"], .bubble-bot [class*="text-zinc-"] { color: rgba(255, 255, 255, 0.78) !important; }
+.bubble-me [class*="text-zinc-100"], .bubble-bot [class*="text-zinc-100"],
+.bubble-me .text-white, .bubble-bot .text-white { color: #ffffff !important; }
+:root[data-theme="light"] .bubble-them { background-color: #e9e9eb; color: #111113; }
+:root[data-theme="light"] .bubble-bot { background-color: #30b155; }
+:root[data-theme="light"] .bubble-them [class*="text-zinc-100"],
+:root[data-theme="light"] .bubble-them .text-white { color: #111113 !important; }
+:root[data-theme="light"] .bubble-me [class*="text-"]:not(button),
+:root[data-theme="light"] .bubble-bot [class*="text-"]:not(button) { color: #ffffff !important; }

@@ -3069,7 +3069,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[13.5px] font-semibold text-white truncate">{displayName}</span>
+                    <span className="text-[15px] font-semibold tracking-tight text-white truncate">{displayName}</span>
                     <span
                       title={activeStatus === 'closed' ? 'Closed' : activeStatus === 'snoozed' ? 'Snoozed' : 'Open'}
                       className={`shrink-0 inline-flex items-center gap-1.5 text-[10px] p-1 sm:px-2 sm:py-0.5 rounded-full font-medium border ${
@@ -3352,7 +3352,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
 
             {/* Message Stream */}
-            <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto bg-[#0b0c0e]">
+            <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet bg-[#0f1012]">
               <div className="max-w-3xl mx-auto w-full space-y-4">
                 {summary && summary.subId === activeSubId && (
                   <div className="sticky top-0 z-10 rounded-2xl border border-violet-400/25 bg-[#17151f]/95 backdrop-blur-md px-4 py-3 text-[13px] shadow-lg">
@@ -3495,19 +3495,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       formatDayLabel(next.created_at_ms) === dayLabel;
                     const showGap = !showDay && prev !== null && item.created_at_ms - prev.created_at_ms >= GAP_MS;
                     const mediaOnly = !(m.text || '').trim() && getMessageAttachments(m).length > 0;
-                    const bubbleTone = isLead
-                      ? 'bg-[#1a1b20] border border-white/[0.07]'
-                      : 'bg-[#13251f] border border-emerald-500/20';
+                    // iMessage colours: grey for the customer, blue for your team, green for the bot.
+                    const bubbleTone = isLead ? 'bubble-them' : sender === 'bot' ? 'bubble-bot' : 'bubble-me';
 
                     return (
                       <div key={item.key} className={`space-y-4 ${cont ? '-mt-3' : ''}`}>
                         {showDay && (
-                          <div className="flex items-center gap-3 py-1">
-                            <div className="h-px flex-1 bg-white/[0.05]" />
-                            <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
+                          <div className="flex justify-center pt-2">
+                            <span className="text-[11px] font-semibold text-zinc-500">
                               {dayLabel}
+                              <span className="font-normal"> {formatTime(item.created_at_ms)}</span>
                             </span>
-                            <div className="h-px flex-1 bg-white/[0.05]" />
                           </div>
                         )}
 
@@ -3532,11 +3530,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               className={
                                 mediaOnly
                                   ? 'text-[13.5px] break-words'
-                                  : `px-4 py-2.5 text-[13.5px] leading-relaxed break-words shadow-sm ${bubbleTone} text-zinc-100 rounded-2xl ${
+                                  : `px-3.5 py-2 text-[14px] leading-[1.45] break-words ${bubbleTone} rounded-[18px] ${
                                       !cont && !hasNext
                                         ? isLead
-                                          ? 'rounded-bl-sm'
-                                          : 'rounded-br-sm'
+                                          ? 'rounded-bl-[6px]'
+                                          : 'rounded-br-[6px]'
                                         : isLead
                                           ? `${cont ? 'rounded-tl-[5px]' : ''} ${hasNext ? 'rounded-bl-[5px]' : ''}`
                                           : `${cont ? 'rounded-tr-[5px]' : ''} ${hasNext ? 'rounded-br-[5px]' : ''}`
@@ -3647,7 +3645,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             {!hasNext && (
                               <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
                                 {!isLead && (
-                                  <span className="text-emerald-400/80 font-medium">{sender === 'bot' ? 'Bot' : 'You'}</span>
+                                  <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{sender === 'bot' ? 'Bot' : 'You'}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
                                 {!isLead &&
@@ -3682,7 +3680,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             )}
                           </div>
                         ) : (
-                          <div className="flex items-center gap-3 min-w-[220px] max-w-[280px] rounded-2xl px-3 py-2.5 bg-[#13251f] border border-emerald-500/20">
+                          <div className="flex items-center gap-3 min-w-[220px] max-w-[280px] rounded-[18px] px-3 py-2.5 bubble-me">
                             <span className="w-9 h-9 rounded-[10px] bg-rose-500 text-white flex items-center justify-center shrink-0">
                               <FileText className="w-4 h-4" />
                             </span>
@@ -3793,7 +3791,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 })}
                 {activeSubId && typingSubs[activeSubId] && (
                   <div className="flex items-end gap-2" aria-live="polite">
-                    <div className="flex items-center gap-1 rounded-2xl rounded-bl-md bg-[#1a1b20] border border-white/[0.07] px-3.5 py-3">
+                    <div className="flex items-center gap-1 rounded-[18px] rounded-bl-[6px] bubble-them px-3.5 py-3">
                       {[0, 150, 300].map((delay) => (
                         <span
                           key={delay}
@@ -3810,7 +3808,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
-            <div className="px-3 md:px-5 pb-3 md:pb-4 pt-1.5 bg-[#0b0c0e] shrink-0">
+            <div className="px-3 md:px-5 pb-3 md:pb-4 pt-1.5 bg-[#0f1012] shrink-0">
               {(() => {
                 const composer = (
               <div
@@ -3913,7 +3911,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                 {/* Composer Card */}
                 <div
-                  className={`rounded-2xl px-3.5 pt-2.5 pb-2 shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors ${
+                  className={`rounded-[20px] px-3.5 pt-2.5 pb-2 shadow-[0_4px_24px_rgba(0,0,0,0.35)] transition-colors ${
                     emailExpanded ? 'flex-1 min-h-0 flex flex-col' : ''
                   } ${
                     isInternalNote
