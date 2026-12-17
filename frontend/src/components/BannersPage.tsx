@@ -763,7 +763,7 @@ export function BannersPage({
 
   if (editing) {
     return (
-      <div className="w-full max-w-6xl">
+      <div className="w-full">
         <BannerEditor
           key={editing === 'new' ? 'new' : editing.id}
           initial={editing === 'new' ? null : editing}
@@ -779,7 +779,7 @@ export function BannersPage({
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="w-full space-y-6">
       <SettingsTabs section="banners" onChange={onSectionChange} showBanners />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
