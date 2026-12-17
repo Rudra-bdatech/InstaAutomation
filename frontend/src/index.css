@@ -56,6 +56,28 @@
   background: rgba(161, 161, 170, 0.42);
 }
 
+/* macOS-style: the scrollbar stays hidden until the pointer is over the list, and keeps
+   clear of the card's rounded corners. */
+/* Firefox only: Chrome would drop the slim custom scrollbar if these were set. */
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-quiet {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scroll-quiet:hover {
+    scrollbar-color: rgba(161, 161, 170, 0.35) transparent;
+  }
+}
+.scroll-quiet::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+.scroll-quiet:hover::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.35);
+}
+.scroll-quiet::-webkit-scrollbar-track {
+  margin: 10px 0;
+}
+
 :root {
   color-scheme: dark;
   --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
@@ -416,3 +438,9 @@
 .help-prose .selectedCell { background: rgba(10,132,255,0.15); }
 .help-prose .tableWrapper { overflow-x: auto; }
 .help-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #52525b; float: left; height: 0; pointer-events: none; }
+
+/* Inbox sidebar selection (Apple style): a soft blue tint with dark text, like Mail on macOS. */
+:root[data-theme="light"] .bg-sky-500\/\[0\.16\] {
+  background-color: rgba(0, 122, 255, 0.12) !important;
+  color: #0f172a !important;
+}

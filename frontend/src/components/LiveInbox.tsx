@@ -70,6 +70,9 @@ import {
   Italic,
   List,
   ListOrdered,
+  User,
+  CircleDashed,
+  Bookmark,
   Maximize2,
   Minimize2,
   Type,
@@ -2150,12 +2153,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const channelCount = (c: ChannelFilter) =>
     threads.filter((t) => inStatusFilter(t) && (c === 'all' || channelOf(t) === c)).length;
   const channelOptions: { id: ChannelFilter; label: string; icon: ReactNode; soon?: boolean }[] = [
-    { id: 'all', label: 'All channels', icon: <Inbox className="w-3.5 h-3.5 text-zinc-400" /> },
-    { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-3.5 h-3.5 text-pink-400" /> },
-    { id: 'email', label: 'Email', icon: <Mail className="w-3.5 h-3.5 text-sky-400" /> },
-    { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />, soon: true },
+    { id: 'all', label: 'All channels', icon: <Inbox className="w-4 h-4 text-sky-400" /> },
+    { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-4 h-4 shrink-0" /> },
+    { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-4 h-4 text-pink-400" /> },
+    { id: 'email', label: 'Email', icon: <Mail className="w-4 h-4 text-sky-400" /> },
+    { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-4 h-4 text-emerald-400" />, soon: true },
   ];
+  const FOLDER_ICONS: Record<string, ReactNode> = {
+    open: <Inbox className="w-4 h-4" />,
+    mine: <User className="w-4 h-4" />,
+    unassigned: <CircleDashed className="w-4 h-4" />,
+    overdue: <Clock className="w-4 h-4" />,
+    snoozed: <AlarmClock className="w-4 h-4" />,
+    closed: <CheckCircle2 className="w-4 h-4" />,
+    blocked: <Ban className="w-4 h-4" />,
+  };
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
@@ -2328,12 +2340,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       )}
       <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-3 mr-1.5 min-h-0 overflow-y-auto overscroll-contain">
-        <div className="flex items-center justify-between gap-2 px-1 mb-3">
-          <span className="text-sm font-semibold text-white">Inbox</span>
+      <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet">
+        <div className="flex items-center justify-between gap-2 pl-2 pr-0.5 pt-1.5 mb-3">
+          <span className="text-[15px] font-semibold tracking-tight text-white">Inbox</span>
           <TourButton compact={tour.seen} onClick={startTour} />
         </div>
-        <div className="space-y-1 text-xs">
+        <div className="space-y-px text-[13px]">
           {filterOptions
             .filter((f) => f.id !== 'blocked' || f.count > 0 || (!activeView && filter === 'blocked'))
             .map((f) => (
@@ -2343,19 +2355,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 setActiveViewId(null);
                 setFilter(f.id);
               }}
-              className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg transition-colors ${
-                !activeView && filter === f.id
-                  ? 'bg-[#262629] text-white font-medium'
-                  : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+              className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+                !activeView && filter === f.id ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
-              <span>{f.label}</span>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className={f.id === 'overdue' && f.count > 0 ? 'text-amber-400' : 'text-sky-400'}>
+                  {FOLDER_ICONS[f.id]}
+                </span>
+                <span className="truncate">{f.label}</span>
+              </span>
               {f.count > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] ${
-                    f.id === 'overdue'
-                      ? 'bg-amber-500/15 text-amber-300 font-semibold'
-                      : 'bg-[#1c1c1f] text-zinc-300'
+                  className={`text-[12px] tabular-nums ${
+                    f.id === 'overdue' ? 'text-amber-400 font-semibold' : 'text-zinc-500'
                   }`}
                 >
                   {f.count}
@@ -2385,12 +2398,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           </span>
         </div>
         {!folded.views && (
-        <div className="space-y-1 text-xs">
+        <div className="space-y-px text-[13px]">
           {views.length === 0 && (
             <button
               type="button"
               onClick={() => openViewEditor(null)}
-              className="w-full text-left px-2.5 py-2 rounded-lg text-zinc-500 hover:bg-[#1c1c1f] hover:text-zinc-300 leading-snug"
+              className="w-full text-left px-2 py-1.5 rounded-md text-[12px] text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-300 leading-snug"
             >
               Save filters you use often, like “Refunds waiting”.
             </button>
@@ -2398,24 +2411,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           {views.map((v) => (
             <div
               key={v.id}
-              className={`group relative flex items-center rounded-lg transition-colors ${
-                activeViewId === v.id ? 'bg-[#262629]' : 'hover:bg-[#1c1c1f]'
+              className={`group relative flex items-center rounded-md transition-colors ${
+                activeViewId === v.id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.05]'
               }`}
             >
               <button
                 type="button"
                 onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
                 title={describeFilters(v.filters, teamMembers, chatFields, teams)}
-                className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 ${
-                  activeViewId === v.id ? 'text-white font-medium' : 'text-zinc-400 group-hover:text-zinc-200'
+                className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2 py-[7px] ${
+                  activeViewId === v.id ? 'text-white' : 'text-zinc-300 group-hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  {v.shared && <Users className="w-3 h-3 shrink-0 text-zinc-500" aria-label="Shared with the team" />}
+                <span className="flex items-center gap-2.5 min-w-0">
+                  {v.shared ? (
+                    <Users className="w-4 h-4 shrink-0 text-sky-400" aria-label="Shared with the team" />
+                  ) : (
+                    <Bookmark className="w-4 h-4 shrink-0 text-sky-400" />
+                  )}
                   <span className="truncate">{v.name}</span>
                 </span>
                 {viewCount(v.filters) > 0 && (
-                  <span className={`px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300 ${v.can_edit ? 'group-hover:opacity-0' : ''}`}>
+                  <span className={`text-[12px] tabular-nums text-zinc-500 ${v.can_edit ? 'group-hover:opacity-0' : ''}`}>
                     {viewCount(v.filters)}
                   </span>
                 )}
@@ -2446,23 +2463,23 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               <InfoTip text="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup." />
             </div>
             {!folded.teams && (
-            <div className="space-y-1 text-xs">
+            <div className="space-y-px text-[13px]">
               {teamViews.map((v) => (
                 <button
                   key={v.id}
                   type="button"
                   onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
-                    activeViewId === v.id ? 'bg-[#262629] text-white font-medium' : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+                  className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+                    activeViewId === v.id ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <UsersRound className="w-3 h-3 shrink-0 text-zinc-500" />
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <UsersRound className="w-4 h-4 shrink-0 text-sky-400" />
                     <span className="truncate">{v.name}</span>
                     {v.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
                   </span>
                   {viewCount(v.filters) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">{viewCount(v.filters)}</span>
+                    <span className="text-[12px] tabular-nums text-zinc-500">{viewCount(v.filters)}</span>
                   )}
                 </button>
               ))}
@@ -2483,7 +2500,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           />
         </div>
         {!folded.channels && (
-        <div className="space-y-1 text-xs">
+        <div className="space-y-px text-[13px]">
           {channelOptions.map((c) => (
             <button
               key={c.id}
@@ -2494,25 +2511,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               }}
               disabled={c.soon}
               title={c.soon ? 'WhatsApp is coming soon' : undefined}
-              className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg transition-colors ${
-                !activeView && channelFilter === c.id
-                  ? 'bg-[#1c1c1f] ring-1 ring-inset ring-white/[0.09] text-white font-medium'
+              className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+                !activeView && channelFilter === c.id && c.id !== 'all'
+                  ? 'bg-sky-500/[0.16] text-white'
                   : c.soon
                     ? 'text-zinc-600 cursor-default'
-                    : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+                    : !activeView && channelFilter === c.id
+                      ? 'text-white'
+                      : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
-              <span className="flex items-center gap-2 min-w-0">
+              <span className={`flex items-center gap-2.5 min-w-0 ${c.soon ? 'opacity-50' : ''}`}>
                 {c.icon}
                 <span className="truncate">{c.label}</span>
               </span>
               {c.soon ? (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#1c1c1f] text-zinc-500">Soon</span>
+                <span className="text-[11px] text-zinc-600">Soon</span>
               ) : (
                 channelCount(c.id) > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-[#262629] text-[10px] text-zinc-300">
-                    {channelCount(c.id)}
-                  </span>
+                  <span className="text-[12px] tabular-nums text-zinc-500">{channelCount(c.id)}</span>
                 )
               )}
             </button>
@@ -2520,7 +2537,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         </div>
         )}
         {allTags.length > 0 && (
-          <div className="mt-5 space-y-1 text-xs">
+          <div className="mt-5 space-y-px text-[13px]">
             <div className="flex items-center justify-between px-1 mb-2">
               <FoldTitle
                 label="Tags"
@@ -2550,17 +2567,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     setActiveViewId(null);
                     setTagFilter((cur) => (cur === tg ? null : tg));
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors ${
-                    !activeView && tagFilter === tg
-                      ? 'bg-[#262629] text-white font-medium'
-                      : 'text-zinc-400 hover:bg-[#1c1c1f] hover:text-zinc-200'
+                  className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+                    !activeView && tagFilter === tg ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
                   }`}
                 >
-                  <span className="truncate">#{tg}</span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Hash className="w-4 h-4 shrink-0 text-sky-400" />
+                    <span className="truncate">{tg}</span>
+                  </span>
                   {cnt > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#1c1c1f] text-[10px] text-zinc-300">
-                      {cnt}
-                    </span>
+                    <span className="text-[12px] tabular-nums text-zinc-500">{cnt}</span>
                   )}
                 </button>
               );
@@ -2579,7 +2595,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       >
         <div className="p-3 border-b border-[#262629] space-y-2" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white">
+            <span className="text-[15px] font-semibold tracking-tight text-white">
               {filteredThreads.length}{' '}
               {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
               {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
@@ -2755,7 +2771,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             />
           </div>
         </div>
-        <div className={`flex-1 overflow-y-auto ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
+        <div className={`flex-1 overflow-y-auto scroll-quiet ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
           {searchResults !== null && (
             <>
               <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -5497,13 +5513,16 @@ function FoldTitle({
       type="button"
       onClick={onToggle}
       aria-expanded={open}
-      className="group/fold flex items-center gap-1 min-w-0 -ml-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 hover:text-zinc-300 transition-colors"
+      className="group/fold flex items-center gap-1 min-w-0 pl-1 text-[11.5px] font-semibold text-zinc-500 hover:text-zinc-300 transition-colors"
     >
-      <ChevronDown className={`w-3 h-3 shrink-0 transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
       <span className="shrink-0">{label}</span>
-      {summary && (
-        <span className="truncate normal-case tracking-normal font-medium text-[10.5px] text-sky-300/90">· {summary}</span>
-      )}
+      {summary && <span className="truncate font-medium text-sky-300/90">· {summary}</span>}
+      {/* Like the macOS sidebar: the fold arrow shows on hover, or while folded. */}
+      <ChevronDown
+        className={`w-3 h-3 shrink-0 transition-all duration-150 ${
+          open ? 'opacity-0 group-hover/fold:opacity-100' : '-rotate-90 opacity-100'
+        }`}
+      />
     </button>
   );
 }
