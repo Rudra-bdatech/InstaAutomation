@@ -753,9 +753,11 @@ async def send_manual_reply(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Not a valid email address: {bad[0][:80]}",
                 )
+            await lock_lead(db, lead)
             meta = dict(lead.metadata_json or {})
             meta["email_thread"] = {**dict(meta.get("email_thread") or {}), "cc": cc}
             lead.metadata_json = meta
+            await db.commit()  # saved now, so no lock is held while the email is sent
         bcc: list[str] = []
         if body.bcc:
             contact = (lead.email or subscriber_id.removeprefix("email:")).lower()
@@ -798,6 +800,7 @@ async def send_manual_reply(
     )
     # Like Intercom: replying to a chat nobody owns makes it yours (an owned chat stays put).
     sender = str(user.get("sub") or "")[:64]
+    await lock_lead(db, lead)
     auto_assigned = bool(sender) and not (lead.metadata_json or {}).get("assigned_to")
     if auto_assigned:
         lead.metadata_json = {**(lead.metadata_json or {}), "assigned_to": sender}
@@ -996,6 +999,7 @@ async def bulk_update_threads(
             apply_status(lead, "open", now_ms)
             status_events.append(lead)
         elif body.action in ("assign", "unassign"):
+            await lock_lead(db, lead)
             meta = dict(lead.metadata_json or {})
             previous = meta.get("assigned_to")
             meta["assigned_to"] = assignee if body.action == "assign" else None
@@ -1164,6 +1168,7 @@ async def update_lead_details(
         lead.email = body.email.strip() or None
     if body.stage is not None and body.stage.strip():
         lead.stage = body.stage.strip()[:64]
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     meta_changed = False
     if body.phone is not None:
@@ -1249,6 +1254,7 @@ async def add_note(
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     notes = list(meta.get("notes") or [])
     author = (await _agent_profile_from_user(db, user))["name"]
@@ -1316,6 +1322,7 @@ async def delete_note(
 ) -> dict[str, str]:
     """Delete a private internal note from a conversation."""
     lead = await _get_lead(db, project, subscriber_id)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     notes = [n for n in (meta.get("notes") or []) if n.get("id") != note_id]
     meta["notes"] = notes
@@ -1387,6 +1394,7 @@ async def mark_mentions_seen(
 ) -> dict[str, str]:
     """The teammate opened this chat: clear their yellow dot and its bell entries."""
     lead = await _get_lead(db, project, subscriber_id)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     pending = [u for u in (meta.get("unread_mentions") or []) if u != user["sub"]]
     if pending != (meta.get("unread_mentions") or []):

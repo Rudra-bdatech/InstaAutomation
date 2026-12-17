@@ -12,6 +12,7 @@ from app.models.lead import Lead
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
+from app.services.conversations import lock_lead
 from app.services.flow.engine import ScheduleDelayFn, start_flow_for_lead
 from app.services.flow.matcher import match_comment_flow
 from app.services.meta.client import MetaAPIError, send_public_reply
@@ -78,8 +79,9 @@ async def handle_comment(
         )
         db.add(lead)
         await db.flush()
-    meta = dict(lead.metadata_json or {})
-    if not meta.get("entry_source"):
+    if not (lead.metadata_json or {}).get("entry_source"):
+        await lock_lead(db, lead)
+        meta = dict(lead.metadata_json or {})
         entry_source: dict[str, object] = {
             "type": "ig_comment",
             "label": "IG Reel/Post Comment",
@@ -91,6 +93,7 @@ async def handle_comment(
             entry_source["keyword"] = matched.keyword
         meta["entry_source"] = entry_source
         lead.metadata_json = meta
+        await db.commit()  # release the lock before any DM is sent
     if lead.status == "blocked":
         _record("ignored")
         await db.commit()

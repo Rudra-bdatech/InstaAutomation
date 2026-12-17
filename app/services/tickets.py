@@ -26,7 +26,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.ticket import Ticket, TicketEvent
-from app.services.conversations import CLOSED, apply_status, publish_status
+from app.services.conversations import CLOSED, apply_status, lock_lead, publish_status
 from app.services.conversations import OPEN as CONVO_OPEN
 
 OPEN = "open"
@@ -426,6 +426,7 @@ async def create_ticket(
     if email and not lead.email:
         lead.email = email
     if phone and not lead_phone(lead):
+        await lock_lead(db, lead)
         lead.metadata_json = {**(lead.metadata_json or {}), "phone": phone}
     lead.needs_human = True
     await db.flush()

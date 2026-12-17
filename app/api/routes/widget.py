@@ -72,6 +72,7 @@ from app.services.bot import ticket_flow
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.conversations import (
     delete_conversation,
+    lock_lead,
     publish_status,
     reopen_on_message,
     schedule_media_cleanup,
@@ -1052,6 +1053,7 @@ async def widget_seen(
         return {"status": "ok"}
     now_ms = int(time.time() * 1000)
     clamped = min(body.at_ms, now_ms + 60_000)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     prev = int(meta.get("visitor_seen_at_ms") or 0)
     if clamped > prev:
@@ -1105,6 +1107,7 @@ async def widget_rate(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Conversation is still open"
             )
+        await lock_lead(db, lead)
         meta = dict(lead.metadata_json or {})
         existing = meta.get("conversation_rating")
         if isinstance(existing, dict) and existing.get("closed_at") == lead.closed_at:
@@ -1232,6 +1235,7 @@ async def widget_message(
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
     ticket_changed = await ticket_svc.on_customer_message(db, project.id, subscriber_id, now_ms)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     ip = client_ip(request)
     ua = request.headers.get("user-agent")

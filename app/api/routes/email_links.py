@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.security import verify_email_optout_token
 from app.models.lead import Lead
 from app.models.project import Project
+from app.services.conversations import lock_lead
 from app.services.reply_email import OPTOUT_KEY
 
 router = APIRouter(include_in_schema=False)
@@ -103,6 +104,7 @@ async def stop_emails_page(token: str, db: AsyncSession = Depends(get_db)) -> HT
 async def stop_emails(token: str, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
     """The button above, and mail apps' one-click unsubscribe (List-Unsubscribe-Post)."""
     project, lead = await _optout_lead(db, token)
+    await lock_lead(db, lead)
     lead.metadata_json = {**(lead.metadata_json or {}), OPTOUT_KEY: True}
     await db.commit()
     name = html.escape(project.name or "this team")

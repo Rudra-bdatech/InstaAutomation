@@ -22,6 +22,7 @@ from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import TeamUser
 from app.services import tickets as ticket_svc
+from app.services.conversations import lock_lead
 from app.services.email import domain_accepts_mail, email_configured, send_email
 
 logger = logging.getLogger(__name__)
@@ -302,6 +303,9 @@ async def email_missed_replies(
         except Exception:  # noqa: BLE001 - a failed email must not break the worker
             logger.exception("Reply email to project %s chat failed", project.id)
             return False
+        # Lock only now, after the send: take the latest details and change just these keys.
+        await lock_lead(db, lead)
+        meta = dict(lead.metadata_json or {})
         meta[SENT_UPTO_KEY] = max(m.created_at_ms for m in unread)
         meta["email_sent_at_ms"] = sent_at
         lead.metadata_json = meta

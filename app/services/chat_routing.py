@@ -18,7 +18,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.services.bot.respond import BOT_PAUSE_MS
-from app.services.conversations import BLOCKED, OPEN
+from app.services.conversations import BLOCKED, OPEN, lock_lead
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.tickets import (
     online_usernames,
@@ -140,6 +140,7 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         since = await waiting_since(db, project, lead, now_ms)
         if since is None:
             continue
+        await lock_lead(db, lead)
         meta: dict[str, Any] = dict(lead.metadata_json or {})
         name = contact_name(lead)
 

@@ -27,6 +27,7 @@ from app.services.bot import ig_buttons
 from app.services.bot.misses import new_miss
 from app.services.bot.respond import deliver_bot_message
 from app.services.chatbot_rules import apply_chatbot_rules
+from app.services.conversations import lock_lead
 from app.services.flow.engine import is_within_24h_window
 
 SOLVED_BUTTONS: dict[str, Any] = {"type": "actions", "kind": "solved"}
@@ -500,7 +501,8 @@ def _form(lead: Lead) -> dict[str, Any]:
     return dict((lead.metadata_json or {}).get(FORM_KEY) or {})
 
 
-def _save_form(lead: Lead, form: dict[str, Any] | None) -> None:
+async def _save_form(db: AsyncSession, lead: Lead, form: dict[str, Any] | None) -> None:
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     if form:
         meta[FORM_KEY] = form
@@ -528,7 +530,7 @@ async def _ask_next(
     db: AsyncSession, project: Project, lead: Lead, form: dict[str, Any], at_ms: int
 ) -> None:
     form["step"] = _next_step(lead, form)
-    _save_form(lead, form)
+    await _save_form(db, lead, form)
     await db.commit()
     await _say(db, project, lead, ASK[form["step"]], at_ms)
 
@@ -558,7 +560,7 @@ def _pick(step: str, text: str) -> str | None:
 async def _finish(
     db: AsyncSession, project: Project, lead: Lead, form: dict[str, Any], at_ms: int
 ) -> None:
-    _save_form(lead, None)
+    await _save_form(db, lead, None)
     await db.commit()
     try:
         await raise_ticket(
@@ -585,12 +587,12 @@ async def form_answer(
     if not form:
         return False
     if at_ms - int(form.get("started_at_ms") or 0) > FORM_TTL_MS:
-        _save_form(lead, None)
+        await _save_form(db, lead, None)
         await db.commit()
         return False
     answer = " ".join((text or "").split())
     if answer.lower() in _CANCEL_WORDS:
-        _save_form(lead, None)
+        await _save_form(db, lead, None)
         await db.commit()
         await deliver_bot_message(db, project, lead, CANCELLED_REPLY, at_ms)
         return True

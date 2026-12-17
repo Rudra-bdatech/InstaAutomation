@@ -18,7 +18,7 @@ from app.models.setting import ErrorLog
 from app.services import email_channel as mail
 from app.services import microsoft_mail
 from app.services import tickets as ticket_svc
-from app.services.conversations import publish_status, reopen_on_message
+from app.services.conversations import lock_lead, publish_status, reopen_on_message
 from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
 
 logger = logging.getLogger(__name__)
@@ -179,6 +179,9 @@ async def import_email(
     elif mail_in.from_name and (not lead.first_name or lead.first_name == lead.email):
         lead.first_name = mail_in.from_name
 
+    # Upload attachments first: the contact stays locked from here until the commit.
+    attachments = await _store_attachments(project, mail_in.attachments)
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     thread = dict(meta.get("email_thread") or {})
     old_subject = mail.reply_subject(str(thread.get("subject") or "")).lower()
@@ -224,7 +227,6 @@ async def import_email(
         ).strip()
     if mail_in.too_large:
         text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
-    attachments = await _store_attachments(project, mail_in.attachments)
 
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
@@ -360,6 +362,9 @@ async def send_email_reply(
     sent_id = str(msg["Message-ID"])
     thread["last_id"] = sent_id
     thread["refs"] = [*list(thread.get("refs") or []), sent_id][-20:]
+    # Lock only now, after the send: take the latest details and change just the email thread.
+    await lock_lead(db, lead)
+    meta = dict(lead.metadata_json or {})
     meta["email_thread"] = thread
     lead.metadata_json = meta
     return sent_id
@@ -394,6 +399,7 @@ async def _import_participant_reply(
     db: AsyncSession, project: Project, lead: Lead, mail_in: mail.InboundEmail, now_ms: int
 ) -> bool:
     """A copied person's reply: added to the conversation for the team; the bot stays out."""
+    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     thread = dict(meta.get("email_thread") or {})
     contact = (lead.email or lead.subscriber_id.removeprefix(SUBSCRIBER_PREFIX)).lower()

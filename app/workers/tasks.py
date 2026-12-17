@@ -29,7 +29,7 @@ from app.services.bot.misses import suggest_answer
 from app.services.bot.respond import run_bot
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
-from app.services.conversations import publish_status, reopen_on_message, wake_snoozed
+from app.services.conversations import lock_lead, publish_status, reopen_on_message, wake_snoozed
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
@@ -178,6 +178,7 @@ async def _process_entry(
         )
 
         if ev.kind == "inbound":
+            await lock_lead(db, lead)
             meta = dict(lead.metadata_json or {})
             if not meta.get("entry_source"):
                 if ev.is_story_reply:
@@ -247,9 +248,10 @@ async def _process_entry(
             is_story_mention=ev.is_story_mention,
         )
         if matched_dm is not None:
-            meta = dict(lead.metadata_json or {})
-            cur_src = meta.get("entry_source") or {}
+            cur_src = (lead.metadata_json or {}).get("entry_source") or {}
             if cur_src.get("type") == "ig_dm":
+                await lock_lead(db, lead)  # released by the commit below, before any DM is sent
+                meta = dict(lead.metadata_json or {})
                 if matched_dm.trigger_type == "dm_keyword":
                     refined: dict[str, Any] = {
                         "type": "ig_dm_keyword",
