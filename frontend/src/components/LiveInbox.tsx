@@ -2762,12 +2762,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               ))}
           </div>
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-3 md:top-2" />
+            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search messages, notes, names, emails…"
-              className="w-full min-h-[40px] md:min-h-0 bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 py-1.5 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
+              className="w-full h-10 md:h-[30px] bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 py-0 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
             />
           </div>
         </div>
