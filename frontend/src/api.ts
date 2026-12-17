@@ -64,6 +64,8 @@ export interface ChatbotRule {
   match_mode: ChatbotMatchMode;
   add_tag: string;
   assign_to: string;
+  /** Team the chat is given to (an Inbox team id), or none. */
+  assign_team?: number | null;
   hand_off: boolean;
   auto_reply: string;
   internal_note: string;

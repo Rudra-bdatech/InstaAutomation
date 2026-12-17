@@ -11,10 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import publish_inbox_event
+from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead, LeadTag
 from app.models.project import Project
 from app.services.bot.respond import BOT_PAUSE_MS, deliver_bot_message
 from app.services.conversations import lock_lead
+from app.services.notifications import add_notifications, contact_name
 
 _TRIGGERS = {"message_contains", "first_message", "ticket_raised"}
 _MATCH_MODES = {"any", "all"}
@@ -42,10 +44,14 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
             match_mode = "any"
         add_tag = str(item.get("add_tag") or "").strip()[:48]
         assign_to = str(item.get("assign_to") or "").strip()[:64]
+        try:
+            assign_team = int(item.get("assign_team") or 0) or None
+        except (TypeError, ValueError):
+            assign_team = None
         auto_reply = str(item.get("auto_reply") or "").strip()[:500]
         internal_note = str(item.get("internal_note") or "").strip()[:300]
         hand_off = bool(item.get("hand_off"))
-        if not any([add_tag, assign_to, auto_reply, internal_note, hand_off]):
+        if not any([add_tag, assign_to, assign_team, auto_reply, internal_note, hand_off]):
             continue
         rule_id = str(item.get("id") or "").strip()[:32] or uuid.uuid4().hex[:10]
         cleaned.append(
@@ -58,6 +64,7 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
                 "match_mode": match_mode,
                 "add_tag": add_tag,
                 "assign_to": assign_to,
+                "assign_team": assign_team,
                 "hand_off": hand_off,
                 "auto_reply": auto_reply,
                 "internal_note": internal_note,
@@ -116,6 +123,13 @@ async def apply_chatbot_rules(
     # Each rule acts once per conversation, and stays quiet while a teammate is chatting.
     fired = [str(r) for r in (meta.get(FIRED_KEY) or []) if isinstance(r, str)]
     human_handling = bool(lead.bot_paused_at and now_ms - lead.bot_paused_at < BOT_PAUSE_MS)
+    team_ids = {
+        t
+        for t in (
+            await db.scalars(select(InboxTeam.id).where(InboxTeam.project_id == project.id))
+        ).all()
+    }
+    team_given: tuple[int, str] | None = None  # (team id, rule name)
     added_tags: list[str] = []
     new_notes: list[dict[str, Any]] = []
     reply_texts: list[str] = []
@@ -139,6 +153,10 @@ async def apply_chatbot_rules(
         if rule["assign_to"] and not meta.get("assigned_to"):
             # Only an unowned chat is assigned: a rule never takes a chat from a teammate.
             meta["assigned_to"] = rule["assign_to"]
+        if rule["assign_team"] in team_ids and not meta.get("team_id"):
+            # Like a person: only a chat with no team yet is given to one.
+            meta["team_id"] = rule["assign_team"]
+            team_given = (rule["assign_team"], rule["name"])
         if rule["hand_off"] and not human_handling:
             lead.needs_human = True
             lead.bot_paused_at = now_ms
@@ -168,6 +186,21 @@ async def apply_chatbot_rules(
         lead.metadata_json = meta
     await db.commit()
 
+    if team_given is not None:
+        # A bell for everyone in the team, like when a teammate sends a chat there.
+        team = await db.get(InboxTeam, team_given[0])
+        if team is not None and team.members:
+            await add_notifications(
+                db,
+                project.id,
+                list(team.members),
+                "chat",
+                lead.subscriber_id,
+                f"Rule “{team_given[1]}” sent a chat to {team.name}",
+                contact_name(lead),
+            )
+            await db.commit()
+
     for reply in reply_texts:
         await deliver_bot_message(db, project, lead, reply, now_ms)
 
@@ -175,6 +208,8 @@ async def apply_chatbot_rules(
         "needs_human": lead.needs_human,
         "assigned_to": (lead.metadata_json or {}).get("assigned_to"),
     }
+    if team_given is not None:
+        event_payload["team_id"] = team_given[0]
     if added_tags:
         tags = (
             await db.scalars(

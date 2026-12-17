@@ -101,3 +101,55 @@ async def test_rule_stays_quiet_while_a_teammate_chats(
     assert await _bot_replies(db_session) == 0
     assert lead.metadata_json["assigned_to"] == "priya"  # never taken from a teammate
     assert len(lead.metadata_json["notes"]) == 1  # the private note is still added
+
+
+async def test_rule_gives_the_chat_to_a_team(db_session: AsyncSession, fake_redis: Any) -> None:
+    from app.models.inbox_team import InboxTeam
+    from app.models.notification import Notification
+    from app.services.chatbot_rules import clean_chatbot_rules
+
+    project = Project(name="Shop")
+    db_session.add(project)
+    await db_session.flush()
+    billing = InboxTeam(
+        project_id=project.id, name="Billing", members=["priya", "udayan"], created_at_ms=NOW
+    )
+    db_session.add(billing)
+    await db_session.flush()
+    only_team = {"assign_to": "", "hand_off": False, "auto_reply": "", "internal_note": ""}
+    project.widget_settings = {
+        "chatbot_rules": clean_chatbot_rules([_rule(assign_team=billing.id, **only_team)])
+    }
+    lead = Lead(project_id=project.id, subscriber_id="web:1", channel="web")
+    other = Lead(
+        project_id=project.id,
+        subscriber_id="web:2",
+        channel="web",
+        metadata_json={"team_id": 999},  # already with another team
+    )
+    db_session.add_all([lead, other])
+    await db_session.commit()
+    assert project.widget_settings["chatbot_rules"][0]["assign_team"] == billing.id
+
+    await apply_chatbot_rules(
+        db_session, project, lead, trigger="message_contains", text="refund", now_ms=NOW
+    )
+    assert lead.metadata_json["team_id"] == billing.id
+    bells = (await db_session.scalars(select(Notification))).all()
+    assert sorted(b.username for b in bells) == ["priya", "udayan"]
+    assert bells[0].title == "Rule “Refund requests” sent a chat to Billing"
+
+    # A chat that already has a team keeps it.
+    await apply_chatbot_rules(
+        db_session, project, other, trigger="message_contains", text="refund", now_ms=NOW
+    )
+    assert other.metadata_json["team_id"] == 999
+
+
+def test_a_deleted_or_bad_team_is_ignored() -> None:
+    from app.services.chatbot_rules import clean_chatbot_rules
+
+    only_team = {"assign_to": "", "hand_off": False, "auto_reply": "", "internal_note": ""}
+    assert clean_chatbot_rules([_rule(assign_team="abc", **only_team)]) == []
+    kept = clean_chatbot_rules([_rule(assign_team=None)])
+    assert kept[0]["assign_team"] is None
