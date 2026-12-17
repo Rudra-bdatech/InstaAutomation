@@ -22,6 +22,7 @@ import {
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import { useInboxTeams } from './InboxTeams';
+import { ago } from './tickets';
 
 const AUTOMATIONS_TOUR: TourStep[] = [
   {
@@ -41,7 +42,7 @@ const AUTOMATIONS_TOUR: TourStep[] = [
   {
     target: 'rules',
     title: 'When… then…',
-    body: 'Pick When the rule runs and On which conversations (website chat, email or both): a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, give it to a team (anyone in it can pick it up), send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). Keywords match whole words (plurals count), so “price” won’t match “priceless”. Each rule acts once per conversation, never takes a chat from a teammate, and sends no auto-reply while a teammate is chatting. An auto-reply or hand-off means the AI bot will not answer that message.',
+    body: 'Pick When the rule runs and On which conversations (website chat, email or both): a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, give it to a team (anyone in it can pick it up), send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). Keywords match whole words (plurals count), so “price” won’t match “priceless”. Under each saved rule you can see how often it fired in the last 30 days. Each rule acts once per conversation, never takes a chat from a teammate, and sends no auto-reply while a teammate is chatting. An auto-reply or hand-off means the AI bot will not answer that message.',
   },
   {
     target: 'save',
@@ -194,6 +195,27 @@ function hasWord(text: string, term: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?:s|es)?(?![\\p{L}\\p{N}_])`, 'u').test(text);
 }
 
+/** "Fired 23 times in the last 30 days · last fired 2h ago", or a hint when it never has. */
+function RuleStatsLine({ stat }: { stat?: { fires_30d: number; last_at_ms: number } }) {
+  const now = Date.now();
+  if (!stat || !stat.last_at_ms) {
+    return (
+      <p className="text-[11.5px] text-zinc-500">
+        Hasn’t fired yet. If it stays at zero, check the keywords match how customers really write.
+      </p>
+    );
+  }
+  const n = stat.fires_30d;
+  return (
+    <p className="text-[11.5px] text-zinc-400">
+      <span className="font-medium text-zinc-200">
+        Fired {n} {n === 1 ? 'time' : 'times'}
+      </span>{' '}
+      in the last 30 days · last fired {ago(stat.last_at_ms, now)}
+    </p>
+  );
+}
+
 function newRule(): ChatbotRule {
   return {
     id: Math.random().toString(36).slice(2, 10),
@@ -222,6 +244,21 @@ export function ChatbotAutomationsPage({
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const { teams } = useInboxTeams(projectId);
+  // How often each saved rule fired (last 30 days) and when it last did.
+  const [stats, setStats] = useState<Record<string, { fires_30d: number; last_at_ms: number }>>({});
+  useEffect(() => {
+    let cancelled = false;
+    setStats({});
+    api(`/api/projects/${projectId}/chatbot-rule-stats`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((data) => {
+        if (!cancelled && data && typeof data === 'object') setStats(data as Record<string, { fires_30d: number; last_at_ms: number }>);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
   const [rules, setRules] = useState<ChatbotRule[]>([]);
   const [saved, setSaved] = useState<'rules' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -406,6 +443,9 @@ export function ChatbotAutomationsPage({
                     <Trash2 className="w-3.5 h-3.5" /> Remove
                   </button>
                 </div>
+                {savedRules.some((s: ChatbotRule) => s.id === rule.id) && (
+                  <RuleStatsLine stat={stats[rule.id]} />
+                )}
 
                 <div>
                   <label className="block text-xs text-zinc-400 mb-1.5">When</label>

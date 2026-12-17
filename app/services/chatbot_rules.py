@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import publish_inbox_event
+from app.models.chatbot_rule_stat import ChatbotRuleStat
 from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead, LeadTag
 from app.models.project import Project
@@ -107,6 +108,48 @@ async def _ensure_tag(db: AsyncSession, project_id: int, subscriber_id: str, tag
     return bool(res.rowcount)
 
 
+DAY_MS = 24 * 60 * 60 * 1000
+STATS_DAYS = 30
+
+
+async def _count_fires(db: AsyncSession, project_id: int, rule_ids: list[str], now_ms: int) -> None:
+    """Add one to today's count for each rule that just fired."""
+    day = now_ms // DAY_MS
+    for rule_id in rule_ids:
+        stmt = pg_insert(ChatbotRuleStat).values(
+            project_id=project_id, rule_id=rule_id, day=day, fires=1, last_at_ms=now_ms
+        )
+        await db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["project_id", "rule_id", "day"],
+                set_={
+                    "fires": ChatbotRuleStat.fires + 1,
+                    "last_at_ms": stmt.excluded.last_at_ms,
+                },
+            )
+        )
+
+
+async def rule_stats(db: AsyncSession, project_id: int, now_ms: int) -> dict[str, dict[str, Any]]:
+    """Per rule: times fired in the last 30 days and when it last fired (any time)."""
+    since_day = now_ms // DAY_MS - (STATS_DAYS - 1)
+    stat = ChatbotRuleStat
+    rows = (
+        await db.execute(
+            select(stat.rule_id, stat.day, stat.fires, stat.last_at_ms).where(
+                stat.project_id == project_id
+            )
+        )
+    ).all()
+    out: dict[str, dict[str, Any]] = {}
+    for rule_id, day, fires, last_at in rows:
+        s = out.setdefault(rule_id, {"fires_30d": 0, "last_at_ms": 0})
+        if day >= since_day:
+            s["fires_30d"] += int(fires)
+        s["last_at_ms"] = max(s["last_at_ms"], int(last_at))
+    return out
+
+
 async def apply_chatbot_rules(
     db: AsyncSession,
     project: Project,
@@ -192,6 +235,7 @@ async def apply_chatbot_rules(
     if meta_changed:
         meta[FIRED_KEY] = fired[-100:]
         lead.metadata_json = meta
+    await _count_fires(db, project.id, matched_ids, now_ms)
     await db.commit()
 
     if team_given is not None:

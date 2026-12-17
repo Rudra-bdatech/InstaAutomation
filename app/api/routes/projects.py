@@ -18,7 +18,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
-from app.services.chatbot_rules import clean_chatbot_rules
+from app.services.chatbot_rules import clean_chatbot_rules, rule_stats
 from app.services.conversations import schedule_media_cleanup
 from app.services.media.cleanup import delete_unused_media, forget_cached, project_media
 from app.services.tickets import clean_settings, ticket_settings
@@ -396,6 +396,17 @@ async def get_project_detail(
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     return _detail(await load_project(db, project_id))
+
+
+@router.get("/{project_id}/chatbot-rule-stats")
+async def get_chatbot_rule_stats(
+    project_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, dict[str, Any]]:
+    """For each chatbot rule: times it fired in the last 30 days, and when it last fired."""
+    project = await load_project(db, project_id)
+    return await rule_stats(db, project.id, int(time.time() * 1000))
 
 
 async def _load_chat_editor_project(

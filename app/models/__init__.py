@@ -1,6 +1,7 @@
 """Export all ORM models for Alembic discovery and application imports."""
 
 from app.models.banner import BannerSignup, WebsiteBanner
+from app.models.chatbot_rule_stat import ChatbotRuleStat
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart, FlowTap
 from app.models.help import (
@@ -31,6 +32,7 @@ __all__ = [
     "AppSetting",
     "BotMiss",
     "BotReplyLog",
+    "ChatbotRuleStat",
     "CommentEvent",
     "ErrorLog",
     "Flow",

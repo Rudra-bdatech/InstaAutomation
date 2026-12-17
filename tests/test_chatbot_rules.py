@@ -192,3 +192,53 @@ def test_channel_defaults_to_both() -> None:
     assert clean_chatbot_rules([_rule()])[0]["channel"] == "both"
     assert clean_chatbot_rules([_rule(channel="instagram")])[0]["channel"] == "both"
     assert clean_chatbot_rules([_rule(channel="email")])[0]["channel"] == "email"
+
+
+async def test_rule_stats_count_each_firing(db_session: AsyncSession, fake_redis: Any) -> None:
+    from app.services.chatbot_rules import DAY_MS, rule_stats
+
+    project, lead = await _setup(db_session)
+    await apply_chatbot_rules(
+        db_session, project, lead, trigger="message_contains", text="refund", now_ms=NOW
+    )
+    other = Lead(project_id=project.id, subscriber_id="web:2", channel="web")
+    old = Lead(project_id=project.id, subscriber_id="web:3", channel="web")
+    db_session.add_all([other, old])
+    await db_session.commit()
+    later = NOW + 60_000
+    await apply_chatbot_rules(
+        db_session, project, other, trigger="message_contains", text="refund", now_ms=later
+    )
+    # A firing 40 days ago counts for "last fired" history but not the 30-day total.
+    await apply_chatbot_rules(
+        db_session,
+        project,
+        old,
+        trigger="message_contains",
+        text="refund",
+        now_ms=NOW - 40 * DAY_MS,
+    )
+    stats = await rule_stats(db_session, project.id, later)
+    assert stats == {"refund1": {"fires_30d": 2, "last_at_ms": later}}
+    # A message that doesn't match doesn't count.
+    await apply_chatbot_rules(
+        db_session, project, lead, trigger="message_contains", text="hello", now_ms=later
+    )
+    assert (await rule_stats(db_session, project.id, later))["refund1"]["fires_30d"] == 2
+
+
+async def test_stats_endpoint_is_for_admins(api_client: Any, db_session: AsyncSession) -> None:
+    from app.core.config import get_settings
+
+    project = Project(name="Shop")
+    db_session.add(project)
+    await db_session.commit()
+    assert (
+        await api_client.get(f"/api/projects/{project.id}/chatbot-rule-stats")
+    ).status_code == 401
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    res = await api_client.get(f"/api/projects/{project.id}/chatbot-rule-stats")
+    assert res.status_code == 200 and res.json() == {}
