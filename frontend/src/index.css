@@ -475,3 +475,11 @@
   border-color: rgba(0, 0, 0, 0.08);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
 }
+
+/* Icon-rail hover label/menu and small tooltips in light mode: white pop-up, soft shadow. */
+:root[data-theme="light"] .rail-pop,
+:root[data-theme="light"] .bg-\[\#2a2a2e\] {
+  background-color: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+}
