@@ -41,7 +41,7 @@ const AUTOMATIONS_TOUR: TourStep[] = [
   {
     target: 'rules',
     title: 'When… then…',
-    body: 'Pick When the rule runs: a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, give it to a team (anyone in it can pick it up), send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). Keywords match whole words (plurals count), so “price” won’t match “priceless”. Each rule acts once per conversation, never takes a chat from a teammate, and sends no auto-reply while a teammate is chatting. An auto-reply or hand-off means the AI bot will not answer that message.',
+    body: 'Pick When the rule runs and On which conversations (website chat, email or both): a message contains your keywords (comma-separated; Any word or All words), the first message of a new chat, or when the bot raises a ticket. Then pick what happens: add a tag, assign to a teammate, give it to a team (anyone in it can pick it up), send an instant auto-reply, leave an internal note, or hand off to a human (the bot stops and the chat shows “Needs reply”). Keywords match whole words (plurals count), so “price” won’t match “priceless”. Each rule acts once per conversation, never takes a chat from a teammate, and sends no auto-reply while a teammate is chatting. An auto-reply or hand-off means the AI bot will not answer that message.',
   },
   {
     target: 'save',
@@ -228,6 +228,7 @@ export function ChatbotAutomationsPage({
 
   // Live simulator
   const [testTrigger, setTestTrigger] = useState<ChatbotTrigger>('message_contains');
+  const [testChannel, setTestChannel] = useState<'web' | 'email'>('web');
   const [testMessage, setTestMessage] = useState('Hi, I want a refund for my last order');
   const tour = useTour('chatbot-automations', project != null);
   const addExample = (rule: Omit<ChatbotRule, 'id'>) =>
@@ -297,6 +298,7 @@ export function ChatbotAutomationsPage({
 
   const matchedPreview = rules.filter((r) => {
     if (!r.enabled || r.trigger !== testTrigger) return false;
+    if ((r.channel ?? 'both') !== 'both' && r.channel !== testChannel) return false;
     if (testTrigger !== 'message_contains') return true;
     const terms = r.keywords
       .split(',')
@@ -422,6 +424,35 @@ export function ChatbotAutomationsPage({
                           setRules((cur) => cur.map((r, i) => (i === idx ? { ...r, trigger: id } : r)))
                         }
                         className={chipBtn(rule.trigger === id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">
+                    <span className="inline-flex items-center gap-1">
+                      On
+                      <InfoTip text="Which conversations this rule runs on. Useful when wording only fits one, like an auto-reply that says “a teammate will join this chat”." />
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['both', 'Website chat and email'],
+                        ['web', 'Website chat only'],
+                        ['email', 'Email only'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() =>
+                          setRules((cur) => cur.map((r, i) => (i === idx ? { ...r, channel: id } : r)))
+                        }
+                        className={chipBtn((rule.channel ?? 'both') === id)}
                       >
                         {label}
                       </button>
@@ -592,6 +623,19 @@ export function ChatbotAutomationsPage({
         info="Type a sample customer message to see which rules would fire and what would happen. Nothing is sent."
       />
       <div className={card} data-tour="test">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-zinc-500 mr-1">Customer writes on</span>
+          {(
+            [
+              ['web', 'Website chat'],
+              ['email', 'Email'],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setTestChannel(id)} className={chipBtn(testChannel === id)}>
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {(
             [
@@ -624,6 +668,11 @@ export function ChatbotAutomationsPage({
               >
                 <Sparkles className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                 <span className="font-medium">{r.name}</span>
+                {r.channel && r.channel !== 'both' && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">
+                    {r.channel === 'web' ? 'Website only' : 'Email only'}
+                  </span>
+                )}
                 {r.add_tag && <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">Tag: {r.add_tag}</span>}
                 {r.assign_to && (
                   <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px]">Assign: @{r.assign_to}</span>

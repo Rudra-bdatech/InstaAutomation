@@ -153,3 +153,42 @@ def test_a_deleted_or_bad_team_is_ignored() -> None:
     assert clean_chatbot_rules([_rule(assign_team="abc", **only_team)]) == []
     kept = clean_chatbot_rules([_rule(assign_team=None)])
     assert kept[0]["assign_team"] is None
+
+
+async def test_rule_runs_only_on_its_channel(db_session: AsyncSession, fake_redis: Any) -> None:
+    from app.services.chatbot_rules import clean_chatbot_rules
+
+    project = Project(name="Shop")
+    db_session.add(project)
+    await db_session.flush()
+    note_only = {"assign_to": "", "hand_off": False, "auto_reply": ""}
+    project.widget_settings = {
+        "chatbot_rules": clean_chatbot_rules(
+            [
+                _rule(id="webonly", name="Chat refunds", channel="web", **note_only),
+                _rule(id="emailonly", name="Email refunds", channel="email", **note_only),
+                _rule(id="both", name="All refunds", **note_only),
+            ]
+        )
+    }
+    web = Lead(project_id=project.id, subscriber_id="web:1", channel="web")
+    mail = Lead(project_id=project.id, subscriber_id="email:a@b.c", channel="email")
+    db_session.add_all([web, mail])
+    await db_session.commit()
+
+    on_web = await apply_chatbot_rules(
+        db_session, project, web, trigger="message_contains", text="refund", now_ms=NOW
+    )
+    on_email = await apply_chatbot_rules(
+        db_session, project, mail, trigger="message_contains", text="refund", now_ms=NOW
+    )
+    assert on_web["matched"] == ["webonly", "both"]
+    assert on_email["matched"] == ["emailonly", "both"]
+
+
+def test_channel_defaults_to_both() -> None:
+    from app.services.chatbot_rules import clean_chatbot_rules
+
+    assert clean_chatbot_rules([_rule()])[0]["channel"] == "both"
+    assert clean_chatbot_rules([_rule(channel="instagram")])[0]["channel"] == "both"
+    assert clean_chatbot_rules([_rule(channel="email")])[0]["channel"] == "email"

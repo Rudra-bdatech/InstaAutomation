@@ -54,6 +54,8 @@ export interface HomeLink {
 
 export type ChatbotTrigger = 'message_contains' | 'first_message' | 'ticket_raised';
 export type ChatbotMatchMode = 'any' | 'all';
+/** Which conversations a rule runs on. */
+export type ChatbotChannel = 'both' | 'web' | 'email';
 
 export interface ChatbotRule {
   id: string;
@@ -62,6 +64,7 @@ export interface ChatbotRule {
   trigger: ChatbotTrigger;
   keywords: string;
   match_mode: ChatbotMatchMode;
+  channel?: ChatbotChannel;
   add_tag: string;
   assign_to: string;
   /** Team the chat is given to (an Inbox team id), or none. */

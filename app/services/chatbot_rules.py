@@ -20,6 +20,8 @@ from app.services.notifications import add_notifications, contact_name
 
 _TRIGGERS = {"message_contains", "first_message", "ticket_raised"}
 _MATCH_MODES = {"any", "all"}
+# Which conversations a rule runs on: "both" (website chat and email), or just one.
+_CHANNELS = {"both", "web", "email"}
 # Rules that already fired in the current conversation (cleared when the chat is closed).
 FIRED_KEY = "rules_fired"
 
@@ -42,6 +44,9 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
         match_mode = str(item.get("match_mode") or "any").strip()
         if match_mode not in _MATCH_MODES:
             match_mode = "any"
+        channel = str(item.get("channel") or "both").strip()
+        if channel not in _CHANNELS:
+            channel = "both"
         add_tag = str(item.get("add_tag") or "").strip()[:48]
         assign_to = str(item.get("assign_to") or "").strip()[:64]
         try:
@@ -62,6 +67,7 @@ def clean_chatbot_rules(raw: Any) -> list[dict[str, Any]]:
                 "trigger": trigger,
                 "keywords": keywords,
                 "match_mode": match_mode,
+                "channel": channel,
                 "add_tag": add_tag,
                 "assign_to": assign_to,
                 "assign_team": assign_team,
@@ -138,6 +144,8 @@ async def apply_chatbot_rules(
         if not rule.get("enabled"):
             continue
         if rule["trigger"] != trigger:
+            continue
+        if rule["channel"] != "both" and rule["channel"] != lead.channel:
             continue
         if trigger == "message_contains" and not _matches_keywords(text, rule["keywords"], rule["match_mode"]):
             continue
