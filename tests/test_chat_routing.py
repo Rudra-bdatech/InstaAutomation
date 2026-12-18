@@ -4,6 +4,7 @@ import fakeredis.aioredis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.notification import Notification
@@ -72,3 +73,37 @@ async def test_round_robin_and_overdue_alert(
 
     # The next minute: nothing new, no repeated alerts.
     assert await run_chat_routing(db_session, NOW + MIN) == {"assigned": 0, "alerted": 0}
+
+
+async def test_team_chats_go_only_to_team_members(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    shop = await _setup(
+        db_session, {"auto_assign": True, "overdue_alert": True, "reply_target_min": 10}
+    )
+    billing = InboxTeam(project_id=shop.id, name="Billing", members=["bob"], created_at_ms=NOW)
+    empty = InboxTeam(project_id=shop.id, name="Empty", members=[], created_at_ms=NOW)
+    db_session.add_all([billing, empty])
+    await db_session.commit()
+    leads = {
+        lead.subscriber_id: lead
+        for lead in (await db_session.scalars(select(Lead).where(Lead.project_id == shop.id)))
+    }
+    leads["web:1"].metadata_json = {"team_id": billing.id}
+    leads["web:2"].metadata_json = {"team_id": billing.id}
+    leads["web:3"].metadata_json = {"team_id": empty.id}
+    await db_session.commit()
+
+    await run_chat_routing(db_session, NOW)
+    got = await _assignees(db_session, shop)
+    # Both Billing chats go to bob (alice isn't in Billing); nobody in "Empty" can take web:3.
+    assert got == {"web:1": "bob", "web:2": "bob", "web:3": None}
+    overdue = (
+        await db_session.scalars(
+            select(Notification).where(
+                Notification.kind == "overdue", Notification.subscriber_id == "web:3"
+            )
+        )
+    ).all()
+    # The team has no members, so the whole project is alerted rather than nobody.
+    assert {"alice", "bob"} <= {n.username for n in overdue}

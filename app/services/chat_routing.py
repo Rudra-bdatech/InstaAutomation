@@ -14,6 +14,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis, publish_inbox_event
+from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -127,6 +128,13 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
     candidates = (
         [u for u in team if u in online] if within_working_hours(project, now_ms) else []
     )
+    # A chat given to a team only goes to (and only alerts) that team's members.
+    team_members = {
+        t.id: [u for u in team if u in set(t.members or [])]
+        for t in (
+            await db.scalars(select(InboxTeam).where(InboxTeam.project_id == project.id))
+        ).all()
+    }
     leads = (
         await db.scalars(
             select(Lead)
@@ -143,9 +151,11 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         await lock_lead(db, lead)
         meta: dict[str, Any] = dict(lead.metadata_json or {})
         name = contact_name(lead)
+        members = team_members.get(meta.get("team_id"))  # type: ignore[arg-type]
 
         if auto_assign and not meta.get("assigned_to"):
-            pick = await next_assignee(project, candidates)
+            pool = candidates if members is None else [u for u in candidates if u in members]
+            pick = await next_assignee(project, pool)
             if pick:
                 meta["assigned_to"] = pick
                 lead.metadata_json = meta
@@ -162,9 +172,13 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         waited_min = working_ms_between(project, since, now_ms) // 60000
         if overdue_alert and waited_min >= target and meta.get("overdue_alerted") != since:
             assignee = meta.get("assigned_to")
-            who = [assignee] if assignee in team else team
+            who = [assignee] if assignee in team else (members or team)
             title = f"Overdue: {name} waiting {waited_min} min"
-            body = "Assigned to you" if assignee in team else "No one is assigned to this chat"
+            body = (
+                "Assigned to you" if assignee in team
+                else "No one in the team has picked up this chat" if members
+                else "No one is assigned to this chat"
+            )
             await add_notifications(db, project.id, who, "overdue", lead.subscriber_id, title, body)
             pushes.append((lead.subscriber_id, who, title, body))
             meta["overdue_alerted"] = since
