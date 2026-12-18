@@ -1,7 +1,7 @@
 """Knowledge-base management for the selected project's chatbot."""
 
 import time
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from arq.jobs import Job
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.help import HelpArticle
-from app.models.knowledge import BotMiss, KnowledgeDoc, KnowledgeItem
+from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot import guidance
 from app.services.bot.crawler import validate_public_url
@@ -42,6 +42,12 @@ class QAIn(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     alt_questions: list[str] = Field(default_factory=list, max_length=20)
     answer: str = Field(min_length=1, max_length=4000)
+    audience: Literal["everyone", "signed_in", "team"] = "everyone"
+
+
+class SitePageIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1024)
+    include: bool
 
 
 class QABulkIn(BaseModel):
@@ -77,15 +83,56 @@ async def _enqueue(request: Request, function: str, *args: Any) -> Job:
     return job
 
 
-def _qa_out(item: KnowledgeItem) -> dict[str, Any]:
-    return {
+DAY_MS = 86_400_000
+STATS_DAYS = 90  # ratings and "not used lately" look this far back
+
+
+def _qa_out(item: KnowledgeItem, stats: dict[str, int] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {
         "id": item.id,
         "question": item.question,
         "alt_questions": item.alt_questions,
         "answer": item.answer,
+        "audience": item.audience or "everyone",
         "indexed": item.embedding is not None,
         "updated_at_ms": item.updated_at_ms,
     }
+    if stats is not None:
+        out.update(stats)
+    return out
+
+
+async def _qa_stats(
+    db: AsyncSession, project: Project, items: list[KnowledgeItem], now_ms: int
+) -> dict[int, dict[str, int]]:
+    """Per Q&A, over the last STATS_DAYS days: how often the bot used it, how customers rated
+    those replies, when it was last used, and whether it has gone unused (stale)."""
+    since = now_ms - STATS_DAYS * DAY_MS
+    stats = {
+        i.id: {"uses": 0, "solved": 0, "not_solved": 0, "last_used_at_ms": 0, "stale": 0}
+        for i in items
+    }
+    rows = await db.execute(
+        select(BotReplyLog.qa_ids, BotReplyLog.feedback, BotReplyLog.created_at_ms).where(
+            BotReplyLog.project_id == project.id,
+            BotReplyLog.kind == "answer",
+            BotReplyLog.created_at_ms >= since,
+        )
+    )
+    for qa_ids, feedback, at in rows:
+        for qa_id in set(qa_ids or []):
+            s = stats.get(qa_id)
+            if s is None:
+                continue
+            s["uses"] += 1
+            s["solved"] += feedback == "solved"
+            s["not_solved"] += feedback == "not_solved"
+            s["last_used_at_ms"] = max(s["last_used_at_ms"], int(at))
+    for item in items:
+        s = stats[item.id]
+        # Stale: unchanged for STATS_DAYS and never used in that time. New Q&As get a chance.
+        s["stale"] = int(s["uses"] == 0 and item.updated_at_ms < since)
+    return stats
 
 
 def _clean_alts(alts: list[str], question: str) -> list[str]:
@@ -121,7 +168,9 @@ async def list_qa(
         .where(KnowledgeItem.project_id == project.id, KnowledgeItem.kind == "qa")
         .order_by(desc(KnowledgeItem.id))
     )
-    return [_qa_out(i) for i in items]
+    found = list(items)
+    stats = await _qa_stats(db, project, found, int(time.time() * 1000))
+    return [_qa_out(i, stats[i.id]) for i in found]
 
 
 @router.post("/qa", status_code=status.HTTP_201_CREATED)
@@ -147,6 +196,7 @@ async def create_qa(
         question=body.question.strip(),
         alt_questions=_clean_alts(body.alt_questions, body.question),
         answer=body.answer.strip(),
+        audience=body.audience,
         updated_at_ms=int(time.time() * 1000),
     )
     db.add(item)
@@ -189,6 +239,7 @@ async def create_qa_bulk(
                 question=q,
                 alt_questions=_clean_alts(entry.alt_questions, q),
                 answer=a,
+                audience=entry.audience,
                 updated_at_ms=now_ms,
             )
         )
@@ -210,6 +261,7 @@ async def update_qa(
     item.question = body.question.strip()
     item.alt_questions = _clean_alts(body.alt_questions, body.question)
     item.answer = body.answer.strip()
+    item.audience = body.audience
     item.embedding = None
     item.updated_at_ms = int(time.time() * 1000)
     await bump_knowledge_version(db, project)
@@ -259,6 +311,7 @@ def _doc_out(doc: KnowledgeDoc, pages: list[KnowledgeDoc] | None = None) -> dict
             }
             for p in found
         ]
+        out["skipped_pages"] = list(doc.skipped_urls or [])
         out["chunk_count"] = doc.chunk_count + sum(p.chunk_count for p in found)
     return out
 
@@ -427,6 +480,67 @@ async def replace_doc(
     await db.commit()
     await _enqueue(request, "ingest_document_job", doc.id)
     return _doc_out(doc)
+
+
+@router.post("/docs/{doc_id}/pages")
+async def set_site_page(
+    doc_id: int,
+    body: SitePageIn,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Untick a page of a whole-site link (drop it, and keep it out of future syncs), or tick a
+    page that was unticked before (read it again)."""
+    site = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.id == doc_id,
+            KnowledgeDoc.project_id == project.id,
+            KnowledgeDoc.whole_site.is_(True),
+            KnowledgeDoc.site_id.is_(None),
+        )
+    )
+    if site is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Website not found")
+    skipped = list(site.skipped_urls or [])
+    page = await db.scalar(
+        select(KnowledgeDoc).where(
+            KnowledgeDoc.site_id == site.id, KnowledgeDoc.source_url == body.url
+        )
+    )
+    if not body.include:
+        if page is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
+        await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id == page.id))
+        await db.delete(page)
+        if body.url not in skipped:
+            site.skipped_urls = [*skipped, body.url]
+        await bump_knowledge_version(db, project)
+        await db.commit()
+    else:
+        # Only a page that was unticked can come back: never an address typed in here.
+        if body.url not in skipped:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
+        site.skipped_urls = [u for u in skipped if u != body.url]
+        if page is None:
+            parts = urlsplit(body.url)
+            page = KnowledgeDoc(
+                project_id=project.id,
+                site_id=site.id,
+                filename=f"{parts.netloc}{parts.path}".rstrip("/")[:256],
+                source_url=body.url,
+                status="processing",
+                created_at_ms=int(time.time() * 1000),
+            )
+            db.add(page)
+        await db.commit()
+        await _enqueue(request, "sync_url_doc_job", page.id)
+    pages = (
+        await db.scalars(
+            select(KnowledgeDoc).where(KnowledgeDoc.site_id == site.id).order_by(KnowledgeDoc.id)
+        )
+    ).all()
+    return _doc_out(site, list(pages))
 
 
 @router.delete("/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

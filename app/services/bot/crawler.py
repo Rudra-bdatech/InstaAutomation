@@ -377,6 +377,9 @@ async def sync_source(db: AsyncSession, doc_id: int) -> None:
     except (IngestError, ValueError) as exc:
         logger.info("could not list pages of %s: %s", doc.source_url, exc)
         pages = None  # keep the pages we already have
+    if pages is not None:
+        skipped = set(doc.skipped_urls or [])
+        pages = [p for p in pages if p not in skipped]
 
     if pages is not None:
         children = (

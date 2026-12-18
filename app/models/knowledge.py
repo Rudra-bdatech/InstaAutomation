@@ -44,6 +44,8 @@ class KnowledgeDoc(Base):
     signed_in_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # A link added as a whole site: every page under it is found and kept in sync automatically.
     whole_site: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Pages of a whole-site link the team unticked: a re-sync leaves them out.
+    skipped_urls: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
     # One page of such a site (shown inside the site, cited on its own in answers).
     site_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), nullable=True, index=True
@@ -70,6 +72,8 @@ class KnowledgeItem(Base):
     question: Mapped[str | None] = mapped_column(Text, nullable=True)
     alt_questions: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Who the bot may tell a Q&A to: everyone | signed_in (verified customers) | team (drafts only)
+    audience: Mapped[str] = mapped_column(String(16), default="everyone", nullable=False)
     doc_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("knowledge_docs.id", ondelete="CASCADE"), nullable=True
     )

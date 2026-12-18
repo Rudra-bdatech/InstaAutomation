@@ -701,3 +701,152 @@ async def test_document_job_that_crashes_is_marked_failed(
     assert doc.status == "failed" and doc.content is None
     assert doc.error is not None and "try uploading it again" in doc.error.lower()
 
+
+
+# --- Q&A audience, ratings, "not used lately", and unticked site pages -----------------
+
+
+async def _qa_for(db: AsyncSession, project: Project, q: str, a: str, audience: str) -> None:
+    await _qa(db, project, q, a)
+    item = await db.scalar(select(KnowledgeItem).where(KnowledgeItem.question == q))
+    assert item is not None
+    item.audience = audience
+    project.knowledge_version += 1
+    await db.commit()
+
+
+async def test_qa_audience_decides_who_gets_the_answer(db_session: AsyncSession) -> None:
+    from app.services.bot.knowledge import get_index, search
+
+    project = await _project(db_session)
+    await _qa_for(db_session, project, "refund approval steps", "Ask Priya in finance.", "team")
+    await _qa_for(db_session, project, "how to change my plan", "Settings, then Plan.", "signed_in")
+
+    visitor = await answer(db_session, project, [], "refund approval steps")
+    assert visitor is None or "Priya" not in visitor.text  # team only: never told to customers
+    anon = await answer(db_session, project, [], "how to change my plan")
+    assert anon is None or "Settings, then Plan" not in anon.text
+    member = await answer(db_session, project, [], "how to change my plan", signed_in=True)
+    assert member is not None and member.text == "Settings, then Plan."
+
+    # Team tools (reply drafts) still see the team-only answer.
+    index = await get_index(db_session, project)
+    vec = WordHashEmbedder().embed(["refund approval steps"], "query")[0]
+    assert search(index, vec, include_internal=True)[0].entry.answer == "Ask Priya in finance."
+
+
+async def test_qa_audience_is_saved_from_the_editor(
+    admin: AsyncClient, arq_pool: MagicMock
+) -> None:
+    resp = await admin.post(
+        "/api/knowledge/qa", json={"question": "Q?", "answer": "A", "audience": "team"}
+    )
+    assert resp.status_code == 201 and resp.json()["audience"] == "team"
+    qid = resp.json()["id"]
+    resp = await admin.patch(
+        f"/api/knowledge/qa/{qid}", json={"question": "Q?", "answer": "A", "audience": "signed_in"}
+    )
+    assert resp.json()["audience"] == "signed_in"
+    bad = await admin.patch(
+        f"/api/knowledge/qa/{qid}", json={"question": "Q?", "answer": "A", "audience": "boss"}
+    )
+    assert bad.status_code == 422
+    plain = await admin.post("/api/knowledge/qa", json={"question": "P?", "answer": "B"})
+    assert plain.json()["audience"] == "everyone"
+
+
+async def test_qa_list_shows_ratings_and_unused_answers(
+    admin: AsyncClient, db_session: AsyncSession, project: Project
+) -> None:
+    import time
+
+    from app.models.knowledge import BotReplyLog
+
+    now = int(time.time() * 1000)
+    day = 86_400_000
+    used = KnowledgeItem(project_id=project.id, kind="qa", question="Gift wrap?", answer="Rs 49",
+                         updated_at_ms=now - 200 * day)
+    old = KnowledgeItem(project_id=project.id, kind="qa", question="Fax number?", answer="None",
+                        updated_at_ms=now - 200 * day)
+    new = KnowledgeItem(project_id=project.id, kind="qa", question="New offer?", answer="10% off",
+                        updated_at_ms=now - 2 * day)
+    db_session.add_all([used, old, new])
+    await db_session.commit()
+
+    def log(at: int, feedback: str | None, qa_ids: list[int], kind: str = "answer") -> BotReplyLog:
+        return BotReplyLog(project_id=project.id, kind=kind, source="qa", qa_ids=qa_ids,
+                           doc_ids=[], channel="web", feedback=feedback, created_at_ms=at)
+
+    db_session.add_all([
+        log(now - day, "solved", [used.id]),
+        log(now - 3 * day, "not_solved", [used.id]),
+        log(now - 5 * day, "not_solved", [used.id]),
+        log(now - 6 * day, None, [used.id, used.id]),  # counted once
+        log(now - 120 * day, "solved", [old.id]),  # too long ago: "old" is unused lately
+        log(now - day, None, [old.id], kind="handoff"),  # a handoff isn't a use
+    ])
+    await db_session.commit()
+
+    rows = {r["question"]: r for r in (await admin.get("/api/knowledge/qa")).json()}
+    g = rows["Gift wrap?"]
+    assert (g["uses"], g["solved"], g["not_solved"], g["stale"]) == (4, 1, 2, 0)
+    assert g["last_used_at_ms"] == now - day
+    assert rows["Fax number?"]["uses"] == 0 and rows["Fax number?"]["stale"] == 1
+    assert rows["New offer?"]["stale"] == 0  # too new to call unused
+
+
+async def test_unticked_site_page_stays_out_until_ticked_again(
+    admin: AsyncClient, db_session: AsyncSession, arq_pool: MagicMock
+) -> None:
+    from app.services.bot import crawler
+
+    texts = {
+        "https://help.shop.com/docs": ("Welcome to Shop help. " * 10, "Welcome"),
+        "https://help.shop.com/docs/a": ("Shipping takes three days everywhere. " * 10, "Shipping"),
+        "https://help.shop.com/docs/jobs": ("We are hiring engineers. " * 10, "Careers"),
+    }
+    fetch = AsyncMock(side_effect=lambda url: texts[url])
+    listed = ["https://help.shop.com/docs/a", "https://help.shop.com/docs/jobs"]
+    sid = (await admin.post("/api/knowledge/urls", json={"url": "https://help.shop.com/docs"})).json()["id"]
+
+    async def sync() -> None:
+        with patch.object(crawler, "fetch_page", fetch), patch.object(
+            crawler, "discover_pages", AsyncMock(return_value=listed)
+        ):
+            await crawler.sync_source(db_session, sid)
+
+    await sync()
+    jobs = "https://help.shop.com/docs/jobs"
+    resp = await admin.post(
+        f"/api/knowledge/docs/{sid}/pages", json={"url": jobs, "include": False}
+    )
+    assert resp.status_code == 200
+    assert [p["title"] for p in resp.json()["pages"]] == ["Shipping"]
+    assert resp.json()["skipped_pages"] == [jobs]
+    hiring = await db_session.scalar(
+        select(KnowledgeItem).where(KnowledgeItem.text.contains("hiring"))
+    )
+    assert hiring is None  # the bot forgot it
+
+    await sync()  # the site still lists it, but it stays out
+    rows = (await admin.get("/api/knowledge/docs")).json()
+    assert [p["title"] for p in rows[0]["pages"]] == ["Shipping"]
+
+    # Only a page that was unticked can be ticked back: no new addresses through here.
+    sneaky = await admin.post(
+        f"/api/knowledge/docs/{sid}/pages", json={"url": "http://169.254.169.254/", "include": True}
+    )
+    assert sneaky.status_code == 404
+
+    back = await admin.post(f"/api/knowledge/docs/{sid}/pages", json={"url": jobs, "include": True})
+    assert back.status_code == 200 and back.json()["skipped_pages"] == []
+    page_id = next(p["id"] for p in back.json()["pages"] if p["url"] == jobs)
+    arq_pool.enqueue_job.assert_awaited_with("sync_url_doc_job", page_id)
+
+    # A single-page link, or another project's site, has no pages to tick.
+    one = (await admin.post(
+        "/api/knowledge/urls", json={"url": "https://help.shop.com/one", "whole_site": False}
+    )).json()["id"]
+    assert (await admin.post(
+        f"/api/knowledge/docs/{one}/pages", json={"url": jobs, "include": False}
+    )).status_code == 404

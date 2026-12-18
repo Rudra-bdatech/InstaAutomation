@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ClipboardPaste, FileText, Globe, LayoutTemplate, Loader2, Pencil, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardPaste, Clock, FileText, Globe, LayoutTemplate, Loader2, Lock, Pencil, Plus, RefreshCw, ThumbsDown, ThumbsUp, Trash2, Upload, Users, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
@@ -8,14 +8,39 @@ import { BatchTestCard, BotRulesCard } from './BotGuidance';
 import { FormattedText } from './FormattedText';
 import { InfoTip } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface QA {
   id: number;
   question: string;
   alt_questions: string[];
   answer: string;
+  audience: Audience;
   indexed: boolean;
+  uses?: number;
+  solved?: number;
+  not_solved?: number;
+  last_used_at_ms?: number;
+  stale?: number;
 }
+
+type Audience = 'everyone' | 'signed_in' | 'team';
+
+const AUDIENCES: { value: Audience; label: string; hint: string }[] = [
+  { value: 'everyone', label: 'Everyone', hint: 'The bot can tell anyone.' },
+  { value: 'signed_in', label: 'Signed-in customers', hint: 'Only customers your website has signed in.' },
+  { value: 'team', label: 'Team only', hint: 'Never sent to customers. Used in reply drafts for your team.' },
+];
+
+/** Rated often enough, and customers said "not solved" at least 3 times in 10. */
+const isUnhelpful = (q: QA) => {
+  const rated = (q.solved ?? 0) + (q.not_solved ?? 0);
+  return rated >= 3 && (q.not_solved ?? 0) / rated >= 0.3;
+};
+const unhappyShare = (q: QA) => {
+  const rated = (q.solved ?? 0) + (q.not_solved ?? 0);
+  return rated ? (q.not_solved ?? 0) / rated : 0;
+};
 
 interface Doc {
   id: number;
@@ -27,6 +52,7 @@ interface Doc {
   last_synced_at_ms: number | null;
   whole_site?: boolean;
   pages?: SitePage[];
+  skipped_pages?: string[];
 }
 
 interface SitePage {
@@ -131,6 +157,10 @@ export function KnowledgePage({
   const [question, setQuestion] = useState('');
   const [alts, setAlts] = useState('');
   const [answer, setAnswer] = useState('');
+  const [audience, setAudience] = useState<Audience>('everyone');
+  const [qaFilter, setQaFilter] = useState<'all' | 'unhelpful' | 'stale'>('all');
+  const [confirmDel, setConfirmDel] = useState<{ kind: 'qa'; qa: QA } | { kind: 'doc'; doc: Doc } | null>(null);
+  const [pageBusy, setPageBusy] = useState<string | null>(null);
 
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
@@ -195,6 +225,7 @@ export function KnowledgePage({
     setQuestion(qa?.question ?? prefillQuestion);
     setAlts(qa?.alt_questions.join('\n') ?? '');
     setAnswer(qa?.answer ?? '');
+    setAudience(qa?.audience ?? 'everyone');
   };
 
   const openBulk = (initialText = '') => {
@@ -254,6 +285,7 @@ export function KnowledgePage({
       question,
       alt_questions: alts.split('\n').map((s) => s.trim()).filter(Boolean),
       answer,
+      audience,
     });
     const res =
       editingId === 'new'
@@ -267,8 +299,9 @@ export function KnowledgePage({
     await load();
   };
 
-  const deleteQa = async (qa: QA) => {
-    if (!window.confirm(`Delete the Q&A "${qa.question}"?`)) return;
+  const deleteQa = (qa: QA) => setConfirmDel({ kind: 'qa', qa });
+
+  const doDeleteQa = async (qa: QA) => {
     setError(null);
     try {
       const res = await api(`/api/knowledge/qa/${qa.id}`, { method: 'DELETE' });
@@ -304,10 +337,30 @@ export function KnowledgePage({
       return next;
     });
 
-  const deleteDoc = async (doc: Doc) => {
-    const name = doc.whole_site && doc.source_url ? doc.source_url.replace(/^https?:\/\//, '') : doc.filename;
-    const extra = doc.whole_site && doc.pages?.length ? ` and its ${doc.pages.length} pages` : '';
-    if (!window.confirm(`Remove "${name}"${extra} from the bot's knowledge?`)) return;
+  const deleteDoc = (doc: Doc) => setConfirmDel({ kind: 'doc', doc });
+
+  const docName = (doc: Doc) =>
+    doc.whole_site && doc.source_url ? doc.source_url.replace(/^https?:\/\//, '') : doc.filename;
+
+  /** Untick a page of a whole-site link (the bot forgets it, re-syncs skip it), or tick it back. */
+  const setPage = async (doc: Doc, url: string, include: boolean) => {
+    setError(null);
+    setPageBusy(url);
+    try {
+      const res = await api(`/api/knowledge/docs/${doc.id}/pages`, {
+        method: 'POST',
+        ...jsonBody({ url, include }),
+      });
+      if (!res.ok) setError(await errorText(res));
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setPageBusy(null);
+    }
+    await load();
+  };
+
+  const doDeleteDoc = async (doc: Doc) => {
     setError(null);
     try {
       const res = await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
@@ -596,6 +649,31 @@ export function KnowledgePage({
             <input value={question} onChange={(e) => setQuestion(e.target.value)} onPaste={handleQuestionPaste} placeholder="Question, e.g. What are your opening hours? (or paste multiple Q&As)" maxLength={500} required className={input} />
             <textarea value={alts} onChange={(e) => setAlts(e.target.value)} rows={3} placeholder={'Other ways people ask it (one per line), e.g.\nwhen are you open\naap kab khulte ho'} className={input} />
             <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} placeholder="Answer" maxLength={4000} required className={input} />
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-zinc-400">Who can get this answer</div>
+              <div role="radiogroup" aria-label="Who can get this answer" className="flex flex-wrap gap-1.5">
+                {AUDIENCES.map((a) => (
+                  <button
+                    key={a.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={audience === a.value}
+                    title={a.hint}
+                    onClick={() => setAudience(a.value)}
+                    className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                      audience === a.value
+                        ? 'bg-white text-black border-white'
+                        : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.09]'
+                    }`}
+                  >
+                    {a.value === 'signed_in' && <Lock className="w-3 h-3" />}
+                    {a.value === 'team' && <Users className="w-3 h-3" />}
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[11px] text-zinc-500">{AUDIENCES.find((a) => a.value === audience)?.hint}</div>
+            </div>
             <div className="flex gap-2">
               <button className={primaryBtn}>Save</button>
               <button type="button" onClick={() => setEditingId(null)} className="text-xs px-3 py-2 rounded-full text-zinc-300 hover:bg-white/[0.07]">
@@ -607,6 +685,15 @@ export function KnowledgePage({
 
         {qas.length > 0 && (() => {
           const isOpen = qasExpanded || typeof editingId === 'number';
+          const unhelpfulCount = qas.filter(isUnhelpful).length;
+          const staleCount = qas.filter((q) => q.stale).length;
+          const filter = (qaFilter === 'unhelpful' && unhelpfulCount === 0) || (qaFilter === 'stale' && staleCount === 0) ? 'all' : qaFilter;
+          const shownQas =
+            filter === 'unhelpful'
+              ? qas.filter(isUnhelpful).sort((a, b) => unhappyShare(b) - unhappyShare(a))
+              : filter === 'stale'
+                ? qas.filter((q) => q.stale)
+                : qas;
           return (
             <div
               aria-hidden={!isOpen}
@@ -616,8 +703,36 @@ export function KnowledgePage({
               }`}
             >
               <div className="overflow-hidden min-h-0">
+                {(unhelpfulCount > 0 || staleCount > 0) && (
+                  <div className="flex flex-wrap items-center gap-1.5 pb-2">
+                    {(
+                      [
+                        ['all', `All ${qas.length}`],
+                        ['unhelpful', `Often unhelpful ${unhelpfulCount}`],
+                        ['stale', `Not used lately ${staleCount}`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={qaFilter === key}
+                        onClick={() => setQaFilter(key)}
+                        className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${
+                          qaFilter === key
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.09]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="divide-y divide-[#262629] max-h-[420px] overflow-y-auto pr-1">
-                  {qas.map((qa) => (
+                  {shownQas.length === 0 && (
+                    <div className="py-4 text-xs text-zinc-500">Nothing here right now.</div>
+                  )}
+                  {shownQas.map((qa) => (
                     <div key={qa.id} className="py-2.5 flex gap-3 justify-between">
                       <div className="min-w-0">
                         <div className="text-sm text-white">{qa.question}</div>
@@ -626,6 +741,7 @@ export function KnowledgePage({
                         )}
                         <div className="text-xs text-zinc-300 mt-1 whitespace-pre-wrap">{qa.answer}</div>
                         {!qa.indexed && <div className="text-[11px] text-amber-400 mt-1">Indexing…</div>}
+                        <QaStats qa={qa} />
                       </div>
                       <div className="flex shrink-0 items-start">
                         <button aria-label="Edit" title="Edit" onClick={() => openEditor(qa)} className={iconBtn}>
@@ -787,7 +903,15 @@ export function KnowledgePage({
                 </button>
               </div>
             </div>
-            {d.whole_site && openSites.has(d.id) && <SitePages pages={d.pages ?? []} />}
+            {d.whole_site && openSites.has(d.id) && (
+              <SitePages
+                pages={d.pages ?? []}
+                skipped={d.skipped_pages ?? []}
+                ownUrl={d.source_url}
+                busyUrl={pageBusy}
+                onSet={(url, include) => void setPage(d, url, include)}
+              />
+            )}
             </div>
           ))}
         </div>
@@ -807,6 +931,27 @@ export function KnowledgePage({
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={confirmDel !== null}
+        title={confirmDel?.kind === 'qa' ? 'Delete this Q&A?' : 'Remove this source?'}
+        message={
+          confirmDel?.kind === 'qa'
+            ? `“${confirmDel.qa.question}” will be deleted. The bot stops using it right away.`
+            : confirmDel?.kind === 'doc'
+              ? `“${docName(confirmDel.doc)}”${
+                  confirmDel.doc.whole_site && confirmDel.doc.pages?.length ? ` (all ${confirmDel.doc.pages.length + 1} pages)` : ''
+                } will be removed from the bot’s knowledge.`
+              : undefined
+        }
+        confirmLabel={confirmDel?.kind === 'qa' ? 'Delete' : 'Remove'}
+        onCancel={() => setConfirmDel(null)}
+        onConfirm={() => {
+          const target = confirmDel;
+          setConfirmDel(null);
+          if (target?.kind === 'qa') void doDeleteQa(target.qa);
+          else if (target?.kind === 'doc') void doDeleteDoc(target.doc);
+        }}
+      />
     </div>
   );
 }
@@ -830,7 +975,8 @@ function SiteStatus({ doc, open, onToggle }: { doc: Doc; open: boolean; onToggle
         </span>
       )}
       {failed > 0 && <span className="text-rose-400">· {failed} couldn’t be read</span>}
-      {pages.length > 0 && (
+      {(doc.skipped_pages?.length ?? 0) > 0 && <span className="text-zinc-500">· {doc.skipped_pages?.length} left out</span>}
+      {(pages.length > 0 || (doc.skipped_pages?.length ?? 0) > 0) && (
         <button type="button" onClick={onToggle} className="inline-flex items-center gap-0.5 text-sky-400 hover:text-sky-300">
           {open ? 'Hide pages' : 'Show pages'}
           <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -840,32 +986,126 @@ function SiteStatus({ doc, open, onToggle }: { doc: Doc; open: boolean; onToggle
   );
 }
 
-function SitePages({ pages }: { pages: SitePage[] }) {
+/** One Q&A's use and ratings over the last 90 days, plus who can get it. */
+function QaStats({ qa }: { qa: QA }) {
+  const uses = qa.uses ?? 0;
+  const badges = [];
+  if (qa.audience === 'signed_in')
+    badges.push(
+      <span key="a" className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-sky-300">
+        <Lock className="w-2.5 h-2.5" /> Signed-in customers
+      </span>,
+    );
+  if (qa.audience === 'team')
+    badges.push(
+      <span key="a" className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-violet-950 border border-violet-900 text-violet-300">
+        <Users className="w-2.5 h-2.5" /> Team only
+      </span>,
+    );
+  if (isUnhelpful(qa))
+    badges.push(
+      <span key="u" className="px-1.5 py-px rounded bg-rose-950 border border-rose-900 text-rose-300">
+        Often unhelpful · {Math.round(unhappyShare(qa) * 100)}% said not solved
+      </span>,
+    );
+  if (qa.stale)
+    badges.push(
+      <span key="s" className="inline-flex items-center gap-1 px-1.5 py-px rounded bg-white/[0.05] border border-white/[0.08] text-zinc-400">
+        <Clock className="w-2.5 h-2.5" /> Not used in 90 days
+      </span>,
+    );
   return (
-    <div className="mt-2 ml-6 max-h-72 overflow-y-auto rounded-xl bg-white/[0.03] border border-white/[0.05] divide-y divide-white/[0.04]">
-      {pages.map((p) => (
-        <a
-          key={p.id}
-          href={p.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-white/[0.04]"
-        >
-          <span className="min-w-0">
-            <span className="block text-[12.5px] text-zinc-100 truncate">{p.title}</span>
-            <span className="block text-[10.5px] text-zinc-500 truncate">{p.url.replace(/^https?:\/\//, '')}</span>
+    <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[10.5px]">
+      {badges}
+      {uses > 0 ? (
+        <span className="inline-flex items-center gap-2 text-zinc-500" title="Last 90 days">
+          <span>
+            Used {uses}× · last {new Date(qa.last_used_at_ms ?? 0).toLocaleDateString()}
           </span>
-          <span className="text-[10.5px] shrink-0">
-            {p.status === 'processing' && <span className="text-amber-400">Reading…</span>}
-            {p.status === 'ready' && <span className="text-zinc-400">{p.chunk_count} sections</span>}
-            {p.status === 'failed' && (
-              <span className="text-rose-400" title={p.error ?? ''}>
-                Couldn’t read
+          {(qa.solved ?? 0) + (qa.not_solved ?? 0) > 0 && (
+            <>
+              <span className="inline-flex items-center gap-0.5 text-emerald-400/90" aria-label={`${qa.solved} said solved`}>
+                <ThumbsUp className="w-3 h-3" /> {qa.solved}
               </span>
-            )}
-          </span>
-        </a>
-      ))}
+              <span className="inline-flex items-center gap-0.5 text-rose-400/90" aria-label={`${qa.not_solved} said not solved`}>
+                <ThumbsDown className="w-3 h-3" /> {qa.not_solved}
+              </span>
+            </>
+          )}
+        </span>
+      ) : (
+        !qa.stale && <span className="text-zinc-600">Not used yet</span>
+      )}
+    </div>
+  );
+}
+
+/** A whole site's pages. Untick one to leave it out (the bot forgets it, re-syncs skip it). */
+function SitePages({
+  pages,
+  skipped,
+  ownUrl,
+  busyUrl,
+  onSet,
+}: {
+  pages: SitePage[];
+  skipped: string[];
+  ownUrl: string | null;
+  busyUrl: string | null;
+  onSet: (url: string, include: boolean) => void;
+}) {
+  const box = (checked: boolean, url: string, label: string) => (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      title={checked ? 'Leave this page out' : 'Read this page again'}
+      disabled={busyUrl !== null}
+      onClick={() => onSet(url, !checked)}
+      className={`w-4 h-4 shrink-0 rounded-[5px] border flex items-center justify-center disabled:opacity-50 ${
+        checked ? 'bg-sky-500 border-sky-500 text-white' : 'border-zinc-600 hover:border-zinc-400'
+      }`}
+    >
+      {busyUrl === url ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : checked && <Check className="w-3 h-3" strokeWidth={3} />}
+    </button>
+  );
+  return (
+    <div className="mt-2 ml-6 rounded-xl bg-white/[0.03] border border-white/[0.05]">
+      <div className="px-3 pt-2 pb-1 text-[10.5px] text-zinc-500">
+        Untick a page to leave it out. The bot forgets it, and syncing won’t add it back.
+      </div>
+      <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.04]">
+        {pages.map((p) => (
+          <div key={p.id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-white/[0.04]">
+            {p.url !== ownUrl && box(true, p.url, `Include ${p.title}`)}
+            <a href={p.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1">
+              <span className="block text-[12.5px] text-zinc-100 truncate">{p.title}</span>
+              <span className="block text-[10.5px] text-zinc-500 truncate">{p.url.replace(/^https?:\/\//, '')}</span>
+            </a>
+            <span className="text-[10.5px] shrink-0">
+              {p.status === 'processing' && <span className="text-amber-400">Reading…</span>}
+              {p.status === 'ready' && <span className="text-zinc-400">{p.chunk_count} sections</span>}
+              {p.status === 'failed' && (
+                <span className="text-rose-400" title={p.error ?? ''}>
+                  Couldn’t read
+                </span>
+              )}
+            </span>
+          </div>
+        ))}
+        {skipped.map((url) => (
+          <div key={url} className="flex items-center gap-2.5 px-3 py-2 hover:bg-white/[0.04]">
+            {box(false, url, `Include ${url}`)}
+            <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1">
+              <span className="block text-[12.5px] text-zinc-500 truncate line-through decoration-zinc-600">
+                {url.replace(/^https?:\/\//, '')}
+              </span>
+            </a>
+            <span className="text-[10.5px] text-zinc-500 shrink-0">Left out</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

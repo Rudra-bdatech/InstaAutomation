@@ -81,8 +81,8 @@ async def get_index(db: AsyncSession, project: Project) -> ProjectIndex:
             question=item.question,
             answer=(item.answer if item.kind == "qa" else item.text) or "",
             doc_id=item.doc_id,
-            internal=item.doc_id in internal_docs,
-            signed_in=item.doc_id in signed_in_docs,
+            internal=item.doc_id in internal_docs or item.audience == "team",
+            signed_in=item.doc_id in signed_in_docs or item.audience == "signed_in",
         )
         blocks.append(vectors)
         if item.kind == "qa" and len(vectors) > 1:
