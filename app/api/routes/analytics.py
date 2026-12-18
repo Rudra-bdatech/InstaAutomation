@@ -10,6 +10,7 @@ from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
+from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.comment import CommentEvent
@@ -124,14 +125,26 @@ async def list_contacts(
 async def get_reports(
     days: int = Query(default=7, ge=1, le=90),
     tz_offset_min: int = Query(default=0, ge=-720, le=840),
+    team: str | None = Query(default=None, pattern=r"^(none|\d{1,9})$"),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> dict[str, Any]:
-    """Comprehensive Intercom-style Reports metrics for the selected project and date range."""
+    """Comprehensive Intercom-style Reports metrics for the selected project and date range.
+
+    `team` narrows everything to one team's chats ("none": chats with no team). A chat
+    counts for the team it is given to now.
+    """
     pid = project.id
     now_ms = int(time.time() * 1000)
     since_ms = now_ms - days * 86_400_000
     offset_td = timedelta(minutes=tz_offset_min)
+
+    teams = await project_teams(db, pid)
+    team_names = {t.id: t.name for t in teams}
+
+    def team_of(ld: Lead) -> int | None:
+        tid = (ld.metadata_json or {}).get("team_id")
+        return tid if tid in team_names else None
 
     leads = list(
         (
@@ -140,6 +153,9 @@ async def get_reports(
             )
         ).all()
     )
+    if team is not None:
+        wanted = None if team == "none" else int(team)
+        leads = [ld for ld in leads if team_of(ld) == wanted]
     lead_by_sub = {ld.subscriber_id: ld for ld in leads}
 
     msgs = list(
@@ -214,6 +230,9 @@ async def get_reports(
     agent_diffs: dict[str, list[int]] = {}
     agent_closed: dict[str, int] = {}
 
+    sub_human_diff: dict[str, int] = {}
+    sub_close_diff: dict[str, int] = {}
+
     admin_uname = get_settings().ADMIN_USERNAME
     for sub_id, tmsgs in per_sub_msgs.items():
         first_lead = next((m.created_at_ms for m in tmsgs if m.role == "lead"), None)
@@ -231,6 +250,7 @@ async def get_reports(
             first_reply_diffs.append(first_any_reply - first_lead)
         if first_lead is not None and first_human is not None and first_human.created_at_ms >= first_lead:
             human_reply_diffs.append(first_human.created_at_ms - first_lead)
+            sub_human_diff[sub_id] = first_human.created_at_ms - first_lead
             author_key = first_human.author or admin_uname
             agent_diffs.setdefault(author_key, []).append(
                 first_human.created_at_ms - first_lead
@@ -246,6 +266,7 @@ async def get_reports(
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
             if first_lead is not None and ld.closed_at >= first_lead:
                 close_diffs.append(ld.closed_at - first_lead)
+                sub_close_diff[sub_id] = ld.closed_at - first_lead
 
     open_count = sum(1 for ld in leads if ld.conversation_status == "open")
     closed_in_range = 0
@@ -327,8 +348,13 @@ async def get_reports(
             )
         ).all()
     )
+    if team is not None:
+        tickets = [tk for tk in tickets if tk.subscriber_id in lead_by_sub]
+    sub_ratings: dict[str, list[int]] = {}
     for tk in tickets:
         at_ms = tk.resolved_at_ms or tk.updated_at_ms or tk.created_at_ms
+        if at_ms >= since_ms and tk.rating is not None and 1 <= tk.rating <= 5:
+            sub_ratings.setdefault(tk.subscriber_id, []).append(int(tk.rating))
         if at_ms >= since_ms and tk.rating is not None and 1 <= tk.rating <= 5:
             dist[str(tk.rating)] += 1
             rating_values.append(int(tk.rating))
@@ -348,6 +374,7 @@ async def get_reports(
             val = cr.get("rating")
             at_ms = int(cr.get("rated_at_ms") or 0)
             if isinstance(val, int) and 1 <= val <= 5 and at_ms >= since_ms:
+                sub_ratings.setdefault(ld.subscriber_id, []).append(val)
                 dist[str(val)] += 1
                 rating_values.append(val)
                 recent_ratings.append(
@@ -361,6 +388,53 @@ async def get_reports(
                 )
 
     recent_ratings.sort(key=lambda x: -x["at_ms"])
+
+    # By team: each chat counts for the team it is given to now ("No team" last).
+    by_team: dict[int | None, dict[str, Any]] = {}
+
+    def bucket(tid: int | None) -> dict[str, Any]:
+        if tid not in by_team:
+            by_team[tid] = {
+                "subs": set(), "open": 0, "closed": 0, "replies": 0,
+                "reply": [], "close": [], "ratings": [],
+            }
+        return by_team[tid]
+
+    for t in teams:
+        bucket(t.id)
+    for ld in leads:
+        b = bucket(team_of(ld))
+        sid = ld.subscriber_id
+        if ld.conversation_status == "open":
+            b["open"] += 1
+        if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
+            b["closed"] += 1
+        if sid in per_sub_msgs:
+            b["subs"].add(sid)
+            b["replies"] += sum(1 for m in per_sub_msgs[sid] if m.role == "agent")
+        if sid in sub_human_diff:
+            b["reply"].append(sub_human_diff[sid])
+        if sid in sub_close_diff:
+            b["close"].append(sub_close_diff[sid])
+        b["ratings"].extend(sub_ratings.get(sid, []))
+    teams_out = [
+        {
+            "team_id": tid,
+            "name": team_names.get(tid, "No team") if tid is not None else "No team",
+            "conversations": len(b["subs"]),
+            "open": b["open"],
+            "closed": b["closed"],
+            "human_replies": b["replies"],
+            "median_human_reply_ms": int(median(b["reply"])) if b["reply"] else None,
+            "median_close_ms": int(median(b["close"])) if b["close"] else None,
+            "csat_average": round(sum(b["ratings"]) / len(b["ratings"]), 2)
+            if b["ratings"]
+            else None,
+            "csat_count": len(b["ratings"]),
+        }
+        for tid, b in by_team.items()
+    ]
+    teams_out.sort(key=lambda r: (r["team_id"] is None, -r["conversations"], r["name"].lower()))
 
     return {
         "fields": await _field_breakdown(db, project, list(per_sub_msgs), lead_by_sub, since_ms),
@@ -384,6 +458,8 @@ async def get_reports(
             {"hour": h, "label": f"{h:02d}", "count": hourly_counts[h]} for h in range(24)
         ],
         "team": team_out,
+        "teams": teams_out,
+        "team_filter": team,
         "csat": {
             "average": round(sum(rating_values) / len(rating_values), 2) if rating_values else None,
             "count": len(rating_values),

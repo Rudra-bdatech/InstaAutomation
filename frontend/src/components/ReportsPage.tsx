@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users } from 'lucide-react';
+import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
+import { DarkSelect } from './DarkSelect';
 
 interface ReportData {
   days: number;
@@ -34,6 +35,19 @@ interface ReportData {
     conversations: number;
     closed: number;
     median_reply_ms: number | null;
+  }[];
+  /** One row per team, plus "No team" (team_id null). A chat counts for its current team. */
+  teams?: {
+    team_id: number | null;
+    name: string;
+    conversations: number;
+    open: number;
+    closed: number;
+    human_replies: number;
+    median_human_reply_ms: number | null;
+    median_close_ms: number | null;
+    csat_average: number | null;
+    csat_count: number;
   }[];
   csat: {
     average: number | null;
@@ -82,16 +96,30 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   };
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  // '' = every chat; a team id, or 'none' for chats without a team.
+  const [team, setTeam] = useState('');
+  const [teamNames, setTeamNames] = useState<{ id: number; name: string }[]>([]);
+
+  useEffect(() => {
+    setTeam('');
+  }, [projectId]);
 
   const load = useCallback(async () => {
     setLoading(true);
     const tzOffsetMin = -new Date().getTimezoneOffset();
-    const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}`);
+    const teamQuery = team ? `&team=${encodeURIComponent(team)}` : '';
+    const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}${teamQuery}`);
     if (res.ok) {
-      setData(await res.json());
+      const d: ReportData = await res.json();
+      setData(d);
+      setTeamNames(
+        (d.teams ?? [])
+          .filter((t): t is NonNullable<ReportData['teams']>[number] & { team_id: number } => t.team_id !== null)
+          .map((t) => ({ id: t.team_id, name: t.name })),
+      );
     }
     setLoading(false);
-  }, [days, projectId]);
+  }, [days, projectId, team]);
 
   useEffect(() => {
     void load();
@@ -114,6 +142,20 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+        {teamNames.length > 0 && (
+          <DarkSelect
+            value={team || '__all__'}
+            ariaLabel="Show the report for one team"
+            icon={<UsersRound className="w-3.5 h-3.5" />}
+            align="right"
+            options={[
+              { value: '__all__', label: 'All teams' },
+              ...teamNames.map((t) => ({ value: String(t.id), label: t.name })),
+              { value: 'none', label: 'No team' },
+            ]}
+            onChange={(v) => setTeam(v === '__all__' ? '' : v)}
+          />
+        )}
         <button
           type="button"
           onClick={() => void exportChats()}
@@ -292,6 +334,61 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           </div>
         </div>
       </div>
+
+      {/* By team: shown when the project has teams and no single team is picked */}
+      {!team && data?.teams && data.teams.some((t) => t.team_id !== null) && (
+        <div className={card}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-1">
+            <UsersRound className="w-4 h-4 text-violet-300" />
+            <span>By team</span>
+          </div>
+          <p className="text-[11px] text-zinc-500 mb-3">
+            Each chat counts for the team it’s given to now. Click a team to see the whole report for it.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-[11px] text-zinc-500 border-b border-white/[0.06]">
+                  <th className="pb-2 font-medium">Team</th>
+                  <th className="pb-2 font-medium text-right">Chats</th>
+                  <th className="pb-2 font-medium text-right">Open now</th>
+                  <th className="pb-2 font-medium text-right">Closed</th>
+                  <th className="pb-2 font-medium text-right">Team replies</th>
+                  <th className="pb-2 font-medium text-right">First reply</th>
+                  <th className="pb-2 font-medium text-right">Time to close</th>
+                  <th className="pb-2 font-medium text-right">Rating</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {data.teams.map((t) => (
+                  <tr
+                    key={t.team_id ?? 'none'}
+                    onClick={() => setTeam(t.team_id === null ? 'none' : String(t.team_id))}
+                    className="cursor-pointer hover:bg-white/[0.03]"
+                    title={`Show the report for ${t.name}`}
+                  >
+                    <td className={`py-2.5 pr-2 font-medium ${t.team_id === null ? 'text-zinc-400' : 'text-zinc-100'}`}>
+                      {t.name}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-200">{t.conversations}</td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-300">{t.open}</td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-300">{t.closed}</td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-300">{t.human_replies}</td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-400">
+                      {formatDuration(t.median_human_reply_ms)}
+                    </td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-400">{formatDuration(t.median_close_ms)}</td>
+                    <td className="py-2.5 text-right tabular-nums text-zinc-300">
+                      {t.csat_average !== null ? `${t.csat_average.toFixed(1)} ★` : '—'}
+                      {t.csat_count > 0 && <span className="text-zinc-500"> ({t.csat_count})</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Team Leaderboard & CSAT */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
