@@ -204,7 +204,7 @@ export function UnansweredQuestions({
       <div className="divide-y divide-[#262629]">
         {groups.map((g) => (
           <div key={g.key} className="py-2.5 space-y-2">
-            <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-3 sm:justify-between">
+            <div className="flex flex-col 2xl:flex-row 2xl:items-start gap-2.5 2xl:gap-3 2xl:justify-between">
               <div className="min-w-0">
                 <div className="text-sm text-white break-words">
                   {g.question}
@@ -224,7 +224,7 @@ export function UnansweredQuestions({
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0 sm:justify-end">
+              <div className="flex items-center gap-1.5 w-full 2xl:w-auto shrink-0 2xl:justify-end">
                 <button onClick={() => startDraft(g, true)} title="Suggest answer" className={`${smallBtn} flex-1 sm:flex-initial justify-center`}>
                   <Sparkles className="w-3.5 h-3.5 text-violet-300" />
                   <span className="sm:hidden">Suggest</span>

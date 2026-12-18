@@ -234,6 +234,26 @@ async def test_stopped_or_replaced_batch_stops_running(
     await guidance.run_batch(db_session, project.id, "someone-else")  # an old job: no-op
 
 
+async def test_stop_pressed_while_a_question_is_answered_sticks(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    project = await _project(db_session)
+    run = guidance.new_batch(["a?", "b?", "c?"])
+    await guidance.set_batch(project.id, run)
+
+    async def answer_then_stop(*_: Any) -> dict[str, Any]:
+        state = await guidance.get_batch(project.id)
+        assert state is not None
+        state["state"] = "stopped"  # the team clicks Stop while Gemini is thinking
+        await guidance.set_batch(project.id, state)
+        return {"question": "a?", "kind": "answer", "source": "qa", "text": "x", "sources": []}
+
+    with patch.object(guidance, "_one", new=answer_then_stop):
+        await guidance.run_batch(db_session, project.id, run["id"])
+    state = await guidance.get_batch(project.id)
+    assert state is not None and state["state"] == "stopped" and state["results"] == []
+
+
 # --- a rule that clashes with the knowledge is paused ------------------------------------------
 
 

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.knowledge import KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
 from app.services.bot.embedder import get_embedder, to_bytes
+from app.services.bot.version import bump_knowledge_version
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +124,7 @@ async def ingest_document(db: AsyncSession, doc_id: int) -> None:
             )
         )
     doc.status, doc.chunk_count, doc.content, doc.error = "ready", len(chunks), None, None
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     logger.info("ingested %s into %d chunks for project %d", doc.filename, len(chunks), project.id)
 
@@ -155,6 +156,6 @@ async def embed_pending_items(db: AsyncSession, project_id: int) -> int:
         item.embedding = to_bytes(np.vstack([question_vectors, answer_vector]))
     project = await db.scalar(select(Project).where(Project.id == project_id))
     if project is not None:
-        project.knowledge_version += 1
+        await bump_knowledge_version(db, project)
     await db.commit()
     return len(items)

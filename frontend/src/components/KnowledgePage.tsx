@@ -142,6 +142,7 @@ export function KnowledgePage({
   const [testResult, setTestResult] = useState<TestResult | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [addingUrl, setAddingUrl] = useState(false);
   const [wholeSite, setWholeSite] = useState(true);
@@ -149,25 +150,42 @@ export function KnowledgePage({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    const [p, q, d] = await Promise.all([
-      api(`/api/projects/${projectId}`).then((r) => r.json()),
-      api('/api/knowledge/qa').then((r) => r.json()),
-      api('/api/knowledge/docs').then((r) => r.json()),
-    ]);
-    setProject(p);
-    setQas(q);
-    setDocs(d);
+    try {
+      const res = await Promise.all([
+        api(`/api/projects/${projectId}`),
+        api('/api/knowledge/qa'),
+        api('/api/knowledge/docs'),
+      ]);
+      if (res.some((r) => !r.ok)) throw new Error('load');
+      const [p, q, d] = await Promise.all(res.map((r) => r.json()));
+      setProject(p);
+      // Keep what's on screen if the server sent something unexpected.
+      if (Array.isArray(q)) setQas(q);
+      if (Array.isArray(d)) setDocs(d);
+      setLoadFailed(false);
+    } catch {
+      setLoadFailed(true);
+    }
   }, [projectId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Poll while documents are being processed or Q&As are being indexed.
+  // Poll while documents are being processed or Q&As are being indexed: every 3s at first,
+  // every 15s after 2 minutes, and not after 35 (the server gives up on a job by then).
   const busy = docs.some(siteBusy) || qas.some((q) => !q.indexed);
   useEffect(() => {
     if (!busy) return;
-    const t = setInterval(() => void load(), 3000);
+    const since = Date.now();
+    let tick = 0;
+    const t = setInterval(() => {
+      const age = Date.now() - since;
+      tick += 1;
+      if (age > 35 * 60_000) return clearInterval(t);
+      if (age > 2 * 60_000 && tick % 5 !== 0) return;
+      void load();
+    }, 3000);
     return () => clearInterval(t);
   }, [busy, load]);
 
@@ -251,7 +269,13 @@ export function KnowledgePage({
 
   const deleteQa = async (qa: QA) => {
     if (!window.confirm(`Delete the Q&A "${qa.question}"?`)) return;
-    await api(`/api/knowledge/qa/${qa.id}`, { method: 'DELETE' });
+    setError(null);
+    try {
+      const res = await api(`/api/knowledge/qa/${qa.id}`, { method: 'DELETE' });
+      if (!res.ok) setError(await errorText(res));
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    }
     await load();
   };
 
@@ -260,10 +284,15 @@ export function KnowledgePage({
     setUploading(true);
     const form = new FormData();
     form.append('file', file);
-    const res = await api('/api/knowledge/docs', { method: 'POST', body: form });
-    setUploading(false);
-    if (fileRef.current) fileRef.current.value = '';
-    if (!res.ok) setError(await errorText(res));
+    try {
+      const res = await api('/api/knowledge/docs', { method: 'POST', body: form });
+      if (!res.ok) setError(await errorText(res));
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
     await load();
   };
 
@@ -279,7 +308,13 @@ export function KnowledgePage({
     const name = doc.whole_site && doc.source_url ? doc.source_url.replace(/^https?:\/\//, '') : doc.filename;
     const extra = doc.whole_site && doc.pages?.length ? ` and its ${doc.pages.length} pages` : '';
     if (!window.confirm(`Remove "${name}"${extra} from the bot's knowledge?`)) return;
-    await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
+    setError(null);
+    try {
+      const res = await api(`/api/knowledge/docs/${doc.id}`, { method: 'DELETE' });
+      if (!res.ok) setError(await errorText(res));
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    }
     await load();
   };
 
@@ -288,11 +323,18 @@ export function KnowledgePage({
     if (!urlInput.trim()) return;
     setError(null);
     setAddingUrl(true);
-    const res = await api('/api/knowledge/urls', {
-      method: 'POST',
-      ...jsonBody({ url: urlInput.trim(), whole_site: wholeSite }),
-    });
-    setAddingUrl(false);
+    let res: Response;
+    try {
+      res = await api('/api/knowledge/urls', {
+        method: 'POST',
+        ...jsonBody({ url: urlInput.trim(), whole_site: wholeSite }),
+      });
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    } finally {
+      setAddingUrl(false);
+    }
     if (!res.ok) {
       setError(await errorText(res));
       return;
@@ -323,10 +365,15 @@ export function KnowledgePage({
     setTesting(true);
     setTestResult(null);
     setError(null);
-    const res = await api('/api/knowledge/test', { method: 'POST', ...jsonBody({ question: testQuestion }) });
-    setTesting(false);
-    if (res.ok) setTestResult(await res.json());
-    else setError(await errorText(res));
+    try {
+      const res = await api('/api/knowledge/test', { method: 'POST', ...jsonBody({ question: testQuestion }) });
+      if (res.ok) setTestResult(await res.json());
+      else setError(await errorText(res));
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setTesting(false);
+    }
   };
 
   const testCard = (
@@ -384,6 +431,14 @@ export function KnowledgePage({
       {project && !project.ai_enabled && (
         <div className="text-xs text-amber-300 bg-amber-950/30 border border-amber-900/50 p-2.5 rounded-lg">
           The bot is off for this project. Turn on “Enable AI Setter” in Settings to let it reply.
+        </div>
+      )}
+      {loadFailed && (
+        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">
+          <span>Couldn't load your knowledge. What you see may be out of date.</span>
+          <button onClick={() => void load()} className="font-medium underline underline-offset-2">
+            Try again
+          </button>
         </div>
       )}
       {error && (

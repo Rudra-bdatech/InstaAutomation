@@ -479,9 +479,11 @@ async def category_by_bot(db: AsyncSession, ticket: Ticket) -> bool:
 # --- suggested reply (worker: searches the knowledge with the local model) ------------------
 
 
+DRAFT_QA_MARGIN = 0.04
+
+
 async def suggest_reply(db: AsyncSession, project: Project, subscriber_id: str) -> dict[str, Any]:
     """A draft reply for the customer's latest question, from the project's Knowledge."""
-    from app.services.bot.engine import FALLBACK_QA_MARGIN
     from app.services.bot.ingest import embed_pending_items
     from app.services.bot.knowledge import embed_query, get_index, search
     from app.services.bot.misses import suggest_answer
@@ -513,7 +515,8 @@ async def suggest_reply(db: AsyncSession, project: Project, subscriber_id: str) 
 
     matches = search(index, await embed_query(question), k=6, include_internal=True)
     best = next((m for m in matches if m.entry.kind == "qa"), None)
-    if best is None or best.score < project.bot_threshold + FALLBACK_QA_MARGIN:
+    # Only a draft: the agent reads it before sending, so a looser match is fine here.
+    if best is None or best.score < project.bot_threshold + DRAFT_QA_MARGIN:
         return {"status": "not_found", "question": question}
     return {
         "status": "ok",

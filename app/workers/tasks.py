@@ -1,11 +1,12 @@
 """Background async tasks executed by the ARQ Redis worker."""
 
+import asyncio
 import logging
 import time
 from typing import Any
 
 from arq import ArqRedis
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -447,16 +448,51 @@ async def backfill_missed_comments(ctx: dict[str, Any]) -> None:
             await sync_missed_comments(db, project, int(time.time() * 1000), schedule_delay)
 
 
+async def _fail_unfinished_docs(doc_id: int, message: str) -> None:
+    """Mark a document (and a site's pages) that a crashed or timed-out job left half done
+    as failed, so the Knowledge page stops showing "processing" forever."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(KnowledgeDoc)
+            .where(
+                or_(KnowledgeDoc.id == doc_id, KnowledgeDoc.site_id == doc_id),
+                KnowledgeDoc.status == "processing",
+            )
+            .values(status="failed", error=message, content=None)
+        )
+        await db.commit()
+
+
 async def ingest_document_job(ctx: dict[str, Any], doc_id: int) -> None:
     """Extract, chunk and embed an uploaded knowledge document."""
-    async with AsyncSessionLocal() as db:
-        await ingest_document(db, doc_id)
+    try:
+        async with AsyncSessionLocal() as db:
+            await ingest_document(db, doc_id)
+    except asyncio.CancelledError:  # ran past its time limit
+        await asyncio.shield(
+            _fail_unfinished_docs(doc_id, "Reading this file took too long. Try a smaller file.")
+        )
+        raise
+    except Exception:
+        logger.exception("reading knowledge document %s failed", doc_id)
+        await _fail_unfinished_docs(
+            doc_id, "Something went wrong reading this file. Try uploading it again."
+        )
 
 
 async def sync_url_doc_job(ctx: dict[str, Any], doc_id: int) -> None:
     """Fetch, diff-check, chunk and embed a URL source (for a whole site: all its pages)."""
-    async with AsyncSessionLocal() as db:
-        await sync_source(db, doc_id)
+    try:
+        async with AsyncSessionLocal() as db:
+            await sync_source(db, doc_id)
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            _fail_unfinished_docs(doc_id, "Reading this site took too long. Try a smaller link.")
+        )
+        raise
+    except Exception:
+        logger.exception("syncing knowledge link %s failed", doc_id)
+        await _fail_unfinished_docs(doc_id, "Something went wrong reading this link. Try Sync.")
 
 
 async def sync_help_article_job(ctx: dict[str, Any], article_id: int) -> None:

@@ -22,6 +22,7 @@ from app.services.bot.ingest import (
     IngestError,
     chunk_text,
 )
+from app.services.bot.version import bump_knowledge_version
 
 logger = logging.getLogger(__name__)
 
@@ -354,7 +355,7 @@ async def sync_url_doc(db: AsyncSession, doc_id: int) -> bool:
     doc.content_hash = new_hash
     doc.last_synced_at_ms = now_ms
     doc.error = None
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     logger.info("synced %s (%d chunks) for project %d", doc.source_url, len(chunks), project.id)
     return True
@@ -404,7 +405,7 @@ async def sync_source(db: AsyncSession, doc_id: int) -> None:
         if removed:
             project = await db.scalar(select(Project).where(Project.id == doc.project_id))
             if project is not None:
-                project.knowledge_version += 1
+                await bump_knowledge_version(db, project)
         await db.commit()
 
     child_ids = (

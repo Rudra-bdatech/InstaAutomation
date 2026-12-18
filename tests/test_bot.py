@@ -263,13 +263,19 @@ async def test_fact_inside_an_answer_goes_through_gemini_not_verbatim(
 async def test_gemini_unavailable_falls_back_to_stored_answer(
     db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
 ) -> None:
-    project = await _project(db_session, bot_threshold=0.28)
+    project = await _project(db_session, bot_threshold=0.2)
     await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
 
     with patch(GEMINI, new=AsyncMock(return_value=None)):  # error or free-tier limit
         reply = await answer(db_session, project, [], "are you open on sunday morning hours")
-
     assert reply is not None and (reply.source, reply.text) == ("qa", "We're open 9am to 6pm.")
+
+    # A match only a little above the threshold isn't sure enough with no Gemini to check it:
+    # the team takes the chat instead of risking a confident wrong answer.
+    project.bot_threshold = 0.28
+    with patch(GEMINI, new=AsyncMock(return_value=None)):
+        reply = await answer(db_session, project, [], "are you open on sunday morning hours")
+    assert reply is not None and reply.source == "handoff"
 
 
 async def test_greeting_gets_greeting_reply(
@@ -653,3 +659,45 @@ async def test_one_link_holds_a_whole_help_site(
         "/api/knowledge/urls", json={"url": "https://help.shop.com/one", "whole_site": False}
     )
     assert single.json()["whole_site"] is False and "pages" not in single.json()
+
+
+async def test_knowledge_version_bumps_never_lose_one(db_session: AsyncSession) -> None:
+    from app.services.bot.version import bump_knowledge_version
+
+    project = await _project(db_session)
+    start = project.knowledge_version
+    stale = await db_session.get(Project, project.id)  # a long job read it earlier
+    assert stale is not None
+    await bump_knowledge_version(db_session, project)
+    await bump_knowledge_version(db_session, stale)
+    await db_session.commit()
+    assert project.knowledge_version == stale.knowledge_version == start + 2
+
+
+async def test_document_job_that_crashes_is_marked_failed(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.workers import tasks
+
+    project = await _project(db_session)
+    doc = KnowledgeDoc(
+        project_id=project.id, filename="a.pdf", status="processing", content=b"x",
+        created_at_ms=NOW_MS,
+    )
+    db_session.add(doc)
+    await db_session.commit()
+
+    class _Session:
+        async def __aenter__(self) -> AsyncSession:
+            return db_session
+
+        async def __aexit__(self, *_: Any) -> None:
+            return None
+
+    monkeypatch.setattr(tasks, "AsyncSessionLocal", _Session)
+    with patch.object(tasks, "ingest_document", new=AsyncMock(side_effect=RuntimeError("boom"))):
+        await tasks.ingest_document_job({}, doc.id)
+    await db_session.refresh(doc)
+    assert doc.status == "failed" and doc.content is None
+    assert doc.error is not None and "try uploading it again" in doc.error.lower()
+

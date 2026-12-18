@@ -255,6 +255,11 @@ async def run_batch(db: AsyncSession, project_id: int, batch_id: str) -> None:
         except Exception:  # noqa: BLE001 - one bad question must not end the whole run
             result = {"question": question, "kind": "error", "source": "none", "text": "",
                       "sources": []}
+        # Answering takes seconds: Stop (or a new run) may have happened meanwhile. Save onto
+        # the latest state, never the copy read before, or Stop would be undone.
+        current = await get_batch(project_id)
+        if not current or current.get("id") != batch_id or current.get("state") != "running":
+            return
         current["results"].append(result)
         if len(current["results"]) >= int(current.get("total") or 0):
             current["state"] = "done"

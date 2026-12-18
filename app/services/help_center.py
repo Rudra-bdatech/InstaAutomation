@@ -23,6 +23,7 @@ from app.core.config import get_settings
 from app.models.help import HelpArticle, HelpArticleVersion, HelpCollection
 from app.models.knowledge import KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
+from app.services.bot.version import bump_knowledge_version
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +208,7 @@ async def drop_from_bot(db: AsyncSession, project: Project, article: HelpArticle
     if article.knowledge_doc_id is not None:
         await db.execute(delete(KnowledgeDoc).where(KnowledgeDoc.id == article.knowledge_doc_id))
         article.knowledge_doc_id = None
-        project.knowledge_version += 1
+        await bump_knowledge_version(db, project)
 
 
 async def sync_article_to_bot(db: AsyncSession, article_id: int) -> bool:
@@ -257,7 +258,7 @@ async def sync_article_to_bot(db: AsyncSession, article_id: int) -> bool:
                 updated_at_ms=at,
             )
         )
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     logger.info("help article %d synced to the bot (%d chunks)", article.id, len(chunks))
     return True
@@ -271,7 +272,7 @@ async def set_doc_internal(db: AsyncSession, project: Project, article: HelpArti
     doc = await db.scalar(select(KnowledgeDoc).where(KnowledgeDoc.id == article.knowledge_doc_id))
     if doc is not None:
         _doc_audience(project, article, doc)
-        project.knowledge_version += 1
+        await bump_knowledge_version(db, project)
 
 
 def _doc_audience(project: Project, article: HelpArticle, doc: KnowledgeDoc) -> None:

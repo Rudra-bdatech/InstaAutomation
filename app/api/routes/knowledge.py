@@ -30,6 +30,7 @@ from app.services.bot.crawler import validate_public_url
 from app.services.bot.health import bot_health
 from app.services.bot.ingest import MAX_ITEMS_PER_PROJECT, SUPPORTED_EXTENSIONS
 from app.services.bot.misses import group_misses
+from app.services.bot.version import bump_knowledge_version
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -211,7 +212,7 @@ async def update_qa(
     item.answer = body.answer.strip()
     item.embedding = None
     item.updated_at_ms = int(time.time() * 1000)
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     await _enqueue(request, "embed_knowledge_job", project.id)
     return _qa_out(item)
@@ -224,7 +225,7 @@ async def delete_qa(
     project: Project = Depends(get_project),
 ) -> Response:
     await db.delete(await _get_qa(db, project, item_id))
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -330,6 +331,7 @@ async def add_url(
         select(KnowledgeDoc).where(
             KnowledgeDoc.project_id == project.id,
             KnowledgeDoc.source_url == clean_url,
+            KnowledgeDoc.id.not_in(_HELP_DOCS),  # a Help Center article's own copy stays its own
         )
     )
     if existing is not None:
@@ -421,7 +423,7 @@ async def replace_doc(
     doc.status = "processing"
     doc.chunk_count = 0
     doc.error = None
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     await _enqueue(request, "ingest_document_job", doc.id)
     return _doc_out(doc)
@@ -447,7 +449,7 @@ async def delete_doc(
     await db.execute(delete(KnowledgeDoc).where(KnowledgeDoc.site_id == doc.id))
     await db.execute(delete(KnowledgeItem).where(KnowledgeItem.doc_id == doc.id))
     await db.delete(doc)
-    project.knowledge_version += 1
+    await bump_knowledge_version(db, project)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
