@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 
 import nh3
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -296,8 +297,19 @@ async def record_view(db: AsyncSession, project_id: int, article_id: int, at_ms:
         .where(HelpArticleView.article_id == article_id, HelpArticleView.day == day)
         .values(views=HelpArticleView.views + 1)
     )
-    if not getattr(updated, "rowcount", 0):
-        db.add(HelpArticleView(project_id=project_id, article_id=article_id, day=day, views=1))
+    if getattr(updated, "rowcount", 0):
+        return
+    # First view today. Two can arrive at once: if the other one made the row first,
+    # add to it instead of failing.
+    try:
+        async with db.begin_nested():
+            db.add(HelpArticleView(project_id=project_id, article_id=article_id, day=day, views=1))
+    except IntegrityError:
+        await db.execute(
+            update(HelpArticleView)
+            .where(HelpArticleView.article_id == article_id, HelpArticleView.day == day)
+            .values(views=HelpArticleView.views + 1)
+        )
 
 
 async def help_doc_ids(db: AsyncSession) -> set[int]:

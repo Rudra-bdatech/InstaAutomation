@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
@@ -257,7 +257,12 @@ async def help_search_page(
     if q:
         await log_search(db, request, project, q, len(hits))
     results = [{**_article_card(project, h.article), "snippet": h.snippet} for h in hits]
-    return _page("help/search.html", _ctx(request, project, q=q, results=results))
+    # Someone who found nothing is the reader who most needs the chat.
+    s = site.site_settings(project)
+    widget_key = project.widget_key if s["show_chat"] else None
+    return _page(
+        "help/search.html", _ctx(request, project, q=q, results=results, widget_key=widget_key)
+    )
 
 
 @router.get("/help/{slug}/sitemap.xml", include_in_schema=False)
@@ -306,6 +311,9 @@ async def help_search_api(
     project = await _site(db, slug)
     if not q.strip():
         return []
+    # Search re-reads every published article, so one visitor can't hammer it.
+    if not await _rate_ok(f"instaflow:helpsearch:{client_ip(request)}", 60, 60):
+        raise HTTPException(status_code=429, detail="Too many searches, try again in a minute")
     hits = site.search(await site.published_articles(db, project.id), q, limit=8)
     if log:  # sent once the visitor stops typing, not for every keystroke
         await log_search(db, request, project, q, len(hits))
@@ -341,6 +349,7 @@ async def record_article_view(
             HelpArticle.id == article_id,
             HelpArticle.project_id == project.id,
             HelpArticle.internal.is_(False),
+            HelpArticle.published_body_html.is_not(None),
         )
         .values(views=HelpArticle.views + 1)
     )
@@ -351,7 +360,8 @@ async def record_article_view(
 
 class FeedbackIn(BaseModel):
     helpful: bool
-    previous: bool | None = None  # the visitor changed their mind
+    # Old pages still send this; it's ignored; the server remembers each visitor's vote.
+    previous: bool | None = None
 
 
 @router.post("/api/help-site/{slug}/articles/{article_id}/feedback", status_code=204)
@@ -372,24 +382,41 @@ async def apply_feedback(
     """Record a "Was this helpful?" vote. Also used by the chat widget."""
     if not await _rate_ok(f"instaflow:helpfb:{ip}", 30, 3600):
         raise HTTPException(status_code=429, detail="Too many votes")
-    a = await db.scalar(
-        select(HelpArticle).where(
+    # One vote per visitor per article: what they voted before comes from the server,
+    # not from the page, so the same person can't push the counts up or down.
+    r = get_redis()
+    key = f"instaflow:helpvote:{article_id}:{ip}"
+    before = await r.get(key)
+    if isinstance(before, bytes):
+        before = before.decode()
+    new = "1" if body.helpful else "0"
+    if before == new:
+        return
+    values: dict[str, Any] = {}
+    if before == "1":
+        values["helpful"] = case((HelpArticle.helpful > 0, HelpArticle.helpful - 1), else_=0)
+    elif before == "0":
+        values["not_helpful"] = case(
+            (HelpArticle.not_helpful > 0, HelpArticle.not_helpful - 1), else_=0
+        )
+    if body.helpful:
+        values["helpful"] = HelpArticle.helpful + 1
+    else:
+        values["not_helpful"] = HelpArticle.not_helpful + 1
+    done = await db.execute(
+        update(HelpArticle)
+        .where(
             HelpArticle.id == article_id,
             HelpArticle.project_id == project.id,
             HelpArticle.internal.is_(False),
+            HelpArticle.published_body_html.is_not(None),
         )
+        .values(**values)
     )
-    if a is None or body.previous == body.helpful:
+    if not getattr(done, "rowcount", 0):
         return
-    if body.previous is True:
-        a.helpful = max(0, a.helpful - 1)
-    elif body.previous is False:
-        a.not_helpful = max(0, a.not_helpful - 1)
-    if body.helpful:
-        a.helpful += 1
-    else:
-        a.not_helpful += 1
     await db.commit()
+    await r.set(key, new, ex=30 * 86400)
 
 
 # The quick choices shown after "No". The comment is optional.
@@ -424,6 +451,7 @@ async def save_feedback_reason(
             HelpArticle.id == article_id,
             HelpArticle.project_id == project.id,
             HelpArticle.internal.is_(False),
+            HelpArticle.published_body_html.is_not(None),
         )
     )
     if found is None:

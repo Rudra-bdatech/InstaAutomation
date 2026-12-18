@@ -224,6 +224,9 @@ async def test_public_site(api_client: AsyncClient, db_session: AsyncSession) ->
     found = (await api_client.get("/api/help-site/acme-shop/search?q=metro")).json()
     assert [f["title"] for f in found] == ["Delivery times"]
     assert (await api_client.get("/help/acme-shop/search?q=metro")).status_code == 200
+    # Found nothing: the page offers the chat, and loads it so the link works.
+    empty = (await api_client.get("/help/acme-shop/search?q=zzzz")).text
+    assert "ask us in the chat" in empty and "/widget.js" in empty
     sitemap = (await api_client.get("/help/acme-shop/sitemap.xml")).text
     assert url in sitemap and "Secret" not in sitemap
     assert "Sitemap:" in (await api_client.get("/robots.txt")).text
@@ -239,6 +242,29 @@ async def test_public_site(api_client: AsyncClient, db_session: AsyncSession) ->
     assert article is not None
     await db_session.refresh(article)
     assert (article.views, article.helpful, article.not_helpful) == (1, 1, 0)
+
+    # The page can't fake what the visitor voted before: repeats don't add up.
+    for _ in range(3):
+        await api_client.post(f"{base}/feedback", json={"helpful": True, "previous": False})
+        await api_client.post(f"{base}/feedback", json={"helpful": False, "previous": None})
+    await db_session.refresh(article)
+    assert (article.helpful, article.not_helpful) == (0, 1)
+
+    # Drafts don't collect views or votes, even if someone guesses the number.
+    dbase = f"/api/help-site/acme-shop/articles/{draft['id']}"
+    await api_client.post(f"{dbase}/view")
+    await api_client.post(f"{dbase}/feedback", json={"helpful": False})
+    hidden = await db_session.scalar(select(HelpArticle).where(HelpArticle.id == draft["id"]))
+    assert hidden is not None
+    await db_session.refresh(hidden)
+    assert (hidden.views, hidden.helpful, hidden.not_helpful) == (0, 0, 0)
+
+    # One visitor can't hammer search.
+    codes = [
+        (await api_client.get("/api/help-site/acme-shop/search?q=metro")).status_code
+        for _ in range(60)
+    ]
+    assert codes[-1] == 429 and codes[0] == 200
 
     # Turning the site off hides it.
     await _login(api_client, shop)

@@ -308,7 +308,7 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
 
               <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] p-4">
                 <div>
-                  <p className="text-sm font-medium text-white">"Chat with us" on articles</p>
+                  <p className="text-sm font-medium text-white">"Chat with us" on articles and search</p>
                   <p className="text-xs text-zinc-500">Shows your chat widget, so readers can ask the bot or your team.</p>
                 </div>
                 <Switch checked={s.show_chat} onChange={(v) => set('show_chat', v)} label="Chat with us" />

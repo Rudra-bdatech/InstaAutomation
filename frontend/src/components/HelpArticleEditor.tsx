@@ -37,6 +37,7 @@ import {
   Quote,
   Redo2,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   SquareCode,
   Strikethrough,
@@ -459,6 +460,8 @@ export function HelpArticleEditor({
   const [versions, setVersions] = useState<Version[] | null>(null);
   const [preview, setPreview] = useState<Version | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'unpublish' | 'discard' | null>(null);
+  // Below the lg breakpoint the details panel opens as a drawer from this button.
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [slugDraft, setSlugDraft] = useState('');
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [showAllFeedback, setShowAllFeedback] = useState(false);
@@ -837,6 +840,15 @@ export function HelpArticleEditor({
             </button>
             <button
               type="button"
+              title="Article details: who can see it, collection, web address, delete"
+              aria-label="Article details"
+              onClick={() => setDetailsOpen(true)}
+              className={`lg:hidden ${iconPill}`}
+            >
+              <SlidersHorizontal size={15} />
+            </button>
+            <button
+              type="button"
               title="Preview as customers will see it"
               onClick={async () => {
                 const tab = window.open('about:blank', '_blank');
@@ -940,8 +952,23 @@ export function HelpArticleEditor({
           </div>
         </div>
 
-        {/* Details: one small panel per setting */}
-        <aside className="hidden lg:flex flex-col gap-3 w-[300px] shrink-0 overflow-y-auto pr-1 [&>*]:shrink-0">
+        {/* Details: one small panel per setting. On smaller screens it's a drawer. */}
+        {detailsOpen && (
+          <div className="lg:hidden fixed inset-0 z-40 bg-black/50" onClick={() => setDetailsOpen(false)} />
+        )}
+        <aside
+          className={`${
+            detailsOpen
+              ? 'flex fixed z-50 inset-y-3 right-3 w-[min(320px,calc(100vw-24px))] rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-3 shadow-2xl'
+              : 'hidden'
+          } lg:static lg:z-auto lg:flex lg:w-[300px] lg:rounded-none lg:bg-transparent lg:border-0 lg:p-0 lg:shadow-none flex-col gap-3 shrink-0 overflow-y-auto pr-1 [&>*]:shrink-0`}
+        >
+            <div className="lg:hidden flex items-center justify-between px-1">
+              <p className="text-sm font-medium text-white">Article details</p>
+              <button type="button" aria-label="Close details" onClick={() => setDetailsOpen(false)} className={iconPill}>
+                <X size={15} />
+              </button>
+            </div>
             <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
               <p className="text-xs font-medium text-zinc-400">Who can see it</p>
               <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
@@ -1098,11 +1125,11 @@ export function HelpArticleEditor({
               </div>
               <div className="pt-3 border-t border-white/[0.06] flex flex-wrap gap-2">
                 {published && (
-                  <button type="button" onClick={() => setConfirm('unpublish')} className="block text-sm text-zinc-300 hover:text-white py-1">
+                  <button type="button" onClick={() => { setDetailsOpen(false); setConfirm('unpublish'); }} className="block text-sm text-zinc-300 hover:text-white py-1">
                     Unpublish
                   </button>
                 )}
-                <button type="button" onClick={() => setConfirm('delete')} className="block text-sm text-rose-300 hover:text-rose-200 py-1">
+                <button type="button" onClick={() => { setDetailsOpen(false); setConfirm('delete'); }} className="block text-sm text-rose-300 hover:text-rose-200 py-1">
                   Delete article
                 </button>
               </div>

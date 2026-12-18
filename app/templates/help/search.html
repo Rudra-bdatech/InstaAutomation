@@ -13,6 +13,10 @@
     {% for a in results %}<a href="{{ a.url }}"><div><b>{{ a.title }}</b><small>{{ a.snippet or a.description }}</small></div>{{ chevron() }}</a>{% endfor %}
   </div>
 {% else %}
-  <div class="empty-state">No articles match “{{ q }}”. Try different words{% if s.show_chat %}, or ask us in the chat{% endif %}.</div>
+  <div class="empty-state">No articles match “{{ q }}”. Try different words{% if widget_key %}, or <button type="button" class="linkbtn" id="chat">ask us in the chat</button>{% endif %}.</div>
+{% endif %}
+{% if widget_key %}
+<script src="/widget.js" data-key="{{ widget_key }}" async></script>
+{% if q and not results %}<script>document.getElementById('chat').addEventListener('click',function(e){e.stopPropagation();setTimeout(function(){if(window.HelpAssistChat)window.HelpAssistChat.open()},0)});</script>{% endif %}
 {% endif %}
 {% endblock %}

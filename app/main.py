@@ -154,9 +154,12 @@ def create_app() -> FastAPI:
         async def serve_spa(full_path: str) -> FileResponse:
             # Never serve anything outside the built site, e.g. "/..%2f..%2fapp/core/config.py".
             target = (static_root / full_path).resolve()
-            if target.is_relative_to(static_root) and target.is_file():
+            is_page = target.name == "index.html"
+            if target.is_relative_to(static_root) and target.is_file() and not is_page:
                 return FileResponse(target)
-            return FileResponse(static_root / "index.html")
+            # The page must be checked again on every visit, or browsers keep showing the
+            # old app for hours after a deploy. Its files in /assets have unique names.
+            return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 
