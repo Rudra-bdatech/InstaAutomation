@@ -228,34 +228,34 @@ export function InboxTeamsCard() {
       )}
 
       {teams.length > 0 && !draft && overview.length > 0 && (
-        <div className="rounded-xl bg-black/20 border border-white/[0.06] p-3 space-y-2">
+        <div className="rounded-2xl bg-black/20 border border-white/[0.04] p-4 space-y-2.5">
           <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Who’s in which team</div>
-          <ul className="divide-y divide-white/[0.05]">
+          <ul className="divide-y divide-white/[0.04]">
             {overview.map((u) => {
               const mine = teams.filter((t) => t.members.includes(u));
               const others = teams.filter((t) => !t.members.includes(u));
               const open = canOpen(u);
               return (
-                <li key={u} className="flex items-center gap-3 py-1.5 text-sm">
-                  <span className="w-32 shrink-0 truncate text-zinc-200">{nameOf(u)}</span>
+                <li key={u} className="flex items-center gap-3 py-2 first:pt-1 last:pb-0.5 text-sm">
+                  <span className="w-32 shrink-0 truncate font-medium text-zinc-200">{nameOf(u)}</span>
                   <span className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
                     {mine.length === 0 ? (
                       <span className="text-xs text-zinc-500">No team</span>
                     ) : (
                       mine.map((t) => (
-                        <span key={t.id} className="inline-flex items-center gap-1 text-[11px] pl-1 pr-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300">
-                          <TeamIcon team={t} size="xs" />
+                        <span key={t.id} className="inline-flex items-center gap-1.5 text-[11px] font-medium pl-[3px] pr-2.5 py-[3px] rounded-full bg-white/[0.06] border border-white/[0.06] text-zinc-200">
+                          <TeamIcon team={t} size="xs" className="!rounded-full" />
                           {t.name}
                         </span>
                       ))
                     )}
                     {open && personOf(u)?.team_chats_only && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
+                      <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/20 text-sky-300">
                         team chats only
                       </span>
                     )}
                     {!open && (
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                      <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/20 text-amber-300">
                         {personOf(u)?.active === false ? 'account off' : 'no access'}
                       </span>
                     )}
@@ -281,7 +281,7 @@ export function InboxTeamsCard() {
       {teams.length > 0 && (
         <ul className="space-y-1.5">
           {teams.map((t) => (
-            <li key={t.id} className="flex items-center gap-2 rounded-xl bg-black/20 border border-white/[0.06] px-3 py-2">
+            <li key={t.id} className="flex items-center gap-3 rounded-2xl bg-black/20 border border-white/[0.04] px-4 py-2.5">
               <TeamIcon team={t} size="md" />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm text-zinc-100 truncate">{t.name}</span>
