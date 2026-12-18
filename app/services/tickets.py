@@ -161,10 +161,45 @@ async def mark_offline(project_id: int, connection_id: str) -> None:
 
 
 async def team_online(project_id: int) -> bool:
+    """Someone has the Inbox open and isn't set to Away."""
     r = get_redis()
     key = _presence_key(project_id)
     await r.zremrangebyscore(key, 0, time.time())
-    return int(await r.zcard(key)) > 0
+    members = [_text(m) for m in await r.zrange(key, 0, -1)]
+    if not members:
+        return False
+    away = await away_usernames()
+    return any("|" not in m or m.split("|", 1)[0] not in away for m in members)
+
+
+# Teammates who switched themselves to Away (username -> since, in ms). One switch for every
+# project: while away they get no new chats and don't count as "online" on the website.
+AWAY_KEY = "instaflow:away"
+
+
+def _text(v: object) -> str:
+    return v.decode() if isinstance(v, bytes) else str(v)
+
+
+async def away_usernames() -> dict[str, int]:
+    raw = await get_redis().hgetall(AWAY_KEY)
+    out: dict[str, int] = {}
+    for k, v in (raw or {}).items():
+        try:
+            out[_text(k)] = int(_text(v))
+        except ValueError:
+            out[_text(k)] = 0
+    return out
+
+
+async def set_away(username: str, away: bool) -> int | None:
+    """Switch a teammate to Away (returns since when) or back to available (None)."""
+    if not away:
+        await get_redis().hdel(AWAY_KEY, username)
+        return None
+    since = int(time.time() * 1000)
+    await get_redis().hset(AWAY_KEY, username, str(since))
+    return since
 
 
 async def team_live(project: Project, at_ms: int) -> bool:
@@ -172,7 +207,8 @@ async def team_live(project: Project, at_ms: int) -> bool:
 
 
 async def online_usernames(project_id: int) -> set[str]:
-    """Usernames with the Inbox open right now (presence members are "username|connection")."""
+    """Usernames with the Inbox open right now and not set to Away (presence members are
+    "username|connection")."""
     r = get_redis()
     key = _presence_key(project_id)
     await r.zremrangebyscore(key, 0, time.time())
@@ -181,7 +217,7 @@ async def online_usernames(project_id: int) -> set[str]:
         text = member.decode() if isinstance(member, bytes) else str(member)
         if "|" in text:
             names.add(text.split("|", 1)[0])
-    return names
+    return names - set(await away_usernames()) if names else names
 
 
 REPLY_TIME_WINDOW_MS = 7 * DAY_MS

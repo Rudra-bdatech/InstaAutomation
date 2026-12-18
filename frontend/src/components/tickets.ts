@@ -88,6 +88,8 @@ export interface TicketInsights {
   latest_message: { text: string; created_at_ms: number } | null;
   category_by_bot: boolean;
   similar: TicketBrief[];
+  /** Other chats linked to this ticket. */
+  linked_chats?: { subscriber_id: string; name: string; linked_at_ms: number }[];
 }
 
 export interface TrendingGroup {

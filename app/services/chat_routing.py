@@ -23,6 +23,7 @@ from app.services.chat_access import team_only_scopes
 from app.services.conversations import BLOCKED, OPEN, lock_lead
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.tickets import (
+    away_usernames,
     online_usernames,
     ticket_settings,
     within_working_hours,
@@ -173,7 +174,8 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         return done
 
     team = await project_usernames(db, project.id)
-    online = await online_usernames(project.id) if auto_assign else set()
+    online = await online_usernames(project.id) if auto_assign else set()  # Away left out
+    away = set(await away_usernames()) if auto_assign else set()
     # Hand chats only to teammates with the Inbox open (and only in working hours).
     candidates = (
         [u for u in team if u in online] if within_working_hours(project, now_ms) else []
@@ -205,7 +207,9 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         name = contact_name(lead)
         members = team_members.get(meta.get("team_id"))  # type: ignore[arg-type]
 
-        if auto_assign and not meta.get("assigned_to"):
+        # A customer waiting on someone who went Away is handed to someone available.
+        away_owner = meta.get("assigned_to") if meta.get("assigned_to") in away else None
+        if auto_assign and (not meta.get("assigned_to") or away_owner):
             pool = (
                 [u for u in candidates if u not in team_only]
                 if members is None
@@ -213,6 +217,8 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
             )
             pick = await next_assignee(project, pool)
             if pick:
+                if away_owner:
+                    meta["reassigned_from"] = away_owner
                 meta["assigned_to"] = pick
                 lead.metadata_json = meta
                 await add_notifications(

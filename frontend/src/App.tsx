@@ -194,6 +194,9 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  // Away: no new chats come to you, and you don't show as online on the website.
+  const [away, setAway] = useState(false);
+  const [awayBusy, setAwayBusy] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
@@ -378,6 +381,10 @@ export default function App() {
       setRole(nextRole);
       if (data?.username) setUsername(data.username);
       setAvatarUrl(data?.avatar_url || null);
+      void fetch('/api/inbox/away')
+        .then((a) => (a.ok ? a.json() : null))
+        .then((a) => setAway(Boolean(a?.away)))
+        .catch(() => undefined);
       if (nextRole === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsePath().tab)) {
         setTab('inbox');
       }
@@ -399,6 +406,22 @@ export default function App() {
   }, []);
 
   const [inboxUnread, setInboxUnread] = useState(0);
+
+  const toggleAway = async () => {
+    if (awayBusy) return;
+    const next = !away;
+    setAwayBusy(true);
+    setAway(next);
+    try {
+      const res = await api('/api/inbox/away', { method: 'PUT', ...jsonBody({ away: next }) });
+      if (!res.ok) setAway(!next);
+    } catch {
+      setAway(!next);
+    } finally {
+      setAwayBusy(false);
+    }
+  };
+  const statusDot = away ? 'bg-amber-400' : 'bg-emerald-400';
 
   const openFromBell = useCallback(
     (pid: number, subId: string) => {
@@ -792,6 +815,37 @@ export default function App() {
         )}
       </div>
 
+      {/* Available / Away */}
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={away}
+        disabled={awayBusy}
+        onClick={() => void toggleAway()}
+        title={
+          away
+            ? 'You get no new chats and show as away on the website. Click to be available again.'
+            : 'Going for lunch or a meeting? Set yourself away: new chats go to your teammates.'
+        }
+        className="apple-press w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.07] transition-colors text-left"
+      >
+        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDot}`} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-xs font-medium text-zinc-100">{away ? 'Away' : 'Available'}</span>
+          <span className="block text-[10.5px] text-zinc-500 truncate">
+            {away ? 'No new chats come to you' : 'New chats can be given to you'}
+          </span>
+        </span>
+        <span
+          aria-hidden
+          className={`relative w-8 h-[18px] rounded-full transition-colors shrink-0 ${away ? 'bg-amber-500' : 'bg-white/[0.15]'}`}
+        >
+          <span
+            className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${away ? 'left-[16px]' : 'left-[2px]'}`}
+          />
+        </span>
+      </button>
+
       {/* Appearance */}
       <div className="space-y-1.5">
         <div className="px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
@@ -974,6 +1028,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileProfileOpen((v) => !v)}
+            data-tour="profile-status"
             aria-haspopup="menu"
             aria-expanded={mobileProfileOpen}
             aria-label="Account & Push Alerts"
@@ -985,7 +1040,7 @@ export default function App() {
             ) : (
               username.charAt(0)
             )}
-            <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-[#141416]" />
+            <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ${statusDot} border border-[#141416]`} />
           </button>
           <MobileBottomSheet
             open={mobileProfileOpen}
@@ -1283,6 +1338,7 @@ export default function App() {
 
           <button
             type="button"
+            data-tour="profile-status"
             onClick={() => setProfileOpen((v) => !v)}
             aria-haspopup="menu"
             aria-expanded={profileOpen}
@@ -1296,7 +1352,7 @@ export default function App() {
               ) : (
                 username.charAt(0)
               )}
-              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
+              <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${statusDot} border-2 border-[#141416]`} />
             </div>
             {sidebarOpen && (
               <span className="text-xs font-medium text-zinc-200 truncate">{username}</span>

@@ -15,6 +15,7 @@ from app.api.deps import get_current_user, get_inbox_project
 from app.api.routes.inbox_teams import people_with_access, project_teams
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.models.inbox_read import TicketLink
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.setting import AppSetting
@@ -26,7 +27,7 @@ from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
 from app.services.chat_access import lead_visible, pinned_scope
 from app.services.chatbot_rules import apply_chatbot_rules
-from app.services.notifications import add_notifications
+from app.services.notifications import add_notifications, contact_name
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -360,7 +361,29 @@ async def get_ticket(
             {"kind": e.kind, "actor": e.actor, "data": e.data, "created_at_ms": e.created_at_ms}
             for e in events
         ],
+        "linked_chats": await _linked_chats(db, project, ticket),
     }
+
+
+async def _linked_chats(db: AsyncSession, project: Project, ticket: Ticket) -> list[dict[str, Any]]:
+    """Other chats linked to this ticket (e.g. more customers with the same problem)."""
+    rows = (
+        await db.execute(
+            select(Lead, TicketLink.created_at_ms)
+            .join(
+                TicketLink,
+                (TicketLink.project_id == Lead.project_id)
+                & (TicketLink.subscriber_id == Lead.subscriber_id),
+            )
+            .where(TicketLink.project_id == project.id, TicketLink.ticket_id == ticket.id)
+            .order_by(TicketLink.created_at_ms)
+        )
+    ).all()
+    return [
+        {"subscriber_id": ld.subscriber_id, "name": contact_name(ld), "linked_at_ms": at}
+        for ld, at in rows
+        if lead_visible(project, ld)
+    ]
 
 
 @router.get("/{ticket_id}/insights")
@@ -381,6 +404,7 @@ async def insights(
             for s in await ticket_ai.similar_tickets(db, ticket, svc.now_ms())
             if pinned_scope(project) is None or await _similar_visible(db, project, s)
         ],
+        "linked_chats": await _linked_chats(db, project, ticket),
     }
 
 

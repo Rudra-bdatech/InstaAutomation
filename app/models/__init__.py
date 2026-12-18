@@ -13,6 +13,7 @@ from app.models.help import (
     HelpSearch,
     HelpSection,
 )
+from app.models.inbox_read import InboxRead, TicketLink
 from app.models.inbox_team import InboxTeam
 from app.models.inbox_view import InboxView
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
@@ -47,7 +48,9 @@ __all__ = [
     "HelpSection",
     "HelpArticleView",
     "HelpFeedback",
+    "InboxRead",
     "InboxTeam",
+    "TicketLink",
     "WebsiteBanner",
     "BannerSignup",
     "InboxView",

@@ -22,6 +22,7 @@ from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
 from app.models.help import HelpArticle
+from app.models.inbox_read import InboxRead, TicketLink
 from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead, LeadTag
 from app.models.message import MediaCache, Message
@@ -54,9 +55,11 @@ from app.services.meta.client import MetaAPIError, send_dm
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.push import send_mention_push
 from app.services.tickets import (
+    away_usernames,
     mark_offline,
     mark_online,
     on_agent_reply,
+    set_away,
     ticket_settings,
     within_working_hours,
     working_ms_between,
@@ -245,9 +248,11 @@ async def list_inbox_team(
         if assignee:
             open_tickets[assignee] = open_tickets.get(assignee, 0) + 1
 
+    away = await away_usernames()
     users: list[dict[str, Any]] = [
         {
             "username": settings.ADMIN_USERNAME,
+            "away": settings.ADMIN_USERNAME in away,
             "display_name": "Admin",
             "role": "admin",
             "avatar_url": admin_avatar_row.value
@@ -262,6 +267,7 @@ async def list_inbox_team(
             {
                 "username": m.username,
                 "display_name": m.display_name,
+                "away": m.username in away,
                 "role": "agent",
                 "avatar_url": m.avatar_url,
                 "open_chats": open_chats.get(m.username, 0),
@@ -269,6 +275,97 @@ async def list_inbox_team(
             }
         )
     return users
+
+
+class AwayRequest(BaseModel):
+    away: bool
+
+
+@router.get("/api/inbox/away")
+async def get_away(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    """Whether you're set to Away (no new chats come to you)."""
+    since = (await away_usernames()).get(str(user.get("sub") or ""))
+    return {"away": since is not None, "since_ms": since}
+
+
+@router.put("/api/inbox/away")
+async def put_away(
+    body: AwayRequest,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Switch yourself to Away or back to available, for every project. While away, new
+    chats skip you, a customer waiting on you is handed to someone available, and you don't
+    count as online on the website."""
+    username = str(user.get("sub") or "")
+    if not username:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not signed in")
+    since = await set_away(username, body.away)
+    project_ids = (
+        await db.scalars(
+            select(ProjectMember.project_id)
+            .join(TeamUser, TeamUser.id == ProjectMember.user_id)
+            .where(TeamUser.username == username)
+        )
+    ).all()
+    if user.get("role") == "admin":
+        project_ids = (await db.scalars(select(Project.id))).all()
+    for pid in project_ids:
+        await publish_inbox_event(pid, "", "agent.away", {"username": username, "away": body.away})
+    return {"away": body.away, "since_ms": since}
+
+
+async def _reads_start_ms(db: AsyncSession) -> int:
+    """Chats from before per-person read marks existed count as read up to then."""
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == "inbox_reads_start_ms"))
+    try:
+        return int(row.value) if row is not None else 0
+    except ValueError:
+        return 0
+
+
+async def _mark_read(
+    db: AsyncSession, project_id: int, subscriber_id: str, username: str, at_ms: int
+) -> None:
+    """Remember that this teammate has read the chat up to now (the caller commits)."""
+    if not username:
+        return
+    row = await db.get(InboxRead, (project_id, subscriber_id, username))
+    if row is None:
+        db.add(InboxRead(
+            project_id=project_id, subscriber_id=subscriber_id, username=username,
+            read_at_ms=at_ms,
+        ))
+    elif row.read_at_ms < at_ms:
+        row.read_at_ms = at_ms
+
+
+async def _unread_counts(
+    db: AsyncSession, project_id: int, subs: list[str], username: str
+) -> dict[str, int]:
+    """Customer messages each chat got since this teammate last read it (any device)."""
+    if not subs or not username:
+        return {}
+    start = await _reads_start_ms(db)
+    rows = (
+        await db.execute(
+            select(Message.subscriber_id, func.count(Message.id))
+            .outerjoin(
+                InboxRead,
+                (InboxRead.project_id == Message.project_id)
+                & (InboxRead.subscriber_id == Message.subscriber_id)
+                & (InboxRead.username == username),
+            )
+            .where(
+                Message.project_id == project_id,
+                Message.subscriber_id.in_(subs),
+                Message.role == "lead",
+                Message.created_at_ms > func.coalesce(InboxRead.read_at_ms, start),
+            )
+            .group_by(Message.subscriber_id)
+        )
+    ).all()
+    return {sid: int(n) for sid, n in rows if n}
 
 
 # The Inbox list holds every open/snoozed chat up to this many, plus the latest closed ones.
@@ -331,6 +428,7 @@ async def list_threads(
         for m in (await db.scalars(select(Message).where(Message.id.in_(last_ids)))).all()
     } if subs else {}
     waiting = await waiting_since_many(db, project, leads, now_ms)
+    unread = await _unread_counts(db, project.id, subs, str(user.get("sub") or ""))
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
     hours_open = within_working_hours(project, now_ms)
     chat_fields = cf.definitions(project.custom_fields, "chat")
@@ -368,6 +466,8 @@ async def list_threads(
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
                 "priority": bool(meta.get("priority")),
+                "unread_count": min(unread.get(lead.subscriber_id, 0), 99),
+                "merged_into": meta.get("merged_into"),
                 "team_id": meta.get("team_id") if meta.get("team_id") in team_ids else None,
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
                 "waiting_since_ms": since,
@@ -507,22 +607,44 @@ async def search_conversations(
 async def get_thread(
     subscriber_id: str,
     seen: bool = True,
+    limit: int = 100,
+    before_id: int | None = None,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Fetch full message history and tags for a specific contact. `seen=false` (the Inbox
-    tab is in the background) loads it without telling the visitor it was seen."""
+    tab is in the background) loads it without telling the visitor it was seen.
+
+    Long chats come in pages: the latest `limit` messages, and `before_id` for older ones
+    ("Load older messages"). Chats merged into this one show their messages too."""
     lead = await _get_lead(db, project, subscriber_id)
-    msgs = list(
-        (
-            await db.scalars(
-                select(Message)
-                .where(Message.project_id == project.id, Message.subscriber_id == subscriber_id)
-                .order_by(Message.id)
-            )
-        ).all()
+    limit = max(1, min(limit, 2000))
+    pre_meta = lead.metadata_json or {}
+    merged_from = [s for s in (pre_meta.get("merged_from") or []) if isinstance(s, str)]
+    page = select(Message).where(
+        Message.project_id == project.id,
+        Message.subscriber_id.in_([subscriber_id, *merged_from]),
     )
+    if before_id is not None:
+        # Older than that message by time (ids can be out of order for imported history).
+        anchor = await db.scalar(
+            select(Message.created_at_ms).where(
+                Message.project_id == project.id, Message.id == before_id
+            )
+        )
+        if anchor is not None:
+            page = page.where(
+                or_(
+                    Message.created_at_ms < anchor,
+                    (Message.created_at_ms == anchor) & (Message.id < before_id),
+                )
+            )
+    newest_first = (desc(Message.created_at_ms), desc(Message.id))
+    msgs = list((await db.scalars(page.order_by(*newest_first).limit(limit + 1))).all())
+    has_more = len(msgs) > limit
+    msgs = msgs[:limit][::-1]
+    own = [m for m in msgs if m.subscriber_id == subscriber_id]
     profiles: dict[str, dict[str, Any] | None] = {}
     for author in {m.author for m in msgs if m.role == "agent" and m.author}:
         profiles[author] = await _inbox_agent_profile(db, author)
@@ -537,7 +659,10 @@ async def get_thread(
     )
     now_ms = int(time.time() * 1000)
     meta = dict(lead.metadata_json or {})
-    latest_lead_ms = max((m.created_at_ms for m in msgs if m.role == "lead"), default=0)
+    latest_lead_ms = max((m.created_at_ms for m in own if m.role == "lead"), default=0)
+    if seen and before_id is None:
+        await _mark_read(db, project.id, subscriber_id, str(user.get("sub") or ""), now_ms)
+        await db.commit()
     if seen and latest_lead_ms and latest_lead_ms > int(meta.get("agent_seen_at_ms") or 0):
         await lock_lead(db, lead)  # don't erase a note a chatbot rule is adding right now
         meta = dict(lead.metadata_json or {})
@@ -554,7 +679,15 @@ async def get_thread(
         meta["geo"] = location
         lead.metadata_json = meta
         await db.commit()
-    reply_times = [m.created_at_ms for m in msgs if m.role != "lead"]
+    first_reply, last_reply = (
+        await db.execute(
+            select(func.min(Message.created_at_ms), func.max(Message.created_at_ms)).where(
+                Message.project_id == project.id,
+                Message.subscriber_id == subscriber_id,
+                Message.role != "lead",
+            )
+        )
+    ).one()
     visited_pages = meta.get("visited_pages") or (
         [meta["page_url"]] if meta.get("page_url") else []
     )
@@ -602,8 +735,8 @@ async def get_thread(
             "snoozed_until": lead.snoozed_until,
             "created_at_ms": int(lead.created_at.timestamp() * 1000) if lead.created_at else None,
             "closed_at": lead.closed_at,
-            "first_reply_at": reply_times[0] if reply_times else None,
-            "last_reply_at": reply_times[-1] if reply_times else None,
+            "first_reply_at": first_reply,
+            "last_reply_at": last_reply,
             "bot_paused_until": _bot_paused_until(lead, now_ms),
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
@@ -613,7 +746,14 @@ async def get_thread(
                 meta.get("fields"), cf.definitions(project.custom_fields, "chat")
             ),
             "tags": tags,
+            "merged_into": meta.get("merged_into"),
+            "merged_from": [
+                {"subscriber_id": s, "name": n}
+                for s, n in (await _chat_names(db, project.id, merged_from)).items()
+            ],
+            "linked_tickets": await _linked_tickets(db, project.id, subscriber_id),
         },
+        "has_more": has_more,
         "scheduled": await thread_scheduled(db, project.id, subscriber_id)
         if lead.channel == "email"
         else [],
@@ -629,10 +769,189 @@ async def get_thread(
                 # Who on the team sent it (name + photo), so each reply shows its sender.
                 "author": m.author if m.role == "agent" else None,
                 "agent": profiles.get(m.author) if m.role == "agent" and m.author else None,
+                # From a chat merged into this one (shown to the team only).
+                "merged_from": m.subscriber_id if m.subscriber_id != subscriber_id else None,
             }
             for m in msgs
         ],
     }
+
+
+async def _chat_names(db: AsyncSession, project_id: int, subs: list[str]) -> dict[str, str]:
+    if not subs:
+        return {}
+    leads = (
+        await db.scalars(
+            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id.in_(subs))
+        )
+    ).all()
+    by_sub = {ld.subscriber_id: contact_name(ld) for ld in leads}
+    return {s: by_sub[s] for s in subs if s in by_sub}
+
+
+async def _linked_tickets(
+    db: AsyncSession, project_id: int, subscriber_id: str
+) -> list[dict[str, Any]]:
+    """Tickets from other chats that this chat is linked to."""
+    rows = (
+        await db.execute(
+            select(Ticket, TicketLink.created_at_ms)
+            .join(
+                TicketLink,
+                (TicketLink.ticket_id == Ticket.id) & (TicketLink.project_id == Ticket.project_id),
+            )
+            .where(TicketLink.project_id == project_id, TicketLink.subscriber_id == subscriber_id)
+            .order_by(TicketLink.created_at_ms)
+        )
+    ).all()
+    return [
+        {
+            "id": t.id,
+            "subject": t.subject,
+            "status": t.status,
+            "subscriber_id": t.subscriber_id,
+            "linked_at_ms": at,
+        }
+        for t, at in rows
+    ]
+
+
+class MergeRequest(BaseModel):
+    from_subscriber_id: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/merge")
+async def merge_chats(
+    subscriber_id: str,
+    body: MergeRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Merge another chat into this one, like Intercom. The other chat is closed and its
+    messages, notes, tags and tickets show here for the team. Customers see nothing new:
+    each keeps their own chat window, so one customer never sees another's messages."""
+    other_id = body.from_subscriber_id
+    if other_id == subscriber_id:
+        raise HTTPException(status_code=400, detail="Pick a different chat to merge.")
+    main = await _get_lead(db, project, subscriber_id)
+    other = await _get_lead(db, project, other_id)
+    await lock_lead(db, main)
+    await lock_lead(db, other)
+    main_meta = dict(main.metadata_json or {})
+    other_meta = dict(other.metadata_json or {})
+    if main_meta.get("merged_into"):
+        raise HTTPException(status_code=400, detail="This chat was merged into another one.")
+    if other_meta.get("merged_into"):
+        raise HTTPException(status_code=400, detail="That chat is already merged.")
+    now_ms = int(time.time() * 1000)
+    merged = [s for s in main_meta.get("merged_from") or [] if s != other_id]
+    merged += [other_id, *[s for s in other_meta.get("merged_from") or [] if s not in merged]]
+    main_meta["merged_from"] = merged[:50]
+    notes = [*(main_meta.get("notes") or []), *(other_meta.get("notes") or [])]
+    notes.sort(key=lambda n: int(n.get("created_at_ms") or 0), reverse=True)
+    main_meta["notes"] = notes[:100]
+    main.metadata_json = main_meta
+    other_meta["merged_into"] = subscriber_id
+    other_meta.pop("merged_from", None)
+    other_meta["notes"] = []
+    other.metadata_json = other_meta
+    if other.conversation_status != "closed":
+        apply_status(other, "closed", now_ms)
+    other.needs_human = False
+    have = set(
+        (
+            await db.scalars(
+                select(LeadTag.tag).where(
+                    LeadTag.project_id == project.id, LeadTag.subscriber_id == subscriber_id
+                )
+            )
+        ).all()
+    )
+    for tag in (
+        await db.scalars(
+            select(LeadTag.tag).where(
+                LeadTag.project_id == project.id, LeadTag.subscriber_id == other_id
+            )
+        )
+    ).all():
+        if tag not in have:
+            db.add(LeadTag(project_id=project.id, subscriber_id=subscriber_id, tag=tag))
+            have.add(tag)
+    linked = set(
+        (
+            await db.scalars(
+                select(TicketLink.ticket_id).where(
+                    TicketLink.project_id == project.id, TicketLink.subscriber_id == subscriber_id
+                )
+            )
+        ).all()
+    )
+    for tid in (
+        await db.scalars(
+            select(Ticket.id).where(Ticket.project_id == project.id, Ticket.subscriber_id == other_id)
+        )
+    ).all():
+        if tid not in linked:
+            db.add(TicketLink(
+                project_id=project.id, ticket_id=tid, subscriber_id=subscriber_id,
+                linked_by=str(user.get("sub") or ""), created_at_ms=now_ms,
+            ))
+    await db.commit()
+    await publish_status(other)
+    await publish_inbox_event(project.id, subscriber_id, "lead.updated", {"merged": other_id})
+    return {"status": "ok", "merged_from": main_meta["merged_from"]}
+
+
+class TicketLinkRequest(BaseModel):
+    ticket_id: int
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/ticket-links")
+async def link_ticket(
+    subscriber_id: str,
+    body: TicketLinkRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    """Link this chat to an existing ticket (e.g. many customers with the same problem)."""
+    await _get_lead(db, project, subscriber_id)
+    ticket = await db.scalar(
+        select(Ticket).where(Ticket.project_id == project.id, Ticket.id == body.ticket_id)
+    )
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    if ticket.subscriber_id == subscriber_id:
+        raise HTTPException(status_code=400, detail="That ticket already belongs to this chat.")
+    if await db.get(TicketLink, (project.id, ticket.id, subscriber_id)) is None:
+        db.add(TicketLink(
+            project_id=project.id, ticket_id=ticket.id, subscriber_id=subscriber_id,
+            linked_by=str(user.get("sub") or ""), created_at_ms=int(time.time() * 1000),
+        ))
+        await db.commit()
+    await publish_inbox_event(project.id, subscriber_id, "lead.updated", {"ticket_link": ticket.id})
+    return await _linked_tickets(db, project.id, subscriber_id)
+
+
+@router.delete("/api/inbox/threads/{subscriber_id}/ticket-links/{ticket_id}")
+async def unlink_ticket(
+    subscriber_id: str,
+    ticket_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> list[dict[str, Any]]:
+    await _get_lead(db, project, subscriber_id)
+    await db.execute(
+        delete(TicketLink).where(
+            TicketLink.project_id == project.id,
+            TicketLink.subscriber_id == subscriber_id,
+            TicketLink.ticket_id == ticket_id,
+        )
+    )
+    await db.commit()
+    await publish_inbox_event(project.id, subscriber_id, "lead.updated", {"ticket_link": ticket_id})
+    return await _linked_tickets(db, project.id, subscriber_id)
 
 
 def _agent_initials(name: str) -> str:
@@ -1602,10 +1921,12 @@ async def mark_agent_seen(
     subscriber_id: str,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Record that a teammate has read the visitor's latest messages."""
     lead = await _get_lead(db, project, subscriber_id)
     now_ms = int(time.time() * 1000)
+    await _mark_read(db, project.id, subscriber_id, str(user.get("sub") or ""), now_ms)
     await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     meta["agent_seen_at_ms"] = now_ms

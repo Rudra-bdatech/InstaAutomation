@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Link2,
   CheckCircle2,
   Clock,
   Loader2,
@@ -119,6 +120,30 @@ function TicketInsightsBlock({
               ))}
             </ul>
           )}
+        </div>
+      )}
+      {(data.linked_chats?.length ?? 0) > 0 && (
+        <div className="text-[11px] bg-sky-500/[0.07] border border-sky-400/15 rounded-xl px-2.5 py-2">
+          <div className="flex items-center gap-1.5 text-sky-200">
+            <Link2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span>
+              {data.linked_chats!.length} other chat{data.linked_chats!.length > 1 ? 's' : ''} linked to this ticket
+            </span>
+          </div>
+          <ul className="mt-1.5 space-y-1">
+            {data.linked_chats!.map((c) => (
+              <li key={c.subscriber_id}>
+                <button
+                  type="button"
+                  disabled={!onOpenChat}
+                  onClick={() => onOpenChat?.(c.subscriber_id)}
+                  className="w-full text-left truncate text-zinc-300 hover:text-white disabled:cursor-default"
+                >
+                  {c.name}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {data.category_by_bot && (

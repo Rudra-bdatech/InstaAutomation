@@ -84,6 +84,8 @@ import {
   Smile,
   ChevronRight,
   Keyboard,
+  GitMerge,
+  Ticket as TicketGlyph,
 } from 'lucide-react';
 import EmojiPicker from './EmojiPicker';
 
@@ -143,6 +145,15 @@ interface InboxTeamMember {
   username: string;
   display_name: string;
   role: 'admin' | 'agent' | string;
+  /** Set to Away: gets no new chats. */
+  away?: boolean;
+}
+
+interface LinkedTicket {
+  id: number;
+  subject: string;
+  status: string;
+  subscriber_id: string;
 }
 
 interface MessageAttachment {
@@ -186,6 +197,9 @@ interface ThreadItem {
   fields?: Record<string, FieldValue>;
   team_id?: number | null;
   priority?: boolean;
+  /** Customer messages you haven't read (kept on the server: same on every device). */
+  unread_count?: number;
+  merged_into?: string | null;
   current_user?: string;
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
@@ -204,6 +218,8 @@ interface MessageItem {
   attachments?: MessageAttachment[];
   /** Username of the teammate who sent a team reply. */
   author?: string | null;
+  /** From a chat that was merged into this one. */
+  merged_from?: string | null;
   agent?: { name: string; initials: string; avatar_url?: string | null } | null;
 }
 
@@ -264,6 +280,9 @@ function VisitorLocation({ place }: { place: VisitorPlace }) {
 interface LeadDetails {
   subscriber_id: string;
   priority?: boolean;
+  merged_into?: string | null;
+  merged_from?: { subscriber_id: string; name: string }[];
+  linked_tickets?: LinkedTicket[];
   email_cc?: string[];
   // Email only: the fixed sender and the subject the reply goes out with.
   email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
@@ -642,6 +661,16 @@ const INBOX_TOUR: TourStep[] = [
     body: 'Show or hide the details panel: email, location, the pages they visited, tags, notes and tickets.',
   },
   {
+    target: 'actions-section',
+    title: 'Link to a ticket & Merge',
+    body: 'Open Actions to link this chat to an existing ticket (handy when several customers hit the same issue) or merge duplicate chats from the same person into one.',
+  },
+  {
+    target: 'profile-status',
+    title: 'Available or Away',
+    body: 'Click your avatar to switch between Available and Away. While Away, you get no new chats, and if everyone is Away the website chat tells visitors when you\'ll reply.',
+  },
+  {
     target: 'tour-button',
     title: 'Need this again?',
     body: 'Click "Take a tour" (the compass button) any time to replay this guide.',
@@ -808,30 +837,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const peerViewTimersRef = useRef<Record<string, number>>({});
   const peerTypeTimersRef = useRef<Record<string, number>>({});
   const currentUserRef = useRef<string | null>(null);
-  const unreadStorageKey = `instaflow:inbox_unread:${projectId}`;
-  // How many new messages each chat has that you haven't opened yet (kept in this browser).
-  const [unreadSubs, setUnreadSubs] = useState<Record<string, number>>(() => {
-    try {
-      const raw = window.localStorage.getItem(`instaflow:inbox_unread:${projectId}`);
-      const parsed = raw ? (JSON.parse(raw) as Record<string, number | boolean>) : {};
-      const counts: Record<string, number> = {};
-      for (const [k, v] of Object.entries(parsed)) counts[k] = typeof v === 'number' ? v : 1;
-      return counts;
-    } catch {
-      return {};
-    }
-  });
+  // How many new customer messages each chat has that you haven't read. The server keeps
+  // this per person, so it's the same on every device; live messages bump it in between.
+  const [unreadSubs, setUnreadSubs] = useState<Record<string, number>>({});
   const markUnread = (subId: string, isUnread: boolean) => {
     setUnreadSubs((cur) => {
       if (!isUnread && !cur[subId]) return cur;
       const next = { ...cur };
       if (isUnread) next[subId] = (cur[subId] || 0) + 1;
       else delete next[subId];
-      try {
-        window.localStorage.setItem(unreadStorageKey, JSON.stringify(next));
-      } catch {
-        /* ignore storage errors */
-      }
       return next;
     });
   };
@@ -872,6 +886,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [editingNote, setEditingNote] = useState<{ id: string; text: string; saving?: boolean; error?: string } | null>(null);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const prependRef = useRef<{ height: number; top: number } | null>(null);
+  // "Merge into another chat" and "Link to a ticket" pickers.
+  const [picker, setPicker] = useState<'merge' | 'ticket' | null>(null);
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerBusy, setPickerBusy] = useState(false);
+  const [pickerError, setPickerError] = useState('');
+  const [ticketHits, setTicketHits] = useState<LinkedTicket[] | null>(null);
+  const [mergeTarget, setMergeTarget] = useState<ThreadItem | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   const [editName, setEditName] = useState('');
@@ -972,6 +996,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     if (res.ok) {
       const data: ThreadItem[] = await res.json();
       setThreads(data);
+      const counts: Record<string, number> = {};
+      for (const t of data) {
+        if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
+      }
+      setUnreadSubs(counts);
       const cu = data.find((t) => t.current_user)?.current_user;
       if (cu) setCurrentUser(cu);
     }
@@ -1084,10 +1113,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     setMissingChat(false);
     markUnread(subId, false);
     // A background tab loads the chat without telling the customer it was seen.
-    const seen = document.visibilityState === 'visible' ? '' : '?seen=false';
+    const seen = document.visibilityState === 'visible' ? '' : '&seen=false';
+    // Reloading the same chat keeps the older messages already loaded on screen.
+    const limit = activeSubId === subId ? Math.max(100, messages.length) : 100;
+    if (activeSubId !== subId) setHasOlder(false);
     let res: Response;
     try {
-      res = await api(`/api/inbox/threads/${subId}${seen}`);
+      res = await api(`/api/inbox/threads/${subId}?limit=${limit}${seen}`);
     } catch {
       return; // offline: the live connection reloads it when it's back
     }
@@ -1100,6 +1132,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
     if (res.ok) {
       const d = await res.json();
+      setHasOlder(Boolean(d.has_more));
       setMessages(d.messages || []);
       setScheduled(d.scheduled || []);
       setLeadDetails(d.lead || null);
@@ -1363,6 +1396,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       }
       // Another teammate opening a chat changes nothing on this screen.
       if (event.type === 'agent.seen') return;
+      if (event.type === 'agent.away') {
+        void loadTeam();
+        return;
+      }
       scheduleRefresh(!subId || subId === activeSubRef.current);
   };
 
@@ -1504,6 +1541,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
   useEffect(() => {
     const box = messagesBoxRef.current;
+    const kept = prependRef.current;
+    prependRef.current = null;
+    if (box && kept) {
+      // Older messages were added above: stay on the message you were looking at.
+      box.scrollTop = box.scrollHeight - kept.height + kept.top;
+      return;
+    }
     if (box) box.scrollTop = box.scrollHeight;
   }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
@@ -2090,6 +2134,118 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  /** "Load older messages": the next page above the oldest one on screen. */
+  const loadOlder = async () => {
+    const sub = activeSubId;
+    const oldest = messages[0]?.id;
+    if (!sub || !oldest || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const res = await api(`/api/inbox/threads/${sub}?seen=false&limit=100&before_id=${oldest}`);
+      if (!res.ok || activeSubRef.current !== sub) return;
+      const d = await res.json();
+      const box = messagesBoxRef.current;
+      if (box) prependRef.current = { height: box.scrollHeight, top: box.scrollTop };
+      setMessages((cur) => {
+        const have = new Set(cur.map((m) => m.id));
+        return [...((d.messages || []) as MessageItem[]).filter((m) => !have.has(m.id)), ...cur];
+      });
+      setHasOlder(Boolean(d.has_more));
+    } catch {
+      /* offline: the button stays, try again */
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  const openPicker = (kind: 'merge' | 'ticket') => {
+    setPicker(kind);
+    setMergeTarget(null);
+    setPickerQuery('');
+    setPickerError('');
+    setTicketHits(null);
+  };
+
+  /** Merge the open chat into another one (it closes; its history shows there). */
+  const mergeInto = async (targetSub: string) => {
+    const from = activeSubId;
+    if (!from || pickerBusy) return;
+    setPickerBusy(true);
+    setPickerError('');
+    try {
+      const res = await api(`/api/inbox/threads/${encodeURIComponent(targetSub)}/merge`, {
+        method: 'POST',
+        ...jsonBody({ from_subscriber_id: from }),
+      });
+      if (!res.ok) {
+        setPickerError(await refusal(res, "Couldn't merge these chats."));
+        return;
+      }
+      setPicker(null);
+      await loadThreads();
+      await openThread(targetSub);
+    } catch {
+      setPickerError("Couldn't reach the server.");
+    } finally {
+      setPickerBusy(false);
+    }
+  };
+
+  const linkTicket = async (ticketId: number) => {
+    const sub = activeSubId;
+    if (!sub || pickerBusy) return;
+    setPickerBusy(true);
+    setPickerError('');
+    try {
+      const res = await api(`/api/inbox/threads/${encodeURIComponent(sub)}/ticket-links`, {
+        method: 'POST',
+        ...jsonBody({ ticket_id: ticketId }),
+      });
+      if (!res.ok) {
+        setPickerError(await refusal(res, "Couldn't link the ticket."));
+        return;
+      }
+      const linked: LinkedTicket[] = await res.json();
+      setLeadDetails((cur) => (cur && cur.subscriber_id === sub ? { ...cur, linked_tickets: linked } : cur));
+      setPicker(null);
+    } catch {
+      setPickerError("Couldn't reach the server.");
+    } finally {
+      setPickerBusy(false);
+    }
+  };
+
+  const unlinkTicket = async (ticketId: number) => {
+    const sub = activeSubId;
+    if (!sub) return;
+    const res = await api(`/api/inbox/threads/${encodeURIComponent(sub)}/ticket-links/${ticketId}`, {
+      method: 'DELETE',
+    }).catch(() => null);
+    if (res?.ok) {
+      const linked: LinkedTicket[] = await res.json();
+      setLeadDetails((cur) => (cur && cur.subscriber_id === sub ? { ...cur, linked_tickets: linked } : cur));
+    }
+  };
+
+  // Ticket search for the "Link to a ticket" picker (number, subject, name or email).
+  useEffect(() => {
+    if (picker !== 'ticket') return;
+    let stale = false;
+    const t = window.setTimeout(() => {
+      const q = pickerQuery.trim();
+      void api(`/api/tickets?status=active${q ? `&q=${encodeURIComponent(q)}` : ''}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((rows: LinkedTicket[]) => {
+          if (!stale) setTicketHits(rows.filter((r) => r.subscriber_id !== activeSubRef.current).slice(0, 30));
+        })
+        .catch(() => !stale && setTicketHits([]));
+    }, 250);
+    return () => {
+      stale = true;
+      window.clearTimeout(t);
+    };
+  }, [picker, pickerQuery]);
 
   const saveAssignedTo = async (assignedTo: string) => {
     if (!activeSubId) return;
@@ -3658,7 +3814,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                 }}
                                 className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between gap-2"
                               >
-                                <span className="truncate">{tm.display_name || tm.username}</span>
+                                <span className="truncate">
+                                  {tm.display_name || tm.username}
+                                  {tm.away && <span className="ml-1.5 text-[10.5px] text-amber-400">Away</span>}
+                                </span>
                                 {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                               </button>
                             );
@@ -3704,6 +3863,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           <Download className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Download transcript</span>
                         </button>
+                        {!leadDetails?.merged_into && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setSnoozeOpen(false);
+                              openPicker('merge');
+                            }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                          >
+                            <GitMerge className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>Merge into another chat</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           role="menuitem"
@@ -3778,6 +3951,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             {/* Message Stream */}
             <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet bg-[#0f1012]">
               <div className="max-w-3xl mx-auto w-full space-y-4">
+                {leadDetails?.merged_into && (
+                  <div className="flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3.5 py-2.5 text-[12.5px] text-violet-100">
+                    <GitMerge className="w-4 h-4 text-violet-300 shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      This chat was merged into{' '}
+                      <span className="font-semibold">
+                        {(() => {
+                          const t = threads.find((x) => x.subscriber_id === leadDetails.merged_into);
+                          return t ? t.first_name || t.username || 'another chat' : 'another chat';
+                        })()}
+                      </span>
+                      . Its messages show there too.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void openThread(leadDetails.merged_into as string)}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-violet-500/25 hover:bg-violet-500/35 text-[12px] font-medium text-white"
+                    >
+                      Open it
+                    </button>
+                  </div>
+                )}
                 {summary && summary.subId === activeSubId && (
                   <div className="sticky top-0 z-10 rounded-2xl border border-violet-400/25 bg-[#17151f]/95 backdrop-blur-md px-4 py-3 text-[13px] shadow-lg">
                     <div className="flex items-center justify-between mb-1.5">
@@ -3825,7 +4020,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       created_at_ms: m.created_at_ms,
                       message: m,
                     })),
-                    ...(leadDetails?.notes ?? []).map((n) => ({
+                    ...(leadDetails?.notes ?? [])
+                      .filter((n) => !hasOlder || !messages.length || n.created_at_ms >= messages[0].created_at_ms)
+                      .map((n) => ({
                       kind: 'note' as const,
                       key: `note-${n.id}`,
                       created_at_ms: n.created_at_ms,
@@ -3847,7 +4044,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     }
                     return null;
                   })();
-                  return timelineItems.map((item, idx) => {
+                  const olderButton = hasOlder ? (
+                    <div key="older" className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => void loadOlder()}
+                        disabled={loadingOlder}
+                        className="apple-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-60"
+                      >
+                        {loadingOlder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowUp className="w-3.5 h-3.5" />}
+                        {loadingOlder ? 'Loading…' : 'Load older messages'}
+                      </button>
+                    </div>
+                  ) : null;
+                  const mergedName = (sub: string) =>
+                    leadDetails?.merged_from?.find((x) => x.subscriber_id === sub)?.name || 'another chat';
+                  return [olderButton, ...timelineItems.map((item, idx) => {
                     const prev = idx > 0 ? timelineItems[idx - 1] : null;
                     const dayLabel = formatDayLabel(item.created_at_ms);
                     const prevDayLabel = prev ? formatDayLabel(prev.created_at_ms) : null;
@@ -3950,8 +4162,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           ? 'You'
                           : m.agent?.name || 'Team';
 
+                    const prevMerged = prev?.kind === 'message' ? prev.message.merged_from || null : null;
+                    const mergedStart = (m.merged_from || null) !== prevMerged;
                     return (
-                      <div key={item.key} className={`space-y-4 ${cont ? '-mt-3' : ''}`}>
+                      <div key={item.key} className={`space-y-4 ${cont && !mergedStart ? '-mt-3' : ''}`}>
+                        {mergedStart && (
+                          <div className="flex items-center gap-3 py-1">
+                            <div className="h-px flex-1 bg-violet-400/20" />
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-violet-300">
+                              <GitMerge className="w-3 h-3" />
+                              {m.merged_from ? `From merged chat · ${mergedName(m.merged_from)}` : 'This chat'}
+                            </span>
+                            <div className="h-px flex-1 bg-violet-400/20" />
+                          </div>
+                        )}
                         {showDay && (
                           <div className="flex justify-center pt-2">
                             <span className="text-[11px] font-semibold text-zinc-500">
@@ -4132,7 +4356,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </div>
                       </div>
                     );
-                  });
+                  })];
                 })()}
                 {pendingUploads
                   .filter((u) => u.subId === activeSubId)
@@ -5303,9 +5527,41 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   defaultSubject={[...messages].reverse().find((m) => m.role === 'lead')?.text ?? ''}
                   onOpenChat={(id) => void openThread(id)}
                 />
+                {(leadDetails.linked_tickets?.length ?? 0) > 0 && (
+                  <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl px-3.5 py-2.5 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                      <Link2 className="w-3.5 h-3.5 text-sky-400" /> Linked tickets
+                    </div>
+                    {leadDetails.linked_tickets!.map((t) => (
+                      <div key={t.id} className="flex items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => void openThread(t.subscriber_id)}
+                          title="Open the chat this ticket belongs to"
+                          className="flex-1 min-w-0 text-left truncate text-zinc-200 hover:text-white"
+                        >
+                          <span className="text-zinc-500">#TKT-{t.id}</span> {t.subject}
+                        </button>
+                        <span className="shrink-0 text-[10.5px] capitalize text-zinc-500">{t.status}</span>
+                        <button
+                          type="button"
+                          onClick={() => void unlinkTicket(t.id)}
+                          aria-label={`Unlink ticket ${t.id}`}
+                          title="Unlink"
+                          className="shrink-0 text-zinc-500 hover:text-rose-400"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Accordion 1: Actions */}
-                <div className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+                <div
+                  data-tour="actions-section"
+                  className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                >
                   <button
                     type="button"
                     onClick={() => toggleSection('actions')}
@@ -5349,6 +5605,44 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </span>
                         <span>{copiedField === 'action-link' ? 'Copied conversation link' : 'Copy conversation link'}</span>
                       </button>
+                      <div className="flex items-center pr-2.5 hover:bg-white/[0.04] transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => openPicker('ticket')}
+                          className="apple-press flex-1 min-w-0 flex items-start gap-2.5 px-3.5 py-2.5 text-left"
+                        >
+                          <span className="w-6 h-6 shrink-0 mt-0.5 rounded-lg bg-sky-500/15 border border-sky-400/20 text-sky-400 flex items-center justify-center">
+                            <TicketGlyph className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs text-zinc-200">Link to an existing ticket</span>
+                            <span className="block text-[10.5px] text-zinc-500 leading-snug mt-0.5">
+                              Group customers hitting the same issue under one ticket
+                            </span>
+                          </span>
+                        </button>
+                        <InfoTip text="Use when multiple customers report the same problem (like a payment outage). Linking adds this chat to that ticket without moving messages or notifying the customer. You can unlink with × anytime; closing the ticket does not automatically message linked customers." />
+                      </div>
+                      {!leadDetails.merged_into && (
+                        <div className="flex items-center pr-2.5 hover:bg-white/[0.04] transition-colors">
+                          <button
+                            type="button"
+                            onClick={() => openPicker('merge')}
+                            className="apple-press flex-1 min-w-0 flex items-start gap-2.5 px-3.5 py-2.5 text-left"
+                          >
+                            <span className="w-6 h-6 shrink-0 mt-0.5 rounded-lg bg-violet-500/15 border border-violet-400/20 text-violet-300 flex items-center justify-center">
+                              <GitMerge className="w-3.5 h-3.5" />
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-xs text-zinc-200">Merge into another chat</span>
+                              <span className="block text-[10.5px] text-zinc-500 leading-snug mt-0.5">
+                                Combine duplicate chats from the same person (can’t be undone)
+                              </span>
+                            </span>
+                          </button>
+                          <InfoTip text="Use only when the same person contacted you twice (e.g. phone and laptop). Moves this chat's messages, notes, tags and tickets into the main chat and closes this one. Can't be undone, and replies only go to the main chat's browser." />
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={downloadTranscript}
@@ -5475,7 +5769,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               : []),
                             ...teamMembers.map((tm) => ({
                               value: tm.username,
-                              label: tm.display_name || tm.username,
+                              label: `${tm.display_name || tm.username}${tm.away ? ' (Away)' : ''}`,
                             })),
                           ]}
                         />
@@ -5908,6 +6202,149 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           </div>
         </>
+      )}
+
+      {picker && activeSubId && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={picker === 'merge' ? 'Merge into another chat' : 'Link to a ticket'}
+          onClick={() => !pickerBusy && setPicker(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !pickerBusy) setPicker(null);
+          }}
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/60 backdrop-blur-sm p-4 pt-16 sm:pt-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#141416] border border-[#262629] rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <div className="px-5 pt-4 pb-3 space-y-1">
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold text-white">
+                {picker === 'merge' ? (
+                  <GitMerge className="w-4 h-4 text-violet-300" />
+                ) : (
+                  <TicketGlyph className="w-4 h-4 text-sky-400" />
+                )}
+                {picker === 'merge' ? 'Merge into another chat' : 'Link to an existing ticket'}
+              </h2>
+              <p className="text-[12px] text-zinc-400 leading-relaxed">
+                {picker === 'merge'
+                  ? 'This chat closes and its messages, notes, tags and tickets show in the chat you pick. The customer sees nothing new.'
+                  : 'For when this customer has the same problem as an existing ticket (e.g. an outage). The ticket lists every linked chat.'}
+              </p>
+            </div>
+            <div className="px-5 pb-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  autoFocus
+                  value={pickerQuery}
+                  onChange={(e) => setPickerQuery(e.target.value)}
+                  placeholder={picker === 'merge' ? 'Search chats by name or email…' : 'Ticket number, subject or name…'}
+                  className="w-full h-9 bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/40"
+                />
+              </div>
+            </div>
+            {pickerError && <div className="px-5 pb-2 text-[12px] text-rose-400">{pickerError}</div>}
+            <div className="max-h-[320px] overflow-y-auto scroll-quiet px-2 pb-3">
+              {picker === 'merge'
+                ? (() => {
+                    const me = threads.find((t) => t.subscriber_id === activeSubId);
+                    const same = (t: ThreadItem) =>
+                      Boolean(
+                        me &&
+                          ((me.email && t.email && me.email.toLowerCase() === t.email.toLowerCase()) ||
+                            ((me.username || me.first_name) &&
+                              (t.username || t.first_name) === (me.username || me.first_name))),
+                      );
+                    const q = pickerQuery.trim().toLowerCase();
+                    const rows = threads
+                      .filter((t) => t.subscriber_id !== activeSubId && !t.merged_into)
+                      .filter(
+                        (t) =>
+                          !q ||
+                          [t.first_name, t.username, t.email, t.last_message]
+                            .some((v) => (v || '').toLowerCase().includes(q)),
+                      )
+                      .sort((a, b) => Number(same(b)) - Number(same(a)))
+                      .slice(0, 40);
+                    if (rows.length === 0) {
+                      return <div className="py-8 text-center text-[12px] text-zinc-500">No chats found.</div>;
+                    }
+                    return rows.map((t) => (
+                      <button
+                        key={t.subscriber_id}
+                        type="button"
+                        disabled={pickerBusy}
+                        onClick={() => setMergeTarget(t)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-white/[0.06] disabled:opacity-60 ${
+                          mergeTarget?.subscriber_id === t.subscriber_id ? 'bg-violet-500/15 ring-1 ring-violet-400/40' : ''
+                        }`}
+                      >
+                        <span className="flex-1 min-w-0">
+                          <span className="flex items-center gap-2 text-[13px] text-white">
+                            <span className="truncate font-medium">{t.first_name || t.username || 'Visitor'}</span>
+                            {same(t) && (
+                              <span className="shrink-0 text-[10px] px-1.5 py-px rounded bg-violet-500/20 text-violet-200">
+                                Same person?
+                              </span>
+                            )}
+                          </span>
+                          <span className="block text-[11.5px] text-zinc-500 truncate">{t.last_message || t.email || ''}</span>
+                        </span>
+                        <span className="shrink-0 text-[10.5px] capitalize text-zinc-500">{statusOf(t)}</span>
+                      </button>
+                    ));
+                  })()
+                : ticketHits === null
+                  ? <div className="py-8 flex justify-center"><Loader2 className="w-4 h-4 animate-spin text-zinc-500" /></div>
+                  : ticketHits.length === 0
+                    ? <div className="py-8 text-center text-[12px] text-zinc-500">No open tickets found.</div>
+                    : ticketHits.map((t) => {
+                        const already = leadDetails?.linked_tickets?.some((x) => x.id === t.id);
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            disabled={pickerBusy || already}
+                            onClick={() => void linkTicket(t.id)}
+                            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-white/[0.06] disabled:opacity-50"
+                          >
+                            <span className="shrink-0 text-[11.5px] tabular-nums text-zinc-500">#TKT-{t.id}</span>
+                            <span className="flex-1 min-w-0 truncate text-[13px] text-white">{t.subject}</span>
+                            <span className="shrink-0 text-[10.5px] text-zinc-500">{already ? 'Linked' : t.status}</span>
+                          </button>
+                        );
+                      })}
+            </div>
+            <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-end gap-2">
+              {picker === 'merge' && mergeTarget && (
+                <span className="mr-auto text-[11.5px] text-zinc-400 min-w-0 truncate">
+                  Into <span className="text-white font-medium">{mergeTarget.first_name || mergeTarget.username || 'Visitor'}</span>. This can’t be undone.
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setPicker(null)}
+                disabled={pickerBusy}
+                className="px-3 py-1.5 rounded-lg text-[12.5px] text-zinc-300 hover:bg-white/[0.08]"
+              >
+                Cancel
+              </button>
+              {picker === 'merge' && (
+                <button
+                  type="button"
+                  onClick={() => mergeTarget && void mergeInto(mergeTarget.subscriber_id)}
+                  disabled={pickerBusy || !mergeTarget}
+                  className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium bg-violet-500 hover:bg-violet-400 text-white disabled:opacity-40"
+                >
+                  {pickerBusy ? 'Merging…' : 'Merge'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {viewer && (
