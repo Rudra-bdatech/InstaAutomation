@@ -1370,6 +1370,25 @@ export default function App() {
               : undefined
           }
         />
+      ) : tab === 'tickets' ? (
+        // Like the Inbox: its own full-height cards, not one scrolling page.
+        <TicketsPage
+          key={projectId}
+          projectId={projectId}
+          onOpenChat={(subscriberId) => {
+            setSelectedContactId(subscriberId);
+            setInboxBackTo({ tab: 'tickets', label: 'Tickets' });
+            setTab('inbox');
+          }}
+          onEditTeams={
+            role === 'admin'
+              ? () => {
+                  setSettingsSection('general');
+                  setTab('settings');
+                }
+              : undefined
+          }
+        />
       ) : (role === 'admin' || canAgentChatEditor) && tab === 'settings' && (role === 'agent' || settingsSection === 'chat-editor') ? (
         <ProjectSettings
           projectId={projectId}
@@ -1458,17 +1477,6 @@ export default function App() {
 
             {role === 'admin' && tab === 'reports' && <ReportsPage projectId={projectId} />}
 
-            {tab === 'tickets' && (
-              <TicketsPage
-                key={projectId}
-                projectId={projectId}
-                onOpenChat={(subscriberId) => {
-                  setSelectedContactId(subscriberId);
-                  setInboxBackTo({ tab: 'tickets', label: 'Tickets' });
-                  setTab('inbox');
-                }}
-              />
-            )}
 
             {tab === 'projects' && (
               <ProjectsPage

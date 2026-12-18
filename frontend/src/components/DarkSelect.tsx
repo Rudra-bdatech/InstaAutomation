@@ -5,6 +5,8 @@ import { MobileBottomSheet } from './MobileBottomSheet';
 export interface DarkSelectOption {
   value: string;
   label: string;
+  /** Small picture before the label (e.g. a team's icon), also shown on the button when picked. */
+  icon?: ReactNode;
 }
 
 interface DarkSelectProps {
@@ -76,7 +78,7 @@ export function DarkSelect({
         }`}
       >
         <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {icon}
+          {icon ?? current?.icon}
           <span className="truncate">{current?.label ?? placeholder}</span>
         </span>
         <ChevronDown
@@ -107,7 +109,10 @@ export function DarkSelect({
                     : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
                 }`}
               >
-                <span className="truncate">{opt.label}</span>
+                <span className="flex items-center gap-2 min-w-0">
+                  {opt.icon}
+                  <span className="truncate">{opt.label}</span>
+                </span>
                 {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
               </button>
             );
@@ -139,7 +144,10 @@ export function DarkSelect({
                     : 'text-zinc-200 hover:bg-white/[0.06]'
                 }`}
               >
-                <span className="truncate">{opt.label}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  {opt.icon}
+                  <span className="truncate">{opt.label}</span>
+                </span>
                 {active && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
               </button>
             );

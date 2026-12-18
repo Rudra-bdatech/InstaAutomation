@@ -484,3 +484,21 @@
   border-color: rgba(0, 0, 0, 0.08);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
 }
+
+/* Team people circles (Tickets): a ring in the card's colour so overlapping circles separate cleanly. */
+.team-av {
+  box-shadow: 0 0 0 2px #18181b;
+}
+.team-peek .team-av {
+  box-shadow: 0 0 0 2px #1c1c1f;
+}
+:root[data-theme="light"] .team-av,
+:root[data-theme="light"] .team-peek .team-av {
+  box-shadow: 0 0 0 2px #ffffff;
+}
+:root {
+  --team-ring: #18181b;
+}
+:root[data-theme="light"] {
+  --team-ring: #ffffff;
+}

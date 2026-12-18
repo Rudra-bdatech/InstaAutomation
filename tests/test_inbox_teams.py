@@ -56,6 +56,25 @@ async def test_admin_manages_teams(api_client: AsyncClient, db_session: AsyncSes
         "name": "Billing", "members": ["ravi"],
     })
     assert renamed.json()["members"] == ["ravi"]
+    assert (renamed.json()["icon"], renamed.json()["color"]) == (None, None)
+
+    # Icon and colour: set, kept when other fields change, cleared with null.
+    styled = await api_client.patch(f"/api/inbox/teams/{billing['id']}", json={
+        "icon": "credit-card", "color": "emerald",
+    })
+    assert (styled.json()["icon"], styled.json()["color"]) == ("credit-card", "emerald")
+    kept = await api_client.patch(f"/api/inbox/teams/{billing['id']}", json={"name": "Billing"})
+    assert (kept.json()["icon"], kept.json()["color"]) == ("credit-card", "emerald")
+    for bad in ({"icon": "<b>x</b>"}, {"color": "#ff0000"}):
+        refused = await api_client.patch(f"/api/inbox/teams/{billing['id']}", json=bad)
+        assert refused.status_code == 422
+    cleared = await api_client.patch(f"/api/inbox/teams/{billing['id']}", json={"icon": None})
+    assert (cleared.json()["icon"], cleared.json()["color"]) == (None, "emerald")
+    made2 = await api_client.post(
+        "/api/inbox/teams", json={"name": "Delivery", "icon": "truck", "color": "amber"}
+    )
+    assert (made2.json()["icon"], made2.json()["color"]) == ("truck", "amber")
+    assert (await api_client.delete(f"/api/inbox/teams/{made2.json()['id']}")).status_code == 204
 
     # Teams belong to one project.
     api_client.headers["X-Project-Id"] = str(other.id)

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Loader2, Pencil, Plus, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
+import { TeamIcon, TeamLookPicker } from './teamIcons';
 
 /* Teams: named groups of teammates (Billing, Delivery…) that chats can be given to. */
 
@@ -9,6 +10,9 @@ export interface InboxTeam {
   id: number;
   name: string;
   members: string[];
+  /** Picked icon and colour; empty means guessed from the name. */
+  icon: string | null;
+  color: string | null;
   /** The signed-in person is in this team. */
   mine: boolean;
 }
@@ -43,12 +47,17 @@ interface Draft {
   members: string[];
   /** People from other projects who get access to this project when the team is saved. */
   grant: string[];
+  icon: string | null;
+  color: string | null;
 }
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 
 /** Settings card: admins create, edit and delete the project's teams. */
+/** Asks the team editor (Settings) to open one team; used by "Edit team" on the Tickets page. */
+export const EDIT_TEAM_KEY = 'instaflow.editTeam';
+
 export function InboxTeamsCard() {
   const [teams, setTeams] = useState<InboxTeam[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
@@ -66,6 +75,36 @@ export function InboxTeamsCard() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Opened from "Edit team" elsewhere: scroll here and open that team's editor.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!teams) return;
+    let wanted: string | null = null;
+    try {
+      wanted = sessionStorage.getItem(EDIT_TEAM_KEY);
+    } catch {
+      return;
+    }
+    if (!wanted) return;
+    // Settings can mount this card twice while it starts up: keep the request briefly so
+    // the copy that stays on screen opens the team too.
+    window.setTimeout(() => {
+      try {
+        sessionStorage.removeItem(EDIT_TEAM_KEY);
+      } catch {
+        /* ignore */
+      }
+    }, 3000);
+    const team = teams.find((t) => String(t.id) === wanted);
+    if (!team) return;
+    setDraft({ id: team.id, name: team.name, members: [...team.members], grant: [], icon: team.icon, color: team.color });
+    // The editor sits under the list of teams: bring it (not the list) into view.
+    window.setTimeout(() => {
+      const editor = document.getElementById('team-name') ?? rootRef.current;
+      editor?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 150);
+  }, [teams]);
 
   const nameOf = (u: string) => people.find((p) => p.username === u)?.display_name ?? u;
   const personOf = (u: string) => people.find((p) => p.username === u);
@@ -108,7 +147,13 @@ export function InboxTeamsCard() {
     if (!draft) return;
     setSaving(true);
     setError(null);
-    const body = { name: draft.name.trim(), members: draft.members, grant_access: draft.grant };
+    const body = {
+      name: draft.name.trim(),
+      members: draft.members,
+      grant_access: draft.grant,
+      icon: draft.icon,
+      color: draft.color,
+    };
     const res =
       draft.id === null
         ? await api('/api/inbox/teams', { method: 'POST', ...jsonBody(body) })
@@ -164,7 +209,7 @@ export function InboxTeamsCard() {
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4 scroll-mt-4">
       {error && (
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">
           <span>{error}</span>
@@ -198,7 +243,8 @@ export function InboxTeamsCard() {
                       <span className="text-xs text-zinc-500">No team</span>
                     ) : (
                       mine.map((t) => (
-                        <span key={t.id} className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300">
+                        <span key={t.id} className="inline-flex items-center gap-1 text-[11px] pl-1 pr-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300">
+                          <TeamIcon team={t} size="xs" />
                           {t.name}
                         </span>
                       ))
@@ -236,7 +282,7 @@ export function InboxTeamsCard() {
         <ul className="space-y-1.5">
           {teams.map((t) => (
             <li key={t.id} className="flex items-center gap-2 rounded-xl bg-black/20 border border-white/[0.06] px-3 py-2">
-              <UsersRound className="w-4 h-4 shrink-0 text-zinc-500" />
+              <TeamIcon team={t} size="md" />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm text-zinc-100 truncate">{t.name}</span>
                 <span className="block text-[11px] text-zinc-500 truncate">
@@ -262,7 +308,7 @@ export function InboxTeamsCard() {
                   <button
                     type="button"
                     aria-label={`Edit ${t.name}`}
-                    onClick={() => setDraft({ id: t.id, name: t.name, members: [...t.members], grant: [] })}
+                    onClick={() => setDraft({ id: t.id, name: t.name, members: [...t.members], grant: [], icon: t.icon, color: t.color })}
                     className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]"
                   >
                     <Pencil className="w-3.5 h-3.5" />
@@ -306,6 +352,15 @@ export function InboxTeamsCard() {
               autoFocus
               placeholder="e.g. Billing"
               className={inputCls}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Icon and colour</div>
+            <TeamLookPicker
+              name={draft.name}
+              icon={draft.icon}
+              color={draft.color}
+              onChange={(next) => setDraft({ ...draft, ...next })}
             />
           </div>
           <div className="space-y-1.5">
@@ -426,7 +481,7 @@ export function InboxTeamsCard() {
         teams.length < 20 && (
           <button
             type="button"
-            onClick={() => setDraft({ id: null, name: '', members: [], grant: [] })}
+            onClick={() => setDraft({ id: null, name: '', members: [], grant: [], icon: null, color: null })}
             className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
           >
             <Plus className="w-4 h-4" /> New team

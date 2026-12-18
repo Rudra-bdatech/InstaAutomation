@@ -8,6 +8,8 @@ export interface Ticket {
   category: string;
   status: TicketStatus;
   assignee: string | null;
+  /** The team it's given to (follows the chat's team while open). */
+  team_id: number | null;
   source: 'customer' | 'agent';
   channel: string;
   contact_email: string | null;

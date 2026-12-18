@@ -4,6 +4,7 @@ import { Trash2, Users, X } from 'lucide-react';
 import { DarkSelect } from './DarkSelect';
 import type { CustomField, FieldValue } from './CustomFields';
 import type { InboxTeam } from './InboxTeams';
+import { TeamIcon } from './teamIcons';
 
 /* Inbox views: a named, saved set of Inbox filters (personal or shared with the team). */
 
@@ -337,7 +338,7 @@ export function ViewEditor({
                   { value: '', label: 'Any team' },
                   { value: '__mine__', label: 'My teams (whoever opens the view)' },
                   { value: '__none__', label: 'No team' },
-                  ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                  ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
                 ]}
               />
             </div>

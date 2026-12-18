@@ -72,6 +72,10 @@ async def add_notifications(
             )
         )
         usernames = await who_can_see(db, project_id, lead, list(usernames))
+        # Nobody gets a bell for a project they can't open (e.g. a team member whose
+        # access was never given or was taken away).
+        allowed = set(await project_usernames(db, project_id))
+        usernames = [u for u in usernames if u in allowed]
     for uname in dict.fromkeys(usernames):
         existing = None
         if kind == "message":

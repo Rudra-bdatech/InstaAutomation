@@ -19,5 +19,8 @@ class InboxTeam(Base):
     # Usernames of the teammates in this team.
     members: Mapped[list[str]] = mapped_column(JSONVariant, default=list, nullable=False)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Picked in Settings; empty means the app guesses one from the name.
+    icon: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    color: Mapped[str | None] = mapped_column(String(12), nullable=True)
 
 

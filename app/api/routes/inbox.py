@@ -31,6 +31,7 @@ from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
+from app.services import tickets as ticket_svc
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.chat_access import lead_visible, scope_for, visible_clause
 from app.services.chat_routing import waiting_since
@@ -967,6 +968,7 @@ async def bulk_update_threads(
                 status_code=status.HTTP_400_BAD_REQUEST, detail="That team no longer exists"
             )
     assigned_agent: dict[str, Any] | None = None
+    moved_tickets: list[Ticket] = []
     if body.action == "assign":
         assignee = (body.assigned_to or "").strip() or None
         if not assignee:
@@ -1031,8 +1033,16 @@ async def bulk_update_threads(
                 meta["team_id"] = team.id
             lead.metadata_json = meta
             team_events.append(lead.subscriber_id)
+            moved = await ticket_svc.follow_chat_team(
+                db, project.id, lead.subscriber_id, team.id if team else None,
+                f"agent:{user.get('sub', 'team')}", now_ms,
+            )
+            if moved is not None:
+                moved_tickets.append(moved)
 
     await db.commit()
+    for moved in moved_tickets:
+        await ticket_svc.publish(moved)
     for lead in status_events:
         await publish_status(lead)
     for sid in assign_events:
@@ -1245,9 +1255,17 @@ async def update_lead_details(
                 await _notify_team(db, project, lead, team, user)
             meta["team_id"] = team.id
         meta_changed = True
+    moved = None
     if meta_changed:
         lead.metadata_json = meta
+        if "team_id" in body.model_fields_set:
+            moved = await ticket_svc.follow_chat_team(
+                db, project.id, subscriber_id, meta.get("team_id"),
+                f"agent:{user.get('sub', 'team')}", int(time.time() * 1000),
+            )
     await db.commit()
+    if moved is not None:
+        await ticket_svc.publish(moved)
     assigned_to = (lead.metadata_json or {}).get("assigned_to")
     assigned_agent = await _agent_profile_by_username(db, assigned_to)
     await publish_inbox_event(

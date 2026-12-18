@@ -106,11 +106,18 @@ async def test_rule_stays_quiet_while_a_teammate_chats(
 async def test_rule_gives_the_chat_to_a_team(db_session: AsyncSession, fake_redis: Any) -> None:
     from app.models.inbox_team import InboxTeam
     from app.models.notification import Notification
+    from app.models.team import ProjectMember, TeamUser
     from app.services.chatbot_rules import clean_chatbot_rules
 
     project = Project(name="Shop")
     db_session.add(project)
     await db_session.flush()
+    # Bells only go to people who can open the project.
+    for name in ("priya", "udayan"):
+        person = TeamUser(username=name, display_name=name.title(), password_hash="x")
+        db_session.add(person)
+        await db_session.flush()
+        db_session.add(ProjectMember(project_id=project.id, user_id=person.id))
     billing = InboxTeam(
         project_id=project.id, name="Billing", members=["priya", "udayan"], created_at_ms=NOW
     )

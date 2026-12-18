@@ -14,6 +14,8 @@ import {
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
+import { useInboxTeams } from './InboxTeams';
+import { TeamIcon } from './teamIcons';
 import {
   CATEGORIES,
   STATUS_LABEL,
@@ -146,6 +148,7 @@ export function TicketCard({
   const [subject, setSubject] = useState('');
   const [now, setNow] = useState(Date.now());
   const ticketFields = useCustomFields().fields.filter((f) => f.applies_to === 'ticket');
+  const { teams } = useInboxTeams();
 
   const load = useCallback(async () => {
     const res = await api(`/api/tickets?subscriber_id=${encodeURIComponent(subscriberId)}`);
@@ -268,6 +271,20 @@ export function TicketCard({
                   <PlayCircle className="w-3.5 h-3.5 shrink-0" /> Screen recording
                 </a>
               )}
+            </div>
+          )}
+          {teams.length > 0 && (
+            <div className="space-y-1">
+              <span className="text-[10px] text-zinc-500">Team</span>
+              <DarkSelect
+                ariaLabel="Ticket team"
+                value={active.team_id != null ? String(active.team_id) : ''}
+                onChange={(val) => void patch(active, { team_id: val ? Number(val) : null })}
+                options={[
+                  { value: '', label: 'No team' },
+                  ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
+                ]}
+              />
             </div>
           )}
           <div className="grid grid-cols-2 gap-2">

@@ -232,11 +232,22 @@ async def apply_chatbot_rules(
         await db.commit()  # release the lock
         return {"matched": [], "skip_ai": False}
 
+    moved = None
     if meta_changed:
         meta[FIRED_KEY] = fired[-100:]
         lead.metadata_json = meta
+    if team_given is not None:
+        from app.services.tickets import follow_chat_team
+
+        moved = await follow_chat_team(
+            db, project.id, lead.subscriber_id, team_given[0], "bot", now_ms
+        )
     await _count_fires(db, project.id, matched_ids, now_ms)
     await db.commit()
+    if moved is not None:
+        from app.services.tickets import publish as publish_ticket
+
+        await publish_ticket(moved)
 
     if team_given is not None:
         # A bell for everyone in the team, like when a teammate sends a chat there.

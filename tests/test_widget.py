@@ -707,7 +707,13 @@ async def test_inbox_tags_and_bulk_actions(
     # Send both chats to a team at once; its members get a bell for each.
     from app.models.inbox_team import InboxTeam
     from app.models.notification import Notification
+    from app.models.team import ProjectMember, TeamUser
 
+    # Bells only go to people who can open the project.
+    priya = TeamUser(username="priya", display_name="Priya", password_hash="x")
+    db_session.add(priya)
+    await db_session.flush()
+    db_session.add(ProjectMember(project_id=site_project.id, user_id=priya.id))
     billing = InboxTeam(
         project_id=site_project.id, name="Billing", members=["priya"], created_at_ms=1
     )

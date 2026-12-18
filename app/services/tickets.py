@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis, publish_inbox_event
+from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
@@ -290,6 +291,7 @@ def serialize(ticket: Ticket) -> dict[str, Any]:
         "category": ticket.category,
         "status": ticket.status,
         "assignee": ticket.assignee,
+        "team_id": ticket.team_id,
         "source": ticket.source,
         "channel": ticket.channel,
         "contact_email": ticket.contact_email,
@@ -404,7 +406,9 @@ async def create_ticket(
     )
     email = email or lead.email
     phone = phone or lead_phone(lead)
+    chat_team = (lead.metadata_json or {}).get("team_id")
     ticket = Ticket(
+        team_id=chat_team if isinstance(chat_team, int) else None,
         project_id=project.id,
         subscriber_id=lead.subscriber_id,
         subject=" ".join(subject.split())[:300] or "Support request",
@@ -433,6 +437,53 @@ async def create_ticket(
     db.add(_event(ticket, "created", actor, at_ms, source=source))
     await db.commit()
     await publish(ticket)
+    if ticket.team_id is not None:
+        await notify_ticket_team(
+            db, ticket, ticket.team_id, "New ticket {number} for {team}", skip=_username(actor)
+        )
+    return ticket
+
+
+def _username(actor: str) -> str | None:
+    """"agent:priya" -> "priya"; the bot and customers have no username."""
+    return actor.split(":", 1)[1] if actor.startswith("agent:") else None
+
+
+async def notify_ticket_team(
+    db: AsyncSession, ticket: Ticket, team_id: int, title: str, skip: str | None = None
+) -> None:
+    """A bell for everyone in the team (except `skip`). `title` may use {number} and {team}."""
+    from app.services.notifications import add_notifications
+
+    team = await db.scalar(
+        select(InboxTeam).where(InboxTeam.id == team_id, InboxTeam.project_id == ticket.project_id)
+    )
+    members = [m for m in (team.members or []) if m != skip] if team else []
+    if not team or not members:
+        return
+    await add_notifications(
+        db,
+        ticket.project_id,
+        members,
+        "ticket",
+        ticket.subscriber_id,
+        title.format(number=f"#{display_id(ticket)}", team=team.name),
+        ticket.subject,
+    )
+    await db.commit()
+
+
+async def follow_chat_team(
+    db: AsyncSession, project_id: int, subscriber_id: str, team_id: int | None, actor: str,
+    at_ms: int,
+) -> Ticket | None:
+    """The chat moved to another team: its active ticket goes with it (caller commits)."""
+    ticket = await active_ticket(db, project_id, subscriber_id)
+    if ticket is None or ticket.team_id == team_id:
+        return None
+    db.add(_event(ticket, "team", actor, at_ms, old=ticket.team_id, new=team_id))
+    ticket.team_id = team_id
+    ticket.updated_at_ms = at_ms
     return ticket
 
 
@@ -489,7 +540,12 @@ async def update_fields(
     assignee: str | None = None,
     assignee_set: bool = False,
     category: str | None = None,
+    team_id: int | None = None,
+    team_set: bool = False,
 ) -> None:
+    if team_set and team_id != ticket.team_id:
+        db.add(_event(ticket, "team", actor, at_ms, old=ticket.team_id, new=team_id))
+        ticket.team_id = team_id
     if assignee_set and assignee != ticket.assignee:
         db.add(_event(ticket, "assigned", actor, at_ms, old=ticket.assignee, new=assignee))
         ticket.assignee = assignee

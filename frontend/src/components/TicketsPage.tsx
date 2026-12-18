@@ -1,8 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Globe, Instagram, Search, Ticket as TicketIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CircleDashed,
+  Globe,
+  Inbox,
+  Instagram,
+  Search,
+  ChevronDown,
+  Ticket as TicketIcon,
+  User,
+  UsersRound,
+} from 'lucide-react';
 import { api } from '../api';
+import { DarkSelect } from './DarkSelect';
+import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
+import { TeamIcon, teamLook } from './teamIcons';
+import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './TicketTeamPeople';
 import { TicketReportCard } from './TicketReportCard';
-import { STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
+import { CATEGORIES, STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
@@ -22,6 +37,19 @@ const toggle = (active: boolean) =>
 
 const VIEW_KEY = 'instaflow.tickets.view';
 
+/** Side-list entry: 'all', 'mine', 'unassigned', 'none' (no team) or 'team:<id>'. */
+type Folder = string;
+
+interface Counts {
+  all: number;
+  mine: number;
+  unassigned: number;
+  teams: Record<string, number>;
+  none: number;
+}
+
+const capital = (c: string) => c[0].toUpperCase() + c.slice(1);
+
 function savedView(): 'list' | 'reports' {
   try {
     return localStorage.getItem(VIEW_KEY) === 'reports' ? 'reports' : 'list';
@@ -31,16 +59,64 @@ function savedView(): 'list' | 'reports' {
 }
 
 /** All tickets of the project, with filters; clicking one opens its chat in the Inbox. */
+/** The server sends at most this many tickets per list. */
+const LIST_LIMIT = 200;
+const HIDE_EMPTY_KEY = 'instaflow.tickets.hideEmptyTeams';
+
 export function TicketsPage({
   projectId,
   onOpenChat,
+  onEditTeams,
 }: {
   projectId: number;
   onOpenChat: (subscriberId: string) => void;
+  /** Admins: open the team editor (Settings). */
+  onEditTeams?: () => void;
 }) {
+  // Side list with many teams: search, your teams first, others foldable, empty ones hideable.
+  const [teamSearch, setTeamSearch] = useState('');
+  const [othersOpen, setOthersOpen] = useState(true);
+  const [hideEmpty, setHideEmpty] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_EMPTY_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleHideEmpty = () => {
+    setHideEmpty((v) => {
+      try {
+        localStorage.setItem(HIDE_EMPTY_KEY, v ? '0' : '1');
+      } catch {
+        /* storage blocked */
+      }
+      return !v;
+    });
+  };
+  const [peek, setPeek] = useState<{ data: TeamSummary; top: number; left: number } | null>(null);
+  const peekTimer = useRef<number | null>(null);
+  const startPeek = (teamId: number, el: HTMLElement) => {
+    if (peekTimer.current) window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => {
+      const rect = el.getBoundingClientRect();
+      void fetchTeamSummary(teamId).then((data) => {
+        if (data) setPeek({ data, top: Math.min(rect.top, window.innerHeight - 260), left: rect.right + 8 });
+      });
+    }, 350);
+  };
+  const endPeek = () => {
+    if (peekTimer.current) window.clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+    setPeek(null);
+  };
   const [filter, setFilter] = useState<string>('active');
-  const [mine, setMine] = useState(false);
   const [overdue, setOverdue] = useState(false);
+  const [folder, setFolder] = useState<Folder>('all');
+  const [category, setCategory] = useState('');
+  const [counts, setCounts] = useState<Counts | null>(null);
+  const [me, setMe] = useState<string | null>(null);
+  const { teams } = useInboxTeams(projectId);
+  const teamOf = (id: number | null) => teams.find((t) => t.id === id) ?? null;
   const [q, setQ] = useState('');
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [teamLive, setTeamLive] = useState<boolean | null>(null);
@@ -58,15 +134,106 @@ export function TicketsPage({
   };
   const [now, setNow] = useState(Date.now());
 
+  // Only the newest request may fill the list: a slow older one (other filters) is dropped.
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (filter) params.set('status', filter);
-    if (mine) params.set('mine', 'true');
-    if (overdue) params.set('overdue', 'true');
-    if (q.trim()) params.set('q', q.trim());
-    const res = await api(`/api/tickets?${params.toString()}`);
-    if (res.ok) setTickets(await res.json());
-  }, [filter, mine, overdue, q]);
+    const seq = ++loadSeq.current;
+    // Shared filters: the counts beside each side-list entry use the same ones.
+    const shared = new URLSearchParams();
+    if (filter) shared.set('status', filter);
+    if (overdue) shared.set('overdue', 'true');
+    if (category) shared.set('category', category);
+    if (q.trim()) shared.set('q', q.trim());
+    const params = new URLSearchParams(shared);
+    if (folder === 'mine') params.set('mine', 'true');
+    else if (folder === 'unassigned') params.set('unassigned', 'true');
+    else if (folder === 'none') params.set('team', 'none');
+    else if (folder.startsWith('team:')) params.set('team', folder.slice(5));
+    const [res, countRes] = await Promise.all([
+      api(`/api/tickets?${params.toString()}`),
+      api(`/api/tickets/counts?${shared.toString()}`),
+    ]);
+    if (!res.ok) return;
+    const data = await res.json();
+    const countData = countRes.ok ? await countRes.json() : null;
+    if (seq !== loadSeq.current) return;
+    setTickets(data);
+    setCounts(countData);
+  }, [filter, overdue, category, folder, q]);
+
+  useEffect(() => {
+    setFolder('all');
+    setCategory('');
+  }, [projectId]);
+
+  useEffect(() => {
+    api('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setMe(d?.username ?? d?.sub ?? null))
+      .catch(() => setMe(null));
+  }, []);
+
+  // A team that was deleted can't stay picked.
+  useEffect(() => {
+    if (folder.startsWith('team:') && teams.length && !teams.some((t) => `team:${t.id}` === folder)) {
+      setFolder('all');
+    }
+  }, [teams, folder]);
+
+  const folders: { id: Folder; label: string; icon: JSX.Element; count: number; mine?: boolean }[] = [
+    { id: 'all', label: 'All', icon: <Inbox className="w-4 h-4" />, count: counts?.all ?? 0 },
+    { id: 'mine', label: 'Mine', icon: <User className="w-4 h-4" />, count: counts?.mine ?? 0 },
+    {
+      id: 'unassigned',
+      label: 'Unassigned',
+      icon: <CircleDashed className="w-4 h-4" />,
+      count: counts?.unassigned ?? 0,
+    },
+  ];
+  const teamFolders = [
+    ...teams.map((t) => ({
+      id: `team:${t.id}`,
+      label: t.name,
+      team: t as { name: string; icon: string | null; color: string | null } | null,
+      count: counts?.teams[String(t.id)] ?? 0,
+      mine: Boolean(me && (t.members ?? []).includes(me)),
+    })),
+    { id: 'none', label: 'No team', team: null, count: counts?.none ?? 0, mine: false },
+  ];
+  const needle = teamSearch.trim().toLowerCase();
+  const visibleTeam = (f: { id: string; label: string; count: number }) =>
+    (!needle || f.label.toLowerCase().includes(needle)) && (!hideEmpty || f.count > 0 || f.id === folder);
+  const realTeams = teamFolders.filter((f) => f.id !== 'none');
+  const yourTeams = realTeams.filter((f) => f.mine && visibleTeam(f));
+  const otherTeams = realTeams.filter((f) => !f.mine && visibleTeam(f));
+  const noTeam = teamFolders.find((f) => f.id === 'none')!;
+  const hiddenCount = realTeams.length - yourTeams.length - otherTeams.length;
+  const folderLabel =
+    folders.find((f) => f.id === folder)?.label ?? teamFolders.find((f) => f.id === folder)?.label ?? 'All';
+
+  // "No active refund tickets in Billing" — says exactly which filters are on.
+  const emptyTitle = (() => {
+    const status = FILTERS.find((f) => f.id === filter);
+    const words = [
+      'No',
+      overdue ? 'overdue' : '',
+      filter && status ? status.label.toLowerCase() : '',
+      category,
+      'tickets',
+    ].filter(Boolean);
+    let where = '';
+    if (folder === 'mine') where = ' assigned to you';
+    else if (folder === 'unassigned') where = ' with nobody assigned';
+    else if (folder === 'none') where = ' without a team';
+    else if (folder.startsWith('team:')) where = ` in ${folderLabel}`;
+    return words.join(' ') + where + (q.trim() ? ` matching “${q.trim()}”` : '');
+  })();
+  const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
+
+  const sideRow = (active: boolean) =>
+    `w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+      active ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+    }`;
 
   useEffect(() => {
     const t = setTimeout(() => void load(), q ? 250 : 0);
@@ -91,171 +258,376 @@ export function TicketsPage({
     return () => clearInterval(t);
   }, [load, projectId]);
 
+  const SHORT: Record<string, string> = {
+    active: 'active', open: 'open', pending: 'waiting', resolved: 'resolved', closed: 'closed', '': 'in total',
+  };
+  // A different filter starts at the top of its list.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [folder, filter, category, overdue, q, view]);
+
+  const pickFolder = (id: Folder) => {
+    setFolder(id);
+    if (view !== 'list') chooseView('list');
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Tickets</h2>
+    // Same shape as the Inbox: a full-height side card and a card whose list scrolls on its own.
+    <div className="flex-1 flex min-w-0 min-h-0 h-full gap-1.5 overflow-hidden">
+      <nav
+        aria-label="Ticket folders"
+        className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet"
+      >
+        <div className="flex items-center gap-2 pl-2 pr-1 pt-1.5 mb-2 min-h-[32px]">
+          <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Tickets</span>
+          <span className="shrink-0 text-[12px] text-zinc-500 tabular-nums">
+            {counts ? `${counts.all} ${SHORT[filter] ?? ''}` : ''}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          {teamLive !== null && (
-            <span
-              className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-400"
-              title="What visitors see in the chatbot right now"
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-              {teamLive ? 'Team online' : 'Team away'}
-            </span>
-          )}
-          <div className="shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
-            {(['list', 'reports'] as const).map((v) => (
-              <button
-                key={v}
-                role="tab"
-                aria-selected={view === v}
-                onClick={() => chooseView(v)}
-                className={`apple-press px-3.5 py-1.5 rounded-full font-medium transition-colors ${
-                  view === v ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {v === 'list' ? 'Tickets' : 'Reports'}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {trending.map((g, i) => (
-        <div key={i} className="bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
-          <div className="flex items-center gap-2 text-amber-100">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="flex-1 min-w-0 truncate" title={g.subject}>
-              <span className="font-semibold">{g.count} similar tickets today:</span>{' '}
-              <span className="text-amber-100/80">“{g.subject}”</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setOpenGroup(openGroup === i ? null : i)}
-              className="shrink-0 text-amber-300 hover:text-amber-200 font-medium"
-            >
-              {openGroup === i ? 'Hide' : 'View'}
-            </button>
-          </div>
-          {openGroup === i && (
-            <div className="mt-2 pl-[22px] flex flex-wrap gap-1.5">
-              {g.tickets.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => onOpenChat(t.subscriber_id)}
-                  title={t.subject}
-                  className="px-2 py-1 rounded-lg bg-black/20 border border-amber-400/20 text-amber-100 hover:border-amber-300/50"
-                >
-                  #{t.number} · {STATUS_LABEL[t.status]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-
-      {view === 'reports' ? (
-        <TicketReportCard projectId={projectId} />
-      ) : (
-      <>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id || 'all'}
-              onClick={() => setFilter(f.id)}
-              className={`apple-press px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
-                filter === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {f.label}
+        <div className="space-y-px text-[13px]">
+          {folders.map((f) => (
+            <button key={f.id} type="button" onClick={() => pickFolder(f.id)} className={sideRow(view === 'list' && folder === f.id)}>
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="text-sky-400">{f.icon}</span>
+                <span className="truncate">{f.label}</span>
+              </span>
+              {f.count > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{f.count}</span>}
             </button>
           ))}
         </div>
-        <button onClick={() => setMine((v) => !v)} aria-pressed={mine} className={toggle(mine)}>
-          Mine
-        </button>
-        <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={toggle(overdue)}>
-          Overdue
-        </button>
-        <label className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
-          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search #TKT, name, email…"
-            aria-label="Search tickets"
-            className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
-          />
-        </label>
-      </div>
-
-      <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-        {tickets === null ? (
-          <div className="p-6 text-xs text-zinc-500">Loading…</div>
-        ) : tickets.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <TicketIcon className="w-6 h-6 text-zinc-600 mx-auto" />
-            <div className="text-sm text-zinc-300">No tickets here</div>
-            <div className="text-xs text-zinc-500">
-              When a visitor raises a ticket from the chatbot, or a teammate creates one in the Inbox, it shows up here.
+        {teams.length > 0 && (
+          <>
+            <div className="flex items-center justify-between gap-2 px-2 mt-5 mb-2">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Teams</span>
+              <button
+                type="button"
+                onClick={toggleHideEmpty}
+                aria-pressed={hideEmpty}
+                title="Hide teams with no tickets in this view"
+                className={`text-[11px] ${hideEmpty ? 'text-sky-300' : 'text-zinc-500 hover:text-zinc-300'}`}
+              >
+                {hideEmpty ? 'Show all' : 'Hide empty'}
+              </button>
             </div>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#262629]">
-            {tickets.map((t) => {
-              const due = dueLabel(t, now);
-              const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
-              return (
+            {teams.length > 5 && (
+              <label className="relative block mb-1.5 px-0.5">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={teamSearch}
+                  onChange={(e) => setTeamSearch(e.target.value)}
+                  placeholder="Search teams…"
+                  aria-label="Search teams"
+                  className="w-full h-8 rounded-lg bg-white/[0.05] border border-white/[0.06] pl-8 pr-2 text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18]"
+                />
+              </label>
+            )}
+            {(() => {
+              const row = (f: (typeof teamFolders)[number]) => (
                 <button
-                  key={t.id}
-                  onClick={() => onOpenChat(t.subscriber_id)}
-                  className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-1 md:grid-cols-[7rem_minmax(0,1fr)_10rem_9rem_9rem] md:items-center md:gap-4"
+                  key={f.id}
+                  type="button"
+                  onClick={() => pickFolder(f.id)}
+                  onMouseEnter={(e) => f.id.startsWith('team:') && startPeek(Number(f.id.slice(5)), e.currentTarget)}
+                  onMouseLeave={endPeek}
+                  className={sideRow(view === 'list' && folder === f.id)}
                 >
-                  <span className="text-xs font-semibold text-white">#{t.number}</span>
-                  <span className="min-w-0">
-                    <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
-                    <span className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
-                      {t.channel === 'web' ? (
-                        <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
-                          <Globe className="w-2.5 h-2.5" /> Chatbot
-                        </span>
-                      ) : (
-                        <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-px rounded bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
-                          <Instagram className="w-2.5 h-2.5" /> Instagram
-                        </span>
-                      )}
-                      <span className="truncate">{who}</span>
-                      <span>· {t.category}</span>
-                    </span>
-                  </span>
-                  <span>
-                    <span className={`text-[10px] font-semibold px-1.5 py-px rounded ${statusPill(t.status)}`}>
-                      {STATUS_LABEL[t.status]}
-                    </span>
-                    {t.rating != null && (
-                      <span className="ml-2 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
-                        ★ {t.rating}/5
-                      </span>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    {f.team ? (
+                      <TeamIcon team={f.team} />
+                    ) : (
+                      <UsersRound className="w-4 h-4 mx-0.5 shrink-0 text-zinc-500" />
                     )}
+                    <span className="truncate">{f.label}</span>
+                    {f.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
                   </span>
-                  <span className={`text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
-                    {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
-                  </span>
-                  <span className="text-[11px] text-zinc-400 truncate">{t.assignee || 'Unassigned'}</span>
+                  {f.count > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{f.count}</span>}
                 </button>
               );
-            })}
-          </div>
+              const sub = 'px-2 pt-2 pb-1 text-[10px] uppercase tracking-wide text-zinc-600';
+              return (
+                <div className="space-y-px text-[13px]">
+                  {yourTeams.length > 0 && otherTeams.length > 0 && <div className={sub}>Your teams</div>}
+                  {yourTeams.map(row)}
+                  {yourTeams.length > 0 && otherTeams.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOthersOpen((v) => !v)}
+                      aria-expanded={othersOpen}
+                      className={`${sub} w-full flex items-center justify-between hover:text-zinc-400`}
+                    >
+                      <span>Other teams ({otherTeams.length})</span>
+                      <ChevronDown className={`w-3 h-3 transition-transform ${othersOpen ? '' : '-rotate-90'}`} />
+                    </button>
+                  )}
+                  {(othersOpen || yourTeams.length === 0) && otherTeams.map(row)}
+                  {yourTeams.length + otherTeams.length === 0 && (
+                    <div className="px-2 py-1.5 text-[12px] text-zinc-500">
+                      {needle ? `No team matches “${teamSearch.trim()}”` : 'No team has tickets here'}
+                    </div>
+                  )}
+                  {!needle && row(noTeam)}
+                  {hiddenCount > 0 && !needle && hideEmpty && (
+                    <div className="px-2 pt-1 text-[11px] text-zinc-600">{hiddenCount} empty hidden</div>
+                  )}
+                </div>
+              );
+            })()}
+          </>
         )}
-      </div>
-      </>
-      )}
+      </nav>
+      {peek && <TeamPeek data={peek.data} top={peek.top} left={peek.left} />}
+
+      {/* <main> so the light theme styles its cards the same as on other pages. */}
+      <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
+        {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
+        <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="lg:hidden text-[15px] font-semibold tracking-tight text-white">Tickets</h2>
+            <div className="flex items-center gap-2 ml-auto">
+              {teamLive !== null && (
+                <span
+                  className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-400"
+                  title="What visitors see in the chatbot right now"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+                  {teamLive ? 'Team online' : 'Team away'}
+                </span>
+              )}
+              <div className="shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
+                {(['list', 'reports'] as const).map((v) => (
+                  <button
+                    key={v}
+                    role="tab"
+                    aria-selected={view === v}
+                    onClick={() => chooseView(v)}
+                    className={`apple-press px-3.5 py-1.5 rounded-full font-medium transition-colors ${
+                      view === v ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {v === 'list' ? 'Tickets' : 'Reports'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {trending.map((g, i) => (
+            <div key={i} className="bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-100">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="flex-1 min-w-0 truncate" title={g.subject}>
+                  <span className="font-semibold">{g.count} similar tickets today:</span>{' '}
+                  <span className="text-amber-100/80">“{g.subject}”</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOpenGroup(openGroup === i ? null : i)}
+                  className="shrink-0 text-amber-300 hover:text-amber-200 font-medium"
+                >
+                  {openGroup === i ? 'Hide' : 'View'}
+                </button>
+              </div>
+              {openGroup === i && (
+                <div className="mt-2 pl-[22px] flex flex-wrap gap-1.5">
+                  {g.tickets.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onOpenChat(t.subscriber_id)}
+                      title={t.subject}
+                      className="px-2 py-1 rounded-lg bg-black/20 border border-amber-400/20 text-amber-100 hover:border-amber-300/50"
+                    >
+                      #{t.number} · {STATUS_LABEL[t.status]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {view === 'list' && folder.startsWith('team:') && (
+            <TeamStrip
+              teamId={Number(folder.slice(5))}
+              refreshKey={tickets}
+              onEditTeams={
+                onEditTeams
+                  ? () => {
+                      try {
+                        sessionStorage.setItem(EDIT_TEAM_KEY, folder.slice(5));
+                      } catch {
+                        /* storage blocked: Settings opens without the team picked */
+                      }
+                      onEditTeams();
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {view === 'list' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Narrow screens: the side list folds into one picker. */}
+              <div className="lg:hidden">
+                <DarkSelect
+                  ariaLabel="Show tickets"
+                  value={folder}
+                  onChange={setFolder}
+                  options={[
+                    ...folders.map((f) => ({ value: f.id, label: `${f.label}${f.count ? ` (${f.count})` : ''}` })),
+                    // Your teams first, then the rest, then "No team" (same order as the side list).
+                    ...(teams.length
+                      ? [...realTeams.filter((f) => f.mine), ...realTeams.filter((f) => !f.mine), noTeam].map((f) => ({
+                          value: f.id,
+                          label: `${f.label}${f.count ? ` (${f.count})` : ''}`,
+                          icon: f.team ? <TeamIcon team={f.team} size="xs" /> : undefined,
+                        }))
+                      : []),
+                  ]}
+                />
+              </div>
+              <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+                {FILTERS.map((f) => (
+                  <button
+                    key={f.id || 'all'}
+                    onClick={() => setFilter(f.id)}
+                    className={`apple-press px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
+                      filter === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={toggle(overdue)}>
+                Overdue
+              </button>
+              <DarkSelect
+                ariaLabel="Filter by category"
+                value={category}
+                onChange={setCategory}
+                options={[
+                  { value: '', label: 'All categories' },
+                  ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
+                ]}
+              />
+              <label className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search #TKT, name, email…"
+                  aria-label="Search tickets"
+                  className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* Only this part scrolls: the reports, or the ticket list inside its own rounded box. */}
+        <div className={`flex-1 min-h-0 flex flex-col ${view === 'list' ? 'px-3 md:px-4 pb-3 md:pb-4' : ''}`}>
+        <div
+          ref={scrollRef}
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-quiet ${
+            view === 'list' ? 'bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
+          }`}
+        >
+          {view === 'reports' ? (
+            <div className="px-3 md:px-4 pb-3 md:pb-4">
+              <TicketReportCard projectId={projectId} />
+            </div>
+          ) : (
+            <>
+              {tickets === null ? (
+                <div className="p-6 text-xs text-zinc-500">Loading…</div>
+              ) : tickets.length === 0 ? (
+                <div className="p-10 text-center space-y-2">
+                  <TicketIcon className="w-6 h-6 text-zinc-600 mx-auto" />
+                  <div className="text-sm text-zinc-300">{emptyTitle}</div>
+                  <div className="text-xs text-zinc-500">
+                    {filtered
+                      ? 'Try another filter, or pick All.'
+                      : 'When a visitor raises a ticket from the chatbot, or a teammate creates one in the Inbox, it shows up here.'}
+                  </div>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#262629]">
+                  {tickets.map((t) => {
+                    const due = dueLabel(t, now);
+                    const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => onOpenChat(t.subscriber_id)}
+                        className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-1 md:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem] md:items-center md:gap-4"
+                      >
+                        <span className="text-xs font-semibold text-white">#{t.number}</span>
+                        <span className="min-w-0">
+                          <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
+                          <span className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
+                            {t.channel === 'web' ? (
+                              <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
+                                <Globe className="w-2.5 h-2.5" /> Chatbot
+                              </span>
+                            ) : (
+                              <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
+                                <Instagram className="w-2.5 h-2.5" /> Instagram
+                              </span>
+                            )}
+                            <span className="truncate">{who}</span>
+                            <span>· {t.category}</span>
+                          </span>
+                        </span>
+                        <span>
+                          <span className={`text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
+                            {STATUS_LABEL[t.status]}
+                          </span>
+                          {t.rating != null && (
+                            <span className="ml-2 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
+                              ★ {t.rating}/5
+                            </span>
+                          )}
+                        </span>
+                        <span className={`text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
+                          {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
+                        </span>
+                        <span className="min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                          {(() => {
+                            const team = teamOf(t.team_id);
+                            if (!team) return null;
+                            const look = teamLook(team);
+                            const Icon = look.icon.Icon;
+                            return (
+                              // A pill of its own: inside a clipped text line its border lost its bottom edge.
+                              <span
+                                className="shrink-0 inline-flex items-center gap-1 h-[18px] pl-1.5 pr-2 rounded-full border text-[9px] font-medium leading-none whitespace-nowrap"
+                                style={{ color: look.fg, backgroundColor: `${look.fg}1a`, borderColor: `${look.fg}4d` }}
+                              >
+                                <Icon className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden />
+                                {team.name}
+                              </span>
+                            );
+                          })()}
+                          <span className="min-w-0 truncate">{t.assignee || 'Unassigned'}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {(() => {
+                    // The list shows the newest 200; say so when the folder holds more.
+                    const total = [...folders, ...teamFolders].find((f) => f.id === folder)?.count ?? 0;
+                    return tickets.length >= LIST_LIMIT && total > tickets.length ? (
+                      <div className="px-4 py-3 text-center text-xs text-zinc-500">
+                        Showing the newest {tickets.length} of {total}. Search or filter to find older ones.
+                      </div>
+                    ) : null;
+                  })()}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        </div>
+      </main>
     </div>
   );
 }

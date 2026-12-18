@@ -34,6 +34,8 @@ class Ticket(Base):
     category: Mapped[str] = mapped_column(String(32), default="other", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
     assignee: Mapped[str | None] = mapped_column(String(64), nullable=True)  # username
+    # The team it's given to (an inbox_teams id). Follows the chat's team while open.
+    team_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source: Mapped[str] = mapped_column(String(16), nullable=False)  # customer | agent
     channel: Mapped[str] = mapped_column(String(16), nullable=False)
     contact_email: Mapped[str | None] = mapped_column(String(256), nullable=True)
@@ -65,6 +67,7 @@ class Ticket(Base):
         Index("idx_tickets_project_status", "project_id", "status"),
         Index("idx_tickets_lead", "project_id", "subscriber_id"),
         Index("idx_tickets_project_created", "project_id", "created_at_ms"),
+        Index("idx_tickets_project_team", "project_id", "team_id"),
     )
 
 

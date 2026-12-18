@@ -19,11 +19,17 @@ from app.services.chat_access import SCOPE_TEAMS, team_only_scopes
 router = APIRouter(prefix="/api/inbox/teams", tags=["inbox-teams"])
 
 MAX_TEAMS = 20
+# Icon names are checked by shape only (the app keeps the list); colours come from a fixed set.
+ICON_PATTERN = r"^[a-z0-9-]{1,30}$"
+TEAM_COLORS = ("sky", "violet", "emerald", "amber", "rose", "orange", "teal", "zinc")
+COLOR_PATTERN = "^(" + "|".join(TEAM_COLORS) + ")$"
 
 
 class TeamIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     members: list[str] = Field(default_factory=list, max_length=100)
+    icon: str | None = Field(default=None, pattern=ICON_PATTERN)
+    color: str | None = Field(default=None, pattern=COLOR_PATTERN)
     # Teammates from other projects: give them access to this project, then add them.
     grant_access: list[str] = Field(default_factory=list, max_length=100)
 
@@ -31,6 +37,8 @@ class TeamIn(BaseModel):
 class TeamPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     members: list[str] | None = Field(default=None, max_length=100)
+    icon: str | None = Field(default=None, pattern=ICON_PATTERN)
+    color: str | None = Field(default=None, pattern=COLOR_PATTERN)
     grant_access: list[str] = Field(default_factory=list, max_length=100)
 
 
@@ -39,6 +47,8 @@ def team_out(team: InboxTeam, me: str | None = None) -> dict[str, Any]:
         "id": team.id,
         "name": team.name,
         "members": list(team.members or []),
+        "icon": team.icon,
+        "color": team.color,
         "mine": bool(me and me in (team.members or [])),
     }
 
@@ -72,6 +82,10 @@ async def _with_access(db: AsyncSession, project: Project) -> set[str]:
         )
     ).all()
     return {get_settings().ADMIN_USERNAME, *members, *admins}
+
+
+# Public name for other routes (Tickets' team summary).
+people_with_access = _with_access
 
 
 async def _grant_access(
@@ -196,6 +210,8 @@ async def create_team(
         project_id=project.id,
         name=name,
         members=await _clean_members(db, project, body.members),
+        icon=body.icon,
+        color=body.color,
         created_at_ms=int(time.time() * 1000),
     )
     db.add(team)
@@ -219,6 +235,10 @@ async def update_team(
     if body.members is not None:
         await _grant_access(db, project, body.grant_access, body.members)
         team.members = await _clean_members(db, project, body.members)
+    if "icon" in body.model_fields_set:
+        team.icon = body.icon
+    if "color" in body.model_fields_set:
+        team.color = body.color
     await db.commit()
     return team_out(team)
 

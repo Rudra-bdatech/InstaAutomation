@@ -8,14 +8,16 @@ from typing import Any
 from arq.jobs import Job
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_inbox_project
+from app.api.routes.inbox_teams import people_with_access, project_teams
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.lead import Lead
 from app.models.project import Project
+from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
 from app.services import custom_fields as cf
@@ -38,6 +40,7 @@ class TicketCreate(BaseModel):
 class TicketUpdate(BaseModel):
     status: str | None = None
     assignee: str | None = None
+    team_id: int | None = None
     category: str | None = None
     # Custom field values to set, by field id (None or "" clears one).
     fields: dict[str, str | int | float | bool | None] | None = Field(default=None, max_length=20)
@@ -70,7 +73,7 @@ async def _ticket(db: AsyncSession, project: Project, ticket_id: int) -> Ticket:
 async def _ticket_visible(db: AsyncSession, project: Project, ticket: Ticket) -> bool:
     """Team-only teammates see tickets of chats they can see, and tickets given to them."""
     scope = pinned_scope(project)
-    if scope is None or ticket.assignee == scope.username:
+    if scope is None or ticket.assignee == scope.username or ticket.team_id in scope.team_ids:
         return True
     lead = await db.scalar(
         select(Lead).where(
@@ -161,17 +164,16 @@ async def suggest_reply(
     return result
 
 
-@router.get("")
-async def list_tickets(
-    status_filter: str | None = Query(None, alias="status"),
-    mine: bool = False,
-    overdue: bool = False,
-    q: str | None = Query(None, max_length=100),
-    subscriber_id: str | None = None,
-    db: AsyncSession = Depends(get_db),
-    project: Project = Depends(get_inbox_project),
-    user: dict[str, Any] = Depends(get_current_user),
-) -> list[dict[str, Any]]:
+def _base_query(
+    project: Project,
+    status_filter: str | None,
+    overdue: bool,
+    category: str | None,
+    q: str | None,
+) -> Any:
+    """Tickets this person may see, with the filters shared by the list and its counts."""
+    if category is not None and category not in svc.CATEGORIES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category")
     stmt = select(Ticket, Lead).outerjoin(
         Lead,
         (Lead.project_id == Ticket.project_id) & (Lead.subscriber_id == Ticket.subscriber_id),
@@ -179,21 +181,25 @@ async def list_tickets(
     stmt = stmt.where(Ticket.project_id == project.id)
     scope = pinned_scope(project)
     if scope is not None:
-        stmt = stmt.where(or_(scope.clause(), Ticket.assignee == scope.username))
+        stmt = stmt.where(
+            or_(
+                scope.clause(),
+                Ticket.assignee == scope.username,
+                Ticket.team_id.in_(sorted(scope.team_ids)),
+            )
+        )
     if status_filter == "active":
         stmt = stmt.where(Ticket.status.in_(svc.ACTIVE))
     elif status_filter in svc.STATUSES:
         stmt = stmt.where(Ticket.status == status_filter)
-    if mine:
-        stmt = stmt.where(Ticket.assignee == user.get("sub"))
     if overdue:
         stmt = stmt.where(
             Ticket.status.in_(svc.ACTIVE),
             Ticket.first_response_at_ms.is_(None),
             Ticket.due_at_ms < svc.now_ms(),
         )
-    if subscriber_id:
-        stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
+    if category is not None:
+        stmt = stmt.where(Ticket.category == category)
     if q and q.strip():
         term = q.strip().upper().removeprefix("#").removeprefix("TKT-")
         like = f"%{q.strip()}%"
@@ -202,8 +208,138 @@ async def list_tickets(
         if term.isdigit():
             conditions.append(Ticket.id == int(term))
         stmt = stmt.where(or_(*conditions))
+    return stmt
+
+
+@router.get("")
+async def list_tickets(
+    status_filter: str | None = Query(None, alias="status"),
+    mine: bool = False,
+    unassigned: bool = False,
+    overdue: bool = False,
+    category: str | None = Query(None, max_length=32),
+    q: str | None = Query(None, max_length=100),
+    subscriber_id: str | None = None,
+    team: str | None = Query(None, pattern=r"^(none|mine|\d{1,9})$"),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    stmt = _base_query(project, status_filter, overdue, category, q)
+    if mine:
+        stmt = stmt.where(Ticket.assignee == user.get("sub"))
+    if unassigned:
+        stmt = stmt.where(Ticket.assignee.is_(None))
+    if subscriber_id:
+        stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
+    if team is not None:
+        teams = await project_teams(db, project.id)
+        if team == "none":
+            stmt = stmt.where(
+                or_(Ticket.team_id.is_(None), Ticket.team_id.not_in([t.id for t in teams]))
+            )
+        else:
+            ids = (
+                [t.id for t in teams if user.get("sub") in (t.members or [])]
+                if team == "mine"
+                else [int(team)]
+            )
+            stmt = stmt.where(Ticket.team_id.in_(ids))
     rows = (await db.execute(stmt.order_by(desc(Ticket.id)).limit(200))).all()
     return [{**svc.serialize(t), "contact": _contact(lead)} for t, lead in rows]
+
+
+@router.get("/counts")
+async def ticket_counts(
+    status_filter: str | None = Query(None, alias="status"),
+    overdue: bool = False,
+    category: str | None = Query(None, max_length=32),
+    q: str | None = Query(None, max_length=100),
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """How many tickets each side-list entry (All, Mine, Unassigned, each team) would show."""
+    base = _base_query(project, status_filter, overdue, category, q)
+    # The database counts per (assignee, team) pair, so this stays quick with many tickets.
+    rows = (
+        await db.execute(
+            base.with_only_columns(Ticket.assignee, Ticket.team_id, func.count()).group_by(
+                Ticket.assignee, Ticket.team_id
+            )
+        )
+    ).all()
+    team_ids = {t.id for t in await project_teams(db, project.id)}
+    me = user.get("sub")
+    teams: dict[str, int] = {}
+    none = 0
+    for _assignee, team_id, n in rows:
+        if team_id in team_ids:
+            teams[str(team_id)] = teams.get(str(team_id), 0) + n
+        else:
+            none += n
+    return {
+        "all": sum(n for _, _, n in rows),
+        "mine": sum(n for a, _, n in rows if a == me),
+        "unassigned": sum(n for a, _, n in rows if a is None),
+        "teams": teams,
+        "none": none,
+    }
+
+
+@router.get("/teams/{team_id}/summary")
+async def team_summary(
+    team_id: int,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+) -> dict[str, Any]:
+    """Who is in a team, and how many of its active tickets each of them has."""
+    team = next((t for t in await project_teams(db, project.id) if t.id == team_id), None)
+    if team is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
+    base = _base_query(project, "active", False, None, None).where(Ticket.team_id == team.id)
+    assignees = (await db.execute(base.with_only_columns(Ticket.assignee))).scalars().all()
+    load: dict[str | None, int] = {}
+    for a in assignees:
+        load[a] = load.get(a, 0) + 1
+    members = list(team.members or [])
+    users = {
+        u.username: u
+        for u in (
+            await db.scalars(select(TeamUser).where(TeamUser.username.in_(members)))
+        ).all()
+    }
+    have = await people_with_access(db, project)
+    admin = get_settings().ADMIN_USERNAME
+    # The main admin has no account row: their picture is kept in settings.
+    admin_photo = (
+        await db.scalar(select(AppSetting.value).where(AppSetting.key == f"user_avatar:{admin}"))
+        if admin in members
+        else None
+    )
+    people = []
+    for name in members:
+        user = users.get(name)
+        photo = admin_photo if name == admin else (user.avatar_url if user else None)
+        people.append(
+            {
+                "username": name,
+                "display_name": "Admin" if name == admin else (user.display_name if user else name),
+                "has_access": name in have,
+                "active": name == admin or bool(user and user.is_active),
+                "avatar_url": photo or None,
+                "open": load.get(name, 0),
+            }
+        )
+    return {
+        "id": team.id,
+        "name": team.name,
+        "icon": team.icon,
+        "color": team.color,
+        "members": people,
+        "open": len(assignees),
+        "unassigned": load.get(None, 0),
+    }
 
 
 @router.get("/{ticket_id}")
@@ -320,6 +456,14 @@ async def update_ticket(
     actor = _actor(user)
     assignee_set = "assignee" in body.model_fields_set
     assignee = (body.assignee or "").strip() or None
+    team_set = "team_id" in body.model_fields_set
+    if team_set and body.team_id is not None and body.team_id not in {
+        t.id for t in await project_teams(db, project.id)
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That team no longer exists"
+        )
+    team_changed = team_set and body.team_id is not None and body.team_id != ticket.team_id
     if assignee_set and assignee:
         await _check_assignee(db, project, assignee)
         if assignee != ticket.assignee and assignee != user.get("sub"):
@@ -341,7 +485,7 @@ async def update_ticket(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         await db.commit()
     try:
-        if assignee_set or body.category is not None:
+        if assignee_set or team_set or body.category is not None:
             await svc.update_fields(
                 db,
                 ticket,
@@ -350,6 +494,17 @@ async def update_ticket(
                 assignee=assignee,
                 assignee_set=assignee_set,
                 category=body.category,
+                team_id=body.team_id,
+                team_set=team_set,
+            )
+        if team_changed and body.team_id is not None:
+            await svc.notify_ticket_team(
+                db,
+                ticket,
+                body.team_id,
+                str(user.get("sub")).replace("{", "{{").replace("}", "}}")
+                + " sent ticket {number} to {team}",
+                skip=str(user.get("sub")),
             )
         if body.status is not None:
             previous = ticket.status

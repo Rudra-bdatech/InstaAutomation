@@ -8,6 +8,7 @@ import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { useInboxTeams } from './InboxTeams';
+import { TeamIcon } from './teamIcons';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
@@ -2500,7 +2501,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <UsersRound className="w-4 h-4 shrink-0 text-sky-400" />
+                    {(() => {
+                      const team = teams.find((t) => t.id === -v.id);
+                      return team ? <TeamIcon team={team} /> : <UsersRound className="w-4 h-4 shrink-0 text-sky-400" />;
+                    })()}
                     <span className="truncate">{v.name}</span>
                     {v.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
                   </span>
@@ -2708,7 +2712,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     }
                     options={[
                       { value: '__none__', label: 'No team' },
-                      ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                      ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
                     ]}
                   />
                 )}
@@ -5040,7 +5044,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             onChange={(val) => void saveTeam(val ? Number(val) : null)}
                             options={[
                               { value: '', label: 'No team' },
-                              ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                              ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
                             ]}
                           />
                         </div>
