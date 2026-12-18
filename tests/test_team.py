@@ -4,6 +4,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.lead import Lead
 from app.models.project import Project
 
 
@@ -178,6 +179,8 @@ async def test_team_avatars_and_agent_typing(
     assert upd.status_code == 200
     assert upd.json()["avatar_url"] == "https://brand.example/rudra-new.png"
 
+    db_session.add(Lead(project_id=p.id, subscriber_id="web_sub1", channel="web"))
+    await db_session.commit()
     typing_res = await api_client.post(
         "/api/inbox/threads/web_sub1/typing",
         headers={"X-Project-Id": str(p.id)},

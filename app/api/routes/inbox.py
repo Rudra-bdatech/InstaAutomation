@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, delete, desc, or_, select, update
+from sqlalchemy import String, cast, delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
@@ -34,7 +34,7 @@ from app.services import custom_fields as cf
 from app.services import tickets as ticket_svc
 from app.services.bot.respond import BOT_PAUSE_MS
 from app.services.chat_access import lead_visible, scope_for, visible_clause
-from app.services.chat_routing import waiting_since
+from app.services.chat_routing import waiting_since_many
 from app.services.chat_summary import rewrite_reply, summarize_chat
 from app.services.conversations import (
     BLOCKED,
@@ -270,31 +270,75 @@ async def list_inbox_team(
     return users
 
 
+# The Inbox list holds every open/snoozed chat up to this many, plus the latest closed ones.
+MAX_ACTIVE_THREADS = 2000
+MAX_CLOSED_THREADS = 200
+
+
 @router.get("/api/inbox/threads")
 async def list_threads(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    """List the project's contacts ordered by most recent inbound activity."""
-    leads = list(
-        (
-            await db.scalars(
-                select(Lead)
-                .where(Lead.project_id == project.id, *visible_clause(project))
-                .order_by(desc(Lead.last_inbound_at).nulls_last(), desc(Lead.created_at))
-                .limit(100)
+    """List the project's chats ordered by most recent inbound activity: every open or
+    snoozed chat (the work queue: none may go missing, the folder counts come from this),
+    plus the most recent closed ones."""
+    order = (desc(Lead.last_inbound_at).nulls_last(), desc(Lead.created_at))
+    active = (
+        await db.scalars(
+            select(Lead)
+            .where(
+                Lead.project_id == project.id,
+                Lead.conversation_status != "closed",
+                *visible_clause(project),
             )
-        ).all()
+            .order_by(*order)
+            .limit(MAX_ACTIVE_THREADS)
+        )
+    ).all()
+    closed = (
+        await db.scalars(
+            select(Lead)
+            .where(
+                Lead.project_id == project.id,
+                Lead.conversation_status == "closed",
+                *visible_clause(project),
+            )
+            .order_by(*order)
+            .limit(MAX_CLOSED_THREADS)
+        )
+    ).all()
+    leads = sorted(
+        [*active, *closed],
+        key=lambda ld: (
+            ld.last_inbound_at is not None,
+            ld.last_inbound_at or 0,
+            ld.created_at.timestamp() if ld.created_at else 0,
+        ),
+        reverse=True,
     )
     now_ms = int(time.time() * 1000)
+    subs = [ld.subscriber_id for ld in leads]
+    last_ids = (
+        select(func.max(Message.id))
+        .where(Message.project_id == project.id, Message.subscriber_id.in_(subs))
+        .group_by(Message.subscriber_id)
+    )
+    last_msgs = {
+        m.subscriber_id: m
+        for m in (await db.scalars(select(Message).where(Message.id.in_(last_ids)))).all()
+    } if subs else {}
+    waiting = await waiting_since_many(db, project, leads, now_ms)
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
     hours_open = within_working_hours(project, now_ms)
     chat_fields = cf.definitions(project.custom_fields, "chat")
     team_ids = {t.id for t in await project_teams(db, project.id)}
     tag_rows = (
         await db.execute(
-            select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
+            select(LeadTag.subscriber_id, LeadTag.tag).where(
+                LeadTag.project_id == project.id, LeadTag.subscriber_id.in_(subs)
+            )
         )
     ).all()
     tags_by_sub: dict[str, list[str]] = {}
@@ -302,14 +346,9 @@ async def list_threads(
         tags_by_sub.setdefault(sid, []).append(tg)
     threads: list[dict[str, Any]] = []
     for lead in leads:
-        last_msg = await db.scalar(
-            select(Message)
-            .where(Message.project_id == project.id, Message.subscriber_id == lead.subscriber_id)
-            .order_by(desc(Message.id))
-            .limit(1)
-        )
+        last_msg = last_msgs.get(lead.subscriber_id)
         meta = lead.metadata_json or {}
-        since = await waiting_since(db, project, lead, now_ms)
+        since = waiting.get(lead.subscriber_id)
         waited = working_ms_between(project, since, now_ms) if since else 0
         threads.append(
             {
@@ -465,11 +504,13 @@ async def search_conversations(
 @router.get("/api/inbox/threads/{subscriber_id}")
 async def get_thread(
     subscriber_id: str,
+    seen: bool = True,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Fetch full message history and tags for a specific contact."""
+    """Fetch full message history and tags for a specific contact. `seen=false` (the Inbox
+    tab is in the background) loads it without telling the visitor it was seen."""
     lead = await _get_lead(db, project, subscriber_id)
     msgs = list(
         (
@@ -495,7 +536,7 @@ async def get_thread(
     now_ms = int(time.time() * 1000)
     meta = dict(lead.metadata_json or {})
     latest_lead_ms = max((m.created_at_ms for m in msgs if m.role == "lead"), default=0)
-    if latest_lead_ms and latest_lead_ms > int(meta.get("agent_seen_at_ms") or 0):
+    if seen and latest_lead_ms and latest_lead_ms > int(meta.get("agent_seen_at_ms") or 0):
         await lock_lead(db, lead)  # don't erase a note a chatbot rule is adding right now
         meta = dict(lead.metadata_json or {})
         meta["agent_seen_at_ms"] = now_ms
@@ -1008,9 +1049,11 @@ async def bulk_update_threads(
     team_events: list[str] = []
     for lead in leads:
         if body.action == "close":
+            await lock_lead(db, lead)  # don't put back an older copy of its details
             apply_status(lead, "closed", now_ms)
             status_events.append(lead)
         elif body.action == "open":
+            await lock_lead(db, lead)
             apply_status(lead, "open", now_ms)
             status_events.append(lead)
         elif body.action in ("assign", "unassign"):
@@ -1078,6 +1121,8 @@ async def set_conversation_status(
             detail="Choose a snooze time in the future (up to 90 days).",
         )
     lead = await _get_lead(db, project, subscriber_id)
+    # Lock: an assignment or note saved at the same moment must not be erased by this write.
+    await lock_lead(db, lead)
     apply_status(lead, body.status, now_ms, body.snoozed_until)
     await db.commit()
     await publish_status(lead)
@@ -1139,9 +1184,21 @@ async def delete_thread(
     request: Request,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
-    """Permanently delete a conversation (contact, messages, tags) and its files."""
+    """Permanently delete a conversation (contact, messages, tags) and its files. Admins only:
+    it can't be undone."""
+    if user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an admin can delete a conversation. Close or block it instead.",
+        )
     await _get_lead(db, project, subscriber_id)
+    await db.execute(
+        delete(Notification).where(
+            Notification.project_id == project.id, Notification.subscriber_id == subscriber_id
+        )
+    )
     media = await delete_conversation(db, project.id, subscriber_id)
     await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1308,6 +1365,7 @@ async def add_note(
     note = {
         "id": uuid.uuid4().hex[:12],
         "author": author,
+        "author_username": str(user.get("sub") or ""),
         "text": text,
         "mentions": mentions,
         "created_at_ms": int(time.time() * 1000),
@@ -1365,11 +1423,22 @@ async def delete_note(
     note_id: str,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
-    """Delete a private internal note from a conversation."""
+    """Delete a private internal note: its author or an admin. (Notes from before authors
+    were recorded can be deleted by an admin only.)"""
     lead = await _get_lead(db, project, subscriber_id)
     await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
+    target = next((n for n in (meta.get("notes") or []) if n.get("id") == note_id), None)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    mine = target.get("author_username") == str(user.get("sub") or "")
+    if not mine and user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the person who wrote this note (or an admin) can delete it.",
+        )
     notes = [n for n in (meta.get("notes") or []) if n.get("id") != note_id]
     meta["notes"] = notes
     lead.metadata_json = meta
@@ -1501,6 +1570,7 @@ async def notify_agent_viewing(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
     """Broadcast that a teammate is currently viewing (or left) a thread."""
+    await _get_lead(db, project, subscriber_id)  # a real chat this teammate may see
     profile = await _agent_profile_from_user(db, user)
     username = str(user["sub"])
     viewing = True if body is None else body.viewing
@@ -1526,6 +1596,7 @@ async def notify_agent_typing(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
     """Broadcast a live human typing indicator to the visitor's widget."""
+    await _get_lead(db, project, subscriber_id)  # a real chat this teammate may see
     profile = await _agent_profile_from_user(db, user)
     username = str(user["sub"])
     typing_name = "Someone from the team" if profile["name"] == "Team" else profile["name"]
@@ -1558,53 +1629,41 @@ async def _agent_may_see(project_id: int, username: str, event: dict[str, Any]) 
         return scope.allows(lead)
 
 
+async def _ws_access(session: str, pid: int) -> int | None:
+    """None if this session may stream project `pid`'s Inbox, else a close code. The same
+    checks as every request: signature, password not changed, account active, project access."""
+    async with AsyncSessionLocal() as db:
+        try:
+            payload = await get_current_user(instaflow_session=session, db=db)
+        except HTTPException:
+            return 4401
+        if await db.scalar(select(Project.id).where(Project.id == pid)) is None:
+            return 4404
+        if payload.get("role") != "admin":
+            member = await db.scalar(
+                select(ProjectMember.project_id).where(
+                    ProjectMember.user_id == payload.get("uid"), ProjectMember.project_id == pid
+                )
+            )
+            if member is None:
+                return 4403
+    return None
+
+
 @router.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket) -> None:
     """Real-time stream of one project's inbox events, for logged-in admins or assigned agents."""
     session = websocket.cookies.get(SESSION_COOKIE_NAME)
     project_id = websocket.query_params.get("project_id", "")
-    payload = verify_session_token(session) if session else None
-    if payload is None or not project_id.isdigit():
+    if not session or not project_id.isdigit():
         await websocket.close(code=4401)
         return
     pid = int(project_id)
-    async with AsyncSessionLocal() as db:
-        if await db.scalar(select(Project.id).where(Project.id == pid)) is None:
-            await websocket.close(code=4404)
-            return
-        if payload.get("role") == "agent":
-            uid = payload.get("uid")
-            active_agent = (
-                await db.scalar(
-                    select(TeamUser.id).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
-                )
-                if isinstance(uid, int)
-                else None
-            )
-            assigned = (
-                await db.scalar(
-                    select(ProjectMember.project_id).where(
-                        ProjectMember.user_id == uid, ProjectMember.project_id == pid
-                    )
-                )
-                if active_agent is not None
-                else None
-            )
-            if assigned is None:
-                await websocket.close(code=4403)
-                return
-        elif isinstance(payload.get("uid"), int):
-            # An extra admin: just make sure the account is still an active admin.
-            still_admin = await db.scalar(
-                select(TeamUser.id).where(
-                    TeamUser.id == payload["uid"],
-                    TeamUser.is_active.is_(True),
-                    TeamUser.is_admin.is_(True),
-                )
-            )
-            if still_admin is None:
-                await websocket.close(code=4401)
-                return
+    code = await _ws_access(session, pid)
+    if code:
+        await websocket.close(code=code)
+        return
+    payload = verify_session_token(session) or {}
 
     await websocket.accept()
 
@@ -1624,13 +1683,25 @@ async def inbox_websocket(websocket: WebSocket) -> None:
             await mark_online(pid, connection_id)
             await asyncio.sleep(30)
 
+    async def recheck() -> None:
+        # A password change, a disabled account or a removed project ends the stream.
+        while True:
+            await asyncio.sleep(60)
+            gone = await _ws_access(session, pid)
+            if gone:
+                with contextlib.suppress(Exception):
+                    await websocket.close(code=gone)
+                return
+
     # The dashboard's background notification listener passes presence=0: only an open
     # Inbox makes the team "online" for website visitors.
     counts_as_online = websocket.query_params.get("presence") != "0"
     beat = asyncio.create_task(heartbeat()) if counts_as_online else None
+    check = asyncio.create_task(recheck())
     try:
         await relay_channel(websocket, inbox_project_channel(pid), forward)
     finally:
+        check.cancel()
         if beat is not None:
             beat.cancel()
             with contextlib.suppress(Exception):

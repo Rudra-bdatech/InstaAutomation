@@ -133,13 +133,25 @@ async def deliver_bot_message(
     return True
 
 
+async def _person_owes_reply(db: AsyncSession, project: Project, lead: Lead) -> None:
+    """The bot won't answer this message (switched off, or a teammate took the chat over), so
+    mark the chat "Needs reply": otherwise the customer waits with nothing flagging it."""
+    if lead.needs_human:
+        return
+    lead.needs_human = True
+    await db.commit()
+    await publish_inbox_event(project.id, lead.subscriber_id, "lead.updated", {"needs_human": True})
+
+
 async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now_ms: int) -> None:
     """Answer an inbound message that no keyword flow handled, if the project's bot is on."""
     if not project.ai_enabled:
+        await _person_owes_reply(db, project, lead)
         return
     # A human replied recently: stay out of their conversation for 24h.
     if lead.bot_paused_at:
         if now_ms - lead.bot_paused_at < BOT_PAUSE_MS:
+            await _person_owes_reply(db, project, lead)
             return
         lead.bot_paused_at = None
         await db.commit()

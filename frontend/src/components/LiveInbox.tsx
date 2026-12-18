@@ -402,6 +402,12 @@ function formatListTime(ms: number, now: number): string {
 const GROUP_MS = 2 * 60 * 1000; // same sender within 2 minutes: one group, one time
 const GAP_MS = 15 * 60 * 1000; // 15+ minutes between messages: a centred time label
 
+/** The server's reason for refusing (e.g. "Only an admin can…"), or a fallback. */
+async function refusal(res: Response, fallback: string): Promise<string> {
+  const data = await res.json().catch(() => null);
+  return typeof data?.detail === 'string' ? data.detail : fallback;
+}
+
 function senderOf(m: MessageItem): string {
   if (m.role === 'lead') return 'lead';
   // Each teammate is their own sender, so two people's replies never stack into one group.
@@ -885,6 +891,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   });
   const [showDetails, setShowDetails] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 1024);
+  // Chat + details open on a laptop screen: fold the folder column into the chips above the
+  // list (as on smaller screens) so the conversation keeps its width.
+  const compactFolders = Boolean(activeSubId && showDetails);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -940,7 +949,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const draggingRef = useRef<'list' | 'details' | null>(null);
 
   const loadThreads = async () => {
-    const res = await api('/api/inbox/threads');
+    let res: Response;
+    try {
+      res = await api('/api/inbox/threads');
+    } catch {
+      return; // offline: the live connection catches up when it reconnects
+    }
     if (res.ok) {
       const data: ThreadItem[] = await res.json();
       setThreads(data);
@@ -1017,7 +1031,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const subId = activeSubId;
     if (!subId) return;
     setSummary({ subId, loading: true });
-    const res = await api(`/api/inbox/threads/${subId}/summary`, { method: 'POST' });
+    let res: Response;
+    try {
+      res = await api(`/api/inbox/threads/${subId}/summary`, { method: 'POST' });
+    } catch {
+      setSummary((cur) => (cur?.subId === subId ? { subId, loading: false, note: "Couldn't reach the server. Try again." } : cur));
+      return;
+    }
     const data = await res.json().catch(() => null);
     let next: NonNullable<typeof summary> = { subId, loading: false };
     if (res.ok && data?.status === 'ok') {
@@ -1039,11 +1059,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       setReplyText(draftsRef.current[subId] ?? '');
       setSuggestNote(null);
       setRewriteUndo(null);
+      // Never show the previous chat under the new one while it loads: a reply typed
+      // against that screen would go to this customer.
+      setMessages([]);
+      setScheduled([]);
+      setLeadDetails(null);
     }
+    activeSubRef.current = subId;
     setActiveSubId(subId);
     setMissingChat(false);
     markUnread(subId, false);
-    const res = await api(`/api/inbox/threads/${subId}`);
+    // A background tab loads the chat without telling the customer it was seen.
+    const seen = document.visibilityState === 'visible' ? '' : '?seen=false';
+    let res: Response;
+    try {
+      res = await api(`/api/inbox/threads/${subId}${seen}`);
+    } catch {
+      return; // offline: the live connection reloads it when it's back
+    }
+    // The agent moved to another chat while this one loaded: drop the stale answer.
+    if (activeSubRef.current !== subId) return;
     if (res.status === 404) {
       setActiveSubId((cur) => (cur === subId ? null : cur));
       setMissingChat(true);
@@ -1113,20 +1148,40 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       );
   }, [initialSubscriberId]);
 
-  useEffect(() => {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox?project_id=${projectId}`);
-    const stopTyping = (subId: string) => {
-      window.clearTimeout(typingTimersRef.current[subId]);
-      delete typingTimersRef.current[subId];
-      setTypingSubs((cur) => {
-        if (!cur[subId]) return cur;
-        const next = { ...cur };
-        delete next[subId];
-        return next;
-      });
+  const stopTyping = (subId: string) => {
+    window.clearTimeout(typingTimersRef.current[subId]);
+    delete typingTimersRef.current[subId];
+    setTypingSubs((cur) => {
+      if (!cur[subId]) return cur;
+      const next = { ...cur };
+      delete next[subId];
+      return next;
+    });
     };
-    ws.onmessage = (e: MessageEvent) => {
+
+  // Live updates come in bursts (a message, then status, then a ticket change): one refresh
+  // a quarter-second later covers them all. The open chat reloads only when it changed.
+  const refreshTimerRef = useRef(0);
+  const refreshChatRef = useRef(false);
+  const loadThreadsRef = useRef(loadThreads);
+  loadThreadsRef.current = loadThreads;
+  const openThreadRef = useRef(openThread);
+  openThreadRef.current = openThread;
+  const scheduleRefresh = (reloadChat: boolean) => {
+    refreshChatRef.current = refreshChatRef.current || reloadChat;
+    if (refreshTimerRef.current) return;
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = 0;
+      const chat = refreshChatRef.current;
+      refreshChatRef.current = false;
+      void loadThreadsRef.current();
+      const sub = activeSubRef.current;
+      if (chat && sub) void openThreadRef.current(sub);
+    }, 250);
+  };
+
+  const liveEventRef = useRef<(e: MessageEvent) => void>(() => {});
+  liveEventRef.current = (e: MessageEvent) => {
       let event: { type?: string; subscriber_id?: string; data?: { role?: string } } = {};
       try {
         event = JSON.parse(String(e.data));
@@ -1280,7 +1335,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           });
         }
         if (event.data?.role === 'lead') {
-          if (subId === activeSubId) {
+          if (subId === activeSubId && document.visibilityState === 'visible') {
             void api(`/api/inbox/threads/${encodeURIComponent(subId)}/seen`, { method: 'POST' });
             window.setTimeout(() => {
               void api(`/api/inbox/threads/${encodeURIComponent(subId)}/mentions/seen`, {
@@ -1292,11 +1347,65 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           }
         }
       }
-      void loadThreads();
-      if (activeSubId) void openThread(activeSubId);
+      // Another teammate opening a chat changes nothing on this screen.
+      if (event.type === 'agent.seen') return;
+      scheduleRefresh(!subId || subId === activeSubRef.current);
+  };
+
+  // One live connection per project. It reconnects on its own (server restart, Wi-Fi drop,
+  // laptop sleep) and catches up on whatever it missed while it was away.
+  useEffect(() => {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws: WebSocket | null = null;
+    let stopped = false;
+    let retries = 0;
+    let retryTimer = 0;
+    let everOpen = false;
+    const catchUp = () => {
+      void loadThreadsRef.current();
+      const sub = activeSubRef.current;
+      if (sub) void openThreadRef.current(sub);
     };
-    return () => ws.close();
-  }, [activeSubId, projectId]);
+    const connect = () => {
+      ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox?project_id=${projectId}`);
+      ws.onopen = () => {
+        if (everOpen) catchUp();
+        everOpen = true;
+        retries = 0;
+      };
+      ws.onmessage = (e: MessageEvent) => liveEventRef.current(e);
+      ws.onclose = (e: CloseEvent) => {
+        if (stopped) return;
+        if (e.code === 4401 || e.code === 4403 || e.code === 4404) return; // signed out / no access
+        retries += 1;
+        retryTimer = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** Math.min(retries, 5)));
+      };
+    };
+    connect();
+    // Back to the tab: mark the open chat seen (it may have been skipped while hidden), and
+    // reconnect at once if the connection dropped while the laptop slept.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const sub = activeSubRef.current;
+      if (sub) void api(`/api/inbox/threads/${encodeURIComponent(sub)}/seen`, { method: 'POST' }).catch(() => {});
+      if (ws && ws.readyState === WebSocket.CLOSED) {
+        window.clearTimeout(retryTimer);
+        retries = 0;
+        connect();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      stopped = true;
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = 0;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+      ws?.close();
+    };
+  }, [projectId]);
 
   // Opening a chat (or being mentioned in the one you're reading) clears your yellow dot
   // and that chat's entries in the notification bell.
@@ -1331,6 +1440,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         .then((hits: SearchHit[]) => {
           if (stale) return;
           setSearchResults(hits);
+          setSearching(false);
+        })
+        .catch(() => {
+          if (stale) return;
+          setSearchResults([]);
           setSearching(false);
         });
     }, 300);
@@ -1390,6 +1504,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     el.style.height = `${Math.min(160, Math.max(40, el.scrollHeight))}px`;
   }, [replyText, emailExpanded]);
 
+  /** After a send: clear the box only if the agent is still on that chat. If they moved on,
+   * what's in the box now is a new draft for someone else: keep it, and drop the sent one. */
+  const finishSend = (subId: string) => {
+    if (activeSubRef.current === subId) {
+      setReplyText('');
+      setRewriteUndo(null);
+    }
+    delete draftsRef.current[subId];
+  };
+
   const sendReply = async (attachmentUrl?: string) => {
     if (isInternalNote && !attachmentUrl) {
       if (!activeSubId || !replyText.trim() || savingNote) return;
@@ -1401,9 +1525,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           body: JSON.stringify({ text: replyText.trim() }),
         });
         if (res.ok) {
-          setReplyText('');
-          setRewriteUndo(null);
-          await openThread(activeSubId);
+          finishSend(activeSubId);
+          if (activeSubRef.current === activeSubId) await openThread(activeSubId);
         }
       } finally {
         setSavingNote(false);
@@ -1433,13 +1556,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         setEmailExpanded(false);
         const subId = activeSubId;
         const macroToRun = pendingMacro;
-        setReplyText('');
-        setRewriteUndo(null);
+        finishSend(subId);
         setPendingMacro(null);
         if (macroToRun) {
           await executeMacroActions(subId, macroToRun);
-        } else {
+        } else if (activeSubRef.current === subId) {
           await openThread(subId);
+        } else {
+          void loadThreads();
         }
       }
     } finally {
@@ -1463,11 +1587,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         setArticleError(typeof err?.detail === 'string' ? err.detail : 'Could not send the article.');
         return;
       }
-      setReplyText('');
-      setRewriteUndo(null);
+      finishSend(activeSubId);
       setArticleOpen(false);
       setArticleQuery('');
-      await openThread(activeSubId);
+      if (activeSubRef.current === activeSubId) await openThread(activeSubId);
     } finally {
       setSendingArticle(null);
     }
@@ -1812,6 +1935,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       method: 'DELETE',
     });
     if (res.ok) await openThread(activeSubId);
+    else setSuggestNote(await refusal(res, "Couldn't delete this note."));
   };
 
   const copyValue = (key: string, val: string) => {
@@ -1852,6 +1976,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const res = await api(`/api/inbox/threads/${activeSubId}`, { method: 'DELETE' });
     setConfirmBusy(false);
     setConfirmAction(null);
+    if (!res.ok) setSuggestNote(await refusal(res, "Couldn't delete this conversation."));
     if (res.ok) {
       setActiveSubId(null);
       setLeadDetails(null);
@@ -2288,7 +2413,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
     if (ops.length > 0) await Promise.all(ops);
     await loadThreads();
-    await openThread(subId);
+    if (activeSubRef.current === subId) await openThread(subId);
   };
 
   const hasMacroActions = (q: QuickReplyMacro) =>
@@ -2360,7 +2485,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       )}
       <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div data-tour="inbox-filters" className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet">
+      <div data-tour="inbox-filters" className={`hidden ${compactFolders ? '2xl:flex' : 'lg:flex'} w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet`}>
         {/* Title the same size as the chat list's header, with the open count beside it */}
         <div className="flex items-center gap-2 pl-2 pr-0.5 pt-1.5 mb-2 min-h-[32px]">
           <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Inbox</span>
@@ -2626,12 +2751,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         <div className="px-3 pt-3 pb-2.5 border-b border-white/[0.06] space-y-2.5" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[15px] font-semibold tracking-tight text-white">
-              {filteredThreads.length}{' '}
-              {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
-              {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
+              {searchResults !== null ? (
+                'Search'
+              ) : (
+                <>
+                  {filteredThreads.length}{' '}
+                  {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
+                  {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
+                </>
+              )}
             </span>
             <span className="flex items-center gap-2 shrink-0">
-              <TourButton compact className="lg:hidden" onClick={startTour} />
+              <TourButton compact className={compactFolders ? '2xl:hidden' : 'lg:hidden'} onClick={startTour} />
               <DarkSelect
                 ariaLabel="Sort chats"
                 align="right"
@@ -2721,7 +2852,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           )}
           {/* Views (Mobile & Tablet < lg) */}
           {views.length + teamViews.length > 0 && (
-          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {[...views, ...teamViews].map((v) => (
               <button
                 key={v.id}
@@ -2758,7 +2889,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           </div>
           )}
           {/* Compact Filter Pills (Mobile & Tablet < lg) */}
-          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {filterOptions.map((f) => (
               <button
                 key={f.id}
@@ -2786,7 +2917,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </button>
             )}
           </div>
-          <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {channelOptions
               .filter((c) => !c.soon)
               .map((c) => (

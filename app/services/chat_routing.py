@@ -10,7 +10,7 @@ import os
 from typing import Any
 from urllib.parse import urlencode
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis, publish_inbox_event
@@ -69,6 +69,54 @@ async def waiting_since(db: AsyncSession, project: Project, lead: Lead, now_ms: 
         if role == "lead":
             since = at
     return since
+
+
+async def waiting_since_many(
+    db: AsyncSession, project: Project, leads: list[Lead], now_ms: int
+) -> dict[str, int]:
+    """`waiting_since` for many chats in three queries, for the Inbox list.
+
+    Returns only the chats where a customer is waiting (subscriber_id -> since).
+    """
+    candidates = []
+    for lead in leads:
+        if lead.conversation_status != OPEN or lead.status == BLOCKED:
+            continue
+        bot_handling = project.ai_enabled and bot_paused_until(lead, now_ms) is None
+        if bot_handling and not lead.needs_human:
+            continue
+        candidates.append(lead.subscriber_id)
+    if not candidates:
+        return {}
+    last_agent = dict(
+        (
+            await db.execute(
+                select(Message.subscriber_id, func.max(Message.id))
+                .where(
+                    Message.project_id == project.id,
+                    Message.subscriber_id.in_(candidates),
+                    Message.role == "agent",
+                )
+                .group_by(Message.subscriber_id)
+            )
+        ).all()
+    )
+    out: dict[str, int] = {}
+    rows = (
+        await db.execute(
+            select(Message.subscriber_id, Message.id, Message.created_at_ms).where(
+                Message.project_id == project.id,
+                Message.subscriber_id.in_(candidates),
+                Message.role == "lead",
+            )
+        )
+    ).all()
+    for sub, msg_id, at in rows:
+        if msg_id <= (last_agent.get(sub) or 0):
+            continue
+        if sub not in out or at < out[sub]:
+            out[sub] = at
+    return out
 
 
 def _rr_key(project_id: int) -> str:
