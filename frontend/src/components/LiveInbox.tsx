@@ -742,7 +742,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const { fields: customFields } = useCustomFields(projectId);
   const chatFields = customFields.filter((f) => f.applies_to === 'chat');
   const chatFieldIds = new Set(chatFields.map((f) => f.id));
-  const { teams } = useInboxTeams(projectId);
+  const { teams, reload: reloadTeams } = useInboxTeams(projectId);
   const myTeamIds = new Set(teams.filter((t) => t.mine).map((t) => t.id));
   const [replyText, setReplyText] = useState('');
   // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
@@ -2113,7 +2113,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     );
   };
 
-  const runBulk = async (action: 'close' | 'open' | 'assign' | 'unassign', assignedTo?: string) => {
+  const runBulk = async (
+    action: 'close' | 'open' | 'assign' | 'unassign' | 'team',
+    assignedTo?: string,
+    teamId?: number | null,
+  ) => {
     if (selectedSubs.length === 0 || bulkBusy) return;
     setBulkBusy(true);
     try {
@@ -2123,9 +2127,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           subscriber_ids: selectedSubs,
           action,
           ...(assignedTo ? { assigned_to: assignedTo } : {}),
+          ...(action === 'team' ? { team_id: teamId ?? null } : {}),
         }),
       });
       if (res.ok) {
+        if (action === 'team') void reloadTeams();
         setSelectedSubs([]);
         setSelectMode(false);
         await loadThreads();
@@ -2684,6 +2690,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       .map((m) => ({ value: m.username, label: m.display_name })),
                   ]}
                 />
+                {teams.length > 0 && (
+                  <DarkSelect
+                    ariaLabel="Bulk send to team"
+                    placeholder="Team…"
+                    align="right"
+                    disabled={selectedSubs.length === 0 || bulkBusy}
+                    value=""
+                    onChange={(val) =>
+                      void runBulk('team', undefined, val === '__none__' ? null : Number(val))
+                    }
+                    options={[
+                      { value: '__none__', label: 'No team' },
+                      ...teams.map((t) => ({ value: String(t.id), label: t.name })),
+                    ]}
+                  />
+                )}
               </div>
             </div>
           )}

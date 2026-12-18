@@ -704,6 +704,49 @@ async def test_inbox_tags_and_bulk_actions(
     assert by_sub2[sub1]["conversation_status"] == "closed"
     assert by_sub2[sub2]["conversation_status"] == "closed"
 
+    # Send both chats to a team at once; its members get a bell for each.
+    from app.models.inbox_team import InboxTeam
+    from app.models.notification import Notification
+
+    billing = InboxTeam(
+        project_id=site_project.id, name="Billing", members=["priya"], created_at_ms=1
+    )
+    db_session.add(billing)
+    await db_session.commit()
+    to_team = await api_client.post(
+        "/api/inbox/threads/bulk",
+        json={"subscriber_ids": [sub1, sub2], "action": "team", "team_id": billing.id},
+        headers=hdrs,
+    )
+    assert to_team.status_code == 200 and to_team.json()["updated"] == 2
+    by_sub3 = {
+        t["subscriber_id"]: t
+        for t in (await api_client.get("/api/inbox/threads", headers=hdrs)).json()
+    }
+    assert by_sub3[sub1]["team_id"] == billing.id == by_sub3[sub2]["team_id"]
+    bells = (
+        await db_session.scalars(select(Notification).where(Notification.username == "priya"))
+    ).all()
+    assert len(bells) == 2
+    # A team that doesn't exist is refused; "No team" clears it.
+    bad = await api_client.post(
+        "/api/inbox/threads/bulk",
+        json={"subscriber_ids": [sub1], "action": "team", "team_id": 99999},
+        headers=hdrs,
+    )
+    assert bad.status_code == 400
+    cleared = await api_client.post(
+        "/api/inbox/threads/bulk",
+        json={"subscriber_ids": [sub1], "action": "team", "team_id": None},
+        headers=hdrs,
+    )
+    assert cleared.status_code == 200
+    by_sub4 = {
+        t["subscriber_id"]: t
+        for t in (await api_client.get("/api/inbox/threads", headers=hdrs)).json()
+    }
+    assert by_sub4[sub1]["team_id"] is None and by_sub4[sub2]["team_id"] == billing.id
+
 
 async def test_where_to_show_rules_reach_the_widget(
     api_client: AsyncClient,

@@ -904,8 +904,9 @@ async def list_help_articles(
 
 class BulkThreadRequest(BaseModel):
     subscriber_ids: list[str] = Field(min_length=1, max_length=100)
-    action: Literal["close", "open", "assign", "unassign"]
+    action: Literal["close", "open", "assign", "unassign", "team"]
     assigned_to: str | None = Field(default=None, max_length=64)
+    team_id: int | None = None  # for "team": the team to send the chats to (None: no team)
 
 
 async def _notify_assigned(
@@ -952,9 +953,18 @@ async def bulk_update_threads(
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, int]:
-    """Bulk close, reopen, assign, or unassign selected conversations."""
+    """Bulk close, reopen, assign, unassign, or send selected conversations to a team."""
     now_ms = int(time.time() * 1000)
     assignee: str | None = None
+    team: InboxTeam | None = None
+    if body.action == "team" and body.team_id is not None:
+        team = next(
+            (t for t in await project_teams(db, project.id) if t.id == body.team_id), None
+        )
+        if team is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="That team no longer exists"
+            )
     assigned_agent: dict[str, Any] | None = None
     if body.action == "assign":
         assignee = (body.assigned_to or "").strip() or None
@@ -991,6 +1001,7 @@ async def bulk_update_threads(
     )
     status_events: list[Lead] = []
     assign_events: list[str] = []
+    team_events: list[str] = []
     for lead in leads:
         if body.action == "close":
             apply_status(lead, "closed", now_ms)
@@ -1007,6 +1018,17 @@ async def bulk_update_threads(
             assign_events.append(lead.subscriber_id)
             if assignee and body.action == "assign" and previous != assignee:
                 await _notify_assigned(db, project, lead, assignee, user)
+        elif body.action == "team":
+            await lock_lead(db, lead)
+            meta = dict(lead.metadata_json or {})
+            if team is None:
+                meta.pop("team_id", None)
+            else:
+                if meta.get("team_id") != team.id:
+                    await _notify_team(db, project, lead, team, user)
+                meta["team_id"] = team.id
+            lead.metadata_json = meta
+            team_events.append(lead.subscriber_id)
 
     await db.commit()
     for lead in status_events:
@@ -1017,6 +1039,10 @@ async def bulk_update_threads(
             sid,
             "lead.updated",
             {"assigned_to": assignee, "assigned_agent": assigned_agent},
+        )
+    for sid in team_events:
+        await publish_inbox_event(
+            project.id, sid, "lead.updated", {"team_id": team.id if team else None}
         )
     return {"updated": len(leads)}
 
