@@ -22,6 +22,7 @@ from app.services import custom_fields as cf
 from app.services import ticket_ai
 from app.services import tickets as svc
 from app.services.bot.ticket_flow import notify_status
+from app.services.chat_access import lead_visible, pinned_scope
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.notifications import add_notifications
 
@@ -61,9 +62,22 @@ async def _ticket(db: AsyncSession, project: Project, ticket_id: int) -> Ticket:
     ticket = await db.scalar(
         select(Ticket).where(Ticket.id == ticket_id, Ticket.project_id == project.id)
     )
-    if ticket is None:
+    if ticket is None or not await _ticket_visible(db, project, ticket):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
     return ticket
+
+
+async def _ticket_visible(db: AsyncSession, project: Project, ticket: Ticket) -> bool:
+    """Team-only teammates see tickets of chats they can see, and tickets given to them."""
+    scope = pinned_scope(project)
+    if scope is None or ticket.assignee == scope.username:
+        return True
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == project.id, Lead.subscriber_id == ticket.subscriber_id
+        )
+    )
+    return scope.allows(lead)
 
 
 def _contact(lead: Lead | None) -> dict[str, Any]:
@@ -105,6 +119,8 @@ async def trending(
     project: Project = Depends(get_inbox_project),
 ) -> list[dict[str, Any]]:
     """Groups of 3+ look-alike tickets from the last 24 hours."""
+    if pinned_scope(project) is not None:
+        return []  # It quotes tickets from the whole project.
     return await ticket_ai.trending(db, project, svc.now_ms())
 
 
@@ -113,8 +129,17 @@ async def suggest_reply(
     body: SuggestReplyIn,
     request: Request,
     project: Project = Depends(get_inbox_project),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Draft a reply to the customer's latest question from Knowledge (runs on the worker)."""
+    if pinned_scope(project) is not None:
+        lead = await db.scalar(
+            select(Lead).where(
+                Lead.project_id == project.id, Lead.subscriber_id == body.subscriber_id
+            )
+        )
+        if not lead_visible(project, lead):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found")
     pool = getattr(request.app.state, "arq", None)
     job: Job | None = (
         await pool.enqueue_job("suggest_reply_job", project.id, body.subscriber_id)
@@ -152,6 +177,9 @@ async def list_tickets(
         (Lead.project_id == Ticket.project_id) & (Lead.subscriber_id == Ticket.subscriber_id),
     )
     stmt = stmt.where(Ticket.project_id == project.id)
+    scope = pinned_scope(project)
+    if scope is not None:
+        stmt = stmt.where(or_(scope.clause(), Ticket.assignee == scope.username))
     if status_filter == "active":
         stmt = stmt.where(Ticket.status.in_(svc.ACTIVE))
     elif status_filter in svc.STATUSES:
@@ -212,8 +240,19 @@ async def insights(
         "analyzed": ticket.analyzed_at_ms is not None,
         "latest_message": await ticket_ai.latest_from_customer(db, ticket),
         "category_by_bot": await ticket_ai.category_by_bot(db, ticket),
-        "similar": await ticket_ai.similar_tickets(db, ticket, svc.now_ms()),
+        "similar": [
+            s
+            for s in await ticket_ai.similar_tickets(db, ticket, svc.now_ms())
+            if pinned_scope(project) is None or await _similar_visible(db, project, s)
+        ],
     }
+
+
+async def _similar_visible(db: AsyncSession, project: Project, item: dict[str, Any]) -> bool:
+    other = await db.scalar(
+        select(Ticket).where(Ticket.id == item.get("id"), Ticket.project_id == project.id)
+    )
+    return other is not None and await _ticket_visible(db, project, other)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -227,7 +266,7 @@ async def create_ticket(
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == body.subscriber_id)
     )
-    if lead is None:
+    if lead is None or not lead_visible(project, lead):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
     try:
         ticket = await svc.create_ticket(

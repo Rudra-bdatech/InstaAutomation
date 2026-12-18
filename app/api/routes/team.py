@@ -2,7 +2,7 @@
 
 import logging
 import secrets
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
@@ -33,6 +33,8 @@ class TeamCreate(BaseModel):
     email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
+    # Per project: "all" chats (default) or only "teams" chats. Keys are project ids.
+    project_scopes: dict[int, Literal["all", "teams"]] = Field(default_factory=dict)
     is_admin: bool = False
 
 
@@ -43,6 +45,7 @@ class TeamUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     project_ids: list[int] | None = None
+    project_scopes: dict[int, Literal["all", "teams"]] | None = None
     is_admin: bool | None = None
 
 
@@ -78,15 +81,14 @@ async def _valid_project_ids(db: AsyncSession, ids: list[int]) -> list[int]:
 
 
 async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
-    pids = list(
-        (
-            await db.scalars(
-                select(ProjectMember.project_id)
-                .where(ProjectMember.user_id == user.id)
-                .order_by(ProjectMember.project_id)
-            )
-        ).all()
-    )
+    rows = (
+        await db.scalars(
+            select(ProjectMember)
+            .where(ProjectMember.user_id == user.id)
+            .order_by(ProjectMember.project_id)
+        )
+    ).all()
+    pids = [m.project_id for m in rows]
     return {
         "id": user.id,
         "username": user.username,
@@ -97,6 +99,7 @@ async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
         "email": user.email,
         "invite_pending": user.invite_pending,
         "project_ids": pids,
+        "project_scopes": {str(m.project_id): m.scope for m in rows},
     }
 
 
@@ -108,8 +111,10 @@ async def list_team(
     users = (await db.scalars(select(TeamUser).order_by(TeamUser.id))).all()
     members = (await db.scalars(select(ProjectMember).order_by(ProjectMember.project_id))).all()
     by_user: dict[int, list[int]] = {}
+    scopes: dict[int, dict[str, str]] = {}
     for m in members:
         by_user.setdefault(m.user_id, []).append(m.project_id)
+        scopes.setdefault(m.user_id, {})[str(m.project_id)] = m.scope
     return [
         {
             "id": u.id,
@@ -121,6 +126,7 @@ async def list_team(
             "email": u.email,
             "invite_pending": u.invite_pending,
             "project_ids": by_user.get(u.id, []),
+            "project_scopes": scopes.get(u.id, {}),
         }
         for u in users
     ]
@@ -164,7 +170,11 @@ async def create_teammate(
     db.add(user)
     await db.flush()
     for pid in await _valid_project_ids(db, body.project_ids):
-        db.add(ProjectMember(user_id=user.id, project_id=pid))
+        db.add(
+            ProjectMember(
+                user_id=user.id, project_id=pid, scope=body.project_scopes.get(pid, "all")
+            )
+        )
     await db.commit()
     await db.refresh(user)
     out = await _member_out(db, user)
@@ -207,10 +217,19 @@ async def update_teammate(
     if body.is_active is not None:
         user.is_active = body.is_active
     if body.project_ids is not None:
+        # Keep each project's access level unless a new one was sent.
+        old = {
+            m.project_id: m.scope
+            for m in (
+                await db.scalars(select(ProjectMember).where(ProjectMember.user_id == user.id))
+            ).all()
+        }
+        given = body.project_scopes or {}
         await db.execute(delete(ProjectMember).where(ProjectMember.user_id == user.id))
         kept = await _valid_project_ids(db, body.project_ids)
         for pid in kept:
-            db.add(ProjectMember(user_id=user.id, project_id=pid))
+            scope = given.get(pid) or old.get(pid) or "all"
+            db.add(ProjectMember(user_id=user.id, project_id=pid, scope=scope))
         if not user.is_admin:
             # Their bell shouldn't keep previews of chats in projects they've left.
             await db.execute(
@@ -219,6 +238,12 @@ async def update_teammate(
                     Notification.project_id.not_in(kept),
                 )
             )
+    elif body.project_scopes:
+        for m in (
+            await db.scalars(select(ProjectMember).where(ProjectMember.user_id == user.id))
+        ).all():
+            if m.project_id in body.project_scopes:
+                m.scope = body.project_scopes[m.project_id]
     await db.commit()
     await db.refresh(user)
     return await _member_out(db, user)

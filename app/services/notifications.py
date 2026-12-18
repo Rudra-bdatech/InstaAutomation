@@ -12,6 +12,7 @@ from app.core.database import AsyncSessionLocal
 from app.models.lead import Lead
 from app.models.notification import Notification
 from app.models.team import ProjectMember, TeamUser
+from app.services.chat_access import who_can_see
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,15 @@ async def add_notifications(
     """
     now_ms = int(time.time() * 1000)
     body = body[:300]
+    # Team-only teammates only hear about chats they can open. No autoflush: callers may
+    # still be changing the chat, and an early flush would hide later in-place edits.
+    with db.no_autoflush:
+        lead = await db.scalar(
+            select(Lead).where(
+                Lead.project_id == project_id, Lead.subscriber_id == subscriber_id
+            )
+        )
+        usernames = await who_can_see(db, project_id, lead, list(usernames))
     for uname in dict.fromkeys(usernames):
         existing = None
         if kind == "message":

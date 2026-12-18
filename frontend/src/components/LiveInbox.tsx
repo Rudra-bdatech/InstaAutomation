@@ -737,6 +737,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
+  // A chat that was deleted, or that this person isn't allowed to open (team-only access).
+  const [missingChat, setMissingChat] = useState(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [leadDetails, setLeadDetails] = useState<LeadDetails | null>(null);
   const { fields: customFields } = useCustomFields(projectId);
@@ -1038,8 +1040,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       setRewriteUndo(null);
     }
     setActiveSubId(subId);
+    setMissingChat(false);
     markUnread(subId, false);
     const res = await api(`/api/inbox/threads/${subId}`);
+    if (res.status === 404) {
+      setActiveSubId((cur) => (cur === subId ? null : cur));
+      setMissingChat(true);
+      return;
+    }
     if (res.ok) {
       const d = await res.json();
       setMessages(d.messages || []);
@@ -4615,8 +4623,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             <div className="w-10 h-10 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
               <Inbox className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-xs font-medium text-zinc-300">Select a conversation</div>
-            <div className="text-[11px] text-zinc-500">Choose a thread from the left panel to reply.</div>
+            {missingChat ? (
+              <>
+                <div className="text-xs font-medium text-zinc-300">This chat isn’t available</div>
+                <div className="text-[11px] text-zinc-500 text-center max-w-xs">
+                  It may have been deleted, or it isn’t given to one of your teams. Pick a chat from the list.
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-medium text-zinc-300">Select a conversation</div>
+                <div className="text-[11px] text-zinc-500">Choose a thread from the left panel to reply.</div>
+              </>
+            )}
           </div>
         )}
       </div>

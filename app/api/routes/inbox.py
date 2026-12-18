@@ -32,6 +32,7 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
 from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.chat_access import lead_visible, scope_for, visible_clause
 from app.services.chat_routing import waiting_since
 from app.services.chat_summary import rewrite_reply, summarize_chat
 from app.services.conversations import (
@@ -135,7 +136,7 @@ async def _get_lead(db: AsyncSession, project: Project, subscriber_id: str) -> L
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
     )
-    if lead is None:
+    if lead is None or not lead_visible(project, lead):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact not found")
     return lead
 
@@ -279,7 +280,7 @@ async def list_threads(
         (
             await db.scalars(
                 select(Lead)
-                .where(Lead.project_id == project.id)
+                .where(Lead.project_id == project.id, *visible_clause(project))
                 .order_by(desc(Lead.last_inbound_at).nulls_last(), desc(Lead.created_at))
                 .limit(100)
             )
@@ -444,7 +445,7 @@ async def search_conversations(
     results: list[dict[str, Any]] = []
     for sid, hit in hits.items():
         found = leads.get(sid)
-        if found is None:
+        if found is None or not lead_visible(project, found):
             continue
         results.append(
             {
@@ -995,6 +996,7 @@ async def bulk_update_threads(
                 select(Lead).where(
                     Lead.project_id == project.id,
                     Lead.subscriber_id.in_(body.subscriber_ids),
+                    *visible_clause(project),
                 )
             )
         ).all()
@@ -1523,6 +1525,21 @@ async def notify_agent_typing(
     return {"status": "ok"}
 
 
+async def _agent_may_see(project_id: int, username: str, event: dict[str, Any]) -> bool:
+    """Live updates for a team-only teammate skip chats outside their teams."""
+    sid = event.get("subscriber_id")
+    async with AsyncSessionLocal() as db:
+        scope = await scope_for(db, project_id, username)
+        if scope is None:
+            return True
+        if not isinstance(sid, str):
+            return False
+        lead = await db.scalar(
+            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == sid)
+        )
+        return scope.allows(lead)
+
+
 @router.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket) -> None:
     """Real-time stream of one project's inbox events, for logged-in admins or assigned agents."""
@@ -1573,7 +1590,11 @@ async def inbox_websocket(websocket: WebSocket) -> None:
 
     await websocket.accept()
 
+    agent_name = str(payload.get("sub") or "") if payload.get("role") == "agent" else None
+
     async def forward(event: dict[str, Any]) -> None:
+        if agent_name and not await _agent_may_see(pid, agent_name, event):
+            return
         await websocket.send_text(json.dumps(event))
 
     # While a teammate has the Inbox open, website visitors see the team as online.

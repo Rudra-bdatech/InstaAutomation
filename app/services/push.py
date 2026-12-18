@@ -21,6 +21,7 @@ from app.models.project import Project
 from app.models.push import PushSubscription
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
+from app.services.chat_access import who_can_see
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,17 @@ async def deliver_to_subs(
     return sum(1 for code in results if code is None)
 
 
+async def visible_subs(
+    db: AsyncSession, project_id: int, subscriber_id: str, subs: list[PushSubscription]
+) -> list[PushSubscription]:
+    """Drop the devices of team-only teammates who can't open this chat."""
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+    )
+    allowed = set(await who_can_see(db, project_id, lead, [s.username for s in subs]))
+    return [s for s in subs if s.username in allowed]
+
+
 async def project_recipients(db: AsyncSession, project_id: int) -> list[PushSubscription]:
     """Return all active push subscriptions for admin + teammates assigned to project_id."""
     admin_uname = get_settings().ADMIN_USERNAME
@@ -162,6 +174,7 @@ async def send_mention_push(
                     )
                 ).all()
             )
+            subs = await visible_subs(db, project_id, subscriber_id, subs)
             if not subs:
                 return
             project = await db.scalar(select(Project).where(Project.id == project_id))
@@ -181,7 +194,9 @@ async def send_project_push(
         return
     try:
         async with AsyncSessionLocal() as db:
-            subs = await project_recipients(db, project_id)
+            subs = await visible_subs(
+                db, project_id, subscriber_id, await project_recipients(db, project_id)
+            )
             if not subs:
                 return
             project = await db.scalar(select(Project).where(Project.id == project_id))

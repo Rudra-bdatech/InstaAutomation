@@ -12,7 +12,11 @@ interface TeamMember {
   email?: string | null;
   invite_pending?: boolean;
   project_ids: number[];
+  /** Per project id: sees "all" chats or only "teams" chats. */
+  project_scopes?: Record<string, ChatScope>;
 }
+
+type ChatScope = 'all' | 'teams';
 
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const inputCls =
@@ -39,6 +43,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [isActive, setIsActive] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
+  const [projectScopes, setProjectScopes] = useState<Record<number, ChatScope>>({});
 
   const load = useCallback(async () => {
     const res = await api('/api/team');
@@ -62,6 +67,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setIsActive(true);
     setIsAdmin(false);
     setSelectedProjects(projects[0] ? [projects[0].id] : []);
+    setProjectScopes({});
   };
 
   const openEdit = (m: TeamMember) => {
@@ -76,7 +82,13 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     setIsActive(m.is_active);
     setIsAdmin(Boolean(m.is_admin));
     setSelectedProjects(m.project_ids);
+    setProjectScopes(
+      Object.fromEntries(Object.entries(m.project_scopes ?? {}).map(([k, v]) => [Number(k), v])),
+    );
   };
+
+  const scopesToSend = () =>
+    Object.fromEntries(selectedProjects.map((pid) => [String(pid), projectScopes[pid] ?? 'all']));
 
   const toggleProject = (pid: number) => {
     setSelectedProjects((prev) =>
@@ -116,6 +128,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               password: sendInvite ? null : password,
               avatar_url: avatarUrl.trim() || null,
               project_ids: selectedProjects,
+              project_scopes: scopesToSend(),
               is_admin: isAdmin,
             }),
           })
@@ -129,6 +142,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               is_active: isActive,
               is_admin: isAdmin,
               project_ids: selectedProjects,
+              project_scopes: scopesToSend(),
             }),
           });
     if (!res.ok) {
@@ -180,11 +194,6 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
       setDeleting(false);
     }
   };
-
-  const projectNames = (ids: number[]) =>
-    ids
-      .map((id) => projects.find((p) => p.id === id)?.name)
-      .filter((n): n is string => Boolean(n));
 
   return (
     <div className="space-y-4">
@@ -352,6 +361,50 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
                 );
               })}
             </div>
+            {!isAdmin && selectedProjects.length > 0 && (
+              <div className="mt-3 space-y-2">
+                <div className="text-xs text-zinc-400">What they see in each project</div>
+                {projects
+                  .filter((p) => selectedProjects.includes(p.id))
+                  .map((p) => {
+                    const scope = projectScopes[p.id] ?? 'all';
+                    return (
+                      <div key={p.id} className="flex flex-wrap items-center gap-2">
+                        <span className="w-32 truncate text-xs text-zinc-300">{p.name}</span>
+                        <div
+                          role="radiogroup"
+                          aria-label={`What they see in ${p.name}`}
+                          className="inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
+                        >
+                          {(
+                            [
+                              ['all', 'All chats'],
+                              ['teams', 'Only their teams’ chats'],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="radio"
+                              aria-checked={scope === value}
+                              onClick={() => setProjectScopes((prev) => ({ ...prev, [p.id]: value }))}
+                              className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                                scope === value ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                <p className="text-[11px] text-zinc-500 leading-relaxed">
+                  “Only their teams’ chats” means they see chats given to one of their teams (Settings → Teams) and
+                  chats assigned to them, nothing else in that project.
+                </p>
+              </div>
+            )}
           </div>
           <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
             <input
@@ -393,7 +446,12 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
 
       <div className="divide-y divide-white/[0.05] bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
         {members.map((m) => {
-          const assigned = projectNames(m.project_ids);
+          const assigned = m.project_ids
+            .map((id) => {
+              const name = projects.find((p) => p.id === id)?.name;
+              return name ? { id, name, teamsOnly: m.project_scopes?.[String(id)] === 'teams' } : null;
+            })
+            .filter((x): x is { id: number; name: string; teamsOnly: boolean } => x !== null);
           return (
             <div key={m.id} className="p-4 flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0">
@@ -432,12 +490,13 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
                 {m.email && <div className="text-xs text-zinc-500 mt-0.5 truncate">{m.email}</div>}
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {assigned.length > 0 ? (
-                    assigned.map((name) => (
+                    assigned.map((a) => (
                       <span
-                        key={name}
+                        key={a.id}
                         className="text-[11px] px-2 py-0.5 rounded-full bg-[#141416] border border-[#262629] text-zinc-300"
                       >
-                        {name}
+                        {a.name}
+                        {a.teamsOnly && !m.is_admin && <span className="text-sky-300/80"> · team chats only</span>}
                       </span>
                     ))
                   ) : (

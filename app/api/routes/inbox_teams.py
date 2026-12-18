@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.models.inbox_team import InboxTeam
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.services.chat_access import SCOPE_TEAMS, team_only_scopes
 
 router = APIRouter(prefix="/api/inbox/teams", tags=["inbox-teams"])
 
@@ -88,7 +89,8 @@ async def _grant_access(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"{name}'s account is turned off or doesn't exist",
             )
-        db.add(ProjectMember(user_id=user.id, project_id=project.id))
+        # Brought in for this team, so they see only their teams' chats here.
+        db.add(ProjectMember(user_id=user.id, project_id=project.id, scope=SCOPE_TEAMS))
     await db.flush()
 
 
@@ -153,14 +155,22 @@ async def team_people(
     admin = get_settings().ADMIN_USERNAME
     have = await _with_access(db, project)
     users = (await db.scalars(select(TeamUser).order_by(TeamUser.display_name))).all()
+    team_only = await team_only_scopes(db, project.id)
     return [
-        {"username": admin, "display_name": "Admin", "has_access": True, "active": True},
+        {
+            "username": admin,
+            "display_name": "Admin",
+            "has_access": True,
+            "active": True,
+            "team_chats_only": False,
+        },
         *(
             {
                 "username": u.username,
                 "display_name": u.display_name,
                 "has_access": u.username in have,
                 "active": u.is_active,
+                "team_chats_only": u.username in team_only,
             }
             for u in users
             if u.username != admin

@@ -21,6 +21,7 @@ from app.models.lead import Lead
 from app.models.project import Project
 from app.models.scheduled_reply import FAILED, SCHEDULED, SENDING, ScheduledReply
 from app.models.team import TeamUser
+from app.services.chat_access import lead_visible
 
 logger = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ async def schedule_reply(
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
     )
-    if lead is None:
+    if lead is None or not lead_visible(project, lead):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     if lead.channel != "email":
         raise HTTPException(
@@ -152,7 +153,16 @@ async def _own_row(db: AsyncSession, project: Project, reply_id: int) -> Schedul
             ScheduledReply.id == reply_id, ScheduledReply.project_id == project.id
         )
     )
-    if row is None:
+    lead = (
+        await db.scalar(
+            select(Lead).where(
+                Lead.project_id == project.id, Lead.subscriber_id == row.subscriber_id
+            )
+        )
+        if row is not None
+        else None
+    )
+    if row is None or not lead_visible(project, lead):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Scheduled reply not found"
         )

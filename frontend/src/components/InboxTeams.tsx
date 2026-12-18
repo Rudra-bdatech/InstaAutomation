@@ -33,6 +33,8 @@ interface Person {
   has_access: boolean;
   /** Account is turned on. */
   active: boolean;
+  /** Sees only their teams' chats in this project. */
+  team_chats_only: boolean;
 }
 
 interface Draft {
@@ -200,6 +202,11 @@ export function InboxTeamsCard() {
                           {t.name}
                         </span>
                       ))
+                    )}
+                    {open && personOf(u)?.team_chats_only && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
+                        team chats only
+                      </span>
                     )}
                     {!open && (
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
@@ -389,8 +396,8 @@ export function InboxTeamsCard() {
             )}
             {draft.grant.length > 0 && (
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                When you save, {draft.grant.map(nameOf).join(', ')} will get access to this project, the same as ticking
-                it on the Team page. They’ll be able to open every chat here.
+                When you save, {draft.grant.map(nameOf).join(', ')} will get access to this project, but only to chats
+                given to their teams and chats assigned to them. You can change this on the Team page.
               </p>
             )}
             {stuck.length > 0 && (

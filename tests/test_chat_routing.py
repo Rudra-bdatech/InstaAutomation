@@ -107,3 +107,24 @@ async def test_team_chats_go_only_to_team_members(
     ).all()
     # The team has no members, so the whole project is alerted rather than nobody.
     assert {"alice", "bob"} <= {n.username for n in overdue}
+
+
+async def test_team_only_teammates_get_only_their_teams_chats(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    shop = await _setup(db_session, {"auto_assign": True})
+    bob = await db_session.scalar(select(TeamUser).where(TeamUser.username == "bob"))
+    member = await db_session.scalar(select(ProjectMember).where(ProjectMember.user_id == bob.id))
+    member.scope = "teams"
+    billing = InboxTeam(project_id=shop.id, name="Billing", members=["bob"], created_at_ms=NOW)
+    db_session.add(billing)
+    await db_session.commit()
+    web1 = await db_session.scalar(select(Lead).where(Lead.subscriber_id == "web:1"))
+    web1.metadata_json = {"team_id": billing.id}
+    await db_session.commit()
+
+    await run_chat_routing(db_session, NOW)
+    # bob only sees Billing, so the two no-team chats both go to alice.
+    assert await _assignees(db_session, shop) == {
+        "web:1": "bob", "web:2": "alice", "web:3": "alice",
+    }

@@ -12,6 +12,7 @@ from app.core.security import password_fingerprint, verify_session_token
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
+from app.services.chat_access import pin_scope, scope_for
 
 SESSION_COOKIE_NAME = "instaflow_session"
 
@@ -98,6 +99,8 @@ async def load_project(db: AsyncSession, project_id: int | str | None) -> Projec
     project = await db.scalar(select(Project).where(Project.id == int(project_id)))
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    # Sees every chat unless get_inbox_project narrows it for a team-only teammate.
+    pin_scope(project, None)
     return project
 
 
@@ -129,4 +132,5 @@ async def get_inbox_project(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You are not assigned to this project",
             )
+        pin_scope(project, await scope_for(db, project.id, str(user["sub"])))
     return project

@@ -18,6 +18,7 @@ from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
 from app.services import custom_fields as cf
+from app.services.chat_access import lead_visible
 from app.services.tickets import lead_phone
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
@@ -226,7 +227,7 @@ async def export_transcript(
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
     )
-    if lead is None:
+    if lead is None or not lead_visible(project, lead):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found")
     msgs = (
         await db.scalars(

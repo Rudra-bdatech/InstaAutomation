@@ -13,6 +13,7 @@ from app.core.redis import publish_inbox_event
 from app.models.lead import Lead
 from app.models.project import Project
 from app.services import custom_fields as cf
+from app.services.chat_access import lead_visible
 from app.services.conversations import lock_lead
 
 router = APIRouter(tags=["custom-fields"])
@@ -74,7 +75,7 @@ async def set_chat_fields(
     lead = await db.scalar(
         select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
     )
-    if lead is None:
+    if lead is None or not lead_visible(project, lead):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Chat not found")
     fields = cf.definitions(project.custom_fields, "chat")
     await lock_lead(db, lead)

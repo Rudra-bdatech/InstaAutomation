@@ -19,6 +19,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.services.bot.respond import BOT_PAUSE_MS
+from app.services.chat_access import team_only_scopes
 from app.services.conversations import BLOCKED, OPEN, lock_lead
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.tickets import (
@@ -93,7 +94,7 @@ async def _push(
     if os.getenv("PYTEST_CURRENT_TEST") or not usernames:
         return
     from app.models.push import PushSubscription
-    from app.services.push import deliver_to_subs
+    from app.services.push import deliver_to_subs, visible_subs
 
     try:
         from app.core.database import AsyncSessionLocal
@@ -106,6 +107,7 @@ async def _push(
                     )
                 ).all()
             )
+            subs = await visible_subs(db, project.id, subscriber_id, subs)
             if subs:
                 url = "/inbox?" + urlencode({"project_id": str(project.id), "sub": subscriber_id})
                 await deliver_to_subs(db, subs, title, body, f"ha-route-{subscriber_id}", url)
@@ -143,6 +145,8 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
             .limit(MAX_CHATS_PER_RUN)
         )
     ).all()
+    # Team-only teammates aren't handed chats outside their teams.
+    team_only = await team_only_scopes(db, project.id)
     pushes: list[tuple[str, list[str], str, str]] = []
     for lead in leads:
         since = await waiting_since(db, project, lead, now_ms)
@@ -154,7 +158,11 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         members = team_members.get(meta.get("team_id"))  # type: ignore[arg-type]
 
         if auto_assign and not meta.get("assigned_to"):
-            pool = candidates if members is None else [u for u in candidates if u in members]
+            pool = (
+                [u for u in candidates if u not in team_only]
+                if members is None
+                else [u for u in candidates if u in members]
+            )
             pick = await next_assignee(project, pool)
             if pick:
                 meta["assigned_to"] = pick
@@ -173,6 +181,7 @@ async def route_project(db: AsyncSession, project: Project, now_ms: int) -> dict
         if overdue_alert and waited_min >= target and meta.get("overdue_alerted") != since:
             assignee = meta.get("assigned_to")
             who = [assignee] if assignee in team else (members or team)
+            who = [u for u in who if u not in team_only or team_only[u].allows(lead)]
             title = f"Overdue: {name} waiting {waited_min} min"
             body = (
                 "Assigned to you" if assignee in team

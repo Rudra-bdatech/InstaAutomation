@@ -44,3 +44,8 @@ class ProjectMember(Base):
     project_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
     )
+    # "all": every chat in the project. "teams": only chats given to one of their teams,
+    # plus chats assigned to them (see app/services/chat_access.py).
+    scope: Mapped[str] = mapped_column(
+        String(16), default="all", server_default="all", nullable=False
+    )
