@@ -1018,7 +1018,7 @@ export default function App() {
             <button
               title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
               onClick={() => setSidebarOpen((v) => !v)}
-              className="w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white apple-press"
+              className={`${sidebarOpen ? 'w-10' : 'w-full'} h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white apple-press`}
             >
               {sidebarOpen ? (
                 <PanelLeftClose className="w-4 h-4" />
@@ -1040,7 +1040,7 @@ export default function App() {
             <button
               title={`Project: ${currentProject?.name ?? ''} (click to switch)`}
               onClick={() => setSidebarOpen(true)}
-              className="mb-2 w-10 h-9 shrink-0 rounded-lg bg-[#1c1c1f] border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press"
+              className="mb-2 w-full h-9 shrink-0 rounded-lg bg-[#1c1c1f] border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press"
             >
               {(currentProject?.name ?? '?').charAt(0)}
             </button>
