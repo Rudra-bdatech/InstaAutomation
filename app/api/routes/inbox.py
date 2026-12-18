@@ -125,6 +125,7 @@ class UpdateLeadRequest(BaseModel):
     stage: str | None = None
     assigned_to: str | None = None
     team_id: int | None = None  # the team the chat is given to (None: no team)
+    priority: bool | None = None  # starred as urgent: sorts to the top of the list
 
 
 class NoteRequest(BaseModel):
@@ -366,6 +367,7 @@ async def list_threads(
                 "snoozed_until": lead.snoozed_until,
                 "entry_source": meta.get("entry_source"),
                 "assigned_to": meta.get("assigned_to"),
+                "priority": bool(meta.get("priority")),
                 "team_id": meta.get("team_id") if meta.get("team_id") in team_ids else None,
                 "mentioned_me": user["sub"] in (meta.get("unread_mentions") or []),
                 "waiting_since_ms": since,
@@ -580,6 +582,7 @@ async def get_thread(
                 else None
             ),
             "notes": meta.get("notes", []),
+            "priority": bool(meta.get("priority")),
             "entry_source": meta.get("entry_source"),
             "assigned_to": meta.get("assigned_to"),
             "team_id": meta.get("team_id")
@@ -1312,6 +1315,12 @@ async def update_lead_details(
                 await _notify_team(db, project, lead, team, user)
             meta["team_id"] = team.id
         meta_changed = True
+    if body.priority is not None:
+        if body.priority:
+            meta["priority"] = True
+        else:
+            meta.pop("priority", None)
+        meta_changed = True
     moved = None
     if meta_changed:
         lead.metadata_json = meta
@@ -1334,10 +1343,12 @@ async def update_lead_details(
             "assigned_to": assigned_to,
             "assigned_agent": assigned_agent,
             "team_id": (lead.metadata_json or {}).get("team_id"),
+            "priority": bool((lead.metadata_json or {}).get("priority")),
         },
     )
     return {
         "status": "ok",
+        "priority": bool((lead.metadata_json or {}).get("priority")),
         "stage": lead.stage,
         "assigned_to": assigned_to,
         "team_id": (lead.metadata_json or {}).get("team_id"),
@@ -1415,6 +1426,63 @@ async def _mentioned_usernames(
         if uname.lower() in wanted and uname.lower() != exclude.lower() and uname not in found:
             found.append(uname)
     return found
+
+
+@router.patch("/api/inbox/threads/{subscriber_id}/notes/{note_id}")
+async def edit_note(
+    subscriber_id: str,
+    note_id: str,
+    body: NoteRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Fix a note's text. Only its writer can (like Intercom); it's marked as edited, and
+    anyone newly @mentioned is told."""
+    lead = await _get_lead(db, project, subscriber_id)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
+    await lock_lead(db, lead)
+    meta = dict(lead.metadata_json or {})
+    notes = [dict(n) for n in (meta.get("notes") or [])]
+    target = next((n for n in notes if n.get("id") == note_id), None)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    me = str(user.get("sub") or "")
+    if not me or target.get("author_username") != me:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the person who wrote this note can edit it.",
+        )
+    if text == target.get("text"):
+        return target
+    mentions = await _mentioned_usernames(db, project, text, exclude=me)
+    new_mentions = [u for u in mentions if u not in (target.get("mentions") or [])]
+    target["text"] = text
+    target["mentions"] = mentions
+    target["edited_at_ms"] = int(time.time() * 1000)
+    meta["notes"] = notes
+    author = str(target.get("author") or me)
+    if new_mentions:
+        meta["unread_mentions"] = sorted({*(meta.get("unread_mentions") or []), *new_mentions})
+        await add_notifications(
+            db, project.id, new_mentions, "mention", subscriber_id,
+            f"{author} mentioned you · {contact_name(lead)}", text,
+        )
+    lead.metadata_json = meta
+    await db.commit()
+    await publish_inbox_event(project.id, subscriber_id, "note.updated", {"note_id": note_id})
+    if new_mentions:
+        await publish_inbox_event(
+            project.id, subscriber_id, "note.mention",
+            {"note_id": note_id, "author": author, "text": text, "mentions": new_mentions},
+        )
+        task = asyncio.create_task(
+            send_mention_push(project.id, subscriber_id, new_mentions, author, text)
+        )
+        task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
+    return target
 
 
 @router.delete("/api/inbox/threads/{subscriber_id}/notes/{note_id}")

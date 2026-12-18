@@ -80,7 +80,12 @@ import {
   Type,
   CalendarClock,
   AlertTriangle,
+  Star,
+  Smile,
+  ChevronRight,
+  Keyboard,
 } from 'lucide-react';
+import EmojiPicker from './EmojiPicker';
 
 interface EntrySource {
   type: string;
@@ -180,6 +185,7 @@ interface ThreadItem {
   tags?: string[];
   fields?: Record<string, FieldValue>;
   team_id?: number | null;
+  priority?: boolean;
   current_user?: string;
   entry_source?: EntrySource | null;
   window_remaining_ms: number;
@@ -204,6 +210,9 @@ interface MessageItem {
 interface LeadNote {
   id: string;
   author: string;
+  /** Who wrote it (login name): only they can edit it. */
+  author_username?: string;
+  edited_at_ms?: number;
   text: string;
   mentions?: string[];
   created_at_ms: number;
@@ -254,6 +263,7 @@ function VisitorLocation({ place }: { place: VisitorPlace }) {
 
 interface LeadDetails {
   subscriber_id: string;
+  priority?: boolean;
   email_cc?: string[];
   // Email only: the fixed sender and the subject the reply goes out with.
   email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
@@ -308,7 +318,7 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus | 'mine' | 'unassigned' | 'overdue' | 'blocked';
+type InboxFilter = ConversationStatus | 'mine' | 'priority' | 'unassigned' | 'overdue' | 'blocked';
 
 /** How long the customer has waited for a person, and whether that's past the target. */
 function waitOf(
@@ -858,6 +868,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [pendingMacro, setPendingMacro] = useState<QuickReplyMacro | null>(null);
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [editingNote, setEditingNote] = useState<{ id: string; text: string; saving?: boolean; error?: string } | null>(null);
+  const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
   const [editName, setEditName] = useState('');
@@ -1896,6 +1910,187 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     return null;
   };
 
+  /** Star or unstar the open chat as priority. Shows at once; undone if the server says no. */
+  const togglePriority = async (subId = activeSubId) => {
+    if (!subId) return;
+    const current =
+      leadDetails?.subscriber_id === subId
+        ? Boolean(leadDetails.priority)
+        : Boolean(threads.find((t) => t.subscriber_id === subId)?.priority);
+    const set = (v: boolean) => {
+      setThreads((cur) => cur.map((t) => (t.subscriber_id === subId ? { ...t, priority: v } : t)));
+      setLeadDetails((cur) => (cur && cur.subscriber_id === subId ? { ...cur, priority: v } : cur));
+    };
+    set(!current);
+    try {
+      const res = await api(`/api/inbox/threads/${encodeURIComponent(subId)}`, {
+        method: 'PATCH',
+        ...jsonBody({ priority: !current }),
+      });
+      if (!res.ok) set(current);
+    } catch {
+      set(current);
+    }
+  };
+
+  /** Put an emoji where the cursor is in the reply box. */
+  const insertEmoji = (emoji: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? replyText.length;
+    const end = el?.selectionEnd ?? start;
+    setReplyText((cur) => cur.slice(0, start) + emoji + cur.slice(end));
+    setEmojiOpen(false);
+    requestAnimationFrame(() => {
+      const box = textareaRef.current;
+      if (!box) return;
+      box.focus();
+      box.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
+
+  const saveNoteEdit = async () => {
+    if (!activeSubId || !editingNote || editingNote.saving) return;
+    const text = editingNote.text.trim();
+    if (!text) {
+      setEditingNote({ ...editingNote, error: 'A note can’t be empty. Delete it instead.' });
+      return;
+    }
+    setEditingNote({ ...editingNote, saving: true, error: '' });
+    let res: Response;
+    try {
+      res = await api(`/api/inbox/threads/${activeSubId}/notes/${editingNote.id}`, {
+        method: 'PATCH',
+        ...jsonBody({ text }),
+      });
+    } catch {
+      setEditingNote((cur) => (cur ? { ...cur, saving: false, error: "Couldn't reach the server." } : cur));
+      return;
+    }
+    if (!res.ok) {
+      const msg = await refusal(res, "Couldn't save the note.");
+      setEditingNote((cur) => (cur ? { ...cur, saving: false, error: msg } : cur));
+      return;
+    }
+    setEditingNote(null);
+    await openThread(activeSubId);
+  };
+
+  /** The note text, or the box to change it while it's being edited. */
+  const noteBody = (n: LeadNote, tone: 'amber' | 'plain') => {
+    if (editingNote?.id !== n.id) return null;
+    return (
+      <div className="space-y-1.5">
+        <textarea
+          autoFocus
+          value={editingNote.text}
+          onChange={(e) => setEditingNote({ ...editingNote, text: e.target.value, error: '' })}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setEditingNote(null);
+            } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void saveNoteEdit();
+            }
+          }}
+          rows={Math.min(8, Math.max(2, editingNote.text.split('\n').length))}
+          aria-label="Edit note"
+          className={`w-full rounded-lg px-2.5 py-1.5 text-[13px] leading-relaxed outline-none resize-y ${
+            tone === 'amber'
+              ? 'bg-black/30 border border-amber-500/40 text-amber-50 focus:border-amber-400'
+              : 'bg-black/30 border border-white/[0.12] text-zinc-100 focus:border-sky-500'
+          }`}
+        />
+        {editingNote.error && <div className="text-[11px] text-rose-400">{editingNote.error}</div>}
+        <div className="flex items-center justify-end gap-1.5">
+          <span className="mr-auto text-[10px] text-zinc-500">Ctrl+Enter to save · Esc to cancel</span>
+          <button
+            type="button"
+            onClick={() => setEditingNote(null)}
+            className="px-2.5 py-1 rounded-md text-[11.5px] text-zinc-300 hover:bg-white/[0.08]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={editingNote.saving}
+            onClick={() => void saveNoteEdit()}
+            className="px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-amber-500 text-black hover:bg-amber-400 disabled:opacity-60"
+          >
+            {editingNote.saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+    );
+  };
+  const canEditNote = (n: LeadNote) => Boolean(n.author_username && n.author_username === effectiveCurrentUser);
+
+  // Every photo in the open chat, oldest first: the viewer steps through them.
+  const chatImages = messages.flatMap((m) =>
+    getMessageAttachments(m)
+      .filter((a) => a.type === 'image' && a.url)
+      .map((a) => ({ url: a.url, name: a.name, at: m.created_at_ms })),
+  );
+  /** Open a photo in the viewer (Ctrl/Cmd-click still opens it in a new tab). */
+  const viewPhoto = (e: React.MouseEvent, url: string, name?: string) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    const at = chatImages.findIndex((i) => i.url === url);
+    setViewer(at >= 0 ? { images: chatImages, index: at } : { images: [{ url, name }], index: 0 });
+  };
+
+  // Keyboard shortcuts (like Intercom). They never fire while typing in a box.
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target as HTMLElement | null;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    if (viewer || confirmAction || emojiOpen || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+    if (shortcutsOpen) {
+      if (e.key === 'Escape' || e.key === '?' || (e.shiftKey && e.code === 'Slash')) setShortcutsOpen(false);
+      return;
+    }
+    // Shift + the "/" key is "?" (some keyboards and tools don't report the "?" itself).
+    const key = e.shiftKey && e.code === 'Slash' ? '?' : e.key;
+    const go = (step: number) => {
+      if (filteredThreads.length === 0 || searchResults !== null) return;
+      const at = filteredThreads.findIndex((t) => t.subscriber_id === activeSubId);
+      const next = at < 0 ? 0 : Math.min(filteredThreads.length - 1, Math.max(0, at + step));
+      const sub = filteredThreads[next]?.subscriber_id;
+      if (sub && sub !== activeSubId) void openThread(sub);
+    };
+    const focusBox = (note: boolean) => {
+      setIsInternalNote(note);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    };
+    const actions: Record<string, () => void> = {
+      '?': () => setShortcutsOpen(true),
+      j: () => go(1),
+      k: () => go(-1),
+      '/': () => document.querySelector<HTMLInputElement>('[data-tour="list-tools"] input')?.focus(),
+    };
+    if (activeSubId) {
+      Object.assign(actions, {
+        r: () => focusBox(false),
+        n: () => focusBox(true),
+        p: () => void togglePriority(),
+        c: () => activeStatus !== 'closed' && void setConversationStatus('closed'),
+        o: () => activeStatus !== 'open' && void setConversationStatus('open'),
+        s: () => activeStatus === 'open' && setSnoozeOpen(true),
+        a: () => effectiveCurrentUser && leadDetails?.assigned_to !== effectiveCurrentUser && void saveAssignedTo(effectiveCurrentUser),
+      });
+    }
+    const run = actions[key] ?? actions[key.toLowerCase()];
+    if (!run || (key.length === 1 && key !== key.toLowerCase())) return;
+    e.preventDefault();
+    run();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const saveAssignedTo = async (assignedTo: string) => {
     if (!activeSubId) return;
     const res = await api(`/api/inbox/threads/${activeSubId}`, {
@@ -2090,6 +2285,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     if (filter === 'overdue') {
       return t.status !== 'blocked' && Boolean(waitOf(t, nowTick)?.overdue);
     }
+    if (filter === 'priority') {
+      return t.status !== 'blocked' && statusOf(t) !== 'closed' && Boolean(t.priority);
+    }
     if (filter === 'unassigned') {
       return t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to;
     }
@@ -2218,6 +2416,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const lastAt = (t: (typeof threads)[number]) => t.last_message_at ?? 0;
     const waitMins = (t: (typeof threads)[number]) => waitOf(t, nowTick)?.mins ?? -1;
     filteredThreads.sort((a, b) => {
+      // Starred (priority) chats always come first, like Intercom.
+      const starred = Number(Boolean(b.priority)) - Number(Boolean(a.priority));
+      if (starred !== 0) return starred;
       if (listSort === 'oldest') return lastAt(a) - lastAt(b);
       if (listSort === 'waiting') {
         const diff = waitMins(b) - waitMins(a);
@@ -2288,6 +2489,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const owner = t.current_user || effectiveCurrentUser;
     return inChannel(t) && t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
   }).length;
+  const priorityCount = threads.filter(
+    (t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) !== 'closed' && Boolean(t.priority),
+  ).length;
   const overdueCount = threads.filter(
     (t) => inChannel(t) && t.status !== 'blocked' && Boolean(waitOf(t, nowTick)?.overdue),
   ).length;
@@ -2309,6 +2513,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     mine: <User className="w-4 h-4" />,
     unassigned: <CircleDashed className="w-4 h-4" />,
     overdue: <Clock className="w-4 h-4" />,
+    priority: <Star className="w-4 h-4" />,
     snoozed: <AlarmClock className="w-4 h-4" />,
     closed: <CheckCircle2 className="w-4 h-4" />,
     blocked: <Ban className="w-4 h-4" />,
@@ -2316,6 +2521,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
+    { id: 'priority', label: 'Priority', shortLabel: 'Priority', count: priorityCount },
     { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: unassignedCount },
     { id: 'overdue', label: 'Overdue', shortLabel: 'Overdue', count: overdueCount },
     { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
@@ -2495,7 +2701,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               return open > 0 ? `${open} open` : 'All caught up';
             })()}
           </span>
-          <TourButton compact={tour.seen} onClick={startTour} />
+          <span className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.08]"
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+            <TourButton compact={tour.seen} onClick={startTour} />
+          </span>
         </div>
         <div className="space-y-px text-[13px]">
           {filterOptions
@@ -2512,7 +2729,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
-                <span className={f.id === 'overdue' && f.count > 0 ? 'text-amber-400' : 'text-sky-400'}>
+                <span className={(f.id === 'overdue' || f.id === 'priority') && f.count > 0 ? 'text-amber-400' : 'text-sky-400'}>
                   {FOLDER_ICONS[f.id]}
                 </span>
                 <span className="truncate">{f.label}</span>
@@ -3052,6 +3269,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <span className={`text-[13.5px] leading-[18px] text-white truncate ${isUnread ? 'font-bold' : 'font-semibold'}`}>
                         {label}
                       </span>
+                      {t.priority && (
+                        <Star aria-label="Priority" className="w-3 h-3 shrink-0 self-center text-amber-400 fill-amber-400" />
+                      )}
                       {chatNo ? (
                         <span title="Another chat from the same person" className="shrink-0 text-[10.5px] text-zinc-500">
                           Chat {chatNo}
@@ -3324,6 +3544,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     <span className="max-w-[190px] truncate">{collisionInfo.text}</span>
                   </span>
                 )}
+                <button
+                  type="button"
+                  onClick={() => void togglePriority()}
+                  aria-pressed={Boolean(leadDetails?.priority)}
+                  aria-label={leadDetails?.priority ? 'Remove priority' : 'Mark as priority'}
+                  title={leadDetails?.priority ? 'Priority: click to remove (P)' : 'Mark as priority (P)'}
+                  className={`apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    leadDetails?.priority
+                      ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${leadDetails?.priority ? 'fill-amber-400' : ''}`} />
+                </button>
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
@@ -3469,6 +3703,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         >
                           <Download className="w-3.5 h-3.5 text-zinc-400" />
                           <span>Download transcript</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setSnoozeOpen(false);
+                            setShortcutsOpen(true);
+                          }}
+                          className="hidden md:flex w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] items-center gap-2"
+                        >
+                          <Keyboard className="w-3.5 h-3.5 text-zinc-400" />
+                          <span className="flex-1">Keyboard shortcuts</span>
+                          <kbd className="text-[10px] text-zinc-500">?</kbd>
                         </button>
                         {onOpenHelpArticle && (
                           <button
@@ -3626,15 +3873,30 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   <Lock className="w-3 h-3 text-amber-400 shrink-0" />
                                   Internal note · never shown to visitor
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteNote(n.id)}
-                                  title="Delete note"
-                                  className="text-amber-300/60 hover:text-rose-400 transition-colors shrink-0"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                <span className="flex items-center gap-2 shrink-0">
+                                  {canEditNote(n) && editingNote?.id !== n.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingNote({ id: n.id, text: n.text })}
+                                      title="Edit note"
+                                      aria-label="Edit note"
+                                      className="text-amber-300/60 hover:text-amber-200 transition-colors"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteNote(n.id)}
+                                    title="Delete note"
+                                    aria-label="Delete note"
+                                    className="text-amber-300/60 hover:text-rose-400 transition-colors"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </span>
                               </div>
+                              {noteBody(n, 'amber') ?? (
                               <div className="text-[13px] leading-relaxed text-amber-100 whitespace-pre-wrap break-words">
                                 {n.text.split(/((?<![\w@])@[\w.\-]+)/).map((part, i) =>
                                   part.startsWith('@') && n.mentions?.some((u) => `@${u}`.toLowerCase() === part.replace(/[.\-]+$/, '').toLowerCase()) ? (
@@ -3644,10 +3906,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   ),
                                 )}
                               </div>
+                              )}
                               <div className="text-[10px] text-amber-300/75 flex items-center justify-end gap-1.5">
                                 <span className="font-medium text-amber-200">{n.author}</span>
                                 <span>·</span>
                                 <span>{formatTime(n.created_at_ms)}</span>
+                                {n.edited_at_ms ? (
+                                  <span title={`Edited ${formatFullDate(n.edited_at_ms)}`}>· edited</span>
+                                ) : null}
                               </div>
                             </div>
                           </div>
@@ -3747,7 +4013,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                           href={att.url}
                                           target="_blank"
                                           rel="noreferrer"
-                                          className={`block overflow-hidden max-w-[240px] ${
+                                          onClick={(e) => viewPhoto(e, att.url, att.name)}
+                                          title="View photo"
+                                          className={`block overflow-hidden max-w-[240px] cursor-zoom-in ${
                                             mediaOnly ? 'rounded-[18px]' : 'rounded-xl border border-white/[0.08]'
                                           }`}
                                         >
@@ -4356,6 +4624,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           return;
                         }
                       }
+                      if (e.key === 'Escape' && !mentionOpen && !emailExpanded) {
+                        // Out of the reply box, so the keyboard shortcuts work again.
+                        e.currentTarget.blur();
+                        return;
+                      }
                       const sendKey = emailExpanded
                         ? e.ctrlKey || e.metaKey
                         : e.ctrlKey || !e.shiftKey;
@@ -4458,6 +4731,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       >
                         <Zap className="w-4 h-4" />
                       </ToolBtn>
+                      <div className="relative shrink-0" data-emoji-toggle>
+                        <ToolBtn label="Emoji" active={emojiOpen} hideTip={emojiOpen} onClick={() => setEmojiOpen((v) => !v)}>
+                          <Smile className="w-4 h-4" />
+                        </ToolBtn>
+                        {emojiOpen && <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
+                      </div>
                       {!isInternalNote && (
                         <div className="relative shrink-0">
                           <ToolBtn
@@ -5371,7 +5650,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                       target="_blank"
                                       rel="noreferrer"
                                       title={`Shared ${formatFullDate(att.created_at_ms)}`}
-                                      className="group relative aspect-square rounded-xl overflow-hidden border border-white/[0.08] bg-[#18191d]"
+                                      onClick={(e) => viewPhoto(e, att.url, att.name)}
+                                      className="group relative aspect-square cursor-zoom-in rounded-xl overflow-hidden border border-white/[0.08] bg-[#18191d]"
                                     >
                                       <img
                                         src={att.url}
@@ -5540,20 +5820,37 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   </span>
                                   <span className="text-[11px] text-zinc-400 truncate">
                                     <span className="font-medium text-zinc-200">{n.author}</span> · {formatRelative(n.created_at_ms)}
+                                    {n.edited_at_ms ? ' · edited' : ''}
                                   </span>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteNote(n.id)}
-                                  title="Delete note"
-                                  className="text-zinc-500 hover:text-rose-400 transition-colors shrink-0"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                <span className="flex items-center gap-2 shrink-0">
+                                  {canEditNote(n) && editingNote?.id !== n.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingNote({ id: n.id, text: n.text })}
+                                      title="Edit note"
+                                      aria-label="Edit note"
+                                      className="text-zinc-500 hover:text-white transition-colors"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteNote(n.id)}
+                                    title="Delete note"
+                                    aria-label="Delete note"
+                                    className="text-zinc-500 hover:text-rose-400 transition-colors"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </span>
                               </div>
-                              <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
-                                {n.text}
-                              </p>
+                              {noteBody(n, 'plain') ?? (
+                                <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                                  {n.text}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -5612,6 +5909,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           </div>
         </>
       )}
+
+      {viewer && (
+        <PhotoViewer
+          images={viewer.images}
+          index={viewer.index}
+          onIndex={(i) => setViewer((cur) => (cur ? { ...cur, index: i } : cur))}
+          onClose={() => setViewer(null)}
+        />
+      )}
+      {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
 
       {confirmAction !== null && (
         <div
@@ -5932,8 +6239,184 @@ function ToolTip({ children, align = 'center' }: { children: ReactNode; align?: 
   );
 }
 
+interface ViewerImage {
+  url: string;
+  name?: string;
+  at?: number;
+}
+
+/** A photo shown big inside the Inbox, with arrows through the chat's other photos. */
+function PhotoViewer({
+  images,
+  index,
+  onIndex,
+  onClose,
+}: {
+  images: ViewerImage[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const img = images[index];
+  const many = images.length > 1;
+  const indexRef = useRef(index);
+  indexRef.current = index;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowRight' && indexRef.current < images.length - 1) {
+        e.preventDefault();
+        onIndex(indexRef.current + 1);
+      } else if (e.key === 'ArrowLeft' && indexRef.current > 0) {
+        e.preventDefault();
+        onIndex(indexRef.current - 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [images.length, onClose, onIndex]);
+  if (!img) return null;
+  const btn =
+    'w-9 h-9 rounded-full flex items-center justify-center text-zinc-200 bg-white/[0.08] hover:bg-white/[0.16] transition-colors';
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photo viewer"
+      onClick={onClose}
+      className="fixed inset-0 z-[90] flex flex-col bg-black/90 backdrop-blur-sm"
+    >
+      <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-3 px-4 py-3 text-zinc-300">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-medium text-white truncate">{img.name || 'Photo'}</div>
+          {img.at ? <div className="text-[11px] text-zinc-400">{formatFullDate(img.at)}</div> : null}
+        </div>
+        {many && <span className="text-[12px] tabular-nums text-zinc-400">{index + 1} / {images.length}</span>}
+        <a href={img.url} target="_blank" rel="noreferrer" className={btn} title="Open in a new tab" aria-label="Open in a new tab">
+          <ExternalLink className="w-4 h-4" />
+        </a>
+        <a href={img.url} download={img.name || true} className={btn} title="Download" aria-label="Download">
+          <Download className="w-4 h-4" />
+        </a>
+        <button type="button" onClick={onClose} className={btn} title="Close (Esc)" aria-label="Close">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-14 pb-8">
+        {many && index > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onIndex(index - 1);
+            }}
+            className={`${btn} absolute left-3`}
+            aria-label="Previous photo"
+            title="Previous (←)"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+        <img
+          key={img.url}
+          src={img.url}
+          alt={img.name || 'Photo'}
+          onClick={(e) => e.stopPropagation()}
+          className="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+        />
+        {many && index < images.length - 1 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onIndex(index + 1);
+            }}
+            className={`${btn} absolute right-3`}
+            aria-label="Next photo"
+            title="Next (→)"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['J / K', 'Next / previous chat'],
+  ['R', 'Reply to the customer'],
+  ['N', 'Write an internal note'],
+  ['Esc', 'Leave the reply box'],
+  ['A', 'Assign the chat to me'],
+  ['P', 'Mark / unmark priority'],
+  ['C', 'Close the chat'],
+  ['O', 'Reopen the chat'],
+  ['S', 'Open the snooze menu'],
+  ['/', 'Search chats'],
+  ['?', 'Show this list'],
+];
+
+function ShortcutsHelp({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label="Keyboard shortcuts"
+      onClick={onClose}
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-5 shadow-2xl"
+      >
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold text-white">
+            <Keyboard className="w-4 h-4 text-sky-400" /> Keyboard shortcuts
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-zinc-500 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <ul className="space-y-1.5">
+          {SHORTCUTS.map(([keys, what]) => (
+            <li key={keys} className="flex items-center justify-between gap-3 text-[13px] text-zinc-300">
+              <span>{what}</span>
+              <span className="flex gap-1">
+                {keys.split(' / ').map((k) => (
+                  <kbd
+                    key={k}
+                    className="min-w-[24px] px-1.5 py-0.5 rounded-md border border-white/[0.12] bg-white/[0.06] text-center text-[11.5px] font-medium text-zinc-100"
+                  >
+                    {k}
+                  </kbd>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-[11.5px] text-zinc-500">Shortcuts work when you're not typing in a box.</p>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** Icon-only toolbar button with a hover label (the label is also its accessible name). */
 function ToolBtn({
+  hideTip = false,
   label,
   onClick,
   children,
@@ -5944,6 +6427,8 @@ function ToolBtn({
   tour,
 }: {
   tour?: string;
+  /** No hover label (e.g. while its own panel is open above it). */
+  hideTip?: boolean;
   label: string;
   onClick: () => void;
   children: ReactNode;
@@ -5972,7 +6457,7 @@ function ToolBtn({
       }`}
     >
       {children}
-      <ToolTip align={align}>{label}</ToolTip>
+      {!hideTip && <ToolTip align={align}>{label}</ToolTip>}
     </button>
   );
 }

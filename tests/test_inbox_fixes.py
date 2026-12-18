@@ -224,3 +224,62 @@ async def test_live_connection_follows_password_changes_and_access(
     changed = await api_client.patch(f"/api/team/{ravi_id}", json={"password": "new-password-1"})
     assert changed.status_code == 200
     assert await inbox_routes._ws_access(cookie, project.id) == 4401  # old session is over
+
+
+async def test_priority_star_shows_in_the_list_and_the_chat(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, _ = await _setup(api_client, db_session)
+    _chat(db_session, project, "web:vip", 100)
+    await db_session.commit()
+
+    on = await api_client.patch("/api/inbox/threads/web:vip", json={"priority": True})
+    assert on.status_code == 200 and on.json()["priority"] is True
+    listed = {t["subscriber_id"]: t for t in (await api_client.get("/api/inbox/threads")).json()}
+    assert listed["web:vip"]["priority"] is True
+    detail = (await api_client.get("/api/inbox/threads/web:vip")).json()
+    assert detail["lead"]["priority"] is True
+
+    # Changing something else leaves the star alone; unstarring removes it.
+    await api_client.patch("/api/inbox/threads/web:vip", json={"stage": "Opener"})
+    assert (await api_client.get("/api/inbox/threads/web:vip")).json()["lead"]["priority"] is True
+    off = await api_client.patch("/api/inbox/threads/web:vip", json={"priority": False})
+    assert off.json()["priority"] is False
+    lead = await db_session.scalar(select(Lead).where(Lead.subscriber_id == "web:vip"))
+    assert lead is not None
+    await db_session.refresh(lead)
+    assert "priority" not in (lead.metadata_json or {})
+
+
+async def test_only_the_writer_edits_a_note_and_new_mentions_are_told(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, _ = await _setup(api_client, db_session)
+    _chat(db_session, project, "web:e", 100)
+    await db_session.commit()
+
+    await _login(api_client, "ravi")
+    note = (await api_client.post(
+        "/api/inbox/threads/web:e/notes", json={"text": "refund approvd"}
+    )).json()
+    url = f"/api/inbox/threads/web:e/notes/{note['id']}"
+
+    edited = await api_client.patch(url, json={"text": "refund approved, @admin please check"})
+    assert edited.status_code == 200
+    body = edited.json()
+    assert body["text"] == "refund approved, @admin please check"
+    assert body["edited_at_ms"] and body["mentions"] == ["admin"]
+    assert body["created_at_ms"] == note["created_at_ms"]
+    bell = (await db_session.scalars(select(Notification))).all()
+    assert [n.username for n in bell] == ["admin"]
+
+    assert (await api_client.patch(url, json={"text": "  "})).status_code == 400
+    assert (await api_client.patch(
+        "/api/inbox/threads/web:e/notes/nope", json={"text": "x"}
+    )).status_code == 404
+
+    await _admin(api_client)  # even an admin can't rewrite someone else's words
+    refused = await api_client.patch(url, json={"text": "changed by admin"})
+    assert refused.status_code == 403
+    notes = (await api_client.get("/api/inbox/threads/web:e")).json()["lead"]["notes"]
+    assert notes[0]["text"] == "refund approved, @admin please check"
