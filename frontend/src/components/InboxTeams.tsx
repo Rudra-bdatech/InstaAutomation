@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, Pencil, Plus, Trash2, UsersRound, X } from 'lucide-react';
+import { Check, Loader2, Pencil, Plus, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { DarkSelect } from './DarkSelect';
 
 /* Teams: named groups of teammates (Billing, Delivery…) that chats can be given to. */
 
@@ -28,12 +29,18 @@ export function useInboxTeams(projectId?: number) {
 interface Person {
   username: string;
   display_name: string;
+  /** Can open this project's Inbox. */
+  has_access: boolean;
+  /** Account is turned on. */
+  active: boolean;
 }
 
 interface Draft {
   id: number | null;
   name: string;
   members: string[];
+  /** People from other projects who get access to this project when the team is saved. */
+  grant: string[];
 }
 
 const inputCls =
@@ -49,7 +56,7 @@ export function InboxTeamsCard() {
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    const [t, p] = await Promise.all([api('/api/inbox/teams'), api('/api/inbox/team')]);
+    const [t, p] = await Promise.all([api('/api/inbox/teams'), api('/api/inbox/teams/people')]);
     setTeams(t.ok ? await t.json() : []);
     if (p.ok) setPeople(await p.json());
   }, []);
@@ -59,12 +66,47 @@ export function InboxTeamsCard() {
   }, [load]);
 
   const nameOf = (u: string) => people.find((p) => p.username === u)?.display_name ?? u;
+  const personOf = (u: string) => people.find((p) => p.username === u);
+  const canOpen = (u: string) => {
+    const p = personOf(u);
+    return !!p && p.has_access && p.active;
+  };
+  const onProject = people.filter((p) => p.has_access && p.active);
+  // Team members who can't open this project any more (access removed or account off).
+  const stuck = draft ? draft.members.filter((u) => !canOpen(u) && !draft.grant.includes(u)) : [];
+  const fromOtherProjects = draft
+    ? people.filter((p) => p.active && !p.has_access && !draft.members.includes(p.username))
+    : [];
+
+  /** Overview: everyone on the project, plus anyone in a team who lost access. */
+  const overview = [
+    ...onProject.map((p) => p.username),
+    ...[...new Set((teams ?? []).flatMap((t) => t.members))].filter((u) => !canOpen(u)),
+  ];
+
+  const addToTeam = async (u: string, teamId: number) => {
+    const team = teams?.find((t) => t.id === teamId);
+    if (!team) return;
+    setSaving(true);
+    setError(null);
+    const res = await api(`/api/inbox/teams/${teamId}`, {
+      method: 'PATCH',
+      ...jsonBody({ members: [...team.members, u] }),
+    });
+    setSaving(false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      setError(typeof data?.detail === 'string' ? data.detail : 'Couldn’t add them. Try again.');
+      return;
+    }
+    await load();
+  };
 
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     setError(null);
-    const body = { name: draft.name.trim(), members: draft.members };
+    const body = { name: draft.name.trim(), members: draft.members, grant_access: draft.grant };
     const res =
       draft.id === null
         ? await api('/api/inbox/teams', { method: 'POST', ...jsonBody(body) })
@@ -97,6 +139,17 @@ export function InboxTeamsCard() {
     setDraft({
       ...draft,
       members: draft.members.includes(u) ? draft.members.filter((m) => m !== u) : [...draft.members, u],
+      grant: draft.grant.filter((g) => g !== u),
+    });
+  };
+
+  /** Add a person from another project: they get access when the team is saved. */
+  const giveAccess = (u: string) => {
+    if (!draft) return;
+    setDraft({
+      ...draft,
+      members: draft.members.includes(u) ? draft.members : [...draft.members, u],
+      grant: draft.grant.includes(u) ? draft.grant : [...draft.grant, u],
     });
   };
 
@@ -125,6 +178,51 @@ export function InboxTeamsCard() {
           <span className="text-zinc-200">Delivery</span>. A chat can then be given to a whole team: everyone in it sees
           the chat in their team’s Inbox folder and gets a notification.
         </p>
+      )}
+
+      {teams.length > 0 && !draft && overview.length > 0 && (
+        <div className="rounded-xl bg-black/20 border border-white/[0.06] p-3 space-y-2">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Who’s in which team</div>
+          <ul className="divide-y divide-white/[0.05]">
+            {overview.map((u) => {
+              const mine = teams.filter((t) => t.members.includes(u));
+              const others = teams.filter((t) => !t.members.includes(u));
+              const open = canOpen(u);
+              return (
+                <li key={u} className="flex items-center gap-3 py-1.5 text-sm">
+                  <span className="w-32 shrink-0 truncate text-zinc-200">{nameOf(u)}</span>
+                  <span className="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
+                    {mine.length === 0 ? (
+                      <span className="text-xs text-zinc-500">No team</span>
+                    ) : (
+                      mine.map((t) => (
+                        <span key={t.id} className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-300">
+                          {t.name}
+                        </span>
+                      ))
+                    )}
+                    {!open && (
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                        {personOf(u)?.active === false ? 'account off' : 'no access'}
+                      </span>
+                    )}
+                  </span>
+                  {open && others.length > 0 && (
+                    <DarkSelect
+                      value=""
+                      placeholder="Add to team…"
+                      ariaLabel={`Add ${nameOf(u)} to a team`}
+                      align="right"
+                      disabled={saving}
+                      options={others.map((t) => ({ value: String(t.id), label: t.name }))}
+                      onChange={(v) => void addToTeam(u, Number(v))}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {teams.length > 0 && (
@@ -157,7 +255,7 @@ export function InboxTeamsCard() {
                   <button
                     type="button"
                     aria-label={`Edit ${t.name}`}
-                    onClick={() => setDraft({ id: t.id, name: t.name, members: [...t.members] })}
+                    onClick={() => setDraft({ id: t.id, name: t.name, members: [...t.members], grant: [] })}
                     className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]"
                   >
                     <Pencil className="w-3.5 h-3.5" />
@@ -207,11 +305,11 @@ export function InboxTeamsCard() {
             <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Who’s in it {draft.members.length > 0 && <span className="normal-case tracking-normal text-zinc-600">({draft.members.length})</span>}
             </div>
-            {people.length === 0 ? (
+            {onProject.length === 0 && fromOtherProjects.length === 0 && draft.members.length === 0 ? (
               <p className="text-xs text-zinc-500">Add teammates on the Team page first.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {people.map((p) => {
+                {onProject.map((p) => {
                   const on = draft.members.includes(p.username);
                   return (
                     <button
@@ -230,7 +328,75 @@ export function InboxTeamsCard() {
                     </button>
                   );
                 })}
+                {draft.members
+                  .filter((u) => !canOpen(u))
+                  .map((u) =>
+                    draft.grant.includes(u) ? (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => toggleMember(u)}
+                        aria-pressed
+                        title="Click to take them out again"
+                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-sky-500/15 border-sky-400/40 text-sky-200"
+                      >
+                        <Check className="w-3 h-3" />
+                        {nameOf(u)}
+                        <span className="text-[10px] text-sky-300/70">· gets access</span>
+                      </button>
+                    ) : (
+                      <span
+                        key={u}
+                        className="inline-flex items-center gap-1.5 text-xs pl-3 pr-1 py-1 rounded-full border bg-amber-500/10 border-amber-400/40 text-amber-200"
+                      >
+                        {nameOf(u)}
+                        <span className="text-[10px] text-amber-300/80">
+                          · {personOf(u)?.active === false ? 'account off' : 'no access'}
+                        </span>
+                        {personOf(u)?.active !== false && personOf(u) && (
+                          <button
+                            type="button"
+                            onClick={() => giveAccess(u)}
+                            className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100"
+                          >
+                            Give access
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => toggleMember(u)}
+                          aria-label={`Remove ${nameOf(u)} from the team`}
+                          className="p-1 rounded-full hover:bg-white/[0.08] text-amber-200"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ),
+                  )}
               </div>
+            )}
+            {fromOtherProjects.length > 0 && (
+              <div className="flex items-center gap-2 pt-1">
+                <UserPlus className="w-3.5 h-3.5 text-zinc-500" />
+                <DarkSelect
+                  value=""
+                  placeholder="Add someone from another project"
+                  ariaLabel="Add someone from another project"
+                  options={fromOtherProjects.map((p) => ({ value: p.username, label: p.display_name }))}
+                  onChange={(v) => giveAccess(v)}
+                />
+              </div>
+            )}
+            {draft.grant.length > 0 && (
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                When you save, {draft.grant.map(nameOf).join(', ')} will get access to this project, the same as ticking
+                it on the Team page. They’ll be able to open every chat here.
+              </p>
+            )}
+            {stuck.length > 0 && (
+              <p className="text-[11px] text-amber-300/90 leading-relaxed">
+                {stuck.map(nameOf).join(', ')} can’t open this project. Give access or remove them before saving.
+              </p>
             )}
           </div>
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
@@ -242,7 +408,7 @@ export function InboxTeamsCard() {
               Cancel
             </button>
             <button
-              disabled={saving || !draft.name.trim()}
+              disabled={saving || !draft.name.trim() || stuck.length > 0}
               className="apple-press min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50"
             >
               {saving ? 'Saving…' : draft.id === null ? 'Create team' : 'Save'}
@@ -253,7 +419,7 @@ export function InboxTeamsCard() {
         teams.length < 20 && (
           <button
             type="button"
-            onClick={() => setDraft({ id: null, name: '', members: [] })}
+            onClick={() => setDraft({ id: null, name: '', members: [], grant: [] })}
             className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
           >
             <Plus className="w-4 h-4" /> New team

@@ -23,11 +23,14 @@ MAX_TEAMS = 20
 class TeamIn(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     members: list[str] = Field(default_factory=list, max_length=100)
+    # Teammates from other projects: give them access to this project, then add them.
+    grant_access: list[str] = Field(default_factory=list, max_length=100)
 
 
 class TeamPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     members: list[str] | None = Field(default=None, max_length=100)
+    grant_access: list[str] = Field(default_factory=list, max_length=100)
 
 
 def team_out(team: InboxTeam, me: str | None = None) -> dict[str, Any]:
@@ -51,19 +54,48 @@ async def project_teams(db: AsyncSession, project_id: int) -> list[InboxTeam]:
     )
 
 
+async def _with_access(db: AsyncSession, project: Project) -> set[str]:
+    """Everyone who can open this project's Inbox: main admin, extra admins, members."""
+    members = (
+        await db.scalars(
+            select(TeamUser.username)
+            .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
+            .where(TeamUser.is_active.is_(True), ProjectMember.project_id == project.id)
+        )
+    ).all()
+    admins = (
+        await db.scalars(
+            select(TeamUser.username).where(
+                TeamUser.is_active.is_(True), TeamUser.is_admin.is_(True)
+            )
+        )
+    ).all()
+    return {get_settings().ADMIN_USERNAME, *members, *admins}
+
+
+async def _grant_access(
+    db: AsyncSession, project: Project, usernames: list[str], members: list[str] | None
+) -> None:
+    """Give these teammates access to the project (only the ones being added to the team)."""
+    wanted = {m.strip() for m in members or []}
+    have = await _with_access(db, project)
+    for name in dict.fromkeys(u.strip() for u in usernames):
+        if not name or name not in wanted or name in have:
+            continue
+        user = await db.scalar(select(TeamUser).where(TeamUser.username == name))
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{name}'s account is turned off or doesn't exist",
+            )
+        db.add(ProjectMember(user_id=user.id, project_id=project.id))
+    await db.flush()
+
+
 async def _clean_members(db: AsyncSession, project: Project, members: list[str]) -> list[str]:
     """Usernames kept as given, minus repeats; each must be on this project."""
     wanted = list(dict.fromkeys(m.strip() for m in members if m.strip()))
-    allowed = set(
-        (
-            await db.scalars(
-                select(TeamUser.username)
-                .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
-                .where(TeamUser.is_active.is_(True), ProjectMember.project_id == project.id)
-            )
-        ).all()
-    )
-    allowed.add(get_settings().ADMIN_USERNAME)
+    allowed = await _with_access(db, project)
     unknown = [m for m in wanted if m not in allowed]
     if unknown:
         raise HTTPException(
@@ -108,6 +140,34 @@ async def list_teams(
     return [team_out(t, user.get("sub")) for t in await project_teams(db, project.id)]
 
 
+@router.get("/people")
+async def team_people(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> list[dict[str, Any]]:
+    """Everyone who could be in a team, and whether they can open this project (admins only).
+
+    Lists the main admin and every teammate account; `has_access` is false for people who
+    are only on other projects (they can be given access from the team editor).
+    """
+    admin = get_settings().ADMIN_USERNAME
+    have = await _with_access(db, project)
+    users = (await db.scalars(select(TeamUser).order_by(TeamUser.display_name))).all()
+    return [
+        {"username": admin, "display_name": "Admin", "has_access": True, "active": True},
+        *(
+            {
+                "username": u.username,
+                "display_name": u.display_name,
+                "has_access": u.username in have,
+                "active": u.is_active,
+            }
+            for u in users
+            if u.username != admin
+        ),
+    ]
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_team(
     body: TeamIn,
@@ -121,6 +181,7 @@ async def create_team(
         )
     name = _clean_name(body.name)
     await _check_unique(db, project, name, None)
+    await _grant_access(db, project, body.grant_access, body.members)
     team = InboxTeam(
         project_id=project.id,
         name=name,
@@ -146,6 +207,7 @@ async def update_team(
         await _check_unique(db, project, name, team.id)
         team.name = name
     if body.members is not None:
+        await _grant_access(db, project, body.grant_access, body.members)
         team.members = await _clean_members(db, project, body.members)
     await db.commit()
     return team_out(team)

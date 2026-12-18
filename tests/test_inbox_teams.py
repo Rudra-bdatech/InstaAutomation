@@ -134,3 +134,52 @@ async def test_views_can_filter_by_team(api_client: AsyncClient, db_session: Asy
         assert resp.status_code == 201 and resp.json()["filters"]["team"] == team
     bad = await api_client.post("/api/inbox/views", json={"name": "x", "filters": {"team": "abc"}})
     assert bad.status_code == 422
+
+
+async def test_admin_adds_someone_from_another_project(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, other = await _setup(api_client, db_session)
+    team = {u["username"]: u for u in (await api_client.get("/api/team")).json()}
+
+    people = {p["username"]: p for p in (await api_client.get("/api/inbox/teams/people")).json()}
+    assert people["priya"]["has_access"] and not people["omar"]["has_access"]
+    assert people[get_settings().ADMIN_USERNAME]["has_access"]
+
+    # Listed in grant_access but not picked for the team: nothing changes.
+    made = await api_client.post("/api/inbox/teams", json={
+        "name": "Billing", "members": ["priya"], "grant_access": ["omar"],
+    })
+    assert made.status_code == 201
+    people = {p["username"]: p for p in (await api_client.get("/api/inbox/teams/people")).json()}
+    assert not people["omar"]["has_access"]
+
+    # Picked and granted: omar gets access to this project and joins the team.
+    added = await api_client.patch(f"/api/inbox/teams/{made.json()['id']}", json={
+        "members": ["priya", "omar"], "grant_access": ["omar"],
+    })
+    assert added.status_code == 200 and added.json()["members"] == ["priya", "omar"]
+    omar = next(u for u in (await api_client.get("/api/team")).json() if u["username"] == "omar")
+    assert sorted(omar["project_ids"]) == sorted([project.id, other.id])
+
+    # A turned-off account can't be given access.
+    await api_client.patch(f"/api/team/{team['ravi']['id']}", json={"is_active": False})
+    off = await api_client.patch(f"/api/inbox/teams/{made.json()['id']}", json={
+        "members": ["priya", "ravi"], "grant_access": ["ravi"],
+    })
+    assert off.status_code == 400 and "turned off" in off.json()["detail"]
+
+    # Extra admins can open every project, so they can join without a grant.
+    boss = await api_client.post("/api/team", json={
+        "username": "boss", "display_name": "Boss", "password": "secret-password",
+        "is_admin": True,
+    })
+    assert boss.status_code == 201
+    with_boss = await api_client.patch(f"/api/inbox/teams/{made.json()['id']}", json={
+        "members": ["priya", "omar", "boss"],
+    })
+    assert with_boss.status_code == 200
+
+    # Only admins see the people list.
+    await _login(api_client, "priya", "secret-password")
+    assert (await api_client.get("/api/inbox/teams/people")).status_code == 403
