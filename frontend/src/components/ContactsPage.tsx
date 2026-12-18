@@ -112,6 +112,8 @@ export function ContactsPage({
         <label className="relative w-full sm:w-72">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
+            id="contacts-search"
+            name="contacts-search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
             placeholder="Search"
@@ -206,6 +208,11 @@ export function ContactsPage({
             );
           })}
         </ul>
+      )}
+      {contacts.length >= 200 && (
+        <p className="text-xs text-zinc-500 text-center">
+          Showing latest 200 contacts — use search or Export CSV for more.
+        </p>
       )}
     </div>
   );

@@ -25,6 +25,18 @@ const primaryBtn =
   'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-50';
 const iconBtn = 'p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
 
+function errorMessage(data: unknown, fallback: string): string {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => (typeof (item as { msg?: unknown })?.msg === 'string' ? (item as { msg: string }).msg : ''))
+      .filter(Boolean);
+    if (msgs.length > 0) return msgs.join('; ');
+  }
+  return fallback;
+}
+
 export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +58,17 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [projectScopes, setProjectScopes] = useState<Record<number, ChatScope>>({});
 
   const load = useCallback(async () => {
-    const res = await api('/api/team');
-    if (res.ok) setMembers(await res.json());
+    try {
+      const res = await api('/api/team');
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(errorMessage(data, 'Could not load teammates.'));
+        return;
+      }
+      setMembers(await res.json());
+    } catch {
+      setError('Could not load teammates.');
+    }
   }, []);
 
   useEffect(() => {
@@ -117,13 +138,23 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    const trimmedDisplay = displayName.trim();
+    if (!trimmedDisplay) {
+      setError('Full name is required.');
+      return;
+    }
+    const trimmedUser = username.trim();
+    if (editing === 'new' && trimmedUser.length < 2) {
+      setError('Username must be at least 2 characters.');
+      return;
+    }
     const res =
       editing === 'new'
         ? await api('/api/team', {
             method: 'POST',
             ...jsonBody({
-              username: username.trim(),
-              display_name: displayName.trim(),
+              username: trimmedUser,
+              display_name: trimmedDisplay,
               email: email.trim() || null,
               password: sendInvite ? null : password,
               avatar_url: avatarUrl.trim() || null,
@@ -135,7 +166,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         : await api(`/api/team/${editing}`, {
             method: 'PATCH',
             ...jsonBody({
-              display_name: displayName.trim(),
+              display_name: trimmedDisplay,
               email: email.trim(),
               ...(password ? { password } : {}),
               avatar_url: avatarUrl.trim(),
@@ -147,7 +178,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
           });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
-      setError(typeof data?.detail === 'string' ? data.detail : 'Could not save teammate');
+      setError(errorMessage(data, 'Could not save teammate'));
       return;
     }
     const saved = await res.json().catch(() => null);

@@ -25,6 +25,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
+from app.api.routes.team import clean_avatar_url
 from app.core.client_ip import client_ip
 from app.core.config import DEFAULT_ADMIN_PASSWORD, get_settings
 from app.core.database import get_db
@@ -369,7 +370,7 @@ async def update_my_avatar(
     """Update the current user's profile avatar URL."""
     username = str(user["sub"])
     role = str(user["role"])
-    url = (body.avatar_url or "").strip() or None
+    url = clean_avatar_url(body.avatar_url)
     if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(

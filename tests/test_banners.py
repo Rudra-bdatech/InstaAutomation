@@ -193,3 +193,52 @@ async def test_banners_switched_off_in_settings(
     assert event.status_code == 404
     # The banner itself is kept, ready for when banners are switched back on.
     assert [b["id"] for b in (await api_client.get("/api/banners")).json()] == [banner_id]
+
+
+async def test_max_banners_limit_and_partial_date_validation(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _setup(api_client, db_session)
+    now = int(time.time() * 1000)
+    first = await api_client.post(
+        "/api/banners",
+        json={
+            "name": "Scheduled",
+            "enabled": True,
+            "design": {"text": "Sale", "action": "email"},
+            "starts_at_ms": now + 10_000,
+        },
+    )
+    assert first.status_code == 201
+    bid = first.json()["id"]
+
+    # Updating only ends_at_ms to be <= existing starts_at_ms is rejected.
+    bad_patch = await api_client.patch(f"/api/banners/{bid}", json={"ends_at_ms": now + 5_000})
+    assert bad_patch.status_code == 400
+
+    # Non-http(s) page URLs on banner-email are dropped rather than stored.
+    sub = await api_client.post(
+        "/api/widget/shop-key/banner-email",
+        json={"banner_id": bid, "email": "test@example.com", "page": "javascript:alert(1)"},
+        headers={"Origin": SITE},
+    )
+    assert sub.status_code == 404  # scheduled in future -> not live yet
+    await api_client.patch(f"/api/banners/{bid}", json={"starts_at_ms": None})
+    sub_live = await api_client.post(
+        "/api/widget/shop-key/banner-email",
+        json={"banner_id": bid, "email": "test@example.com", "page": "javascript:alert(1)"},
+        headers={"Origin": SITE},
+    )
+    assert sub_live.status_code == 200
+    signups = (await api_client.get(f"/api/banners/{bid}/signups")).json()
+    assert signups[0]["page_url"] is None
+
+    for i in range(svc.MAX_BANNERS - 1):
+        r = await api_client.post(
+            "/api/banners", json={"name": f"B{i}", "design": {"text": f"Banner {i}"}}
+        )
+        assert r.status_code == 201
+    over = await api_client.post(
+        "/api/banners", json={"name": "TooMany", "design": {"text": "Overflow"}}
+    )
+    assert over.status_code == 400

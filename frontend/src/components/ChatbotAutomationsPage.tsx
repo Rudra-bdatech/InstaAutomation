@@ -333,8 +333,18 @@ export function ChatbotAutomationsPage({
     : [];
   const rulesDirty = JSON.stringify(rules) !== JSON.stringify(savedRules);
 
+  const hasAction = (r: ChatbotRule) =>
+    Boolean(
+      r.add_tag?.trim() ||
+        r.assign_to?.trim() ||
+        r.assign_team ||
+        r.auto_reply?.trim() ||
+        r.internal_note?.trim() ||
+        r.hand_off,
+    );
+
   const matchedPreview = rules.filter((r) => {
-    if (!r.enabled || r.trigger !== testTrigger) return false;
+    if (!r.enabled || !hasAction(r) || r.trigger !== testTrigger) return false;
     if ((r.channel ?? 'both') !== 'both' && r.channel !== testChannel) return false;
     if (testTrigger !== 'message_contains') return true;
     const terms = r.keywords

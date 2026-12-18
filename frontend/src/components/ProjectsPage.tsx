@@ -232,6 +232,7 @@ export function ProjectsPage({
   const [view, setView] = useState<View>(savedView);
   const [overview, setOverview] = useState<ProjectOverview[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [creatingBusy, setCreatingBusy] = useState(false);
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState('');
@@ -239,8 +240,16 @@ export function ProjectsPage({
   const [error, setError] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
-    const res = await api('/api/projects/overview');
-    if (res.ok) setOverview(await res.json());
+    try {
+      const res = await api('/api/projects/overview');
+      if (!res.ok) {
+        setError((await res.json().catch(() => null))?.detail ?? 'Could not load project overview');
+        return;
+      }
+      setOverview(await res.json());
+    } catch {
+      setError('Could not load project overview');
+    }
   }, []);
 
   useEffect(() => {
@@ -268,14 +277,19 @@ export function ProjectsPage({
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
-    const res = await call('/api/projects', { method: 'POST', ...jsonBody({ name: newName.trim() }) });
-    if (res) {
-      const created: ProjectSummary = await res.json();
-      setNewName('');
-      setCreating(false);
-      await onChanged();
-      onSelect(created.id);
+    if (creatingBusy || !newName.trim()) return;
+    setCreatingBusy(true);
+    try {
+      const res = await call('/api/projects', { method: 'POST', ...jsonBody({ name: newName.trim() }) });
+      if (res) {
+        const created: ProjectSummary = await res.json();
+        setNewName('');
+        setCreating(false);
+        await onChanged();
+        onSelect(created.id);
+      }
+    } finally {
+      setCreatingBusy(false);
     }
   };
 
@@ -327,7 +341,12 @@ export function ProjectsPage({
           aria-label="Project name"
           className={field}
         />
-        <button aria-label="Save name" className="p-2 rounded-full text-emerald-400 hover:bg-white/[0.07]">
+        <button
+          type="submit"
+          disabled={!editName.trim()}
+          aria-label="Save name"
+          className="p-2 rounded-full text-emerald-400 hover:bg-white/[0.07] disabled:opacity-40 disabled:pointer-events-none"
+        >
           <Check className="w-4 h-4" />
         </button>
       </form>
@@ -380,10 +399,10 @@ export function ProjectsPage({
         className={field}
       />
       <button
-        disabled={!newName.trim()}
+        disabled={creatingBusy || !newName.trim()}
         className="apple-press shrink-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-4 h-9 rounded-full disabled:opacity-40"
       >
-        Create
+        {creatingBusy ? 'Creating…' : 'Create'}
       </button>
       <button
         type="button"

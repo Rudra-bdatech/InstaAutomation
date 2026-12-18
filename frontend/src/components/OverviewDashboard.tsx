@@ -5,6 +5,7 @@ import {
   Clock,
   Globe,
   Instagram,
+  Mail,
   MessageCircle,
   MessageSquare,
   MousePointerClick,
@@ -84,24 +85,35 @@ export function OverviewDashboard({
 }: OverviewDashboardProps) {
   const [threads, setThreads] = useState<OverviewThread[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [activeTicketCount, setActiveTicketCount] = useState<number | null>(null);
+  const [overdueTicketCount, setOverdueTicketCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoading(true);
+    setError(false);
     Promise.all([
-      api('/api/inbox/threads').then((r) => (r.ok ? r.json() : [])),
-      api('/api/tickets?status=active').then((r) => (r.ok ? r.json() : [])),
+      api('/api/inbox/threads').then((r) => (r.ok ? r.json() : Promise.reject(new Error('threads')))),
+      api('/api/tickets?status=active').then((r) => (r.ok ? r.json() : Promise.reject(new Error('tickets')))),
+      api('/api/tickets/counts?status=active').then((r) => (r.ok ? r.json() : Promise.reject(new Error('counts')))),
+      api('/api/tickets/counts?status=active&overdue=true').then((r) => (r.ok ? r.json() : Promise.reject(new Error('overdue')))),
     ])
-      .then(([th, tk]) => {
+      .then(([th, tk, counts, overdueCounts]) => {
         if (!live) return;
         setThreads(Array.isArray(th) ? th : []);
         setTickets(Array.isArray(tk) ? tk : []);
+        setActiveTicketCount(typeof counts?.all === 'number' ? counts.all : null);
+        setOverdueTicketCount(typeof overdueCounts?.all === 'number' ? overdueCounts.all : null);
       })
       .catch(() => {
         if (!live) return;
         setThreads([]);
         setTickets([]);
+        setActiveTicketCount(null);
+        setOverdueTicketCount(null);
+        setError(true);
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -117,10 +129,13 @@ export function OverviewDashboard({
   );
   const needsReplyCount = openThreads.filter((t) => t.needs_human).length;
   const unassignedCount = openThreads.filter((t) => !t.assigned_to).length;
-  const overdueCount = tickets.filter((t) => {
-    const due = dueLabel(t, now);
-    return Boolean(due?.overdue);
-  }).length;
+  const totalActiveTickets = activeTicketCount ?? tickets.length;
+  const overdueCount =
+    overdueTicketCount ??
+    tickets.filter((t) => {
+      const due = dueLabel(t, now);
+      return Boolean(due?.overdue);
+    }).length;
 
   const recentThreads = openThreads.slice(0, 5);
   const recentTickets = tickets.slice(0, 5);
@@ -157,6 +172,12 @@ export function OverviewDashboard({
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Overview</h2>
       </div>
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          Could not load live conversations or tickets. Showing cached summary only.
+        </div>
+      )}
 
       {/* Top KPI Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -199,7 +220,7 @@ export function OverviewDashboard({
               <div className="min-w-0">
                 <div className="text-xs text-zinc-400">Needs reply</div>
                 <div className="text-lg font-semibold tracking-[-0.02em] tabular-nums text-white">
-                  {loading ? '—' : `${needsReplyCount} ${needsReplyCount === 1 ? 'chat' : 'chats'}`}
+                  {loading ? '—' : error ? '—' : `${needsReplyCount} ${needsReplyCount === 1 ? 'chat' : 'chats'}`}
                 </div>
               </div>
             </div>
@@ -218,7 +239,7 @@ export function OverviewDashboard({
               <div className="min-w-0">
                 <div className="text-xs text-zinc-400">Unassigned open</div>
                 <div className="text-lg font-semibold tracking-[-0.02em] tabular-nums text-white">
-                  {loading ? '—' : `${unassignedCount} ${unassignedCount === 1 ? 'chat' : 'chats'}`}
+                  {loading ? '—' : error ? '—' : `${unassignedCount} ${unassignedCount === 1 ? 'chat' : 'chats'}`}
                 </div>
               </div>
             </div>
@@ -238,7 +259,7 @@ export function OverviewDashboard({
                 <div className="text-xs text-zinc-400">Active tickets</div>
                 <div className="flex items-center gap-2">
                   <span className="text-lg font-semibold tracking-[-0.02em] tabular-nums text-white">
-                    {loading ? '—' : tickets.length}
+                    {loading ? '—' : error ? '—' : totalActiveTickets}
                   </span>
                   {overdueCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-rose-500/15 text-[10px] font-medium text-rose-300">
@@ -274,6 +295,8 @@ export function OverviewDashboard({
           </div>
           {loading ? (
             <div className="p-6 text-center text-xs text-zinc-500">Loading…</div>
+          ) : error ? (
+            <div className="p-8 text-center text-xs text-rose-300">Could not load conversations.</div>
           ) : recentThreads.length === 0 ? (
             <div className="p-8 text-center text-xs text-zinc-500">No open conversations right now.</div>
           ) : (
@@ -296,6 +319,10 @@ export function OverviewDashboard({
                           <span className="text-[13.5px] font-semibold text-white truncate">{name}</span>
                           {t.channel === 'web' ? (
                             <Globe className="w-3 h-3 text-sky-400/80 shrink-0" />
+                          ) : t.channel === 'email' ? (
+                            <Mail className="w-3 h-3 text-indigo-400/80 shrink-0" />
+                          ) : t.channel === 'whatsapp' ? (
+                            <MessageCircle className="w-3 h-3 text-emerald-400/80 shrink-0" />
                           ) : (
                             <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
                           )}
@@ -339,6 +366,8 @@ export function OverviewDashboard({
           </div>
           {loading ? (
             <div className="p-6 text-center text-xs text-zinc-500">Loading…</div>
+          ) : error ? (
+            <div className="p-8 text-center text-xs text-rose-300">Could not load tickets.</div>
           ) : recentTickets.length === 0 ? (
             <div className="p-8 text-center text-xs text-zinc-500">No active tickets right now.</div>
           ) : (

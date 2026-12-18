@@ -465,6 +465,7 @@ function BannerEditor({
     ends: toLocalInput(initial?.ends_at_ms ?? null),
   }));
   const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorTour = useTour('banner-editor', true);
   const [pagesOnly, setPagesOnly] = useState((initial?.design.pages_only ?? []).join('\n'));
@@ -498,6 +499,8 @@ function BannerEditor({
       setError(typeof data?.detail === 'string' ? data.detail : 'Couldn’t save the banner. Try again.');
       return;
     }
+    setSavedMsg(true);
+    setTimeout(() => setSavedMsg(false), 2500);
     onSaved();
   };
 
@@ -512,6 +515,7 @@ function BannerEditor({
           <TourButton compact={editorTour.seen} onClick={editorTour.start} />
         </span>
         <div className="flex items-center gap-3" data-tour="b-save">
+          {savedMsg && <span className="text-xs text-emerald-400">Saved</span>}
           <Switch checked={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} label={draft.enabled ? 'On' : 'Off'} />
           <button
             type="button"
@@ -792,6 +796,7 @@ export function BannersPage({
   const [banners, setBanners] = useState<Banner[] | null>(null);
   const [editing, setEditing] = useState<Banner | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bannerSavedNotice, setBannerSavedNotice] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
 
   const load = useCallback(async () => {
@@ -819,10 +824,15 @@ export function BannersPage({
     if (!banners) return;
     const j = i + by;
     if (j < 0 || j >= banners.length) return;
+    setError(null);
     const next = [...banners];
     [next[i], next[j]] = [next[j], next[i]];
     setBanners(next);
-    await api('/api/banners/order', { method: 'PUT', ...jsonBody({ ids: next.map((b) => b.id) }) });
+    const res = await api('/api/banners/order', { method: 'PUT', ...jsonBody({ ids: next.map((b) => b.id) }) });
+    if (!res.ok) {
+      setError('Couldn’t reorder banners. Try again.');
+      await load();
+    }
   };
 
   const duplicate = async (b: Banner) => {
@@ -854,8 +864,13 @@ export function BannersPage({
           initial={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
+            const wasNew = editing === 'new';
             void load().then(() => {
-              if (editing === 'new') setEditing(null);
+              if (wasNew) {
+                setEditing(null);
+                setBannerSavedNotice(true);
+                setTimeout(() => setBannerSavedNotice(false), 3000);
+              }
             });
           }}
         />
@@ -885,6 +900,15 @@ export function BannersPage({
           <Plus className="w-3.5 h-3.5" /> New banner
         </button>
       </div>
+
+      {bannerSavedNotice && (
+        <div className="text-xs text-emerald-300 bg-emerald-950/40 border border-emerald-900/50 p-2.5 rounded-lg flex justify-between gap-3">
+          <span>Banner saved</span>
+          <button onClick={() => setBannerSavedNotice(false)} aria-label="Dismiss">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">

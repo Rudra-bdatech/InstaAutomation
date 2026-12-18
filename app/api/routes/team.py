@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
@@ -51,6 +51,17 @@ class TeamUpdate(BaseModel):
 
 def _bad(detail: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
     return HTTPException(status_code=code, detail=detail)
+
+
+def clean_avatar_url(raw: str | None) -> str | None:
+    """A photo link must be a web address or a path on this site (no javascript:, data: …)."""
+    url = (raw or "").strip()
+    if not url:
+        return None
+    low = url.lower()
+    if low.startswith(("https://", "http://", "/")) and not low.startswith("//"):
+        return url
+    raise _bad("Avatar URL must start with https://, http://, or /.")
 
 
 async def _clean_email(db: AsyncSession, raw: str, user_id: int | None = None) -> str | None:
@@ -139,18 +150,26 @@ async def create_teammate(
     admin: dict[str, Any] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     uname = body.username.strip()
+    if len(uname) < 2:
+        raise _bad("Username must be at least 2 characters.")
+    dname = body.display_name.strip()
+    if not dname:
+        raise _bad("Display name cannot be empty.")
     email = await _clean_email(db, body.email or "")
+    avatar_url = clean_avatar_url(body.avatar_url)
     invite = not body.password
     if invite:
         if email is None:
             raise _bad("Enter an email to send an invite, or set a password.")
         await _require_sendable(email)
-    if uname == get_settings().ADMIN_USERNAME:
+    if uname.lower() == get_settings().ADMIN_USERNAME.lower():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="That username is reserved for the admin account.",
         )
-    existing = await db.scalar(select(TeamUser).where(TeamUser.username == uname))
+    existing = await db.scalar(
+        select(TeamUser).where(func.lower(TeamUser.username) == uname.lower())
+    )
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -158,8 +177,8 @@ async def create_teammate(
         )
     user = TeamUser(
         username=uname,
-        display_name=body.display_name.strip(),
-        avatar_url=(body.avatar_url.strip() or None) if body.avatar_url else None,
+        display_name=dname,
+        avatar_url=avatar_url,
         # An invited teammate gets an unguessable placeholder until they pick a password.
         password_hash=hash_password(body.password or secrets.token_urlsafe(32)),
         email=email,
@@ -206,9 +225,12 @@ async def update_teammate(
     if body.is_admin is not None:
         user.is_admin = body.is_admin
     if body.display_name is not None:
-        user.display_name = body.display_name.strip()
+        dname = body.display_name.strip()
+        if not dname:
+            raise _bad("Display name cannot be empty.")
+        user.display_name = dname
     if body.avatar_url is not None:
-        user.avatar_url = body.avatar_url.strip() or None
+        user.avatar_url = clean_avatar_url(body.avatar_url)
     if body.email is not None:
         user.email = await _clean_email(db, body.email, user.id)
     if body.password is not None:

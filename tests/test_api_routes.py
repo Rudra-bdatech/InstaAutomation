@@ -143,3 +143,55 @@ async def test_privacy_page_explains_mailbox_limits_and_contact(api_client: Asyn
     assert "Gemini" in page
     terms = (await api_client.get("/terms")).text
     assert settings.LEGAL_COMPANY in terms
+
+
+async def test_analytics_summary_excludes_test_leads(
+    api_client: AsyncClient, db_session: AsyncSession, project: Project
+) -> None:
+    db_session.add_all(
+        [
+            Lead(project_id=project.id, subscriber_id="real_1", username="real_user", is_test=False),
+            Lead(project_id=project.id, subscriber_id="test_1", username="test_user", is_test=True),
+            Message(
+                project_id=project.id,
+                subscriber_id="real_1",
+                role="lead",
+                text="real msg",
+                created_at_ms=100,
+            ),
+            Message(
+                project_id=project.id,
+                subscriber_id="test_1",
+                role="lead",
+                text="test msg",
+                created_at_ms=200,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await _login(api_client)
+
+    resp = await api_client.get("/api/analytics/summary", headers={"X-Project-Id": str(project.id)})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["leads"] == 1
+    assert data["messages"] == 1
+
+
+async def test_contacts_at_username_search(
+    api_client: AsyncClient, db_session: AsyncSession, project: Project
+) -> None:
+    db_session.add_all(
+        [
+            Lead(project_id=project.id, subscriber_id="s1", username="alice_dev"),
+            Lead(project_id=project.id, subscriber_id="s2", username="bob_user"),
+        ]
+    )
+    await db_session.commit()
+    await _login(api_client)
+
+    resp = await api_client.get(
+        "/api/contacts", params={"q": "@alice"}, headers={"X-Project-Id": str(project.id)}
+    )
+    assert resp.status_code == 200
+    assert [c["username"] for c in resp.json()] == ["alice_dev"]

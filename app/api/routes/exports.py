@@ -13,6 +13,7 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_inbox_project, get_project
+from app.api.routes.inbox_teams import project_teams
 from app.core.database import get_db
 from app.models.lead import Lead, LeadTag
 from app.models.message import Message
@@ -47,6 +48,11 @@ def _csv(header: list[str], rows: list[list[Any]], filename: str) -> Response:
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _ts_ms(dt: datetime) -> int:
+    aware = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
+    return int(aware.timestamp() * 1000)
 
 
 def _local(ms: int | None, tz_offset_min: int) -> str:
@@ -122,7 +128,7 @@ async def export_contacts(
             CHANNEL.get(lead.channel, lead.channel),
             ", ".join(sorted(tags.get(lead.subscriber_id, []))),
             "Blocked" if lead.status == "blocked" else lead.conversation_status.title(),
-            _local(int(lead.created_at.timestamp() * 1000), tz_offset_min),
+            _local(_ts_ms(lead.created_at), tz_offset_min),
             _local(lead.last_inbound_at, tz_offset_min),
         ]
         for lead in leads
@@ -138,6 +144,7 @@ async def export_contacts(
 async def export_chats(
     days: int = Query(default=30, ge=1, le=365),
     tz_offset_min: int = Query(default=330, ge=-720, le=840),
+    team: str | None = Query(default=None, pattern=r"^(none|\d{1,9})$"),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> Response:
@@ -164,16 +171,31 @@ async def export_chats(
                 c["asked"] = at
         elif role == "agent" and c["asked"] is not None and c["reply"] is None:
             c["reply"] = at  # the team's first reply after the customer first wrote
-    leads = {
-        lead.subscriber_id: lead
-        for lead in (
+    lead_rows = list(
+        (
             await db.scalars(
                 select(Lead).where(
-                    Lead.project_id == project.id, Lead.subscriber_id.in_(list(per_chat))
+                    Lead.project_id == project.id,
+                    Lead.subscriber_id.in_(list(per_chat)),
+                    Lead.is_test.is_(False),
                 )
             )
         ).all()
-    } if per_chat else {}
+    ) if per_chat else []
+    if team is not None and lead_rows:
+        team_ids = {t.id for t in await project_teams(db, project.id)}
+        wanted = None if team == "none" else int(team)
+        lead_rows = [
+            ld
+            for ld in lead_rows
+            if (
+                (ld.metadata_json or {}).get("team_id")
+                if (ld.metadata_json or {}).get("team_id") in team_ids
+                else None
+            )
+            == wanted
+        ]
+    leads = {lead.subscriber_id: lead for lead in lead_rows}
     tags = await _tags(db, project.id)
     chat_fields = cf.definitions(project.custom_fields, "chat")
     rows: list[list[Any]] = []

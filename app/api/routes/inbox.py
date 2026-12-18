@@ -211,8 +211,16 @@ async def list_inbox_team(
     members = (
         await db.scalars(
             select(TeamUser)
-            .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
-            .where(ProjectMember.project_id == project.id, TeamUser.is_active.is_(True))
+            .where(
+                TeamUser.is_active.is_(True),
+                TeamUser.username != settings.ADMIN_USERNAME,
+                or_(
+                    TeamUser.is_admin.is_(True),
+                    TeamUser.id.in_(
+                        select(ProjectMember.user_id).where(ProjectMember.project_id == project.id)
+                    ),
+                ),
+            )
             .order_by(TeamUser.display_name)
         )
     ).all()
@@ -268,7 +276,7 @@ async def list_inbox_team(
                 "username": m.username,
                 "display_name": m.display_name,
                 "away": m.username in away,
-                "role": "agent",
+                "role": "admin" if m.is_admin else "agent",
                 "avatar_url": m.avatar_url,
                 "open_chats": open_chats.get(m.username, 0),
                 "open_tickets": open_tickets.get(m.username, 0),

@@ -86,3 +86,45 @@ async def test_exports(api_client: AsyncClient, db_session: AsyncSession) -> Non
     assert "रिया: Where is my refund?" in r.text
     assert "Bot: Let me get a person." in r.text and "Alice: On its way!" in r.text
     assert "secret note" not in r.text
+
+
+async def test_export_chats_team_filter_and_excludes_test_leads(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    shop = Project(name="TeamShop")
+    db_session.add(shop)
+    await db_session.commit()
+    await _login(api_client, shop)
+
+    billing = (await api_client.post("/api/inbox/teams", json={"name": "Billing"})).json()
+    now = int(time.time() * 1000)
+    db_session.add_all([
+        Lead(
+            project_id=shop.id, subscriber_id="web:b1", channel="web",
+            first_name="BillingLead", metadata_json={"team_id": billing["id"]},
+        ),
+        Lead(
+            project_id=shop.id, subscriber_id="web:n1", channel="web",
+            first_name="NoTeamLead", metadata_json={},
+        ),
+        Lead(
+            project_id=shop.id, subscriber_id="web:t1", channel="web",
+            first_name="TestLead", is_test=True,
+        ),
+        Message(project_id=shop.id, subscriber_id="web:b1", role="lead", text="hi", created_at_ms=now - 1000),
+        Message(project_id=shop.id, subscriber_id="web:n1", role="lead", text="hi", created_at_ms=now - 1000),
+        Message(project_id=shop.id, subscriber_id="web:t1", role="lead", text="hi", created_at_ms=now - 1000),
+    ])
+    await db_session.commit()
+
+    all_chats = _rows((await api_client.get("/api/exports/chats.csv?days=7")).text)
+    all_names = {r[0] for r in all_chats[1:]}
+    assert all_names == {"BillingLead", "NoTeamLead"}
+
+    billing_chats = _rows((await api_client.get(f"/api/exports/chats.csv?days=7&team={billing['id']}")).text)
+    assert [r[0] for r in billing_chats[1:]] == ["BillingLead"]
+
+    none_chats = _rows((await api_client.get("/api/exports/chats.csv?days=7&team=none")).text)
+    assert [r[0] for r in none_chats[1:]] == ["NoTeamLead"]
+
+    assert (await api_client.get("/api/exports/chats.csv?days=7&team=bad")).status_code == 422

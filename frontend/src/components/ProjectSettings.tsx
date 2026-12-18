@@ -161,7 +161,7 @@ export function ProjectSettings({
         setAiSystemPrompt(d.ai_system_prompt ?? '');
         setHandoffMessage(d.handoff_message ?? '');
       })
-      .catch(() => setError('Could not load Chat Editor settings'));
+      .catch(() => setError('Could not load settings'));
   }, [projectId, role]);
 
   const save = async (data: Record<string, unknown>, label: string) => {
@@ -3026,9 +3026,21 @@ function WebsiteChatSetup({
     }
   }, [justRotated, project.widget_key]);
 
+  // Re-sync only when the saved setup itself changes (after saving it, or switching project).
+  // Saving another section reloads the project too, and must not wipe unsaved edits here.
+  const savedOrigins = project.widget_origins.join('\n');
+  const savedMode = initialMode(project);
+  const savedAskContact = Boolean(project.widget_settings.ask_contact);
+  const savedAlwaysAsk = Boolean(project.widget_settings.always_ask_ticket_contact);
   useEffect(() => {
-    setOrigins(project.widget_origins.join('\n'));
-  }, [project.widget_origins]);
+    setOrigins(savedOrigins);
+  }, [project.id, savedOrigins]);
+  useEffect(() => {
+    setMode(savedMode);
+    setAskLoggedOut(savedMode === 'login' && savedAskContact);
+    setAlwaysAskTicketContact(savedAlwaysAsk);
+    setEmailPoweredBy(savedPoweredBy);
+  }, [project.id, savedMode, savedAskContact, savedAlwaysAsk, savedPoweredBy]);
 
   const origin = window.location.origin;
   const code = installCode(mode === 'login' ? stack : 'html', origin, project.widget_key);
@@ -3092,7 +3104,6 @@ function WebsiteChatSetup({
     }
   };
 
-  const savedMode = initialMode(project);
   const setupDirty =
     origins !== project.widget_origins.join('\n') ||
     mode !== savedMode ||

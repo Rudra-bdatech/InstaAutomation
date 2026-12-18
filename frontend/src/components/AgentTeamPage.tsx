@@ -6,6 +6,7 @@ interface ProjectTeammate {
   username: string;
   display_name: string;
   role: 'admin' | 'agent';
+  away?: boolean;
   avatar_url?: string | null;
   open_chats: number;
   open_tickets: number;
@@ -22,14 +23,21 @@ export function AgentTeamPage({
 }) {
   const [members, setMembers] = useState<ProjectTeammate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [brokenPhotos, setBrokenPhotos] = useState<Set<string>>(() => new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api('/api/inbox/team');
-      if (res.ok) {
-        setMembers(await res.json());
+      if (!res.ok) {
+        setError('Could not load team members.');
+        return;
       }
+      setMembers(await res.json());
+    } catch {
+      setError('Could not load team members.');
     } finally {
       setLoading(false);
     }
@@ -56,6 +64,12 @@ export function AgentTeamPage({
         </span>
       </header>
 
+      {error && (
+        <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg">
+          {error}
+        </div>
+      )}
+
       {loading ? (
         <div className="text-sm text-zinc-500">Loading team…</div>
       ) : (
@@ -70,12 +84,22 @@ export function AgentTeamPage({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="relative w-10 h-10 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-sm font-semibold text-emerald-300 uppercase">
-                    {m.avatar_url ? (
-                      <img src={m.avatar_url} alt={m.display_name} className="w-full h-full rounded-full object-cover" />
+                    {m.avatar_url && !brokenPhotos.has(m.username) ? (
+                      <img
+                        src={m.avatar_url}
+                        alt={m.display_name}
+                        onError={() => setBrokenPhotos((prev) => new Set(prev).add(m.username))}
+                        className="w-full h-full rounded-full object-cover"
+                      />
                     ) : (
                       m.display_name.charAt(0)
                     )}
-                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#141416]" />
+                    <span
+                      title={m.away ? 'Away' : 'Active'}
+                      className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${
+                        m.away ? 'bg-amber-400' : 'bg-emerald-400'
+                      } border-2 border-[#141416]`}
+                    />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

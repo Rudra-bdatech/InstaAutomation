@@ -5,7 +5,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -213,6 +213,14 @@ class ChatEditorUpdate(BaseModel):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
 
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str) -> str:
+        s = v.strip()
+        if not s:
+            raise ValueError("Project name cannot be empty")
+        return s
+
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
@@ -226,6 +234,16 @@ class ProjectUpdate(BaseModel):
     widget_origins: list[str] | None = None
     widget_settings: dict[str, Any] | None = None
     ticket_settings: dict[str, Any] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if not s:
+            raise ValueError("Project name cannot be empty")
+        return s
 
 
 def _normalize_origin(value: str) -> str:
@@ -546,20 +564,22 @@ async def update_project(
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if "widget_settings" in data and isinstance(data["widget_settings"], dict):
-        ws = dict(data["widget_settings"])
-        if "home_links" in ws:
+        incoming = data["widget_settings"]
+        ws = dict(project.widget_settings or {})
+        ws.update(incoming)
+        if "home_links" in incoming:
             ws["home_links"] = clean_home_links(ws["home_links"])
-        if "proactive_rules" in ws:
+        if "proactive_rules" in incoming:
             ws["proactive_rules"] = clean_proactive_rules(ws["proactive_rules"])
         for key in ("hide_on_paths", "show_only_on_paths"):
-            if key in ws:
+            if key in incoming:
                 ws[key] = clean_path_rules(ws[key])
-        if "suggested_articles" in ws:
+        if "suggested_articles" in incoming:
             ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
         for key in ("show_on_mobile", "help_tab", "banners_enabled"):
-            if key in ws:
+            if key in incoming:
                 ws[key] = bool(ws[key])
-        if "chatbot_rules" in ws:
+        if "chatbot_rules" in incoming:
             ws["chatbot_rules"] = clean_chatbot_rules(ws["chatbot_rules"])
         ws.pop("sla_settings", None)  # retired: replaced by the overdue alert
         data["widget_settings"] = ws

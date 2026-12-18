@@ -226,6 +226,7 @@ export default function App() {
     if (automationsMenuOpen) setSettingsMenuOpen(false);
   }, [automationsMenuOpen]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [summaryError, setSummaryError] = useState(false);
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
   // The page that opened a chat, so Back on a phone returns there (not to the Inbox list).
@@ -360,14 +361,24 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const parsed = parsePath();
-      setTab(parsed.tab);
+      if (role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsed.tab)) {
+        setTab('inbox');
+      } else {
+        setTab(parsed.tab);
+      }
       setEditingFlowId(parsed.flowId);
       setSettingsSection(parsed.settingsSection);
       setAutomationsSection(parsed.automationsSection);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [role]);
+
+  useEffect(() => {
+    if (role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(tab)) {
+      setTab('inbox');
+    }
+  }, [role, tab]);
 
   const loadMe = useCallback(async () => {
     try {
@@ -456,15 +467,58 @@ export default function App() {
 
   useEffect(() => {
     if (!authed || projectId === null || role !== 'admin') return;
-    if (tab === 'dashboard') {
-      api('/api/analytics/summary').then((r) => r.json()).then(setSummary);
-    } else if (tab === 'flows') {
-      api('/api/flows').then((r) => r.json()).then(setFlows);
-    } else if (tab === 'contacts') {
+    if (tab !== 'dashboard') return;
+    let live = true;
+    setSummary(null);
+    setSummaryError(false);
+    api('/api/analytics/summary')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Summary failed'))))
+      .then((data) => {
+        if (live) setSummary(data);
+      })
+      .catch(() => {
+        if (live) setSummaryError(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [authed, role, tab, projectId]);
+
+  useEffect(() => {
+    if (!authed || projectId === null || role !== 'admin') return;
+    if (tab !== 'flows') return;
+    let live = true;
+    api('/api/flows')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (live && Array.isArray(data)) setFlows(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [authed, role, tab, projectId]);
+
+  useEffect(() => {
+    setContacts([]);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!authed || projectId === null || role !== 'admin') return;
+    if (tab !== 'contacts') return;
+    let live = true;
+    const timer = window.setTimeout(() => {
       api(`/api/contacts?q=${encodeURIComponent(contactSearch)}`)
-        .then((r) => r.json())
-        .then(setContacts);
-    }
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Contacts failed'))))
+        .then((data) => {
+          if (live && Array.isArray(data)) setContacts(data);
+        })
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
   }, [authed, role, tab, contactSearch, projectId]);
 
   useEffect(() => {
@@ -1456,7 +1510,15 @@ export default function App() {
       ) : (
         <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden">
           <div key={`${tab}-${projectId}`} className="apple-enter">
-            {tab === 'dashboard' && summary && (
+            {role === 'admin' && tab === 'dashboard' && summaryError && (
+              <div className="py-16 text-center text-sm text-rose-300">
+                Could not load dashboard summary. Please refresh or try again.
+              </div>
+            )}
+            {role === 'admin' && tab === 'dashboard' && !summaryError && !summary && (
+              <div className="py-16 text-center text-sm text-zinc-500">Loading…</div>
+            )}
+            {role === 'admin' && tab === 'dashboard' && summary && (
               <OverviewDashboard
                 projectId={projectId}
                 summary={summary}
@@ -1493,7 +1555,7 @@ export default function App() {
               </>
             )}
 
-            {tab === 'contacts' && (
+            {role === 'admin' && tab === 'contacts' && (
               <ContactsPage
                 contacts={contacts}
                 search={contactSearch}
@@ -1534,7 +1596,7 @@ export default function App() {
             {role === 'admin' && tab === 'reports' && <ReportsPage projectId={projectId} />}
 
 
-            {tab === 'projects' && (
+            {role === 'admin' && tab === 'projects' && (
               <ProjectsPage
                 projects={projects}
                 currentId={projectId}

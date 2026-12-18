@@ -95,3 +95,50 @@ async def test_overview_counts_per_project(
     assert rows["Quiet"]["needs_reply"] == 0
     assert rows["Quiet"]["answer_rate"] is None
     assert rows["Quiet"]["website_live"] is False and rows["Quiet"]["website_set_up"] is False
+
+
+async def test_reject_whitespace_only_project_name(
+    api_client: AsyncClient, project: Project
+) -> None:
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+
+    assert (await api_client.post("/api/projects", json={"name": "   "})).status_code == 422
+    assert (await api_client.post("/api/projects", json={"name": "\t\n"})).status_code == 422
+    assert (
+        await api_client.patch(f"/api/projects/{project.id}", json={"name": "   "})
+    ).status_code == 422
+
+    created = await api_client.post("/api/projects", json={"name": "  Trimmed Brand  "})
+    assert created.status_code == 201
+    assert created.json()["name"] == "Trimmed Brand"
+
+
+async def test_patch_project_merges_widget_settings(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    p = Project(
+        name="MergeCo",
+        widget_settings={"color": "#112233", "banners_enabled": True, "greeting": "Old"},
+    )
+    db_session.add(p)
+    await db_session.commit()
+    await db_session.refresh(p)
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+
+    resp = await api_client.patch(
+        f"/api/projects/{p.id}",
+        json={"widget_settings": {"greeting": "New", "help_tab": 1}},
+    )
+    assert resp.status_code == 200
+    ws = resp.json()["widget_settings"]
+    assert ws["color"] == "#112233"
+    assert ws["banners_enabled"] is True
+    assert ws["greeting"] == "New"
+    assert ws["help_tab"] is True

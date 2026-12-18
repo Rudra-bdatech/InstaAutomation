@@ -178,6 +178,13 @@ async def test_team_avatars_and_agent_typing(
     )
     assert upd.status_code == 200
     assert upd.json()["avatar_url"] == "https://brand.example/rudra-new.png"
+    # Your own photo link gets the same check as the Team page: no script links.
+    bad = await api_client.patch(
+        "/api/auth/me/avatar", json={"avatar_url": "javascript:alert(1)"}
+    )
+    assert bad.status_code == 400
+    cleared = await api_client.patch("/api/auth/me/avatar", json={"avatar_url": ""})
+    assert cleared.status_code == 200 and cleared.json()["avatar_url"] is None
 
     db_session.add(Lead(project_id=p.id, subscriber_id="web_sub1", channel="web"))
     await db_session.commit()
@@ -187,3 +194,120 @@ async def test_team_avatars_and_agent_typing(
     )
     assert typing_res.status_code == 200
     assert typing_res.json() == {"status": "ok"}
+
+
+async def test_inbox_team_includes_extra_admins_with_admin_role(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    p = Project(name="Brand")
+    db_session.add(p)
+    await db_session.commit()
+
+    await _login_admin(api_client)
+    boss = await api_client.post(
+        "/api/team",
+        json={
+            "username": "boss",
+            "display_name": "Boss Admin",
+            "password": "secret-password",
+            "is_admin": True,
+        },
+    )
+    assert boss.status_code == 201
+
+    agent = await api_client.post(
+        "/api/team",
+        json={
+            "username": "asha",
+            "display_name": "Asha Agent",
+            "password": "secret-password",
+            "project_ids": [p.id],
+        },
+    )
+    assert agent.status_code == 201
+
+    res = await api_client.get("/api/inbox/team", headers={"X-Project-Id": str(p.id)})
+    assert res.status_code == 200
+    by_user = {u["username"]: u for u in res.json()}
+    assert by_user[get_settings().ADMIN_USERNAME]["role"] == "admin"
+    assert by_user["boss"]["role"] == "admin"
+    assert by_user["asha"]["role"] == "agent"
+
+
+async def test_team_validation_and_deletion(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _login_admin(api_client)
+    admin_name = get_settings().ADMIN_USERNAME
+
+    # Reserved admin username (case-insensitive)
+    reserved = await api_client.post(
+        "/api/team",
+        json={
+            "username": admin_name.upper(),
+            "display_name": "Fake Admin",
+            "password": "secret-password",
+        },
+    )
+    assert reserved.status_code == 409
+
+    # Whitespace-only username or display_name
+    bad_user = await api_client.post(
+        "/api/team",
+        json={"username": "   ", "display_name": "Ok", "password": "secret-password"},
+    )
+    assert bad_user.status_code == 400
+    bad_name = await api_client.post(
+        "/api/team",
+        json={"username": "neha", "display_name": "   ", "password": "secret-password"},
+    )
+    assert bad_name.status_code == 400
+
+    # Invalid avatar_url scheme rejected
+    bad_avatar = await api_client.post(
+        "/api/team",
+        json={
+            "username": "neha",
+            "display_name": "Neha",
+            "password": "secret-password",
+            "avatar_url": "javascript:alert(1)",
+        },
+    )
+    assert bad_avatar.status_code == 400
+
+    created = await api_client.post(
+        "/api/team",
+        json={
+            "username": "neha",
+            "display_name": "Neha",
+            "password": "secret-password",
+            "avatar_url": "/media/neha.png",
+            "is_admin": True,
+        },
+    )
+    assert created.status_code == 201
+    neha_id = created.json()["id"]
+
+    # Case-insensitive duplicate username rejected
+    dup = await api_client.post(
+        "/api/team",
+        json={"username": "NEHA", "display_name": "Neha 2", "password": "secret-password"},
+    )
+    assert dup.status_code == 409
+
+    # Extra admin cannot delete themselves
+    await api_client.post("/api/auth/logout")
+    assert (
+        await api_client.post(
+            "/api/auth/login", json={"username": "neha", "password": "secret-password"}
+        )
+    ).status_code == 200
+    neha_cookies = dict(api_client.cookies)
+    assert (await api_client.delete(f"/api/team/{neha_id}")).status_code == 400
+
+    # Main admin deletes neha; neha's existing session becomes invalid
+    await _login_admin(api_client)
+    assert (await api_client.delete(f"/api/team/{neha_id}")).status_code == 204
+    api_client.cookies.clear()
+    api_client.cookies.update(neha_cookies)
+    assert (await api_client.get("/api/auth/me")).status_code == 401

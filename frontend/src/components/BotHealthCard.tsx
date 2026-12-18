@@ -77,17 +77,28 @@ function TopList({
 export function BotHealthCard({ projectId }: { projectId: number | null }) {
   const [days, setDays] = useState<(typeof PERIODS)[number]>(7);
   const [health, setHealth] = useState<Health | null>(null);
+  const [error, setError] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setError(false);
+    setHealth(null);
     api(`/api/knowledge/health?days=${days}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => live && setHealth(data))
-      .catch(() => live && setHealth(null));
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed'))))
+      .then((data) => {
+        if (live) setHealth(data);
+      })
+      .catch(() => {
+        if (live) {
+          setHealth(null);
+          setError(true);
+        }
+      });
     return () => {
       live = false;
     };
-  }, [days, projectId]);
+  }, [days, projectId, reloadKey]);
 
   const period = days === 7 ? 'this week' : 'in the last 30 days';
   const rate = health?.answer_rate;
@@ -120,7 +131,18 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
         </div>
       </div>
 
-      {!health ? (
+      {error ? (
+        <div className="bg-rose-500/10 border border-rose-500/20 rounded-[22px] p-4 flex items-center justify-between gap-3 text-xs text-rose-200">
+          <span>Could not load bot health stats.</span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((k) => k + 1)}
+            className="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-medium shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      ) : !health ? (
         <div className="text-xs text-zinc-500">Loading…</div>
       ) : health.total === 0 ? (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 text-xs text-zinc-400">

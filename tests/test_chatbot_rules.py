@@ -249,3 +249,87 @@ async def test_stats_endpoint_is_for_admins(api_client: Any, db_session: AsyncSe
     )
     res = await api_client.get(f"/api/projects/{project.id}/chatbot-rule-stats")
     assert res.status_code == 200 and res.json() == {}
+
+
+async def test_chatbot_rules_api_roundtrip_and_drops_actionless(
+    api_client: Any, db_session: AsyncSession
+) -> None:
+    from app.core.config import get_settings
+
+    project = Project(name="Shop")
+    db_session.add(project)
+    await db_session.commit()
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    res = await api_client.patch(
+        f"/api/projects/{project.id}",
+        json={
+            "widget_settings": {
+                "chatbot_rules": [
+                    _rule(id="keep1"),
+                    _rule(
+                        id="drop_no_action",
+                        add_tag="",
+                        assign_to="",
+                        assign_team=None,
+                        auto_reply="",
+                        internal_note="",
+                        hand_off=False,
+                    ),
+                    _rule(id="drop_no_kw", keywords=""),
+                ]
+            }
+        },
+    )
+    assert res.status_code == 200
+    saved_rules = res.json()["widget_settings"]["chatbot_rules"]
+    assert [r["id"] for r in saved_rules] == ["keep1"]
+
+
+async def test_first_message_and_ticket_raised_triggers(
+    db_session: AsyncSession, fake_redis: Any
+) -> None:
+    project = Project(
+        name="Shop",
+        widget_settings={
+            "chatbot_rules": [
+                _rule(
+                    id="first1",
+                    trigger="first_message",
+                    keywords="",
+                    add_tag="new-visitor",
+                    assign_to="",
+                    hand_off=False,
+                    auto_reply="",
+                    internal_note="",
+                ),
+                _rule(
+                    id="ticket1",
+                    trigger="ticket_raised",
+                    keywords="",
+                    add_tag="ticket",
+                    assign_to="",
+                    hand_off=False,
+                    auto_reply="",
+                    internal_note="Ticket created",
+                ),
+            ]
+        },
+    )
+    db_session.add(project)
+    await db_session.flush()
+    lead = Lead(project_id=project.id, subscriber_id="web:1", channel="web")
+    db_session.add(lead)
+    await db_session.commit()
+
+    r1 = await apply_chatbot_rules(
+        db_session, project, lead, trigger="first_message", text="hi", now_ms=NOW
+    )
+    assert r1 == {"matched": ["first1"], "skip_ai": False}
+    r2 = await apply_chatbot_rules(
+        db_session, project, lead, trigger="ticket_raised", text="", now_ms=NOW + 1
+    )
+    assert r2 == {"matched": ["ticket1"], "skip_ai": False}
+    assert len(lead.metadata_json["notes"]) == 1

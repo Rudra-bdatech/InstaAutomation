@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
@@ -88,37 +88,62 @@ function formatDuration(ms: number | null): string {
 export function ReportsPage({ projectId }: { projectId: number }) {
   const [days, setDays] = useState<number>(7);
   const [exporting, setExporting] = useState(false);
-  const exportChats = async () => {
-    setExporting(true);
-    const error = await downloadFile(`/api/exports/chats.csv?days=${days}&tz_offset_min=${TZ_OFFSET_MIN}`);
-    setExporting(false);
-    if (error) window.alert(error);
-  };
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   // '' = every chat; a team id, or 'none' for chats without a team.
   const [team, setTeam] = useState('');
   const [teamNames, setTeamNames] = useState<{ id: number; name: string }[]>([]);
+  const reqIdRef = useRef(0);
+
+  const exportChats = async () => {
+    setExporting(true);
+    const teamQuery = team ? `&team=${encodeURIComponent(team)}` : '';
+    const err = await downloadFile(
+      `/api/exports/chats.csv?days=${days}&tz_offset_min=${TZ_OFFSET_MIN}${teamQuery}`,
+    );
+    setExporting(false);
+    if (err) window.alert(err);
+  };
 
   useEffect(() => {
     setTeam('');
+    setData(null);
+    setTeamNames([]);
+    setError(null);
   }, [projectId]);
 
   const load = useCallback(async () => {
+    const reqId = ++reqIdRef.current;
     setLoading(true);
-    const tzOffsetMin = -new Date().getTimezoneOffset();
-    const teamQuery = team ? `&team=${encodeURIComponent(team)}` : '';
-    const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}${teamQuery}`);
-    if (res.ok) {
+    setError(null);
+    try {
+      const tzOffsetMin = -new Date().getTimezoneOffset();
+      const teamQuery = team ? `&team=${encodeURIComponent(team)}` : '';
+      const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}${teamQuery}`);
+      if (reqId !== reqIdRef.current) return;
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(typeof body?.detail === 'string' ? body.detail : 'Could not load reports.');
+        return;
+      }
       const d: ReportData = await res.json();
+      if (reqId !== reqIdRef.current) return;
       setData(d);
       setTeamNames(
         (d.teams ?? [])
           .filter((t): t is NonNullable<ReportData['teams']>[number] & { team_id: number } => t.team_id !== null)
           .map((t) => ({ id: t.team_id, name: t.name })),
       );
+    } catch {
+      if (reqId === reqIdRef.current) {
+        setError('Could not load reports. Check your connection and try again.');
+      }
+    } finally {
+      if (reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
-    setLoading(false);
   }, [days, projectId, team]);
 
   useEffect(() => {
@@ -184,6 +209,18 @@ export function ReportsPage({ projectId }: { projectId: number }) {
       </div>
 
       {/* Top KPI Cards */}
+      {error && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 px-4 py-3 text-xs text-rose-200">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="px-3 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 font-medium shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         <div className={card}>
           <div className="flex items-center justify-between text-xs text-zinc-400">
@@ -194,7 +231,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             {loading && !s ? '—' : s?.conversations ?? 0}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {s ? `${s.open_conversations} open · ${s.closed_conversations} closed` : 'Loading…'}
+            {s ? `${s.open_conversations} open now · ${s.closed_conversations} closed in period` : 'Loading…'}
           </div>
         </div>
 
@@ -262,8 +299,8 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               </span>
             </div>
           </div>
-          <div className="h-36 flex items-end gap-1">
-            {(data?.daily_volume ?? []).slice(-30).map((d) => {
+          <div className={`h-36 flex items-end ${(data?.daily_volume.length ?? 0) > 35 ? 'gap-0.5' : 'gap-1'}`}>
+            {(data?.daily_volume ?? []).map((d) => {
               const total = d.inbound + d.bot + d.human;
               const hPct = total > 0 ? Math.max(6, Math.round((total / maxDaily) * 100)) : 2;
               const inPct = total > 0 ? (d.inbound / total) * 100 : 0;
@@ -294,7 +331,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             })}
           </div>
           <div className="flex justify-between text-[10px] text-zinc-500 mt-2">
-            <span>{data?.daily_volume.slice(-30)[0]?.label ?? ''}</span>
+            <span>{data?.daily_volume[0]?.label ?? ''}</span>
             <span>{data?.daily_volume[data.daily_volume.length - 1]?.label ?? ''}</span>
           </div>
         </div>

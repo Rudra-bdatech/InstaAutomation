@@ -38,9 +38,17 @@ async def analytics_summary(
     async def count(stmt: Any) -> int:
         return int(await db.scalar(stmt) or 0)
 
-    total_leads = await count(select(func.count()).select_from(Lead).where(Lead.project_id == pid))
+    total_leads = await count(
+        select(func.count()).select_from(Lead).where(Lead.project_id == pid, Lead.is_test.is_(False))
+    )
     total_messages = await count(
-        select(func.count()).select_from(Message).where(Message.project_id == pid)
+        select(func.count())
+        .select_from(Message)
+        .join(
+            Lead,
+            (Lead.project_id == Message.project_id) & (Lead.subscriber_id == Message.subscriber_id),
+        )
+        .where(Message.project_id == pid, Lead.is_test.is_(False))
     )
     total_flows = await count(select(func.count()).select_from(Flow).where(Flow.project_id == pid))
     total_sends = await count(
@@ -95,8 +103,9 @@ async def list_contacts(
 ) -> list[dict[str, Any]]:
     """Searchable contact list for the selected project."""
     stmt = select(Lead).where(Lead.project_id == project.id)
-    if q.strip():
-        pattern = f"%{q.strip()}%"
+    search = q.strip().lstrip("@")
+    if search:
+        pattern = f"%{search}%"
         stmt = stmt.where(
             or_(
                 Lead.username.ilike(pattern),
@@ -348,14 +357,12 @@ async def get_reports(
             )
         ).all()
     )
-    if team is not None:
-        tickets = [tk for tk in tickets if tk.subscriber_id in lead_by_sub]
+    tickets = [tk for tk in tickets if tk.subscriber_id in lead_by_sub]
     sub_ratings: dict[str, list[int]] = {}
     for tk in tickets:
         at_ms = tk.resolved_at_ms or tk.updated_at_ms or tk.created_at_ms
         if at_ms >= since_ms and tk.rating is not None and 1 <= tk.rating <= 5:
             sub_ratings.setdefault(tk.subscriber_id, []).append(int(tk.rating))
-        if at_ms >= since_ms and tk.rating is not None and 1 <= tk.rating <= 5:
             dist[str(tk.rating)] += 1
             rating_values.append(int(tk.rating))
             recent_ratings.append(

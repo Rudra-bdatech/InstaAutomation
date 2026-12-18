@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
+from app.models.ticket import Ticket
 
 MIN = 60_000
 
@@ -70,3 +71,49 @@ async def test_reports_by_team(api_client: AsyncClient, db_session: AsyncSession
     none = (await api_client.get("/api/reports?days=7&team=none")).json()
     assert none["summary"]["conversations"] == 1 and none["csat"]["count"] == 0
     assert (await api_client.get("/api/reports?team=abc")).status_code == 422
+
+
+async def test_reports_excludes_test_leads_and_ticket_csat(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project = Project(name="CSATTest")
+    db_session.add(project)
+    await db_session.commit()
+    api_client.headers["X-Project-Id"] = str(project.id)
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+
+    now = int(time.time() * 1000)
+    db_session.add_all([
+        Lead(project_id=project.id, subscriber_id="web:real", channel="web", username="alice_real"),
+        Lead(project_id=project.id, subscriber_id="web:test", channel="web", is_test=True),
+        Message(project_id=project.id, subscriber_id="web:real", role="lead", text="hi", created_at_ms=now - MIN),
+        Message(project_id=project.id, subscriber_id="web:test", role="lead", text="test", created_at_ms=now - MIN),
+        Ticket(
+            project_id=project.id, subscriber_id="web:real", subject="Real", source="agent",
+            channel="web", status="resolved", due_at_ms=now, created_at_ms=now, updated_at_ms=now,
+            resolved_at_ms=now, rating=5,
+        ),
+        Ticket(
+            project_id=project.id, subscriber_id="web:test", subject="Test", source="agent",
+            channel="web", status="resolved", due_at_ms=now, created_at_ms=now, updated_at_ms=now,
+            resolved_at_ms=now, rating=1,
+        ),
+    ])
+    await db_session.commit()
+
+    rep = (await api_client.get("/api/reports?days=90")).json()
+    assert rep["summary"]["conversations"] == 1
+    assert rep["csat"]["count"] == 1
+    assert rep["csat"]["average"] == 5.0
+    assert len(rep["daily_volume"]) >= 90
+
+    summary = (await api_client.get("/api/analytics/summary")).json()
+    assert summary["leads"] == 1
+    assert summary["messages"] == 1
+
+    contacts = (await api_client.get("/api/contacts?q=@alice_real")).json()
+    assert len(contacts) == 1
+    assert contacts[0]["username"] == "alice_real"
