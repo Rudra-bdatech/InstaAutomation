@@ -1,5 +1,6 @@
 """Google Gemini (free tier) text generation for bot replies."""
 
+import asyncio
 import logging
 from typing import Any
 
@@ -48,7 +49,7 @@ async def generate_ai_reply(
     system_prompt: str,
     conversation_history: list[dict[str, str]],
     temperature: float = 0.4,
-    max_tokens: int = 400,
+    max_tokens: int = 800,
     request_seconds: float = 15.0,
 ) -> str | None:
     """Generate a concise reply with Gemini. None if no key, an error, or the free limit is hit."""
@@ -72,8 +73,12 @@ async def generate_ai_reply(
 
     async with httpx.AsyncClient(timeout=request_seconds) as client:
         for model in models:
-            try:
-                return await _generate(client, model, payload)
-            except _Retryable:
-                continue
+            for attempt in range(2):
+                try:
+                    return await _generate(client, model, payload)
+                except _Retryable:
+                    if attempt == 0:
+                        await asyncio.sleep(0.5)
+                        continue
+                    break
     return None

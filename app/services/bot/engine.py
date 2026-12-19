@@ -1,5 +1,6 @@
 """Answer a message from a project's knowledge, or decide to hand it to a human."""
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -10,6 +11,8 @@ from app.core.config import get_settings
 from app.models.project import Project
 from app.services.ai.setter import generate_ai_reply
 from app.services.bot.knowledge import Match, embed_query, get_index, search
+
+logger = logging.getLogger(__name__)
 
 # Scores from multilingual-e5-small run high: on calibration, real paraphrases scored 0.86-0.96,
 # Hinglish 0.81-0.86, and unrelated questions still 0.72-0.82. So the project threshold (default
@@ -63,9 +66,21 @@ class BotReply:
     used: list[Match] = field(default_factory=list)  # the knowledge the reply was built from
 
 
+_HANDOFF_TYPO_RE = re.compile(r"HAND[\s_-]*(?:OF+|FO+F+)[.!?:]*")
+
+
 def is_greeting(text: str) -> bool:
     normalized = re.sub(r"[^\w\s]", "", text.lower()).strip()
     return re.sub(r"\s+", " ", normalized) in _GREETINGS
+
+
+def is_handoff_reply(reply: str) -> bool:
+    """Detect the HANDOFF sentinel, including common model typos like HANDOF or HANDFOFF."""
+    upper = reply.strip().upper()
+    if upper.startswith("HANDOFF") and (len(upper) == 7 or not upper[7].isalpha() and upper[7] != " "):
+        return True
+    first_line = upper.splitlines()[0].strip() if upper else ""
+    return bool(_HANDOFF_TYPO_RE.fullmatch(upper) or _HANDOFF_TYPO_RE.fullmatch(first_line))
 
 
 def active_guidance(project: Project) -> list[str]:
@@ -173,11 +188,31 @@ async def answer(
         reply = await generate_ai_reply(
             system_prompt=_grounded_prompt(project, relevant), conversation_history=history
         )
-        if reply and not reply.strip().upper().startswith("HANDOFF"):
+        if reply and not is_handoff_reply(reply):
             return BotReply("answer", reply, best_score, "ai", matches, relevant)
         if reply:  # Gemini read the knowledge and said it doesn't cover this.
+            logger.info(
+                "bot handoff (gemini_handoff) project=%d score=%.3f raw=%r",
+                project.id,
+                best_score,
+                reply.strip()[:40],
+            )
             return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)
+        logger.warning(
+            "bot gemini_unavailable project=%d score=%.3f matches=%d",
+            project.id,
+            best_score,
+            len(relevant),
+        )
     if best_qa and best_qa.score >= threshold + FALLBACK_QA_MARGIN:
         # Gemini unavailable (no key, error, or free-tier limit): fall back to the stored answer.
         return BotReply("answer", best_qa.entry.answer, best_qa.score, "qa", matches, [best_qa])
+    reason = "gemini_unavailable" if (relevant and has_gemini) else "low_retrieval"
+    logger.info(
+        "bot handoff (%s) project=%d score=%.3f threshold=%.3f",
+        reason,
+        project.id,
+        best_score,
+        threshold,
+    )
     return BotReply("handoff", project.handoff_message, best_score, "handoff", matches)

@@ -850,3 +850,102 @@ async def test_unticked_site_page_stays_out_until_ticked_again(
     assert (await admin.post(
         f"/api/knowledge/docs/{one}/pages", json={"url": jobs, "include": False}
     )).status_code == 404
+
+
+# --- QA regression tests (I-01, I-03, I-09) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("HANDOFF", True),
+        ("handoff", True),
+        ("HANDOF", True),
+        ("HANDFOFF", True),
+        ("HANDOFFF.", True),
+        ("hand_off", True),
+        ("HAND OFF", True),
+        ("Handoff happens when our team joins the chat.", False),
+        ("To hand off a lead, open Settings.", False),
+        ("Funnels lets you build lead magnet pages.", False),
+    ],
+)
+def test_is_handoff_reply_catches_typos_without_false_positives(
+    raw: str, expected: bool
+) -> None:
+    from app.services.bot.engine import is_handoff_reply
+
+    assert is_handoff_reply(raw) is expected
+
+
+@pytest.mark.parametrize("token", ["HANDOF", "HANDFOFF"])
+async def test_misspelled_handoff_token_never_leaks_to_user(
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    gemini_key: None,
+    token: str,
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3, handoff_message="A human will reply.")
+    await _qa(db_session, project, "what are your opening hours", "We're open 9am to 6pm.")
+
+    with patch(GEMINI, new=AsyncMock(return_value=token)):
+        reply = await answer(db_session, project, [], "are you open on sunday morning hours")
+
+    assert reply is not None
+    assert reply.kind == "handoff"
+    assert reply.source == "handoff"
+    assert reply.text == "A human will reply."
+
+
+async def test_generate_ai_reply_retries_transient_error_and_uses_800_max_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.ai import setter
+
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "key123")
+    monkeypatch.setattr(get_settings(), "GEMINI_MODEL", "gemini-test")
+    monkeypatch.setattr(get_settings(), "GEMINI_FALLBACK_MODEL", "")
+
+    calls: list[dict[str, Any]] = []
+
+    class _FakeResp:
+        def __init__(self, status_code: int, body: dict[str, Any]) -> None:
+            self.status_code = status_code
+            self._body = body
+            self.text = str(body)
+
+        def json(self) -> dict[str, Any]:
+            return self._body
+
+    class _FakeClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeClient":
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
+        async def post(self, url: str, params: dict[str, Any], json: dict[str, Any]) -> _FakeResp:
+            calls.append(json)
+            if len(calls) == 1:
+                return _FakeResp(429, {"error": "rate limit"})
+            return _FakeResp(
+                200,
+                {"candidates": [{"content": {"parts": [{"text": "Recovered answer."}]}}]},
+            )
+
+    with (
+        patch("app.services.ai.setter.httpx.AsyncClient", _FakeClient),
+        patch("app.services.ai.setter.asyncio.sleep", new=AsyncMock()),
+    ):
+        result = await setter.generate_ai_reply(
+            system_prompt="Be helpful.",
+            conversation_history=[{"role": "user", "text": "hi"}],
+        )
+
+    assert result == "Recovered answer."
+    assert len(calls) == 2
+    assert calls[0]["generationConfig"]["maxOutputTokens"] == 800
+
