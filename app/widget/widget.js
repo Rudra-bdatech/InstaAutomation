@@ -3424,7 +3424,36 @@
       scroll();
     }
 
+    function _msgKey(m) {
+      if (!m) return '';
+      return String(m.created_at_ms || '') + ':' + String(m.role || '') + ':' + String(m.text || '').slice(0, 24);
+    }
+
+    function stopPoll() {
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+    }
+
+    function syncMissedMessages() {
+      if (!state.token || state.syncInFlight) return;
+      state.syncInFlight = true;
+      var reqToken = state.token;
+      postSession({})
+        .then(function (data) {
+          if (!data || data.token !== reqToken || !Array.isArray(data.messages)) return;
+          var last = data.messages.length ? data.messages[data.messages.length - 1] : null;
+          var serverKey = _msgKey(last);
+          if (serverKey === state.lastMsgKey) return;
+          applySession(data);
+        })
+        .catch(function () { /* keep retrying while disconnected */ })
+        .then(function () { state.syncInFlight = false; });
+    }
+
     function disconnect() {
+      stopPoll();
       if (state.socket) {
         state.socket.onclose = null;
         state.socket.close();
@@ -3436,7 +3465,14 @@
       if (!state.token) return;
       var socket = new WebSocket(wsBase + '/ws/widget?token=' + encodeURIComponent(state.token));
       state.socket = socket;
-      socket.onopen = function () { state.retry = 0; };
+      socket.onopen = function () {
+        state.retry = 0;
+        stopPoll();
+        if (state.hadDisconnect) {
+          state.hadDisconnect = false;
+          syncMissedMessages();
+        }
+      };
       socket.onmessage = function (e) {
         try {
           var m = JSON.parse(e.data);
@@ -3498,15 +3534,24 @@
               renderHeadAvatar();
               syncCurrentThreadHandoff();
             }
-            add(m.role, m.text || '', m.sources, m.created_at_ms || Date.now(), m.agent);
+            var msgAt = m.created_at_ms || Date.now();
+            add(m.role, m.text || '', m.sources, msgAt, m.agent);
+            state.lastMsgKey = _msgKey({ created_at_ms: msgAt, role: m.role, text: m.text || '' });
             if (m.role !== 'lead') onLiveReply(m);
           }
         } catch (err) { /* ignore malformed frames */ }
       };
       socket.onclose = function (e) {
         if (e.code === 4401 || e.code === 4403) return;
-        state.retry = Math.min(state.retry + 1, 6);
-        setTimeout(function () { if (state.socket === socket) connect(); }, 1000 * Math.pow(2, state.retry));
+        state.hadDisconnect = true;
+        if (!state.pollTimer) {
+          state.pollTimer = setInterval(function () {
+            if (!document.hidden && panel.classList.contains('open')) syncMissedMessages();
+          }, 5000);
+        }
+        state.retry = Math.min(state.retry + 1, 4);
+        var delay = Math.min(1000 * Math.pow(2, state.retry), 15000);
+        setTimeout(function () { if (state.socket === socket) connect(); }, delay);
       };
     }
 
@@ -3547,6 +3592,7 @@
       if (greetingLines.length === 0 && config.greeting) greetingLines = [config.greeting];
       greetingLines.forEach(function (line) { add('bot', line, null, null); });
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
+      state.lastMsgKey = _msgKey(data.messages.length ? data.messages[data.messages.length - 1] : null);
       state.replaying = false;
       renderAgentSeen();
       noteMissed(data.messages);
