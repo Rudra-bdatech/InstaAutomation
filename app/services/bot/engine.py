@@ -92,6 +92,33 @@ def detect_reply_language(text: str) -> Literal["Hindi", "Hinglish", "English"]:
     return "English"
 
 
+_KEYBOARD_SMASH_RE = re.compile(
+    r"(?:asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|wert|erty|rtyu|tyui|yuio|uiop|zxcv|xcvb|cvbn|vbnm)",
+    re.IGNORECASE,
+)
+_CONSONANT_RUN_RE = re.compile(r"[bcdfghjklmnpqrstvwxz]{6,}", re.IGNORECASE)
+_CLARIFY_MESSAGE = "Sorry, I didn't quite understand that. Could you rephrase your question?"
+
+
+def is_gibberish(text: str) -> bool:
+    """Detect obvious random keyboard-smash messages so they don't escalate to tickets."""
+    stripped = text.strip()
+    if len(stripped) < 6 or not re.fullmatch(r"[A-Za-z\s]+", stripped):
+        return False
+    words = stripped.split()
+    if not words:
+        return False
+    for w in words:
+        if _KEYBOARD_SMASH_RE.search(w):
+            continue
+        if len(w) >= 6 and (
+            not re.search(r"[aeiouy]", w, re.IGNORECASE) or _CONSONANT_RUN_RE.search(w)
+        ):
+            continue
+        return False
+    return True
+
+
 def is_greeting(text: str) -> bool:
     normalized = re.sub(r"[^\w\s]", "", text.lower()).strip()
     return re.sub(r"\s+", " ", normalized) in _GREETINGS
@@ -180,6 +207,8 @@ async def answer(
     if is_greeting(text):
         greeting = str(project.widget_settings.get("greeting") or DEFAULT_GREETING)
         return BotReply(kind="greeting", text=greeting, score=1.0, source="greeting")
+    if is_gibberish(text):
+        return BotReply(kind="greeting", text=_CLARIFY_MESSAGE, score=0.0, source="greeting")
 
     has_gemini = bool(get_settings().GEMINI_API_KEY)
     index = await get_index(db, project)

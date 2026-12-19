@@ -1014,4 +1014,48 @@ async def test_grounded_prompt_forces_latest_message_language_over_history(
     assert "Reply language for the customer's LATEST message: English." in prompt
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("asdfghjkl qwerty", True),
+        ("asdfghjkl", True),
+        ("zxcvbnm", True),
+        ("bcdfghjklmnp", True),
+        ("What is the pricing?", False),
+        ("logo kaise add karein?", False),
+        ("AI se funnel kaise banayein?", False),
+        ("help with smtp setup", False),
+        ("TKT-10042", False),
+        ("hi", False),
+        ("फ़नल क्या होता है?", False),
+    ],
+)
+def test_is_gibberish_catches_keyboard_smash_only(text: str, expected: bool) -> None:
+    from app.services.bot.engine import is_gibberish
+
+    assert is_gibberish(text) is expected
+
+
+async def test_gibberish_asks_for_clarification_without_ticket_or_miss(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3)
+    lead = await _lead(db_session, project)
+
+    with (
+        patch(GEMINI, new=AsyncMock()) as gen,
+        patch(SEND_DM, new=AsyncMock(return_value="mid-g")),
+    ):
+        await run_bot(db_session, project, lead, "asdfghjkl qwerty", NOW_MS)
+        gen.assert_not_called()
+
+    await db_session.refresh(lead)
+    assert lead.needs_human is False
+    assert await _bot_messages(db_session) == [
+        "Sorry, I didn't quite understand that. Could you rephrase your question?"
+    ]
+    assert list(await db_session.scalars(select(BotMiss))) == []
+
+
+
 
