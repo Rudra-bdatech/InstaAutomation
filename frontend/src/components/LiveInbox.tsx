@@ -723,6 +723,7 @@ function localInputValue(ms: number): string {
 
 export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
+  const [loadingThreads, setLoadingThreads] = useState(true);
   const [articleBusy, setArticleBusy] = useState(false);
   const [articleNote, setArticleNote] = useState<string | null>(null);
   const [filter, setFilter] = useState<InboxFilter>('open');
@@ -987,22 +988,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const draggingRef = useRef<'list' | 'details' | null>(null);
 
   const loadThreads = async () => {
-    let res: Response;
     try {
-      res = await api('/api/inbox/threads');
-    } catch {
-      return; // offline: the live connection catches up when it reconnects
-    }
-    if (res.ok) {
-      const data: ThreadItem[] = await res.json();
-      setThreads(data);
-      const counts: Record<string, number> = {};
-      for (const t of data) {
-        if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
+      let res: Response;
+      try {
+        res = await api('/api/inbox/threads');
+      } catch {
+        return; // offline: the live connection catches up when it reconnects
       }
-      setUnreadSubs(counts);
-      const cu = data.find((t) => t.current_user)?.current_user;
-      if (cu) setCurrentUser(cu);
+      if (res.ok) {
+        const data: ThreadItem[] = await res.json();
+        setThreads(data);
+        const counts: Record<string, number> = {};
+        for (const t of data) {
+          if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
+        }
+        setUnreadSubs(counts);
+        const cu = data.find((t) => t.current_user)?.current_user;
+        if (cu) setCurrentUser(cu);
+      }
+    } finally {
+      setLoadingThreads(false);
     }
   };
 
@@ -3563,7 +3568,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </div>
             );
           })}
-          {searchResults === null && filteredThreads.length === 0 && (
+          {searchResults === null && filteredThreads.length === 0 && loadingThreads && (
+            <div className="p-3 space-y-2.5" aria-label="Loading conversations">
+              {[0, 1, 2, 3].map((n) => (
+                <div key={n} className="flex items-start gap-2.5 p-2 rounded-lg animate-pulse">
+                  <div className="w-8 h-8 rounded-full bg-zinc-800 shrink-0" />
+                  <div className="flex-1 space-y-1.5 pt-0.5">
+                    <div className="h-3 w-28 rounded bg-zinc-800" />
+                    <div className="h-2.5 w-40 rounded bg-zinc-800/70" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {searchResults === null && filteredThreads.length === 0 && !loadingThreads && (
             <div className="h-full flex flex-col items-center justify-center p-6 text-center text-zinc-500">
               <Inbox className="w-7 h-7 mb-2 text-zinc-600" />
               <div className="text-xs font-medium text-zinc-400">No conversations found</div>
