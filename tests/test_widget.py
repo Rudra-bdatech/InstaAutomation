@@ -833,3 +833,26 @@ async def test_config_passes_fonts_and_text_size(
     await db_session.commit()
     cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
     assert (cfg["font_family"], cfg["heading_font"], cfg["text_size"]) == ("system", "", "medium")
+
+
+async def test_widget_unhandled_error_includes_cors_headers(
+    api_client: AsyncClient,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    with patch(
+        "app.api.routes.widget._rate_limit",
+        new=AsyncMock(side_effect=RuntimeError("boom")),
+    ):
+        resp = await api_client.post(
+            "/api/widget/key123/session",
+            json={},
+            headers={"Origin": SITE},
+        )
+
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Internal server error"}
+    assert resp.headers.get("access-control-allow-origin") == SITE
+

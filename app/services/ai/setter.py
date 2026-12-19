@@ -71,13 +71,14 @@ async def generate_ai_reply(
     if settings.GEMINI_FALLBACK_MODEL and settings.GEMINI_FALLBACK_MODEL != settings.GEMINI_MODEL:
         models.append(settings.GEMINI_FALLBACK_MODEL)
 
+    max_attempts = 2 if len(models) == 1 else 1
     async with httpx.AsyncClient(timeout=request_seconds) as client:
         for model in models:
-            for attempt in range(2):
+            for attempt in range(max_attempts):
                 try:
                     return await _generate(client, model, payload)
                 except _Retryable:
-                    if attempt == 0:
+                    if attempt + 1 < max_attempts:
                         await asyncio.sleep(0.5)
                         continue
                     break

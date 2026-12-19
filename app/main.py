@@ -1,5 +1,6 @@
 """FastAPI application factory and lifespan manager."""
 
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Any
 
 from arq import create_pool
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import (
@@ -47,6 +48,7 @@ from app.core.redis import close_redis
 from app.workers.arq_settings import get_redis_settings
 
 STATIC_DIR = Path(__file__).parent / "static"
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -101,7 +103,11 @@ def create_app() -> FastAPI:
         if request.method == "OPTIONS":
             response = Response(status_code=204)
         else:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception:
+                logger.exception("Unhandled error on widget endpoint %s", request.url.path)
+                response = JSONResponse({"detail": "Internal server error"}, status_code=500)
         origin = request.headers.get("origin")
         if origin:
             response.headers["Access-Control-Allow-Origin"] = origin
