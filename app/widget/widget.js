@@ -4150,7 +4150,7 @@
           token: state.token,
           text: '',
           attachment: att,
-          page: window.location.href,
+          page: String(window.location.href || '').slice(0, 1000),
           referrer: document.referrer || undefined,
         })
           .then(function () {
@@ -4180,7 +4180,7 @@
         body: JSON.stringify({
           token: state.token,
           text: text,
-          page: window.location.href,
+          page: String(window.location.href || '').slice(0, 1000),
           referrer: document.referrer || undefined,
         }),
       })
