@@ -51,7 +51,31 @@ def extract_text(filename: str, content: bytes) -> str:
     raise IngestError("Unsupported file type. Upload a PDF, Word (.docx), .txt or .md file.")
 
 
-def chunk_text(text: str, words: int = CHUNK_WORDS, overlap: int = OVERLAP_WORDS) -> list[str]:
+_YAML_TOPICS_RE = re.compile(r"^topics:\s*$", re.MULTILINE)
+_YAML_ITEM_RE = re.compile(r"(?=^\s{0,4}-\s+id:\s*)", re.MULTILINE)
+
+
+def _chunk_yaml_topics(text: str, words: int, overlap: int) -> list[str] | None:
+    """Split a YAML-style `topics:` knowledge base into one chunk per `- id:` entry."""
+    match = _YAML_TOPICS_RE.search(text)
+    if match is None:
+        return None
+    body = text[match.end() :]
+    parts = [p.strip() for p in _YAML_ITEM_RE.split(body) if p.strip()]
+    topics = [p for p in parts if re.match(r"^\s{0,4}-\s+id:\s*", p)]
+    if len(topics) < 2:
+        return None
+    chunks: list[str] = []
+    max_topic_words = max(words * 2, words)
+    for topic in topics:
+        if len(topic.split()) <= max_topic_words:
+            chunks.append(topic)
+        else:
+            chunks.extend(_chunk_paragraphs(topic, words=words, overlap=overlap))
+    return chunks
+
+
+def _chunk_paragraphs(text: str, words: int, overlap: int) -> list[str]:
     """Split text into ~`words`-word chunks along paragraph breaks, overlapping slightly."""
     paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", text)]
     chunks: list[str] = []
@@ -68,6 +92,14 @@ def chunk_text(text: str, words: int = CHUNK_WORDS, overlap: int = OVERLAP_WORDS
     if current and (not chunks or len(current) > overlap):
         chunks.append(" ".join(current))
     return chunks
+
+
+def chunk_text(text: str, words: int = CHUNK_WORDS, overlap: int = OVERLAP_WORDS) -> list[str]:
+    """Split YAML `topics:` knowledge bases by topic; otherwise chunk by ~`words` words."""
+    yaml_chunks = _chunk_yaml_topics(text, words=words, overlap=overlap)
+    if yaml_chunks is not None:
+        return yaml_chunks
+    return _chunk_paragraphs(text, words=words, overlap=overlap)
 
 
 async def _item_count(db: AsyncSession, project_id: int) -> int:

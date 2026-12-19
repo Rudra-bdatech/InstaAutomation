@@ -949,3 +949,25 @@ async def test_generate_ai_reply_retries_transient_error_and_uses_800_max_tokens
     assert len(calls) == 2
     assert calls[0]["generationConfig"]["maxOutputTokens"] == 800
 
+
+def test_chunk_text_splits_yaml_topics_individually() -> None:
+    sample = (
+        "version: '2.0'\n"
+        "topics:\n"
+        '  - id: "alpha"\n'
+        '    topic: "Alpha"\n'
+        '    answer: "First topic answer."\n\n'
+        '  - id: "beta"\n'
+        '    topic: "Beta"\n'
+        '    answer: "Second topic answer."\n\n'
+        '  - id: "gamma"\n'
+        '    topic: "Gamma"\n'
+        '    answer: "Third topic answer."\n'
+    )
+    chunks = ingest.chunk_text(sample)
+    assert len(chunks) == 3
+    assert '"alpha"' in chunks[0] and '"beta"' not in chunks[0]
+    assert '"beta"' in chunks[1] and '"gamma"' not in chunks[1]
+    assert '"gamma"' in chunks[2]
+
+
