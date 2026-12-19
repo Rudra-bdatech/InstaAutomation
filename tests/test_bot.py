@@ -971,3 +971,47 @@ def test_chunk_text_splits_yaml_topics_individually() -> None:
     assert '"gamma"' in chunks[2]
 
 
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("instant resource delivery setup", "English"),
+        ("footer links setup", "English"),
+        ("How do I connect Zapier?", "English"),
+        ("logo kaise add karein?", "Hinglish"),
+        ("AI se funnel kaise banayein?", "Hinglish"),
+        ("pehla funnel kaise banayein?", "Hinglish"),
+        ("फ़नल क्या होता है?", "Hindi"),
+    ],
+)
+def test_detect_reply_language_matches_latest_message(question: str, expected: str) -> None:
+    from app.services.bot.engine import detect_reply_language
+
+    assert detect_reply_language(question) == expected
+
+
+async def test_grounded_prompt_forces_latest_message_language_over_history(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3)
+    await _qa(
+        db_session,
+        project,
+        "instant resource delivery setup",
+        "Open the Delivery email tab and add your resource link.",
+    )
+    history = [
+        {"role": "lead", "text": "logo kaise add karein?"},
+        {"role": "bot", "text": "Brand settings mein jaakar logo upload karein."},
+    ]
+    with patch(GEMINI, new=AsyncMock(return_value="Open the Delivery email tab.")) as gen:
+        await answer(
+            db_session,
+            project,
+            history,
+            "please explain resource delivery email tab link for new subscribers",
+        )
+    prompt = gen.call_args.kwargs["system_prompt"]
+    assert "Reply language for the customer's LATEST message: English." in prompt
+
+
+

@@ -67,6 +67,29 @@ class BotReply:
 
 
 _HANDOFF_TYPO_RE = re.compile(r"HAND[\s_-]*(?:OF+|FO+F+)[.!?:]*")
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_HINGLISH_RE = re.compile(
+    r"\b("
+    r"kya|kaise|kaisa|kaisi|hai|hain|hota|hoti|hote|hoga|hogi|honge|"
+    r"kar|kare|karein|karna|karne|karni|karo|karta|karti|karte|"
+    r"mera|meri|mere|aap|aapka|aapki|aapke|apna|apni|apne|"
+    r"aur|nahi|nahin|mein|bhi|ya|par|pe|se|ko|ke|ka|ki|"
+    r"kitne|kitna|kitni|kahan|kaha|kab|kyun|kyu|kaun|kis|kise|"
+    r"bata|batao|batayein|chahiye|milega|milegi|milta|milti|"
+    r"bhool|gaya|gayi|dekh|dekhein|banayein|banana|fayde|"
+    r"achha|accha|sabse|bahut|jyada|zyada|paayein|bhejein|bhejna"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def detect_reply_language(text: str) -> Literal["Hindi", "Hinglish", "English"]:
+    """Detect the language of the customer's latest message for consistent replies."""
+    if _DEVANAGARI_RE.search(text):
+        return "Hindi"
+    if _HINGLISH_RE.search(text):
+        return "Hinglish"
+    return "English"
 
 
 def is_greeting(text: str) -> bool:
@@ -113,19 +136,28 @@ def guidance_block(project: Project) -> str:
     )
 
 
-def _grounded_prompt(project: Project, matches: list[Match]) -> str:
+def _grounded_prompt(project: Project, matches: list[Match], latest_text: str = "") -> str:
     blocks = []
     for i, m in enumerate(matches, start=1):
         if m.entry.kind == "qa":
             blocks.append(f"[{i}] Q: {m.entry.question}\nA: {m.entry.answer}")
         else:
             blocks.append(f"[{i}] {m.entry.answer}")
+    lang_rule = ""
+    if latest_text.strip():
+        lang = detect_reply_language(latest_text)
+        lang_rule = (
+            f"Reply language for the customer's LATEST message: {lang}. "
+            f"Write your entire answer in {lang} only — do not follow the language of "
+            "earlier messages in the chat or the knowledge base."
+        )
     return "\n\n".join(
         part
         for part in [
             project.ai_system_prompt.strip() or DEFAULT_SYSTEM_PROMPT,
             guidance_block(project),
             GROUNDING_RULES,
+            lang_rule,
             "Knowledge:\n" + "\n\n".join(blocks),
         ]
         if part
@@ -186,7 +218,7 @@ async def answer(
             relevant.append(m)
     if relevant and has_gemini:
         reply = await generate_ai_reply(
-            system_prompt=_grounded_prompt(project, relevant), conversation_history=history
+            system_prompt=_grounded_prompt(project, relevant, text), conversation_history=history
         )
         if reply and not is_handoff_reply(reply):
             return BotReply("answer", reply, best_score, "ai", matches, relevant)
