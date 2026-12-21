@@ -68,11 +68,19 @@
     scrollbar-color: rgba(161, 161, 170, 0.35) transparent;
   }
 }
+.scroll-quiet::-webkit-scrollbar {
+  width: 3px;
+  height: 3px;
+}
 .scroll-quiet::-webkit-scrollbar-thumb {
   background: transparent;
+  border-radius: 999px;
 }
 .scroll-quiet:hover::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.35);
+  background: rgba(161, 161, 170, 0.28);
+}
+.scroll-quiet::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.48);
 }
 .scroll-quiet::-webkit-scrollbar-track {
   margin: 10px 0;
