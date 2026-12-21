@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 
 export interface ContactItem {
@@ -15,6 +15,69 @@ export interface ContactItem {
 }
 
 type ChannelFilter = 'all' | 'web' | 'instagram' | 'email';
+type DateMode = 'all' | 'today' | 'last7' | 'this_month' | 'this_year' | 'day' | 'month' | 'year';
+type PickerTab = 'day' | 'month' | 'year';
+
+interface DateFilterState {
+  mode: DateMode;
+  year: number;
+  month: number; // 0-11
+  day: number; // 1-31
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function parseDate(iso: string): Date | null {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatContactDate(iso: string): string {
+  const d = parseDate(iso);
+  if (!d) return '';
+  const now = new Date();
+  const base = `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
+}
+
+function matchesDateFilter(iso: string, f: DateFilterState): boolean {
+  if (f.mode === 'all') return true;
+  const d = parseDate(iso);
+  if (!d) return false;
+  const now = new Date();
+  if (f.mode === 'today') {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  }
+  if (f.mode === 'last7') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime();
+    return d.getTime() >= start && d.getTime() <= now.getTime() + 86_400_000;
+  }
+  if (f.mode === 'this_month') {
+    return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  }
+  if (f.mode === 'this_year') {
+    return d.getFullYear() === now.getFullYear();
+  }
+  if (f.mode === 'day') {
+    return d.getFullYear() === f.year && d.getMonth() === f.month && d.getDate() === f.day;
+  }
+  if (f.mode === 'month') {
+    return d.getFullYear() === f.year && d.getMonth() === f.month;
+  }
+  return d.getFullYear() === f.year;
+}
+
+function dateFilterLabel(f: DateFilterState): string {
+  if (f.mode === 'all') return 'All time';
+  if (f.mode === 'today') return 'Today';
+  if (f.mode === 'last7') return 'Last 7 days';
+  if (f.mode === 'this_month') return 'This month';
+  if (f.mode === 'this_year') return 'This year';
+  if (f.mode === 'day') return `${f.day} ${MONTH_SHORT[f.month]} ${f.year}`;
+  if (f.mode === 'month') return `${MONTH_SHORT[f.month]} ${f.year}`;
+  return String(f.year);
+}
 
 const channelOf = (c: { channel?: string }): 'web' | 'instagram' | 'email' =>
   c.channel === 'instagram' ? 'instagram' : c.channel === 'email' ? 'email' : 'web';
@@ -79,8 +142,54 @@ export function ContactsPage({
   onSearch: (q: string) => void;
   onOpen: (subscriberId: string) => void;
 }) {
+  const now = useMemo(() => new Date(), []);
   const [channel, setChannel] = useState<ChannelFilter>('all');
   const [exporting, setExporting] = useState(false);
+  const [dateFilter, setDateFilter] = useState<DateFilterState>({
+    mode: 'all',
+    year: now.getFullYear(),
+    month: now.getMonth(),
+    day: now.getDate(),
+  });
+  const [dateOpen, setDateOpen] = useState(false);
+  const [pickerTab, setPickerTab] = useState<PickerTab>('day');
+  const [viewYear, setViewYear] = useState(now.getFullYear());
+  const [viewMonth, setViewMonth] = useState(now.getMonth());
+  const dateRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!dateOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (dateRef.current && !dateRef.current.contains(e.target as Node)) setDateOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDateOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [dateOpen]);
+
+  const availableYears = useMemo(() => {
+    const yrs = new Set<number>([now.getFullYear()]);
+    for (const c of contacts) {
+      const d = parseDate(c.created_at);
+      if (d) yrs.add(d.getFullYear());
+    }
+    return Array.from(yrs).sort((a, b) => b - a);
+  }, [contacts, now]);
+
+  const daysInViewMonth = useMemo(() => {
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const total = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const cells: (number | null)[] = Array.from({ length: firstDay }, () => null);
+    for (let d = 1; d <= total; d++) cells.push(d);
+    return cells;
+  }, [viewYear, viewMonth]);
+
   const exportCsv = async () => {
     setExporting(true);
     const params = new URLSearchParams({ q: search, channel, tz_offset_min: String(TZ_OFFSET_MIN) });
@@ -88,13 +197,27 @@ export function ContactsPage({
     setExporting(false);
     if (error) window.alert(error);
   };
+  const dateMatched = useMemo(
+    () => contacts.filter((c) => matchesDateFilter(c.created_at, dateFilter)),
+    [contacts, dateFilter],
+  );
   const counts = {
-    all: contacts.length,
-    web: contacts.filter((c) => channelOf(c) === 'web').length,
-    instagram: contacts.filter((c) => channelOf(c) === 'instagram').length,
-    email: contacts.filter((c) => channelOf(c) === 'email').length,
+    all: dateMatched.length,
+    web: dateMatched.filter((c) => channelOf(c) === 'web').length,
+    instagram: dateMatched.filter((c) => channelOf(c) === 'instagram').length,
+    email: dateMatched.filter((c) => channelOf(c) === 'email').length,
   };
-  const shown = contacts.filter((c) => channel === 'all' || channelOf(c) === channel);
+  const shown = dateMatched.filter((c) => channel === 'all' || channelOf(c) === channel);
+  const isDateActive = dateFilter.mode !== 'all';
+  const resetDate = () => {
+    setDateFilter({ mode: 'all', year: now.getFullYear(), month: now.getMonth(), day: now.getDate() });
+    setDateOpen(false);
+  };
+  const stepMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
   const filters: { id: ChannelFilter; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'web', label: 'Chatbot' },
@@ -134,34 +257,276 @@ export function ContactsPage({
         </div>
       </header>
 
-      <div className="flex w-full sm:inline-flex sm:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
-        {filters.map((f) => (
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex w-full sm:inline-flex sm:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              role="tab"
+              aria-selected={channel === f.id}
+              onClick={() => setChannel(f.id)}
+              className={`apple-press flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] transition-colors ${
+                channel === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {f.label}
+              <span className={`ml-1 sm:ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
+                {counts[f.id]}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <div ref={dateRef} className="relative">
           <button
-            key={f.id}
-            role="tab"
-            aria-selected={channel === f.id}
-            onClick={() => setChannel(f.id)}
-            className={`apple-press flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] transition-colors ${
-              channel === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+            type="button"
+            onClick={() => setDateOpen((v) => !v)}
+            aria-haspopup="dialog"
+            aria-expanded={dateOpen}
+            className={`apple-press ios-date-trigger inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12.5px] font-medium border transition-colors ${
+              isDateActive
+                ? 'ios-date-trigger-active bg-[#0a84ff]/15 border-[#0a84ff]/40 text-[#5ac8fa]'
+                : 'bg-white/[0.05] border-white/[0.07] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
             }`}
           >
-            {f.label}
-            <span className={`ml-1 sm:ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
-              {counts[f.id]}
-            </span>
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span>{dateFilterLabel(dateFilter)}</span>
+            {isDateActive ? (
+              <span
+                role="button"
+                tabIndex={0}
+                aria-label="Clear date filter"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  resetDate();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.stopPropagation();
+                    resetDate();
+                  }
+                }}
+                className="ml-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center hover:bg-white/[0.18]"
+              >
+                <X className="w-3 h-3" />
+              </span>
+            ) : (
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${dateOpen ? 'rotate-180' : ''}`} />
+            )}
           </button>
-        ))}
+
+          {dateOpen && (
+            <div
+              role="dialog"
+              aria-label="Filter contacts by date"
+              className="ios-date-popover absolute right-0 mt-2 z-40 w-[296px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-4"
+            >
+              {/* iOS UIDatePicker header */}
+              <div className="flex items-center justify-between mb-3">
+                <button
+                  type="button"
+                  onClick={() => setPickerTab((t) => (t === 'day' ? 'month' : t === 'month' ? 'year' : 'day'))}
+                  className="ios-date-heading inline-flex items-center gap-1 text-[15px] font-semibold tracking-[-0.02em] text-white hover:opacity-80 transition-opacity"
+                >
+                  <span>
+                    {pickerTab === 'day'
+                      ? `${MONTH_LONG[viewMonth]} ${viewYear}`
+                      : pickerTab === 'month'
+                        ? String(viewYear)
+                        : 'Select Year'}
+                  </span>
+                  <ChevronRight
+                    className={`w-4 h-4 text-[#0a84ff] transition-transform duration-150 ${
+                      pickerTab !== 'day' ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+                {pickerTab !== 'year' ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label={pickerTab === 'day' ? 'Previous month' : 'Previous year'}
+                      onClick={() => (pickerTab === 'day' ? stepMonth(-1) : setViewYear((y) => y - 1))}
+                      className="ios-date-nav w-7 h-7 rounded-full flex items-center justify-center text-[#0a84ff] hover:bg-white/[0.08] transition-colors"
+                    >
+                      <ChevronLeft className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={pickerTab === 'day' ? 'Next month' : 'Next year'}
+                      onClick={() => (pickerTab === 'day' ? stepMonth(1) : setViewYear((y) => y + 1))}
+                      className="ios-date-nav w-7 h-7 rounded-full flex items-center justify-center text-[#0a84ff] hover:bg-white/[0.08] transition-colors"
+                    >
+                      <ChevronRight className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPickerTab('day')}
+                    className="text-[13px] font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
+                  >
+                    Done
+                  </button>
+                )}
+              </div>
+
+              {pickerTab === 'day' && (
+                <div className="grid grid-cols-7 gap-y-1 text-center">
+                  {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((w) => (
+                    <span
+                      key={w}
+                      className="text-[10px] font-semibold tracking-wide text-zinc-500 pb-1.5"
+                    >
+                      {w}
+                    </span>
+                  ))}
+                  {daysInViewMonth.map((d, idx) => {
+                    if (d === null) return <span key={`e-${idx}`} />;
+                    const isSelected =
+                      dateFilter.mode === 'day' &&
+                      dateFilter.year === viewYear &&
+                      dateFilter.month === viewMonth &&
+                      dateFilter.day === d;
+                    const isToday =
+                      now.getFullYear() === viewYear && now.getMonth() === viewMonth && now.getDate() === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => {
+                          setDateFilter({ mode: 'day', year: viewYear, month: viewMonth, day: d });
+                          setDateOpen(false);
+                        }}
+                        className={`mx-auto w-9 h-9 rounded-full text-[15px] tabular-nums transition-colors ${
+                          isSelected
+                            ? 'bg-[#0a84ff]/20 text-[#0a84ff] font-semibold'
+                            : isToday
+                              ? 'text-[#0a84ff] font-medium hover:bg-[#0a84ff]/12'
+                              : 'ios-date-cell text-zinc-100 hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {pickerTab === 'month' && (
+                <div className="grid grid-cols-3 gap-1.5 py-1">
+                  {MONTH_SHORT.map((m, idx) => {
+                    const active = dateFilter.mode === 'month' && dateFilter.year === viewYear && dateFilter.month === idx;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setDateFilter({ mode: 'month', year: viewYear, month: idx, day: 1 });
+                          setDateOpen(false);
+                        }}
+                        className={`py-2.5 rounded-[10px] text-[13px] font-medium transition-colors ${
+                          active
+                            ? 'bg-[#0a84ff]/20 text-[#0a84ff] font-semibold'
+                            : 'ios-date-cell-box bg-[#1c1c1f] text-zinc-200 hover:bg-[#27272b]'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {pickerTab === 'year' && (
+                <div className="grid grid-cols-3 gap-1.5 py-1">
+                  {availableYears.map((yr) => {
+                    const active = dateFilter.mode === 'year' && dateFilter.year === yr;
+                    return (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => {
+                          setDateFilter({ mode: 'year', year: yr, month: 0, day: 1 });
+                          setDateOpen(false);
+                        }}
+                        className={`py-2.5 rounded-[10px] text-[14px] font-medium tabular-nums transition-colors ${
+                          active
+                            ? 'bg-[#0a84ff]/20 text-[#0a84ff] font-semibold'
+                            : 'ios-date-cell-box bg-[#1c1c1f] text-zinc-200 hover:bg-[#27272b]'
+                        }`}
+                      >
+                        {yr}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Minimal iOS footer */}
+              <div className="ios-date-footer mt-3 pt-2.5 border-t border-[#262629] flex items-center justify-between text-[13px]">
+                <button
+                  type="button"
+                  onClick={resetDate}
+                  className={`font-medium transition-opacity hover:opacity-80 ${
+                    isDateActive ? 'text-[#0a84ff]' : 'text-zinc-500'
+                  }`}
+                >
+                  All time
+                </button>
+                {pickerTab === 'month' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFilter({ mode: 'year', year: viewYear, month: 0, day: 1 });
+                      setDateOpen(false);
+                    }}
+                    className="font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
+                  >
+                    All {viewYear}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFilter({ mode: 'today', year: now.getFullYear(), month: now.getMonth(), day: now.getDate() });
+                      setViewYear(now.getFullYear());
+                      setViewMonth(now.getMonth());
+                      setDateOpen(false);
+                    }}
+                    className="font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
+                  >
+                    Today
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {shown.length === 0 ? (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Users className="w-6 h-6 text-zinc-600 mx-auto" />
-          <div className="text-sm text-zinc-200 mt-2">{search ? 'No matches' : 'No contacts yet'}</div>
-          <div className="text-xs text-zinc-500 mt-1">
-            {search
-              ? 'Try a different name, @username or email.'
-              : 'People appear here once they chat with your bot or DM you on Instagram.'}
+          <div className="text-sm text-zinc-200 mt-2">
+            {isDateActive ? 'No contacts in this period' : search ? 'No matches' : 'No contacts yet'}
           </div>
+          <div className="text-xs text-zinc-500 mt-1">
+            {isDateActive
+              ? `No contacts matched ${dateFilterLabel(dateFilter)}.`
+              : search
+                ? 'Try a different name, @username or email.'
+                : 'People appear here once they chat with your bot or DM you on Instagram.'}
+          </div>
+          {isDateActive && (
+            <button
+              type="button"
+              onClick={resetDate}
+              className="mt-3 px-3 py-1.5 rounded-full text-xs font-medium bg-[#0a84ff]/15 text-[#5ac8fa] hover:bg-[#0a84ff]/25 transition-colors"
+            >
+              Show all time
+            </button>
+          )}
         </div>
       ) : (
         <ul className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
@@ -169,6 +534,7 @@ export function ContactsPage({
             const name = displayName(c);
             const instagram = c.channel === 'instagram';
             const isEmail = c.channel === 'email';
+            const addedDate = formatContactDate(c.created_at);
             return (
               <li key={c.subscriber_id} className="border-t border-white/[0.05] first:border-t-0">
                 <button
@@ -194,6 +560,11 @@ export function ContactsPage({
                   <span className="hidden sm:inline text-xs text-zinc-500 capitalize shrink-0 w-16 text-right">
                     {c.stage}
                   </span>
+                  {addedDate && (
+                    <span className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-20 text-right">
+                      {addedDate}
+                    </span>
+                  )}
                   <span
                     title={instagram ? 'Instagram' : isEmail ? 'Email' : 'Chatbot'}
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${

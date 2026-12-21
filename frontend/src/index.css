@@ -673,3 +673,62 @@
   border: 1px solid rgba(0, 0, 0, 0.10);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
+
+/* Apple-style Contacts Date / Month / Year filter popover in Light Mode. */
+:root[data-theme="light"] .ios-date-trigger:not(.ios-date-trigger-active) {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  color: #1d1d1f !important;
+}
+:root[data-theme="light"] .ios-date-trigger:not(.ios-date-trigger-active):hover {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+:root[data-theme="light"] .ios-date-trigger-active {
+  background-color: rgba(0, 122, 255, 0.10) !important;
+  border-color: rgba(0, 122, 255, 0.28) !important;
+  color: #007aff !important;
+}
+:root[data-theme="light"] .ios-date-popover {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.06) !important;
+}
+:root[data-theme="light"] .ios-date-chip {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+  color: #3a3a3c !important;
+}
+:root[data-theme="light"] .ios-date-chip:hover {
+  background-color: rgba(0, 0, 0, 0.09) !important;
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-date-seg {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+  border-color: transparent !important;
+}
+:root[data-theme="light"] .ios-date-seg-active {
+  background-color: #ffffff !important;
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-date-heading {
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-date-nav:hover {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-date-cell {
+  color: #1d1d1f !important;
+}
+:root[data-theme="light"] .ios-date-cell:hover {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+}
+:root[data-theme="light"] .ios-date-cell-box {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+  color: #1d1d1f !important;
+}
+:root[data-theme="light"] .ios-date-cell-box:hover {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+:root[data-theme="light"] .ios-date-footer {
+  border-top-color: rgba(0, 0, 0, 0.06) !important;
+}
