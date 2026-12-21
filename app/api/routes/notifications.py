@@ -23,7 +23,14 @@ async def list_notifications(
     uname = str(user["sub"])
     rows = (
         await db.execute(
-            select(Notification, Project.name, Lead.profile_pic_url, Lead.first_name, Lead.username)
+            select(
+                Notification,
+                Project.name,
+                Lead.profile_pic_url,
+                Lead.first_name,
+                Lead.username,
+                Lead.channel,
+            )
             .join(Project, Project.id == Notification.project_id)
             .outerjoin(
                 Lead,
@@ -65,8 +72,9 @@ async def list_notifications(
                 "created_at_ms": n.created_at_ms,
                 "avatar_url": pic_url or None,
                 "sender_name": (first_name or lead_username or "").strip() or None,
+                "channel": channel or None,
             }
-            for n, pname, pic_url, first_name, lead_username in rows
+            for n, pname, pic_url, first_name, lead_username, channel in rows
         ],
     }
 

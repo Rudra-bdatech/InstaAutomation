@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, Clock, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
+import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
@@ -16,7 +16,15 @@ interface BellItem {
   created_at_ms: number;
   avatar_url?: string | null;
   sender_name?: string | null;
+  channel?: string | null;
 }
+
+const CHANNEL_BADGE = {
+  web: { Icon: Bot, badge: 'bg-emerald-500 text-white', label: 'Chatbot' },
+  instagram: { Icon: Instagram, badge: 'bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white', label: 'Instagram' },
+  email: { Icon: Mail, badge: 'bg-sky-500 text-white', label: 'Email' },
+  whatsapp: { Icon: MessageCircle, badge: 'bg-[#25D366] text-white', label: 'WhatsApp' },
+} as const;
 
 const KIND_ICON = {
   message: { Icon: MessageCircle, cls: 'text-sky-300 bg-sky-500/20', badge: 'bg-sky-500 text-white' },
@@ -52,6 +60,13 @@ function getInitials(name: string): string {
 function NotificationAvatar({ item }: { item: BellItem }) {
   const [imgFailed, setImgFailed] = useState(false);
   const { Icon, cls, badge } = KIND_ICON[item.kind as keyof typeof KIND_ICON] ?? KIND_ICON.message;
+  const channelMeta =
+    item.kind === 'message' && item.channel
+      ? CHANNEL_BADGE[item.channel as keyof typeof CHANNEL_BADGE]
+      : undefined;
+  const BadgeIcon = channelMeta?.Icon ?? Icon;
+  const badgeCls = channelMeta?.badge ?? badge;
+  const badgeTitle = channelMeta?.label;
   const showPerson = item.kind !== 'overdue' && Boolean(item.avatar_url || item.sender_name || item.subscriber_id);
   const showImg = showPerson && Boolean(item.avatar_url) && !imgFailed;
   const label = item.sender_name || item.title;
@@ -81,9 +96,10 @@ function NotificationAvatar({ item }: { item: BellItem }) {
         </span>
       )}
       <span
-        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badge}`}
+        title={badgeTitle}
+        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badgeCls}`}
       >
-        <Icon className="w-2.5 h-2.5" />
+        <BadgeIcon className="w-2.5 h-2.5" />
       </span>
     </span>
   );
