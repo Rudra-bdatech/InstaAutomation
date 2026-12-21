@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
@@ -20,6 +20,7 @@ import {
   PauseCircle,
   PlayCircle,
   CheckCircle2,
+  CheckSquare,
   RotateCcw,
   AlarmClock,
   Download,
@@ -32,6 +33,7 @@ import {
   Clock,
   Tag,
   ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ArrowLeft,
   X,
@@ -882,11 +884,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   }, [articleOpen, articleQuery]);
   const [pendingMacro, setPendingMacro] = useState<QuickReplyMacro | null>(null);
   const [newTag, setNewTag] = useState('');
-  const [confirmAction, setConfirmAction] = useState<'delete' | 'block' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'delete' | 'bulk_delete' | 'block' | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [editingNote, setEditingNote] = useState<{ id: string; text: string; saving?: boolean; error?: string } | null>(null);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [chatSearchIdx, setChatSearchIdx] = useState(0);
+  const chatSearchInputRef = useRef<HTMLInputElement | null>(null);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const prependRef = useRef<{ height: number; top: number } | null>(null);
@@ -2329,6 +2335,42 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   };
 
+  const chatMatchIds = useMemo(() => {
+    const q = chatSearchOpen ? chatSearchQuery.trim().toLowerCase() : '';
+    if (!q) return [] as number[];
+    return messages.filter((m) => (m.text || '').toLowerCase().includes(q)).map((m) => m.id);
+  }, [chatSearchOpen, chatSearchQuery, messages]);
+
+  const activeChatMatchId =
+    chatMatchIds.length > 0 ? chatMatchIds[Math.min(chatSearchIdx, chatMatchIds.length - 1)] : null;
+
+  useEffect(() => {
+    setChatSearchOpen(false);
+    setChatSearchQuery('');
+    setChatSearchIdx(0);
+  }, [activeSubId]);
+
+  useEffect(() => {
+    setChatSearchIdx(0);
+  }, [chatSearchQuery]);
+
+  useEffect(() => {
+    if (!chatSearchOpen) return;
+    const id = window.requestAnimationFrame(() => chatSearchInputRef.current?.focus());
+    return () => window.cancelAnimationFrame(id);
+  }, [chatSearchOpen]);
+
+  useEffect(() => {
+    if (activeChatMatchId == null || !messagesBoxRef.current) return;
+    const el = messagesBoxRef.current.querySelector<HTMLElement>(`[data-chat-msg-id="${activeChatMatchId}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeChatMatchId]);
+
+  const jumpChatMatch = (delta: number) => {
+    if (chatMatchIds.length === 0) return;
+    setChatSearchIdx((cur) => (cur + delta + chatMatchIds.length) % chatMatchIds.length);
+  };
+
   const deleteConversation = async () => {
     if (!activeSubId) return;
     setConfirmBusy(true);
@@ -2342,6 +2384,41 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       setMessages([]);
       setScheduled([]);
       setShowDetails(false);
+      await loadThreads();
+    }
+  };
+
+  const bulkDeleteConversations = async () => {
+    if (selectedSubs.length === 0) {
+      setConfirmAction(null);
+      return;
+    }
+    setConfirmBusy(true);
+    const targets = [...selectedSubs];
+    let lastError: string | null = null;
+    const deleted: string[] = [];
+    for (const sid of targets) {
+      const res = await api(`/api/inbox/threads/${sid}`, { method: 'DELETE' });
+      if (res.ok) {
+        deleted.push(sid);
+      } else {
+        lastError = await refusal(res, "Couldn't delete one or more conversations.");
+        if (res.status === 403) break;
+      }
+    }
+    setConfirmBusy(false);
+    setConfirmAction(null);
+    if (lastError) setSuggestNote(lastError);
+    if (deleted.length > 0) {
+      setSelectedSubs((cur) => cur.filter((id) => !deleted.includes(id)));
+      if (activeSubId && deleted.includes(activeSubId)) {
+        setActiveSubId(null);
+        setLeadDetails(null);
+        setMessages([]);
+        setScheduled([]);
+        setShowDetails(false);
+      }
+      if (deleted.length === targets.length) setSelectMode(false);
       await loadThreads();
     }
   };
@@ -2668,7 +2745,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const channelOptions: { id: ChannelFilter; label: string; icon: ReactNode; soon?: boolean }[] = [
     { id: 'all', label: 'All channels', icon: <Inbox className="w-4 h-4 text-sky-400" /> },
     { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-4 h-4 shrink-0" /> },
-    { id: 'instagram', label: 'Instagram', icon: <Instagram className="w-4 h-4 text-pink-400" /> },
+    { id: 'instagram', label: 'Instagram', icon: <InstagramGlyph className="w-4 h-4" /> },
     { id: 'email', label: 'Email', icon: <Mail className="w-4 h-4 text-sky-400" /> },
     { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-4 h-4 text-emerald-400" />, soon: true },
   ];
@@ -3159,45 +3236,46 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   setSelectMode((v) => !v);
                   setSelectedSubs([]);
                 }}
-                className="text-[11px] text-zinc-400 hover:text-white transition-colors"
+                aria-label={selectMode ? 'Done selecting' : 'Select conversations'}
+                title={selectMode ? 'Done' : 'Select conversations'}
+                className={
+                  selectMode
+                    ? 'text-[11.5px] font-medium text-[#0a84ff] hover:opacity-80 px-1 transition-opacity'
+                    : 'w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors'
+                }
               >
-                {selectMode ? 'Done' : 'Select'}
+                {selectMode ? 'Done' : <CheckSquare className="w-3.5 h-3.5" />}
               </button>
             </span>
           </div>
           {selectMode && (
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#1c1c1f] border border-[#262629] px-2 py-1.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedSubs(
-                    selectedSubs.length === filteredThreads.length
-                      ? []
-                      : filteredThreads.map((t) => t.subscriber_id),
-                  )
-                }
-                className="text-sky-400 hover:underline"
-              >
-                {selectedSubs.length === filteredThreads.length && filteredThreads.length > 0
-                  ? 'Clear all'
-                  : 'Select all'}
-              </button>
-              <span className="text-zinc-500">· {selectedSubs.length}</span>
-              <div className="ml-auto flex items-center gap-1">
+            <div className="rounded-[14px] bg-[#1c1c1f] border border-[#262629] p-2 space-y-2 text-[11px]">
+              <div className="flex items-center justify-between px-0.5">
                 <button
                   type="button"
-                  disabled={selectedSubs.length === 0 || bulkBusy}
-                  onClick={() => void runBulk('close')}
-                  className="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.15] text-zinc-100 disabled:opacity-40"
+                  onClick={() =>
+                    setSelectedSubs(
+                      selectedSubs.length === filteredThreads.length
+                        ? []
+                        : filteredThreads.map((t) => t.subscriber_id),
+                    )
+                  }
+                  className="font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
                 >
-                  Close
+                  {selectedSubs.length === filteredThreads.length && filteredThreads.length > 0
+                    ? 'Clear all'
+                    : 'Select all'}
                 </button>
+                <span className="text-zinc-400 tabular-nums">{selectedSubs.length} selected</span>
+              </div>
+              <div className="flex items-center gap-1.5">
                 <DarkSelect
                   ariaLabel="Bulk assign"
                   placeholder="Assign…"
-                  align="right"
+                  align="left"
                   disabled={selectedSubs.length === 0 || bulkBusy}
                   value=""
+                  className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
                   onChange={(val) => {
                     if (val === '__unassign__') void runBulk('unassign');
                     else void runBulk('assign', val);
@@ -3219,6 +3297,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     align="right"
                     disabled={selectedSubs.length === 0 || bulkBusy}
                     value=""
+                    className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
                     onChange={(val) =>
                       void runBulk('team', undefined, val === '__none__' ? null : Number(val))
                     }
@@ -3228,6 +3307,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     ]}
                   />
                 )}
+                <button
+                  type="button"
+                  disabled={selectedSubs.length === 0 || bulkBusy}
+                  onClick={() => setConfirmAction('bulk_delete')}
+                  aria-label="Delete selected conversations"
+                  title="Delete selected conversations (admins only)"
+                  className="w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-40 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           )}
@@ -3414,14 +3503,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   <span aria-hidden className="absolute -bottom-px right-2 left-[52px] h-px bg-white/[0.06] group-hover/row:opacity-0" />
                 )}
                 {selectMode && (
-                  <input
-                    type="checkbox"
-                    checked={selectedSubs.includes(t.subscriber_id)}
-                    onChange={() => toggleSelectSub(t.subscriber_id)}
-                    onClick={(e) => e.stopPropagation()}
+                  <button
+                    type="button"
+                    aria-pressed={selectedSubs.includes(t.subscriber_id)}
                     aria-label={`Select ${label}`}
-                    className="mt-[11px] accent-sky-400 shrink-0"
-                  />
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelectSub(t.subscriber_id);
+                    }}
+                    className={`mt-[8px] w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors border ${
+                      selectedSubs.includes(t.subscriber_id)
+                        ? 'bg-[#0a84ff] border-[#0a84ff] text-white'
+                        : 'border-zinc-500/60 hover:border-zinc-300 bg-transparent'
+                    }`}
+                  >
+                    {selectedSubs.includes(t.subscriber_id) && <Check className="w-3 h-3" strokeWidth={2.75} />}
+                  </button>
                 )}
                 <div className="relative w-9 h-9 shrink-0">
                   <ListAvatar url={t.profile_pic_url} initials={initials} tint={tint} />
@@ -3690,7 +3787,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     ) : leadDetails?.channel === 'email' ? (
                       <Mail className="w-3 h-3 text-sky-400 shrink-0" />
                     ) : (
-                      <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
+                      <InstagramGlyph className="w-3.5 h-3.5" />
                     )}
                     <span className="truncate">
                       {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : 'Instagram DM')}
@@ -3721,6 +3818,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     <span className="max-w-[190px] truncate">{collisionInfo.text}</span>
                   </span>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (chatSearchOpen) {
+                      setChatSearchOpen(false);
+                      setChatSearchQuery('');
+                      setChatSearchIdx(0);
+                    } else {
+                      setChatSearchOpen(true);
+                    }
+                  }}
+                  aria-pressed={chatSearchOpen}
+                  aria-label="Search in this chat"
+                  title="Search in this chat"
+                  className={`apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    chatSearchOpen
+                      ? 'bg-[#0a84ff]/15 text-[#0a84ff]'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => void togglePriority()}
@@ -3968,6 +4087,71 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               </div>
             </div>
+
+            {chatSearchOpen && (
+              <div className="shrink-0 flex items-center gap-2 px-3 md:px-4 py-2 border-b border-[#262629] bg-[#141416]">
+                <Search className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                <input
+                  ref={chatSearchInputRef}
+                  type="text"
+                  value={chatSearchQuery}
+                  onChange={(e) => setChatSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setChatSearchOpen(false);
+                      setChatSearchQuery('');
+                      setChatSearchIdx(0);
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      jumpChatMatch(e.shiftKey ? -1 : 1);
+                    }
+                  }}
+                  placeholder="Find in this chat…"
+                  aria-label="Find in this chat"
+                  className="flex-1 min-w-0 bg-transparent text-[13px] text-white placeholder-zinc-500 focus:outline-none"
+                />
+                {chatSearchQuery.trim() && (
+                  <span className="text-[11.5px] text-zinc-400 tabular-nums shrink-0">
+                    {chatMatchIds.length > 0 ? `${Math.min(chatSearchIdx, chatMatchIds.length - 1) + 1} / ${chatMatchIds.length}` : 'No matches'}
+                  </span>
+                )}
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={chatMatchIds.length === 0}
+                    onClick={() => jumpChatMatch(-1)}
+                    aria-label="Previous match"
+                    title="Previous match (Shift+Enter)"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={chatMatchIds.length === 0}
+                    onClick={() => jumpChatMatch(1)}
+                    aria-label="Next match"
+                    title="Next match (Enter)"
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] disabled:opacity-35 transition-colors"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChatSearchOpen(false);
+                    setChatSearchQuery('');
+                    setChatSearchIdx(0);
+                  }}
+                  aria-label="Close chat search"
+                  title="Close (Esc)"
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Message Stream */}
             <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet bg-[#0f1012]">
@@ -4224,10 +4408,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                           <div className={`flex flex-col max-w-[82%] sm:max-w-[72%] ${isLead ? 'items-start' : 'items-end'}`}>
                             <div
+                              data-chat-msg-id={m.id}
                               className={
                                 mediaOnly
-                                  ? 'text-[13.5px] break-words'
+                                  ? `text-[13.5px] break-words ${activeChatMatchId === m.id ? 'ring-2 ring-amber-400/70 rounded-xl' : ''}`
                                   : `px-3.5 py-2 text-[14px] leading-[1.45] break-words ${bubbleTone} rounded-[18px] ${
+                                      activeChatMatchId === m.id ? 'ring-2 ring-amber-400/70 ring-offset-1 ring-offset-transparent' : ''
+                                    } ${
                                       !cont && !hasNext
                                         ? isLead
                                           ? 'rounded-bl-[6px]'
@@ -4239,7 +4426,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                               }
                             >
                               {mediaOnly ? null : isLead ? (
-                                <span className="whitespace-pre-wrap">{m.text}</span>
+                                <span className="whitespace-pre-wrap">
+                                  {chatSearchOpen && chatSearchQuery.trim() ? (
+                                    <Highlight text={m.text} query={chatSearchQuery} />
+                                  ) : (
+                                    m.text
+                                  )}
+                                </span>
                               ) : (
                                 <FormattedText
                                   text={m.text}
@@ -5755,7 +5948,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           ) : leadDetails.channel === 'email' ? (
                             <Mail className="w-3.5 h-3.5 text-sky-400" />
                           ) : (
-                            <Instagram className="w-3.5 h-3.5 text-pink-400" />
+                            <InstagramGlyph className="w-3.5 h-3.5" />
                           )}
                           {leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : 'Instagram'}
                         </span>
@@ -6423,12 +6616,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             <div className="flex items-start gap-3">
               <div
                 className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  confirmAction === 'delete'
+                  confirmAction === 'delete' || confirmAction === 'bulk_delete'
                     ? 'bg-rose-950/70 border border-rose-900/60 text-rose-400'
                     : 'bg-amber-950/70 border border-amber-900/60 text-amber-400'
                 }`}
               >
-                {confirmAction === 'delete' ? (
+                {confirmAction === 'delete' || confirmAction === 'bulk_delete' ? (
                   <Trash2 className="w-4 h-4" />
                 ) : (
                   <Ban className="w-4 h-4" />
@@ -6436,11 +6629,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </div>
               <div className="min-w-0">
                 <h3 id="inbox-confirm-title" className="text-sm font-semibold text-white">
-                  {confirmAction === 'delete' ? 'Delete conversation?' : 'Block this contact?'}
+                  {confirmAction === 'bulk_delete'
+                    ? `Delete ${selectedSubs.length} conversation${selectedSubs.length === 1 ? '' : 's'}?`
+                    : confirmAction === 'delete'
+                      ? 'Delete conversation?'
+                      : 'Block this contact?'}
                 </h3>
                 <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  {confirmAction === 'delete'
-                    ? 'This permanently deletes this conversation, its messages, and its photos and files. This can’t be undone.'
+                  {confirmAction === 'delete' || confirmAction === 'bulk_delete'
+                    ? 'This permanently deletes the selected conversation(s), messages, photos, and files. This can’t be undone.'
                     : 'The bot and flows will stop replying, and their chats will move to Blocked.'}
                 </p>
               </div>
@@ -6459,20 +6656,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 autoFocus
                 disabled={confirmBusy}
                 onClick={() => {
-                  if (confirmAction === 'delete') void deleteConversation();
+                  if (confirmAction === 'bulk_delete') void bulkDeleteConversations();
+                  else if (confirmAction === 'delete') void deleteConversation();
                   else void setBlocked(true);
                 }}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-50 ${
-                  confirmAction === 'delete'
+                  confirmAction === 'delete' || confirmAction === 'bulk_delete'
                     ? 'bg-rose-600 hover:bg-rose-500'
                     : 'bg-amber-600 hover:bg-amber-500'
                 }`}
               >
                 {confirmBusy
-                  ? confirmAction === 'delete'
+                  ? confirmAction === 'delete' || confirmAction === 'bulk_delete'
                     ? 'Deleting…'
                     : 'Blocking…'
-                  : confirmAction === 'delete'
+                  : confirmAction === 'delete' || confirmAction === 'bulk_delete'
                     ? 'Delete'
                     : 'Block'}
               </button>
@@ -6481,6 +6679,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         </div>
       )}
     </div>
+  );
+}
+
+function InstagramGlyph({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} aria-hidden="true">
+      <defs>
+        <radialGradient id="ig-stroke-grad" cx="25%" cy="105%" r="135%">
+          <stop offset="0%" stopColor="#FFD600" />
+          <stop offset="22%" stopColor="#FF7A00" />
+          <stop offset="48%" stopColor="#FF0069" />
+          <stop offset="72%" stopColor="#D300C5" />
+          <stop offset="100%" stopColor="#7638FA" />
+        </radialGradient>
+      </defs>
+      <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="none" stroke="url(#ig-stroke-grad)" strokeWidth="2.1" />
+      <circle cx="12" cy="12" r="4.4" fill="none" stroke="url(#ig-stroke-grad)" strokeWidth="2.1" />
+      <circle cx="17.6" cy="6.4" r="1.35" fill="url(#ig-stroke-grad)" />
+    </svg>
   );
 }
 
@@ -6597,31 +6814,31 @@ function ListAvatar({ url, initials, tint }: { url?: string | null; initials: st
 
 function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' }) {
   const base =
-    'absolute -bottom-1 -right-1 w-4 h-4 rounded-full border-2 border-[#141416] flex items-center justify-center';
+    'channel-cutout absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-[#141416] ring-[1px] ring-[#141416] flex items-center justify-center pointer-events-none';
   if (channel === 'instagram') {
     return (
-      <span title="Instagram" className={`${base} bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600`}>
-        <Instagram className="w-2 h-2 text-white" strokeWidth={3} />
+      <span title="Instagram" className={base}>
+        <InstagramGlyph className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (channel === 'email') {
     return (
-      <span title="Email" className={`${base} bg-sky-500`}>
-        <Mail className="w-2 h-2 text-white" strokeWidth={3} />
+      <span title="Email" className={base}>
+        <Mail className="w-3.5 h-3.5" style={{ color: '#007aff' }} strokeWidth={2.25} />
       </span>
     );
   }
   if (channel === 'whatsapp') {
     return (
-      <span title="WhatsApp" className={`${base} bg-emerald-500`}>
-        <MessageCircle className="w-2 h-2 text-white" strokeWidth={3} />
+      <span title="WhatsApp" className={base}>
+        <MessageCircle className="w-3.5 h-3.5" style={{ color: '#25D366' }} strokeWidth={2.25} />
       </span>
     );
   }
   return (
-    <span title="Website chatbot" className={`${base} bg-[#0b0d0c]`}>
-      <BotGlyph className="w-2.5 h-2.5" />
+    <span title="Website chatbot" className={base}>
+      <Bot className="w-3.5 h-3.5 -translate-y-[0.5px]" style={{ color: '#10b981' }} strokeWidth={2.25} />
     </span>
   );
 }

@@ -732,3 +732,7 @@
 :root[data-theme="light"] .ios-date-footer {
   border-top-color: rgba(0, 0, 0, 0.06) !important;
 }
+:root[data-theme="light"] .channel-cutout {
+  background-color: #ffffff !important;
+  --tw-ring-color: #ffffff !important;
+}
