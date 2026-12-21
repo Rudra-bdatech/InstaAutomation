@@ -206,7 +206,10 @@ async def test_batch_run_answers_each_question_without_sending(
     run = guidance.new_batch(questions)
     await guidance.set_batch(project.id, run)
 
-    await guidance.run_batch(db_session, project.id, run["id"])
+    # Gemini reads "boats" against the loosely related Q&A and answers anyway: that answer
+    # is not trusted (only a polite off-topic line is), so the team gets it.
+    with patch(GEMINI, new=AsyncMock(return_value="We're open 9am to 6pm.")):
+        await guidance.run_batch(db_session, project.id, run["id"])
 
     state = await guidance.get_batch(project.id)
     assert state is not None and state["state"] == "done"

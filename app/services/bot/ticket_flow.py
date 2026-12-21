@@ -53,6 +53,15 @@ AWAY_REPLY = (
 )
 
 
+# Said when the chat is already with the team and the bot can't answer another question.
+# (Saying nothing here left customers waiting with no sign anyone saw the message.)
+FOLLOWUP_REPLY = "I've passed this question to our team as well. They'll reply here."
+
+
+def followup_ticket_reply(ticket: Ticket) -> str:
+    return f"I've added this to your ticket #{svc.display_id(ticket)}. Our team will reply here."
+
+
 def raised_reply(ticket: Ticket) -> str:
     return (
         f"Ticket #{svc.display_id(ticket)} raised. "
@@ -70,7 +79,7 @@ def active_reply(ticket: Ticket) -> str:
 async def handoff_reply(
     db: AsyncSession, project: Project, lead: Lead, at_ms: int, already_handed_off: bool
 ) -> tuple[str | None, list[dict[str, Any]]]:
-    """What the bot says when it can't help. None means say nothing (already said it)."""
+    """What the bot says when it can't help. None means say nothing (an email already answered)."""
     if lead.channel == "email":
         # The email itself is the request: no ticket buttons, just say who will answer.
         if already_handed_off:
@@ -80,10 +89,10 @@ async def handoff_reply(
         return EMAIL_AWAY_REPLY, []
     ticket = await svc.active_ticket(db, project.id, lead.subscriber_id)
     if ticket is not None:
-        return (None if already_handed_off else active_reply(ticket)), []
+        return (followup_ticket_reply(ticket) if already_handed_off else active_reply(ticket)), []
     if not await svc.team_live(project, at_ms):
         return AWAY_REPLY, [RAISE_BUTTONS]
-    return (None if already_handed_off else project.handoff_message), []
+    return (FOLLOWUP_REPLY if already_handed_off else project.handoff_message), []
 
 
 async def last_question(db: AsyncSession, project_id: int, subscriber_id: str) -> str:

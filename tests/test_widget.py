@@ -856,3 +856,28 @@ async def test_widget_unhandled_error_includes_cors_headers(
     assert resp.json() == {"detail": "Internal server error"}
     assert resp.headers.get("access-control-allow-origin") == SITE
 
+
+
+async def test_retried_message_with_same_client_id_is_stored_once(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    """The widget retries after a dropped connection (QA I-05); the first try may have arrived."""
+    token = (await _session(api_client))["token"]
+    body = {"token": token, "text": "Do you ship to Pune?", "client_id": "m1abc"}
+    for _ in range(2):
+        resp = await api_client.post("/api/widget/messages", json=body, headers={"Origin": SITE})
+        assert resp.status_code == 200 and resp.json() == {"status": "sent"}
+    other = {**body, "client_id": "m2xyz", "text": "And to Delhi?"}
+    await api_client.post("/api/widget/messages", json=other, headers={"Origin": SITE})
+
+    texts = [m.text for m in await db_session.scalars(select(Message).order_by(Message.id))]
+    assert texts == ["Do you ship to Pune?", "And to Delhi?"]
+    assert arq_pool.enqueue_job.await_count == 2
+    bad = await api_client.post(
+        "/api/widget/messages", json={**body, "client_id": "no spaces!"}, headers={"Origin": SITE}
+    )
+    assert bad.status_code == 422

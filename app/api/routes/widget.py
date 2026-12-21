@@ -147,6 +147,16 @@ class MessageIn(BaseModel):
     attachment: AttachmentIn | None = None
     page: str | None = Field(default=None, max_length=1000)
     referrer: str | None = Field(default=None, max_length=1000)
+    # Random id the widget gives each message, so a retry after a dropped connection is
+    # stored once (the first try may have arrived even though the widget saw an error).
+    client_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+MESSAGE_DEDUPE_SECONDS = 600
+
+
+def _sent_key(visitor_id: str, client_id: str) -> str:
+    return f"instaflow:widget:sent:{visitor_id}:{client_id}"
 
 
 class DeleteSessionIn(BaseModel):
@@ -1211,6 +1221,8 @@ async def widget_message(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please share your name and email first.",
         )
+    if body.client_id and await get_redis().exists(_sent_key(visitor.visitor_id, body.client_id)):
+        return {"status": "sent"}  # a retry of a message that already arrived
     await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
     await _rate_limit("ip", client_ip(request), IP_MESSAGES_PER_MINUTE)
 
@@ -1274,6 +1286,10 @@ async def widget_message(
     if attachment is not None and not text:
         lead.needs_human = True  # the bot can't read photos or files: a person should look
     await db.commit()
+    if body.client_id:
+        await get_redis().set(
+            _sent_key(visitor.visitor_id, body.client_id), "1", ex=MESSAGE_DEDUPE_SECONDS
+        )
     await publish_inbox_event(
         project.id,
         subscriber_id,

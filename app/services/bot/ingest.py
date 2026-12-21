@@ -53,6 +53,9 @@ def extract_text(filename: str, content: bytes) -> str:
 
 _YAML_TOPICS_RE = re.compile(r"^topics:\s*$", re.MULTILINE)
 _YAML_ITEM_RE = re.compile(r"(?=^\s{0,4}-\s+id:\s*)", re.MULTILINE)
+# "source: app/api/.../route.ts" says where a topic came from in the code; customers never
+# need it, and the bot would repeat it.
+_YAML_SOURCE_RE = re.compile(r"^[ \t]*source:.*(?:\n|$)", re.MULTILINE)
 
 
 def _chunk_yaml_topics(text: str, words: int, overlap: int) -> list[str] | None:
@@ -62,7 +65,9 @@ def _chunk_yaml_topics(text: str, words: int, overlap: int) -> list[str] | None:
         return None
     body = text[match.end() :]
     parts = [p.strip() for p in _YAML_ITEM_RE.split(body) if p.strip()]
-    topics = [p for p in parts if re.match(r"^\s{0,4}-\s+id:\s*", p)]
+    topics = [
+        _YAML_SOURCE_RE.sub("", p).rstrip() for p in parts if re.match(r"^\s{0,4}-\s+id:\s*", p)
+    ]
     if len(topics) < 2:
         return None
     chunks: list[str] = []
@@ -73,6 +78,38 @@ def _chunk_yaml_topics(text: str, words: int, overlap: int) -> list[str] | None:
         else:
             chunks.extend(_chunk_paragraphs(topic, words=words, overlap=overlap))
     return chunks
+
+
+_TOPIC_TITLE_RE = re.compile(r"^\s*topic:\s*(.+?)\s*$", re.MULTILINE)
+_QUESTIONS_RE = re.compile(r"^(\s*)questions:\s*\n((?:\1\s+-\s+.+\n?)+)", re.MULTILINE)
+MAX_PHRASINGS_PER_TOPIC = 15
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value.strip()
+
+
+def topic_phrasings(chunk: str) -> list[str]:
+    """The title and listed questions of one `topics:` entry ("What works best?", ...).
+
+    A whole topic is long, so a short question that the topic lists word for word can still
+    rank below other topics. Searching these phrasings too (like a Q&A's phrasings) fixes that.
+    """
+    found: list[str] = []
+    title = _TOPIC_TITLE_RE.search(chunk)
+    if title:
+        found.append(_unquote(title.group(1)))
+    questions = _QUESTIONS_RE.search(chunk)
+    if questions:
+        for line in questions.group(2).splitlines():
+            item = line.strip()
+            if item.startswith("-"):
+                found.append(_unquote(item[1:]))
+    unique = list(dict.fromkeys(q for q in found if q))
+    return unique[:MAX_PHRASINGS_PER_TOPIC]
 
 
 def _chunk_paragraphs(text: str, words: int, overlap: int) -> list[str]:
@@ -137,21 +174,33 @@ async def ingest_document(db: AsyncSession, doc_id: int) -> None:
                 f"This project would exceed {MAX_ITEMS_PER_PROJECT} knowledge entries. "
                 "Delete some documents first."
             )
-        vectors = await asyncio.to_thread(get_embedder().embed, chunks, "passage")
+        embedder = get_embedder()
+        vectors = await asyncio.to_thread(embedder.embed, chunks, "passage")
+        phrasings = [topic_phrasings(c) for c in chunks]
+        flat = [q for qs in phrasings for q in qs]
+        phrase_vectors = (
+            await asyncio.to_thread(embedder.embed, flat, "query") if flat else None
+        )
     except IngestError as exc:
         doc.status, doc.error, doc.content = "failed", str(exc), None
         await db.commit()
         return
 
     now_ms = int(time.time() * 1000)
-    for chunk, vector in zip(chunks, vectors, strict=True):
+    start = 0
+    for chunk, vector, qs in zip(chunks, vectors, phrasings, strict=True):
+        # The chunk's own vector first, then one per listed question (all point to the chunk).
+        rows = [vector[None, :]]
+        if qs and phrase_vectors is not None:
+            rows.append(phrase_vectors[start : start + len(qs)])
+            start += len(qs)
         db.add(
             KnowledgeItem(
                 project_id=project.id,
                 kind="chunk",
                 doc_id=doc.id,
                 text=chunk,
-                embedding=to_bytes(vector[None, :]),
+                embedding=to_bytes(np.vstack(rows)),
                 updated_at_ms=now_ms,
             )
         )

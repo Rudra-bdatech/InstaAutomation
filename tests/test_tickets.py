@@ -101,8 +101,10 @@ async def test_web_answers_ask_if_solved_and_handoff_depends_on_team(
     with patch("app.services.bot.respond.answer", new=AsyncMock(return_value=handoff)):
         await run_bot(db_session, shop, lead, "anyone?", NOW)
         await run_bot(db_session, shop, lead, "still there?", NOW)
-    assert (await _bot_texts(db_session))[-1] == shop.handoff_message
-    assert (await _bot_texts(db_session)).count(shop.handoff_message) == 1
+    # The holding message once, then a short follow-up instead of silence (QA I-04).
+    texts = await _bot_texts(db_session)
+    assert texts[-2:] == [shop.handoff_message, ticket_flow.FOLLOWUP_REPLY]
+    assert texts.count(shop.handoff_message) == 1
 
 
 async def test_buttons_are_recorded_and_not_solved_offers_a_ticket(

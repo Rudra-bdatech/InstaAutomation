@@ -18,13 +18,15 @@
   'use strict';
   var script = document.currentScript;
   if (!script || window.__instaflowWidget) return;
-  window.__instaflowWidget = true;
 
   var key = script.getAttribute('data-key');
   if (!key) {
+    // Don't mark the widget as loaded: a second copy of this script with the key (the same
+    // page can include it twice) must still start (QA I-05/I-15: no chat button).
     console.warn('[HelpAssist widget] missing data-key attribute');
     return;
   }
+  window.__instaflowWidget = true;
   var base = new URL(script.src).origin;
   var wsBase = base.replace(/^http/, 'ws');
   var storageKey = 'instaflow_widget_' + key;
@@ -78,11 +80,30 @@
   });
   window.HelpAssistChat = window.HelpAssistChat = api;
 
-  fetch(base + '/api/widget/' + encodeURIComponent(key) + '/config')
-    .then(function (r) {
-      if (!r.ok) throw new Error('config ' + r.status);
-      return r.json();
-    })
+  // Busy server or a dropped connection: try again a few times so the chat button still shows
+  // (QA I-05). A wrong key or a website not on the allowed list (4xx) is final.
+  function loadConfig(attempt) {
+    return fetch(base + '/api/widget/' + encodeURIComponent(key) + '/config')
+      .then(function (r) {
+        if (!r.ok) {
+          var err = new Error('config ' + r.status);
+          err.retry = r.status === 429 || r.status >= 500;
+          throw err;
+        }
+        return r.json();
+      }, function (netErr) {
+        netErr.retry = true;  // offline, timed out, or an error page without CORS headers
+        throw netErr;
+      })
+      .catch(function (err) {
+        if (!err.retry || attempt >= 5) throw err;
+        return new Promise(function (resolve) {
+          setTimeout(resolve, Math.min(2000 * Math.pow(2, attempt), 30000));
+        }).then(function () { return loadConfig(attempt + 1); });
+      });
+  }
+
+  loadConfig(0)
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
       ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
@@ -3623,12 +3644,18 @@
       }
     }
 
-    function start() {
-      if (state.started) return;
+    function start(tries) {
+      tries = tries || 0;
+      if (state.started && !tries) return;
       state.started = true;
       postSession({})
         .then(applySession)
         .catch(function () {
+          // Busy or briefly unreachable: try again quietly before giving up (QA I-05).
+          if (tries < 3) {
+            setTimeout(function () { start(tries + 1); }, 2000 * Math.pow(2, tries));
+            return;
+          }
           state.started = false;
           note('Chat is unavailable right now. Please try again later.');
         });
@@ -3902,6 +3929,11 @@
     // A live reply from the team or the bot.
     function onLiveReply(m) {
       if (m.created_at_ms) state.latestAt = Math.max(state.latestAt || 0, m.created_at_ms);
+      // Keep "Online / We reply within 24 hours" in step with what the bot just said: a
+      // ticket offer means the team is away now; anything else, re-check right away.
+      var offersTicket = (m.sources || []).some(function (s) { return s && s.kind === 'raise_ticket'; });
+      if (m.role === 'bot' && offersTicket) setTeamLive(false);
+      else if (m.role === 'bot') refreshPresence();
       if (isViewing()) { markSeen(); return; }
       unread += 1;
       setThreadUnread(state.token, unread);
@@ -4174,20 +4206,39 @@
       input.style.height = 'auto';
       send.disabled = true;
       add('lead', text, null, Date.now());
-      fetch(base + '/api/widget/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: state.token,
-          text: text,
-          page: String(window.location.href || '').slice(0, 1000),
-          referrer: document.referrer || undefined,
-        }),
-      })
+      var payload = JSON.stringify({
+        token: state.token,
+        text: text,
+        page: String(window.location.href || '').slice(0, 1000),
+        referrer: document.referrer || undefined,
+        client_id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10),
+      });
+      // A busy server or dropped connection gets up to 3 quiet retries (the same client_id
+      // means the server stores it once even if an earlier try did arrive). QA I-05.
+      var attempt = function (n) {
+        return fetch(base + '/api/widget/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        }).then(function (r) {
+          if ((r.status === 429 || r.status >= 500) && n < 3) return wait(n).then(function () { return attempt(n + 1); });
+          return r;
+        }, function (err) {
+          if (n < 3) return wait(n).then(function () { return attempt(n + 1); });
+          throw err;
+        });
+      };
+      var wait = function (n) {
+        return new Promise(function (resolve) { setTimeout(resolve, 1500 * Math.pow(2, n)); });
+      };
+      attempt(0)
         .then(function (r) {
           if (r.status === 429) note('You’re sending messages too fast. Please wait a moment.');
-          else if (!r.ok) note('Message not sent. Please try again.');
-          else showTyping();
+          else if (!r.ok) {
+            r.json().then(function (d) {
+              note(d && typeof d.detail === 'string' && r.status < 500 ? d.detail : 'Message not sent. Please try again.');
+            }, function () { note('Message not sent. Please try again.'); });
+          } else showTyping();
         })
         .catch(function () { note('Message not sent. Check your connection.'); })
         .finally(function () { send.disabled = false; input.focus(); });

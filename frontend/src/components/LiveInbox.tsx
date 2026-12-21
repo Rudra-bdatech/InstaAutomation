@@ -1044,6 +1044,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       } else {
         setSuggestNote('No answer in your Knowledge for this question. Add one on the Knowledge page.');
       }
+    } catch {
+      // Offline or the server didn't answer: say so instead of leaving the box silently empty.
+      setSuggestNote("Couldn't reach the server to suggest a reply. Try again.");
     } finally {
       setSuggesting(false);
     }

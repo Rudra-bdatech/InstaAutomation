@@ -8,10 +8,18 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.core.config import get_settings
 from app.core.database import Base, get_db
 from app.core.redis import set_redis_client
 from app.main import create_app
 from app.models.project import Project
+
+
+@pytest.fixture(autouse=True)
+def no_real_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never call the real Gemini with the key from .env (it spends the free quota and
+    makes results random). A test that needs Gemini sets a fake key and patches the call."""
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "")
 
 
 @pytest.fixture

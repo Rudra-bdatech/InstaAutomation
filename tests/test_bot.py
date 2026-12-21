@@ -20,8 +20,8 @@ from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import tickets
 from app.services.bot import embedder as embedder_mod
-from app.services.bot import ingest, knowledge
-from app.services.bot.embedder import DIM, to_bytes
+from app.services.bot import ingest, knowledge, ticket_flow
+from app.services.bot.embedder import DIM, from_bytes, to_bytes
 from app.services.bot.engine import answer, is_greeting
 from app.services.bot.respond import run_bot
 
@@ -223,7 +223,7 @@ async def test_partial_match_asks_gemini_with_knowledge(
     assert "Be helpful." in prompt and "We're open 9am to 6pm." in prompt and "HANDOFF" in prompt
 
 
-async def test_gemini_handoff_and_unrelated_question_hand_off_once(
+async def test_gemini_handoff_then_followup_instead_of_silence(
     db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
 ) -> None:
     project = await _project(db_session, bot_threshold=0.3, handoff_message="A human will reply.")
@@ -235,12 +235,13 @@ async def test_gemini_handoff_and_unrelated_question_hand_off_once(
         patch(GEMINI, new=AsyncMock(return_value="HANDOFF")) as gen,
         patch(SEND_DM, new=AsyncMock(side_effect=["m1", "m2"])),
     ):
-        # Related to the knowledge (Gemini is asked, says it isn't covered), then unrelated.
+        # Related to the knowledge, then unrelated: Gemini reads both and says HANDOFF.
         await run_bot(db_session, project, lead, "are you open on sunday morning hours", NOW_MS)
         await run_bot(db_session, project, lead, "do you sell gift cards", NOW_MS)
-        assert gen.await_count == 1
+        assert gen.await_count == 2
 
-    assert await _bot_messages(db_session) == ["A human will reply."]  # sent only once
+    # The holding message once; then a short follow-up, never silence (QA I-04).
+    assert await _bot_messages(db_session) == ["A human will reply.", ticket_flow.FOLLOWUP_REPLY]
     await db_session.refresh(lead)
     assert lead.needs_human is True
     misses = [m.question for m in await db_session.scalars(select(BotMiss))]
@@ -865,6 +866,10 @@ async def test_unticked_site_page_stays_out_until_ticked_again(
         ("HANDOFFF.", True),
         ("hand_off", True),
         ("HAND OFF", True),
+        ("HANDOFF This is not in the knowledge", True),
+        ("HANDOFF - not covered", True),
+        ("**HANDOFF**", True),
+        ("I don't have that information. HANDOFF", True),
         ("Handoff happens when our team joins the chat.", False),
         ("To hand off a lead, open Settings.", False),
         ("Funnels lets you build lead magnet pages.", False),
@@ -1022,6 +1027,9 @@ async def test_grounded_prompt_forces_latest_message_language_over_history(
         ("zxcvbnm", True),
         ("bcdfghjklmnp", True),
         ("What is the pricing?", False),
+        ("property", False),
+        ("Liberty", False),
+        ("qwerty", True),
         ("logo kaise add karein?", False),
         ("AI se funnel kaise banayein?", False),
         ("help with smtp setup", False),
@@ -1059,3 +1067,174 @@ async def test_gibberish_asks_for_clarification_without_ticket_or_miss(
 
 
 
+
+
+# --- Funnels QA report, second pass (I-04, I-08, I-01 fallback, I-11) ----------------------
+
+TOPIC_FILE = """topics:
+  - id: "what-is-a-funnel"
+    topic: "What is a funnel?"
+    questions:
+      - "What is a funnel?"
+    answer: >
+      A funnel is a useful resource offered in exchange for an email address.
+      It gives you a reason to follow up.
+    source: "app/(marketing)/learn/page.tsx"
+
+  - id: "connect-zapier"
+    topic: "Connect Zapier"
+    answer: "Use Zapier to send new signups to thousands of other apps."
+    source: "app/api/zapier/route.ts"
+"""
+
+
+async def _topic_chunks(db: AsyncSession, project: Project) -> None:
+    doc = KnowledgeDoc(
+        project_id=project.id, filename="help.txt", status="ready", chunk_count=2,
+        created_at_ms=NOW_MS,
+    )
+    db.add(doc)
+    await db.flush()
+    fake = WordHashEmbedder()
+    for chunk in ingest.chunk_text(TOPIC_FILE):
+        db.add(
+            KnowledgeItem(
+                project_id=project.id, kind="chunk", doc_id=doc.id, text=chunk,
+                embedding=to_bytes(fake.embed([chunk], "passage")), updated_at_ms=NOW_MS,
+            )
+        )
+    project.knowledge_version += 1
+    await db.commit()
+
+
+def test_topic_file_drops_code_source_lines_and_keeps_answers() -> None:
+    from app.services.bot.engine import topic_answer
+
+    chunks = ingest.chunk_text(TOPIC_FILE)
+    assert len(chunks) == 2
+    assert all("source:" not in c and "route.ts" not in c for c in chunks)
+    assert topic_answer(chunks[0]) == (
+        "A funnel is a useful resource offered in exchange for an email address. "
+        "It gives you a reason to follow up."
+    )
+    assert topic_answer(chunks[1]) == "Use Zapier to send new signups to thousands of other apps."
+
+
+async def test_gemini_down_answers_from_the_topic_files_own_answer(
+    db_session: AsyncSession, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.3)
+    await _topic_chunks(db_session, project)
+
+    with patch(GEMINI, new=AsyncMock(return_value=None)):  # error or free-tier limit
+        reply = await answer(db_session, project, [], "What is a funnel?")
+
+    assert reply is not None and reply.kind == "answer"
+    assert reply.text.startswith("A funnel is a useful resource")
+
+
+async def test_off_topic_gets_a_polite_line_not_the_team(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
+) -> None:
+    project = await _project(db_session, bot_threshold=0.99)  # nothing counts as relevant
+    await _topic_chunks(db_session, project)
+    lead = await _lead(db_session, project)
+    polite = "OFFTOPIC: I can only help with questions about Funnels. What do you need?"
+
+    with (
+        patch(GEMINI, new=AsyncMock(return_value=polite)) as gen,
+        patch(SEND_DM, new=AsyncMock(return_value="mid-o")),
+    ):
+        await run_bot(db_session, project, lead, "what is the weather in Kolkata", NOW_MS)
+
+    # Gemini still read the nearest knowledge (it can't judge without it) ...
+    assert "Knowledge:" in gen.await_args.kwargs["system_prompt"]
+    # ... and the customer gets the polite line: no marker, no team hand-off, no miss.
+    assert await _bot_messages(db_session) == [
+        "I can only help with questions about Funnels. What do you need?"
+    ]
+    await db_session.refresh(lead)
+    assert lead.needs_human is False
+    assert list(await db_session.scalars(select(BotMiss))) == []
+
+
+def test_grounding_rules_cover_near_misses_account_data_and_people() -> None:
+    from app.services.bot.engine import GROUNDING_RULES
+
+    assert "Zapier" in GROUNDING_RULES
+    assert "account data" in GROUNDING_RULES
+    assert "OFFTOPIC:" in GROUNDING_RULES
+    assert "human agent" in GROUNDING_RULES
+
+
+def test_made_up_links_lose_their_url_real_ones_stay() -> None:
+    from app.services.bot.engine import drop_unknown_links
+
+    knowledge = ["Book a call at https://cal.com/funnels or read [docs](https://funnels.co.in/help)."]
+    reply = (
+        "Use [Kit](https://example.com) or [book a call](https://cal.com/funnels), "
+        "see [help](https://funnels.co.in/help)."
+    )
+    assert drop_unknown_links(reply, knowledge) == (
+        "Use Kit or [book a call](https://cal.com/funnels), see [help](https://funnels.co.in/help)."
+    )
+
+
+async def test_prompt_names_the_business(db_session: AsyncSession, gemini_key: None) -> None:
+    project = await _project(db_session, name="Funnels", bot_threshold=0.3)
+    await _topic_chunks(db_session, project)
+    with patch(GEMINI, new=AsyncMock(return_value="A funnel is a resource [1].")) as gen:
+        await answer(db_session, project, [], "What is a funnel?")
+    assert "The business is called Funnels." in gen.await_args.kwargs["system_prompt"]
+
+
+def test_topic_phrasings_are_searched_like_qa_phrasings() -> None:
+    from app.services.bot.ingest import topic_phrasings
+
+    chunk = ingest.chunk_text(TOPIC_FILE + """
+  - id: "what-works-best"
+    topic: "What works best?"
+    questions:
+      - "What funnels work best?"
+      - 'kaun sa funnel format best hai?'
+    answer: "Quality beats size."
+""")[2]
+    assert topic_phrasings(chunk) == [
+        "What works best?", "What funnels work best?", "kaun sa funnel format best hai?"
+    ]
+
+
+async def test_uploaded_topic_file_stores_a_vector_per_listed_question(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    project = await _project(db_session)
+    doc = KnowledgeDoc(
+        project_id=project.id, filename="help.txt", status="processing",
+        content=TOPIC_FILE.encode(), created_at_ms=NOW_MS,
+    )
+    db_session.add(doc)
+    await db_session.commit()
+
+    await ingest.ingest_document(db_session, doc.id)
+
+    items = list(await db_session.scalars(select(KnowledgeItem).order_by(KnowledgeItem.id)))
+    # Each topic: its own vector + its title (topic 1's only question repeats the title, so
+    # it is stored once).
+    assert [len(from_bytes(i.embedding)) for i in items] == [2, 2]
+    index = await knowledge.get_index(db_session, project)
+    assert {e.item_id for e in index.entries} == {i.id for i in items}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("What is the par value?", "English"),
+        ("What is the PE ratio?", "English"),
+        ("funnel ko page pe lagana", "Hinglish"),
+        ("price kya hai", "Hinglish"),
+    ],
+)
+def test_short_hindi_words_that_are_also_english_need_company(text: str, expected: str) -> None:
+    from app.services.bot.engine import detect_reply_language
+
+    assert detect_reply_language(text) == expected
