@@ -14,19 +14,84 @@ interface BellItem {
   body: string;
   is_read: boolean;
   created_at_ms: number;
+  avatar_url?: string | null;
+  sender_name?: string | null;
 }
 
 const KIND_ICON = {
-  message: { Icon: MessageCircle, cls: 'text-sky-400 bg-sky-500/15' },
-  mention: { Icon: AtSign, cls: 'text-amber-300 bg-amber-500/15' },
-  chat: { Icon: UserCheck, cls: 'text-emerald-300 bg-emerald-500/15' },
-  ticket: { Icon: Ticket, cls: 'text-violet-300 bg-violet-500/15' },
-  overdue: { Icon: Clock, cls: 'text-rose-300 bg-rose-500/15' },
+  message: { Icon: MessageCircle, cls: 'text-sky-300 bg-sky-500/20', badge: 'bg-sky-500 text-white' },
+  mention: { Icon: AtSign, cls: 'text-amber-300 bg-amber-500/20', badge: 'bg-amber-500 text-zinc-950' },
+  chat: { Icon: UserCheck, cls: 'text-emerald-300 bg-emerald-500/20', badge: 'bg-emerald-500 text-white' },
+  ticket: { Icon: Ticket, cls: 'text-violet-300 bg-violet-500/20', badge: 'bg-violet-500 text-white' },
+  overdue: { Icon: Clock, cls: 'text-rose-300 bg-rose-500/20', badge: 'bg-rose-500 text-white' },
 } as const;
+
+const AVATAR_TINTS = [
+  'bg-sky-500/25 text-sky-200',
+  'bg-emerald-500/25 text-emerald-200',
+  'bg-violet-500/25 text-violet-200',
+  'bg-amber-500/25 text-amber-200',
+  'bg-rose-500/25 text-rose-200',
+  'bg-indigo-500/25 text-indigo-200',
+];
+
+function avatarTint(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return AVATAR_TINTS[h % AVATAR_TINTS.length];
+}
+
+function getInitials(name: string): string {
+  const clean = name.replace(/^New message from\s+/i, '').trim();
+  if (!clean) return '?';
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function NotificationAvatar({ item }: { item: BellItem }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const { Icon, cls, badge } = KIND_ICON[item.kind as keyof typeof KIND_ICON] ?? KIND_ICON.message;
+  const showPerson = item.kind !== 'overdue' && Boolean(item.avatar_url || item.sender_name || item.subscriber_id);
+  const showImg = showPerson && Boolean(item.avatar_url) && !imgFailed;
+  const label = item.sender_name || item.title;
+
+  if (!showPerson) {
+    return (
+      <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${cls}`}>
+        <Icon className="w-4 h-4" />
+      </span>
+    );
+  }
+
+  return (
+    <span className="relative w-10 h-10 shrink-0 block">
+      {showImg ? (
+        <img
+          src={item.avatar_url!}
+          alt={label}
+          onError={() => setImgFailed(true)}
+          className="w-10 h-10 rounded-full object-cover ring-1 ring-white/[0.12]"
+        />
+      ) : (
+        <span
+          className={`w-10 h-10 rounded-full flex items-center justify-center text-[12px] font-semibold ring-1 ring-white/[0.10] ${avatarTint(item.subscriber_id || label)}`}
+        >
+          {getInitials(label)}
+        </span>
+      )}
+      <span
+        className={`absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badge}`}
+      >
+        <Icon className="w-2.5 h-2.5" />
+      </span>
+    </span>
+  );
+}
 
 function timeAgo(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 60) return 'just now';
+  if (s < 60) return 'now';
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
@@ -152,81 +217,92 @@ export function NotificationBell({
       {open && (
         <div
           role="menu"
-          className={`${panelClass} z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-[22px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden`}
+          className={`${panelClass} z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[28px] border border-white/[0.14] bg-[#14151a]/80 backdrop-blur-2xl saturate-150 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden`}
         >
-          <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-white/[0.06]">
-            <span className="text-sm font-semibold text-white">Notifications</span>
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5">
+            <span className="text-[15px] font-semibold tracking-tight text-white">Notifications</span>
+            <div className="flex items-center gap-1.5">
               {unread > 0 && (
                 <button
                   type="button"
                   onClick={readAll}
-                  className="text-[11.5px] text-zinc-400 hover:text-white transition-colors"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
                 >
-                  Mark all as read
+                  Mark read
                 </button>
               )}
               {items.length > 0 && (
                 <button
                   type="button"
                   onClick={clearAll}
-                  className="text-[11.5px] text-zinc-400 hover:text-white transition-colors"
+                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
                 >
-                  Clear all
+                  Clear
                 </button>
               )}
             </div>
           </div>
-          <div className="max-h-[420px] overflow-y-auto py-1">
+          <div className="max-h-[430px] overflow-y-auto scroll-quiet px-2.5 pb-2.5 space-y-2">
             {items.length === 0 ? (
-              <p className="px-4 py-8 text-center text-xs text-zinc-500">You're all caught up.</p>
+              <div className="rounded-[20px] border border-white/[0.06] bg-white/[0.04] px-4 py-8 text-center text-xs text-zinc-400">
+                You're all caught up.
+              </div>
             ) : (
-              items.map((n) => {
-                const { Icon, cls } = KIND_ICON[n.kind as keyof typeof KIND_ICON] ?? KIND_ICON.message;
-                return (
-                  <div
-                    key={n.id}
-                    className="group relative flex items-start hover:bg-white/[0.05] transition-colors"
+              items.map((n) => (
+                <div
+                  key={n.id}
+                  className={`group relative rounded-[20px] border backdrop-blur-xl transition-all duration-150 ${
+                    n.is_read
+                      ? 'border-white/[0.07] bg-white/[0.045] hover:bg-white/[0.08]'
+                      : 'border-white/[0.13] bg-white/[0.085] hover:bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openItem(n)}
+                    className="w-full text-left p-3 flex items-start gap-3 min-w-0"
                   >
-                    <button
-                      type="button"
-                      onClick={() => openItem(n)}
-                      className="w-full text-left px-3 py-2.5 flex items-start gap-3 min-w-0"
-                    >
-                      <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${cls}`}>
-                        <Icon className="w-4 h-4" />
-                      </span>
-                      <span className="min-w-0 flex-1 pr-4">
+                    <NotificationAvatar item={n} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-2">
                         <span
-                          className={`block text-[13px] truncate ${n.is_read ? 'text-zinc-300' : 'text-white font-semibold'}`}
+                          className={`text-[13px] leading-snug truncate ${
+                            n.is_read ? 'text-zinc-200 font-medium' : 'text-white font-semibold'
+                          }`}
                         >
                           {n.title}
                         </span>
-                        {n.body && <span className="block text-xs text-zinc-500 truncate">{n.body}</span>}
-                        <span className="block text-[10.5px] text-zinc-500 mt-0.5">
-                          {showProjectName ? `${n.project_name} · ` : ''}
-                          {timeAgo(n.created_at_ms)}
+                        <span className="flex items-center gap-1.5 shrink-0 mt-0.5 group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">
+                          <span className="text-[10.5px] text-zinc-400 whitespace-nowrap">
+                            {timeAgo(n.created_at_ms)}
+                          </span>
+                          {!n.is_read && <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0" />}
                         </span>
                       </span>
-                      {!n.is_read && (
-                        <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0 mt-1.5 group-hover:opacity-0 transition-opacity" />
+                      {n.body && (
+                        <span className="block text-[12px] leading-snug text-zinc-300/80 line-clamp-2 mt-0.5 pr-1">
+                          {n.body}
+                        </span>
                       )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeItem(n);
-                      }}
-                      aria-label="Remove notification"
-                      title="Remove notification"
-                      className="absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white bg-[#1e2026]/90 hover:bg-white/[0.14] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })
+                      {showProjectName && n.project_name && (
+                        <span className="block text-[10.5px] text-zinc-500 mt-1">{n.project_name}</span>
+                      )}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeItem(n);
+                    }}
+                    aria-label="Remove notification"
+                    title="Remove notification"
+                    className="absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-white/[0.12] hover:bg-white/[0.22] backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))
             )}
           </div>
         </div>

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.models.lead import Lead
 from app.models.notification import Notification
 from app.models.project import Project
 
@@ -22,8 +23,13 @@ async def list_notifications(
     uname = str(user["sub"])
     rows = (
         await db.execute(
-            select(Notification, Project.name)
+            select(Notification, Project.name, Lead.profile_pic_url, Lead.first_name, Lead.username)
             .join(Project, Project.id == Notification.project_id)
+            .outerjoin(
+                Lead,
+                (Lead.project_id == Notification.project_id)
+                & (Lead.subscriber_id == Notification.subscriber_id),
+            )
             .where(Notification.username == uname)
             .order_by(desc(Notification.created_at_ms))
             .limit(40)
@@ -57,8 +63,10 @@ async def list_notifications(
                 "body": n.body,
                 "is_read": n.is_read,
                 "created_at_ms": n.created_at_ms,
+                "avatar_url": pic_url or None,
+                "sender_name": (first_name or lead_username or "").strip() or None,
             }
-            for n, pname in rows
+            for n, pname, pic_url, first_name, lead_username in rows
         ],
     }
 
