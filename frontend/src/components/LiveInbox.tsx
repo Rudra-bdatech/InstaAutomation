@@ -805,6 +805,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
+  const [sendError, setSendError] = useState('');
+  useEffect(() => {
+    setSendError('');
+  }, [activeSubId]);
   const [scheduledBusyId, setScheduledBusyId] = useState<number | null>(null);
   const scheduleRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1583,6 +1587,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     if (isInternalNote && !attachmentUrl) {
       if (!activeSubId || !replyText.trim() || savingNote) return;
       setSavingNote(true);
+      setSendError('');
       try {
         const res = await api(`/api/inbox/threads/${activeSubId}/notes`, {
           method: 'POST',
@@ -1592,7 +1597,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         if (res.ok) {
           finishSend(activeSubId);
           if (activeSubRef.current === activeSubId) await openThread(activeSubId);
+        } else {
+          const err = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+          setSendError(typeof err?.detail === 'string' ? err.detail : 'Could not save internal note.');
         }
+      } catch {
+        setSendError('Network error — could not save internal note.');
       } finally {
         setSavingNote(false);
       }
@@ -1600,6 +1610,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
     if (!activeSubId || (!replyText.trim() && !attachmentUrl) || sending) return;
     setSending(true);
+    setSendError('');
     try {
       const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
         method: 'POST',
@@ -1630,7 +1641,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         } else {
           void loadThreads();
         }
+      } else {
+        const err = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+        setSendError(typeof err?.detail === 'string' ? err.detail : 'Could not send message. Please try again.');
       }
+    } catch {
+      setSendError('Network error — could not send message.');
     } finally {
       setSending(false);
     }
@@ -5114,6 +5130,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       </button>
                     </div>
                   )}
+                  {sendError && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 mb-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-[11.5px] text-rose-400"
+                    >
+                      <span className="truncate">{sendError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSendError('')}
+                        aria-label="Dismiss error"
+                        className="text-rose-400/80 hover:text-rose-300 shrink-0 leading-none"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
                   <textarea
                     data-tour="reply-box"
                     ref={textareaRef}
@@ -5123,6 +5155,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       const nextVal = e.target.value;
                       setReplyText(nextVal);
                       setSlashIndex(0);
+                      if (sendError) setSendError('');
                       if (!isInternalNote && activeSubId && nextVal.trim() && !nextVal.startsWith('/')) {
                         const now = Date.now();
                         if (now - lastTypingSentRef.current >= 2000) {
