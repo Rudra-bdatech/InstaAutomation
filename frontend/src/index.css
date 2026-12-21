@@ -510,3 +510,69 @@
 :root[data-theme="light"] {
   --team-ring: #ffffff;
 }
+
+/* iOS-style Notification Center scrollbar and header divider. */
+.ios-notif-scroll::-webkit-scrollbar-track {
+  margin: 2px 0 18px 0;
+}
+:root[data-theme="light"] .ios-notif-header {
+  border-bottom-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+/* iOS-style Notification Center overrides for Light Mode. */
+:root[data-theme="light"] .ios-notif-panel {
+  background-color: rgba(242, 242, 247, 0.84) !important;
+  border-color: rgba(0, 0, 0, 0.08) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.16), 0 4px 14px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+:root[data-theme="light"] .ios-notif-title,
+:root[data-theme="light"] .ios-notif-item-title {
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-notif-body {
+  color: #3a3a3c !important;
+}
+:root[data-theme="light"] .ios-notif-meta {
+  color: #6e6e73 !important;
+}
+:root[data-theme="light"] .ios-notif-pill {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+  color: #1c1c1e !important;
+}
+:root[data-theme="light"] .ios-notif-pill:hover {
+  background-color: rgba(0, 0, 0, 0.11) !important;
+  color: #000000 !important;
+}
+:root[data-theme="light"] .ios-notif-card {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+}
+:root[data-theme="light"] .ios-notif-card:hover {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+}
+:root[data-theme="light"] .ios-notif-card-unread {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(10, 132, 255, 0.18) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+}
+:root[data-theme="light"] .ios-notif-card-unread:hover {
+  background-color: #ffffff !important;
+}
+:root[data-theme="light"] .ios-notif-badge {
+  --tw-ring-color: #ffffff !important;
+}
+:root[data-theme="light"] .ios-notif-close {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+  color: #3a3a3c !important;
+}
+:root[data-theme="light"] .ios-notif-close:hover {
+  background-color: rgba(0, 0, 0, 0.14) !important;
+  color: #000000 !important;
+}
+:root[data-theme="light"] .ios-notif-av-sky { background-color: rgba(14, 165, 233, 0.16) !important; color: #0369a1 !important; }
+:root[data-theme="light"] .ios-notif-av-emerald { background-color: rgba(16, 185, 129, 0.16) !important; color: #047857 !important; }
+:root[data-theme="light"] .ios-notif-av-violet { background-color: rgba(139, 92, 246, 0.16) !important; color: #6d28d9 !important; }
+:root[data-theme="light"] .ios-notif-av-amber { background-color: rgba(245, 158, 11, 0.18) !important; color: #b45309 !important; }
+:root[data-theme="light"] .ios-notif-av-rose { background-color: rgba(244, 63, 94, 0.16) !important; color: #be123c !important; }
+:root[data-theme="light"] .ios-notif-av-indigo { background-color: rgba(99, 102, 241, 0.16) !important; color: #4338ca !important; }

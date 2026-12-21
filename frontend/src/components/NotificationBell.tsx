@@ -27,12 +27,12 @@ const KIND_ICON = {
 } as const;
 
 const AVATAR_TINTS = [
-  'bg-sky-500/25 text-sky-200',
-  'bg-emerald-500/25 text-emerald-200',
-  'bg-violet-500/25 text-violet-200',
-  'bg-amber-500/25 text-amber-200',
-  'bg-rose-500/25 text-rose-200',
-  'bg-indigo-500/25 text-indigo-200',
+  'bg-sky-500/25 text-sky-200 ios-notif-av-sky',
+  'bg-emerald-500/25 text-emerald-200 ios-notif-av-emerald',
+  'bg-violet-500/25 text-violet-200 ios-notif-av-violet',
+  'bg-amber-500/25 text-amber-200 ios-notif-av-amber',
+  'bg-rose-500/25 text-rose-200 ios-notif-av-rose',
+  'bg-indigo-500/25 text-indigo-200 ios-notif-av-indigo',
 ];
 
 function avatarTint(seed: string): string {
@@ -81,7 +81,7 @@ function NotificationAvatar({ item }: { item: BellItem }) {
         </span>
       )}
       <span
-        className={`absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badge}`}
+        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badge}`}
       >
         <Icon className="w-2.5 h-2.5" />
       </span>
@@ -217,16 +217,16 @@ export function NotificationBell({
       {open && (
         <div
           role="menu"
-          className={`${panelClass} z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[28px] border border-white/[0.14] bg-[#14151a]/80 backdrop-blur-2xl saturate-150 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden`}
+          className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[28px] border border-white/[0.14] bg-[#14151a]/80 backdrop-blur-2xl saturate-150 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden`}
         >
-          <div className="flex items-center justify-between px-4 pt-3.5 pb-2.5">
-            <span className="text-[15px] font-semibold tracking-tight text-white">Notifications</span>
+          <div className="ios-notif-header flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-white/[0.07]">
+            <span className="ios-notif-title text-[15px] font-semibold tracking-tight text-white">Notifications</span>
             <div className="flex items-center gap-1.5">
               {unread > 0 && (
                 <button
                   type="button"
                   onClick={readAll}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
+                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
                 >
                   Mark read
                 </button>
@@ -235,16 +235,16 @@ export function NotificationBell({
                 <button
                   type="button"
                   onClick={clearAll}
-                  className="px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
+                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
                 >
                   Clear
                 </button>
               )}
             </div>
           </div>
-          <div className="max-h-[430px] overflow-y-auto scroll-quiet px-2.5 pb-2.5 space-y-2">
+          <div className="ios-notif-scroll max-h-[430px] overflow-y-auto scroll-quiet px-2.5 pt-2.5 pb-2.5 space-y-2">
             {items.length === 0 ? (
-              <div className="rounded-[20px] border border-white/[0.06] bg-white/[0.04] px-4 py-8 text-center text-xs text-zinc-400">
+              <div className="ios-notif-card rounded-[20px] border border-white/[0.06] bg-white/[0.04] px-4 py-8 text-center text-xs text-zinc-400">
                 You're all caught up.
               </div>
             ) : (
@@ -253,8 +253,8 @@ export function NotificationBell({
                   key={n.id}
                   className={`group relative rounded-[20px] border backdrop-blur-xl transition-all duration-150 ${
                     n.is_read
-                      ? 'border-white/[0.07] bg-white/[0.045] hover:bg-white/[0.08]'
-                      : 'border-white/[0.13] bg-white/[0.085] hover:bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
+                      ? 'ios-notif-card border-white/[0.07] bg-white/[0.045] hover:bg-white/[0.08]'
+                      : 'ios-notif-card ios-notif-card-unread border-white/[0.13] bg-white/[0.085] hover:bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
                   }`}
                 >
                   <button
@@ -266,26 +266,26 @@ export function NotificationBell({
                     <span className="min-w-0 flex-1">
                       <span className="flex items-start justify-between gap-2">
                         <span
-                          className={`text-[13px] leading-snug truncate ${
+                          className={`ios-notif-item-title text-[13px] leading-snug truncate ${
                             n.is_read ? 'text-zinc-200 font-medium' : 'text-white font-semibold'
                           }`}
                         >
                           {n.title}
                         </span>
                         <span className="flex items-center gap-1.5 shrink-0 mt-0.5 group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">
-                          <span className="text-[10.5px] text-zinc-400 whitespace-nowrap">
+                          <span className="ios-notif-meta text-[10.5px] text-zinc-400 whitespace-nowrap">
                             {timeAgo(n.created_at_ms)}
                           </span>
                           {!n.is_read && <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0" />}
                         </span>
                       </span>
                       {n.body && (
-                        <span className="block text-[12px] leading-snug text-zinc-300/80 line-clamp-2 mt-0.5 pr-1">
+                        <span className="ios-notif-body block text-[12px] leading-snug text-zinc-300/80 line-clamp-2 mt-0.5 pr-1">
                           {n.body}
                         </span>
                       )}
                       {showProjectName && n.project_name && (
-                        <span className="block text-[10.5px] text-zinc-500 mt-1">{n.project_name}</span>
+                        <span className="ios-notif-meta block text-[10.5px] text-zinc-500 mt-1">{n.project_name}</span>
                       )}
                     </span>
                   </button>
@@ -297,7 +297,7 @@ export function NotificationBell({
                     }}
                     aria-label="Remove notification"
                     title="Remove notification"
-                    className="absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-white/[0.12] hover:bg-white/[0.22] backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                    className="ios-notif-close absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-white/[0.12] hover:bg-white/[0.22] backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
