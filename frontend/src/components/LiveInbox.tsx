@@ -5459,34 +5459,45 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             : 'Window closed'}
                         </span>
                       )}
-                      {leadDetails && leadDetails.status !== 'blocked' && (
-                        <ToolBtn
-                          tour="bot-toggle"
-                          label={
-                            leadDetails.status === 'paused'
-                              ? 'Bot is paused here. Click to let it reply again'
-                              : 'Bot replies automatically here. Click to pause it'
-                          }
-                          align="right"
-                          onClick={async () => {
-                            const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
-                              method: 'POST',
-                            });
-                            if (res.ok && activeSubId) await openThread(activeSubId);
-                          }}
-                        >
-                          <span className="relative">
-                            <Bot className={`w-4 h-4 ${leadDetails.status === 'paused' ? 'text-zinc-500' : 'text-zinc-200'}`} />
-                            <span
-                              className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full ring-2 ring-[#1c1c1f] ${
-                                leadDetails.status === 'paused'
-                                  ? 'bg-amber-400'
-                                  : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
-                              }`}
-                            />
-                          </span>
-                        </ToolBtn>
-                      )}
+                      {leadDetails && leadDetails.status !== 'blocked' && (() => {
+                        const botPaused = leadDetails.status === 'paused';
+                        const botQuiet = !botPaused && Boolean(leadDetails.bot_paused_until);
+                        const botOff = botPaused || botQuiet;
+                        return (
+                          <ToolBtn
+                            tour="bot-toggle"
+                            label={
+                              botPaused
+                                ? 'Bot is paused here. Click to let it reply again'
+                                : botQuiet
+                                  ? `Bot is quiet until ${formatWhen(leadDetails.bot_paused_until!)} because a teammate replied. Click to let it reply again`
+                                  : 'Bot replies automatically here. Click to pause it'
+                            }
+                            align="right"
+                            onClick={async () => {
+                              if (botQuiet) {
+                                await resumeBot();
+                                return;
+                              }
+                              const res = await api(`/api/inbox/threads/${activeSubId}/toggle-pause`, {
+                                method: 'POST',
+                              });
+                              if (res.ok && activeSubId) await openThread(activeSubId);
+                            }}
+                          >
+                            <span className="relative">
+                              <Bot className={`w-4 h-4 ${botOff ? 'text-zinc-500' : 'text-zinc-200'}`} />
+                              <span
+                                className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full ring-2 ring-[#1c1c1f] ${
+                                  botOff
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.75)]'
+                                }`}
+                              />
+                            </span>
+                          </ToolBtn>
+                        );
+                      })()}
                       {leadDetails?.channel === 'email' && !isInternalNote && (
                         <div className="relative" ref={scheduleRef}>
                           <ToolBtn
