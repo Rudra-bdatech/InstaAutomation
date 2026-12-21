@@ -5493,6 +5493,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             label="Schedule send"
                             align="right"
                             active={scheduleOpen}
+                            hideTip={scheduleOpen}
                             disabled={!replyText.trim() || sending}
                             onClick={() => {
                               setScheduleError('');
@@ -5501,13 +5502,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           >
                             <CalendarClock className="w-4 h-4" />
                           </ToolBtn>
-                          {scheduleOpen && (
-                            <ScheduleSendPopover
-                              busy={scheduleBusy}
-                              error={scheduleError}
-                              onSchedule={(atMs) => void scheduleReply(atMs)}
-                            />
-                          )}
+                          <ScheduleSendPopover
+                            open={scheduleOpen}
+                            busy={scheduleBusy}
+                            error={scheduleError}
+                            onSchedule={(atMs) => void scheduleReply(atMs)}
+                          />
                         </div>
                       )}
                       <button
@@ -7015,16 +7015,21 @@ const SCHED_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'J
 const SCHED_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function ScheduleSendPopover({
+  open,
   busy,
   error,
   onSchedule,
 }: {
+  open: boolean;
   busy: boolean;
   error: string;
   onSchedule: (atMs: number) => void;
 }) {
   const defaultAt = useMemo(() => new Date(dayAt(1, 9)), []);
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
   const [customMode, setCustomMode] = useState(false);
+  const [navDir, setNavDir] = useState<'none' | 'push' | 'pop'>('none');
   const [viewYear, setViewYear] = useState(defaultAt.getFullYear());
   const [viewMonth, setViewMonth] = useState(defaultAt.getMonth());
   const [selYear, setSelYear] = useState(defaultAt.getFullYear());
@@ -7034,6 +7039,26 @@ function ScheduleSendPopover({
   const [minute, setMinute] = useState(0);
   const [ampm, setAmpm] = useState<'AM' | 'PM'>('AM');
   const [timePick, setTimePick] = useState<'hour' | 'min' | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return;
+    }
+    if (!mounted) return;
+    setClosing(true);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+      setCustomMode(false);
+      setTimePick(null);
+      setNavDir('none');
+    }, 150);
+    return () => window.clearTimeout(t);
+  }, [open, mounted]);
+
+  if (!mounted) return null;
 
   const now = new Date();
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -7057,10 +7082,10 @@ function ScheduleSendPopover({
     <div
       role="dialog"
       aria-label="Schedule send"
-      className="ios-date-popover absolute bottom-full right-0 mb-2 z-30 w-[288px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 text-[12.5px]"
+      className={`ios-date-popover ${closing ? 'ios-popover-exit' : 'ios-popover-enter'} absolute bottom-full right-0 mb-2 z-30 w-[288px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 text-[12.5px]`}
     >
       {!customMode ? (
-        <div className="space-y-0.5">
+        <div className={`space-y-0.5 ${navDir === 'pop' ? 'ios-view-pop' : ''}`}>
           <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-zinc-500">
             Schedule send
           </div>
@@ -7083,7 +7108,10 @@ function ScheduleSendPopover({
           <div className="pt-1.5 mt-1 border-t border-[#262629] ios-date-footer">
             <button
               type="button"
-              onClick={() => setCustomMode(true)}
+              onClick={() => {
+                setNavDir('push');
+                setCustomMode(true);
+              }}
               className="ios-sched-row w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[12px] text-left text-[#0a84ff] font-medium hover:bg-white/[0.07] transition-colors"
             >
               <span className="inline-flex items-center gap-1.5">
@@ -7096,11 +7124,15 @@ function ScheduleSendPopover({
           {error && <p className="px-2.5 pt-1 text-[11px] text-rose-400">{error}</p>}
         </div>
       ) : (
-        <div className="p-1 space-y-2.5">
+        <div className={`p-1 space-y-2.5 ${navDir === 'push' ? 'ios-view-push' : ''}`}>
           <div className="flex items-center justify-between">
             <button
               type="button"
-              onClick={() => setCustomMode(false)}
+              onClick={() => {
+                setNavDir('pop');
+                setCustomMode(false);
+                setTimePick(null);
+              }}
               className="inline-flex items-center gap-0.5 text-[12.5px] font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -7210,7 +7242,7 @@ function ScheduleSendPopover({
               </div>
             </div>
             {timePick && (
-              <div className="ios-date-popover absolute bottom-full right-0 mb-2 z-40 w-[196px] rounded-[16px] border border-[#262629] bg-[#18181b]/95 backdrop-blur-2xl shadow-2xl p-2 grid grid-cols-4 gap-1">
+              <div className="ios-date-popover ios-popover-enter absolute bottom-full right-0 mb-2 z-40 w-[196px] rounded-[16px] border border-[#262629] bg-[#18181b]/95 backdrop-blur-2xl shadow-2xl p-2 grid grid-cols-4 gap-1">
                 {(timePick === 'hour'
                   ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
                   : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]

@@ -752,3 +752,48 @@
   background-color: #ffffff;
   color: #111113;
 }
+
+/* iOS / Apple subtle open & shrink-close animation for ScheduleSendPopover and sub-popovers */
+@keyframes ios-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ios-popover-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.95);
+  }
+}
+.ios-popover-enter {
+  transform-origin: bottom right;
+  animation: ios-popover-in 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+.ios-popover-exit {
+  transform-origin: bottom right;
+  pointer-events: none;
+  animation: ios-popover-out 0.15s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+@keyframes ios-view-push {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes ios-view-pop {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.ios-view-push {
+  animation: ios-view-push 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ios-view-pop {
+  animation: ios-view-pop 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
