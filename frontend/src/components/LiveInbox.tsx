@@ -717,13 +717,6 @@ function scheduleLabel(ms: number): string {
   });
 }
 
-/** Value for <input type="datetime-local"> in local time. */
-function localInputValue(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
@@ -810,7 +803,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [fmtOpen, setFmtOpen] = useState(false);
   const [scheduled, setScheduled] = useState<ScheduledItem[]>([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [schedulePick, setSchedulePick] = useState('');
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
   const [scheduledBusyId, setScheduledBusyId] = useState<number | null>(null);
@@ -5504,53 +5496,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             disabled={!replyText.trim() || sending}
                             onClick={() => {
                               setScheduleError('');
-                              setSchedulePick(localInputValue(dayAt(1, 9)));
                               setScheduleOpen((v) => !v);
                             }}
                           >
                             <CalendarClock className="w-4 h-4" />
                           </ToolBtn>
                           {scheduleOpen && (
-                            <div className="absolute bottom-full right-0 mb-2 z-30 w-64 rounded-xl bg-[#16171b] border border-white/[0.1] shadow-2xl p-1.5 text-[12.5px]">
-                              <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-medium text-zinc-500">Schedule send</div>
-                              {[
-                                { label: 'Tomorrow morning', at: dayAt(1, 8) },
-                                { label: 'Tomorrow afternoon', at: dayAt(1, 13) },
-                                { label: 'Monday morning', at: nextMondayAt(8) },
-                              ].map((o) => (
-                                <button
-                                  key={o.label}
-                                  type="button"
-                                  disabled={scheduleBusy}
-                                  onClick={() => void scheduleReply(o.at)}
-                                  className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-zinc-200 hover:bg-white/[0.07] disabled:opacity-50"
-                                >
-                                  <span>{o.label}</span>
-                                  <span className="text-[11px] text-zinc-500">{scheduleLabel(o.at)}</span>
-                                </button>
-                              ))}
-                              <div className="mt-1 pt-2 px-2.5 pb-1.5 border-t border-white/[0.06]">
-                                <label className="block text-[11px] text-zinc-500 mb-1">Pick date & time</label>
-                                <div className="flex items-center gap-1.5">
-                                  <input
-                                    type="datetime-local"
-                                    value={schedulePick}
-                                    min={localInputValue(Date.now() + 60_000)}
-                                    onChange={(e) => setSchedulePick(e.target.value)}
-                                    className="flex-1 min-w-0 bg-white/[0.05] border border-white/[0.08] rounded-md px-2 py-1 text-zinc-200 [color-scheme:dark] focus:outline-none focus:border-white/25"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={!schedulePick || scheduleBusy}
-                                    onClick={() => void scheduleReply(new Date(schedulePick).getTime())}
-                                    className="px-2.5 py-1 rounded-md bg-white text-zinc-950 font-medium hover:bg-zinc-200 disabled:opacity-40"
-                                  >
-                                    {scheduleBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Set'}
-                                  </button>
-                                </div>
-                                {scheduleError && <p className="mt-1.5 text-[11px] text-red-300">{scheduleError}</p>}
-                              </div>
-                            </div>
+                            <ScheduleSendPopover
+                              busy={scheduleBusy}
+                              error={scheduleError}
+                              onSchedule={(atMs) => void scheduleReply(atMs)}
+                            />
                           )}
                         </div>
                       )}
@@ -7050,6 +7006,255 @@ function RecipientRow({
         >
           <X className="w-3.5 h-3.5" />
         </button>
+      )}
+    </div>
+  );
+}
+
+const SCHED_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const SCHED_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function ScheduleSendPopover({
+  busy,
+  error,
+  onSchedule,
+}: {
+  busy: boolean;
+  error: string;
+  onSchedule: (atMs: number) => void;
+}) {
+  const defaultAt = useMemo(() => new Date(dayAt(1, 9)), []);
+  const [customMode, setCustomMode] = useState(false);
+  const [viewYear, setViewYear] = useState(defaultAt.getFullYear());
+  const [viewMonth, setViewMonth] = useState(defaultAt.getMonth());
+  const [selYear, setSelYear] = useState(defaultAt.getFullYear());
+  const [selMonth, setSelMonth] = useState(defaultAt.getMonth());
+  const [selDay, setSelDay] = useState(defaultAt.getDate());
+  const [hour12, setHour12] = useState(9);
+  const [minute, setMinute] = useState(0);
+  const [ampm, setAmpm] = useState<'AM' | 'PM'>('AM');
+  const [timePick, setTimePick] = useState<'hour' | 'min' | null>(null);
+
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+  const totalDays = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const cells: (number | null)[] = Array.from({ length: firstDay }, () => null);
+  for (let d = 1; d <= totalDays; d++) cells.push(d);
+
+  const stepMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
+
+  const hour24 = ampm === 'AM' ? (hour12 === 12 ? 0 : hour12) : hour12 === 12 ? 12 : hour12 + 12;
+  const chosenMs = new Date(selYear, selMonth, selDay, hour24, minute, 0, 0).getTime();
+  const isPastTime = chosenMs <= Date.now() + 30_000;
+  const pad = (n: number) => String(n).padStart(2, '0');
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Schedule send"
+      className="ios-date-popover absolute bottom-full right-0 mb-2 z-30 w-[288px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 text-[12.5px]"
+    >
+      {!customMode ? (
+        <div className="space-y-0.5">
+          <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-zinc-500">
+            Schedule send
+          </div>
+          {[
+            { label: 'Tomorrow morning', at: dayAt(1, 8) },
+            { label: 'Tomorrow afternoon', at: dayAt(1, 13) },
+            { label: 'Monday morning', at: nextMondayAt(8) },
+          ].map((o) => (
+            <button
+              key={o.label}
+              type="button"
+              disabled={busy}
+              onClick={() => onSchedule(o.at)}
+              className="ios-sched-row w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[12px] text-left text-zinc-100 hover:bg-white/[0.07] disabled:opacity-50 transition-colors"
+            >
+              <span className="font-medium">{o.label}</span>
+              <span className="text-[11px] text-zinc-500">{scheduleLabel(o.at)}</span>
+            </button>
+          ))}
+          <div className="pt-1.5 mt-1 border-t border-[#262629] ios-date-footer">
+            <button
+              type="button"
+              onClick={() => setCustomMode(true)}
+              className="ios-sched-row w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[12px] text-left text-[#0a84ff] font-medium hover:bg-white/[0.07] transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>Pick date & time</span>
+              </span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {error && <p className="px-2.5 pt-1 text-[11px] text-rose-400">{error}</p>}
+        </div>
+      ) : (
+        <div className="p-1 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setCustomMode(false)}
+              className="inline-flex items-center gap-0.5 text-[12.5px] font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
+            <span className="ios-date-heading text-[13px] font-semibold tracking-[-0.015em] text-white">
+              {SCHED_MONTHS[viewMonth]} {viewYear}
+            </span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => stepMonth(-1)}
+                className="ios-date-nav w-6 h-6 rounded-full flex items-center justify-center text-[#0a84ff] hover:bg-white/[0.08]"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => stepMonth(1)}
+                className="ios-date-nav w-6 h-6 rounded-full flex items-center justify-center text-[#0a84ff] hover:bg-white/[0.08]"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-y-0.5 text-center">
+            {['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].map((w) => (
+              <span key={w} className="text-[9.5px] font-semibold tracking-wider text-zinc-500 pb-1">
+                {w}
+              </span>
+            ))}
+            {cells.map((d, idx) => {
+              if (d === null) return <span key={`e-${idx}`} />;
+              const cellMs = new Date(viewYear, viewMonth, d).getTime();
+              const disabled = cellMs < todayStart;
+              const isSelected = selYear === viewYear && selMonth === viewMonth && selDay === d;
+              const isToday = cellMs === todayStart;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    setSelYear(viewYear);
+                    setSelMonth(viewMonth);
+                    setSelDay(d);
+                  }}
+                  className={`mx-auto w-8 h-8 rounded-full text-[13px] tabular-nums transition-colors ${
+                    disabled
+                      ? 'text-zinc-600/50 cursor-not-allowed'
+                      : isSelected
+                        ? 'bg-[#0a84ff]/20 text-[#0a84ff] font-semibold'
+                        : isToday
+                          ? 'text-[#0a84ff] font-medium hover:bg-[#0a84ff]/12'
+                          : 'ios-date-cell text-zinc-100 hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {d}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Inline iOS-style Time selector */}
+          <div className="ios-date-footer relative pt-2.5 border-t border-[#262629] flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-zinc-400">Time</span>
+            <div className="flex items-center gap-1.5">
+              <div className="ios-date-seg inline-flex items-center rounded-[10px] bg-[#1c1c1f] border border-[#262629] p-0.5 text-[13px] font-medium tabular-nums">
+                <button
+                  type="button"
+                  aria-label="Pick hour"
+                  onClick={() => setTimePick((cur) => (cur === 'hour' ? null : 'hour'))}
+                  className={`px-2 py-0.5 rounded-[8px] transition-colors ${
+                    timePick === 'hour' ? 'bg-[#0a84ff]/20 text-[#0a84ff]' : 'ios-date-cell text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {pad(hour12)}
+                </button>
+                <span className="text-zinc-500 px-0.5">:</span>
+                <button
+                  type="button"
+                  aria-label="Pick minute"
+                  onClick={() => setTimePick((cur) => (cur === 'min' ? null : 'min'))}
+                  className={`px-2 py-0.5 rounded-[8px] transition-colors ${
+                    timePick === 'min' ? 'bg-[#0a84ff]/20 text-[#0a84ff]' : 'ios-date-cell text-white hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {pad(minute)}
+                </button>
+              </div>
+              <div className="ios-date-seg grid grid-cols-2 rounded-[10px] bg-[#1c1c1f] border border-[#262629] p-0.5">
+                {(['AM', 'PM'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setAmpm(p)}
+                    className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold transition-colors ${
+                      ampm === p ? 'ios-date-seg-active bg-[#323236] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {timePick && (
+              <div className="ios-date-popover absolute bottom-full right-0 mb-2 z-40 w-[196px] rounded-[16px] border border-[#262629] bg-[#18181b]/95 backdrop-blur-2xl shadow-2xl p-2 grid grid-cols-4 gap-1">
+                {(timePick === 'hour'
+                  ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+                  : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55]
+                ).map((val) => {
+                  const active = timePick === 'hour' ? hour12 === val : minute === val;
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => {
+                        if (timePick === 'hour') setHour12(val);
+                        else setMinute(val);
+                        setTimePick(null);
+                      }}
+                      className={`py-1.5 rounded-[9px] text-[12px] font-medium tabular-nums transition-colors ${
+                        active
+                          ? 'bg-[#0a84ff] text-white font-semibold'
+                          : 'ios-date-cell-box bg-[#222225] text-zinc-200 hover:bg-[#2c2c30]'
+                      }`}
+                    >
+                      {pad(val)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={busy || isPastTime}
+            onClick={() => onSchedule(chosenMs)}
+            className="apple-press w-full py-2 rounded-[12px] bg-[#0a84ff] hover:bg-[#007aff] text-white text-[12.5px] font-semibold transition-colors disabled:opacity-40 flex items-center justify-center gap-1.5"
+          >
+            {busy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : isPastTime ? (
+              'Pick a future time'
+            ) : (
+              `Schedule · ${selDay} ${SCHED_MONTHS_SHORT[selMonth]}, ${hour12}:${pad(minute)} ${ampm}`
+            )}
+          </button>
+          {error && <p className="text-[11px] text-rose-400">{error}</p>}
+        </div>
       )}
     </div>
   );

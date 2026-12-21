@@ -742,3 +742,13 @@
   border-color: rgba(16, 185, 129, 0.25) !important;
   color: #047857 !important;
 }
+:root[data-theme="light"] .ios-sched-row:hover {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+}
+:root[data-theme="light"] .ios-sched-select {
+  color: #111113 !important;
+}
+:root[data-theme="light"] .ios-sched-select option {
+  background-color: #ffffff;
+  color: #111113;
+}

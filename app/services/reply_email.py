@@ -143,7 +143,12 @@ def _render(
         subject = f"{sender.name} replied to your conversation with {name}"
         who_text = f"{sender.name} from {name}"
         who_html = f'<b style="color:#111827">{e(sender.name)}</b> from {e(name)}'
-    greeting = f"Hi {lead.first_name}," if lead.first_name else "Hi there,"
+    first = (lead.first_name or "").strip()
+    greeting = (
+        f"Hi {first},"
+        if first and not first.lower().startswith("website visitor")
+        else "Hi there,"
+    )
     usually = f"{name} usually {reply_time}." if reply_time else ""
 
     text = "\n\n".join(
@@ -164,7 +169,8 @@ def _render(
     )
 
     raw = str((project.widget_settings or {}).get("color") or "")
-    color = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else "#111827"
+    color = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else "#007aff"
+    btn_color = "#007aff" if color.lower() in ("#0000ff", "#00f") else color
     font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
     brand_face = Sender(name, _https((project.widget_settings or {}).get("avatar_url")), True)
     preheader = e(_short(lines[0], 120))
@@ -177,18 +183,20 @@ def _render(
         else ""
     )
     asked = (
-        f"""<tr><td style="padding:0 28px 20px">
-<div style="font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
-color:#9ca3af;margin:0 0 6px">You asked</div>
-<div style="border-left:3px solid #e5e7eb;padding:2px 0 2px 12px;font-size:15px;line-height:1.5;
-color:#6b7280">{e(_short(question))}</div></td></tr>"""
+        f"""<tr><td align="right" style="padding:0 0 14px">
+<div style="font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;
+color:#9ca3af;margin:0 0 5px">You asked</div>
+<div style="display:inline-block;max-width:84%;box-sizing:border-box;background:#e9e9eb;
+border-radius:18px 18px 6px 18px;padding:10px 14px;font-size:14.5px;line-height:1.45;
+color:#111827;text-align:left;word-break:break-word">{e(_short(question))}</div></td></tr>"""
         if question
         else ""
     )
     bubbles = "".join(
-        '<div style="display:inline-block;max-width:100%;box-sizing:border-box;background:#f3f4f6;'
-        "border-radius:4px 18px 18px 18px;padding:11px 15px;margin:0 0 6px;font-size:15px;"
-        'line-height:1.5;color:#111827;white-space:pre-wrap;word-break:break-word">'
+        '<div style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ffffff;'
+        "border:1px solid #e5e7eb;border-radius:6px 18px 18px 18px;padding:10px 15px;"
+        "margin:0 0 6px;font-size:14.5px;line-height:1.45;color:#111827;"
+        'white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(0,0,0,0.03)">'
         f"{e(line)}</div><br>"
         for line in lines
     )
@@ -196,28 +204,33 @@ color:#6b7280">{e(_short(question))}</div></td></tr>"""
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><title>{e(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f4f4f6;font-family:{font}">
+<body style="margin:0;padding:0;background:#f2f2f7;font-family:{font}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">{preheader}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f6">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f2f7">
 <tr><td align="center" style="padding:32px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
- style="max-width:560px;background:#ffffff;border-radius:16px;border:1px solid #ebebef">
-<tr><td style="padding:22px 28px;border-bottom:1px solid #f0f0f3">
+ style="max-width:560px;background:#ffffff;border-radius:22px;border:1px solid #e5e7eb">
+<tr><td style="padding:20px 26px;border-bottom:1px solid #f0f0f3">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:10px;vertical-align:middle">{_avatar(brand_face, color, 32)}</td>
-<td style="vertical-align:middle;font-size:16px;font-weight:600;color:#111827">{e(name)}</td>
+<td style="padding-right:10px;vertical-align:middle">{_avatar(brand_face, btn_color, 32)}</td>
+<td style="vertical-align:middle;font-size:16px;font-weight:600;color:#111827;
+letter-spacing:-0.01em">{e(name)}</td>
 </tr></table></td></tr>
-<tr><td style="padding:24px 28px 18px;font-size:15px;color:#111827">{e(greeting)}</td></tr>
+<tr><td style="padding:22px 26px 14px;font-size:15px;color:#111827">{e(greeting)}</td></tr>
+<tr><td style="padding:0 26px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+ style="background:#f8f9fb;border:1px solid #eceef2;border-radius:18px;padding:16px 16px 10px">
 {asked}
-<tr><td style="padding:0 28px">
+<tr><td>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td width="36" style="vertical-align:top;padding-right:12px">{_avatar(sender, color)}</td>
+<td width="34" style="vertical-align:top;padding-right:10px">{_avatar(sender, btn_color, 34)}</td>
 <td style="vertical-align:top">
-<div style="font-size:13px;color:#6b7280;margin:0 0 6px">{who_html} replied</div>
+<div style="font-size:12px;color:#6b7280;margin:0 0 6px">{who_html} replied</div>
 {bubbles}</td></tr></table></td></tr>
-<tr><td style="padding:22px 28px 28px">
-<a href="{e(reply, quote=True)}" style="display:inline-block;background:{color};color:#ffffff;
-text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:10px">
+</table></td></tr>
+<tr><td style="padding:22px 26px 26px">
+<a href="{e(reply, quote=True)}" style="display:inline-block;background:{btn_color};color:#ffffff;
+text-decoration:none;font-weight:600;font-size:14.5px;padding:11px 24px;border-radius:999px">
 Continue the conversation</a></td></tr>
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
