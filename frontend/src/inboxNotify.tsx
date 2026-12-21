@@ -138,8 +138,27 @@ interface ThreadLite {
   channel?: string;
 }
 
+const SOUND_ENABLED_KEY = 'ha:notify-sound';
+
+export function getNotifySoundEnabled(): boolean {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(SOUND_ENABLED_KEY) !== 'false' : true;
+  } catch {
+    return true;
+  }
+}
+
+export function setNotifySoundEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SOUND_ENABLED_KEY, enabled ? 'true' : 'false');
+  } catch {
+    /* ignore storage errors */
+  }
+  if (enabled) playChime();
+}
+
 let audioCtx: AudioContext | null = null;
-function chime() {
+function playChime() {
   // Two soft notes made in the browser, so there's no sound file to load.
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -166,6 +185,11 @@ function chime() {
   } catch {
     /* sound is a nice-to-have */
   }
+}
+
+function chime() {
+  if (!getNotifySoundEnabled()) return;
+  playChime();
 }
 
 function nameOf(t: ThreadLite | undefined): string {

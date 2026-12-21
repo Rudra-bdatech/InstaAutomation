@@ -736,3 +736,8 @@
   background-color: #ffffff !important;
   --tw-ring-color: #ffffff !important;
 }
+:root[data-theme="light"] .chat-assign-pill {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.25) !important;
+  color: #047857 !important;
+}

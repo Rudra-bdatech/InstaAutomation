@@ -4,8 +4,10 @@ import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
   NotificationPrompt,
+  getNotifySoundEnabled,
   getWebPushEnabled,
   sendTestWebPush,
+  setNotifySoundEnabled,
   subscribeWebPush,
   unsubscribeWebPush,
   useInboxNotifications,
@@ -40,6 +42,8 @@ import {
   SlidersHorizontal,
   Trash2,
   MoreHorizontal,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
@@ -243,6 +247,7 @@ export default function App() {
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(() => getNotifySoundEnabled());
   const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -853,6 +858,28 @@ export default function App() {
             </div>
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${soundOn ? 'bg-sky-500/15 text-sky-300' : 'bg-white/[0.06] text-zinc-400'}`}>
+              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-white leading-tight">Notification sound</div>
+              <div className="text-[10.5px] text-zinc-400 leading-tight mt-0.5">
+                {soundOn ? 'Play chime on new messages' : 'Muted'}
+              </div>
+            </div>
+          </div>
+          <Switch
+            checked={soundOn}
+            label="Notification sound"
+            onChange={(next) => {
+              setSoundOn(next);
+              setNotifySoundEnabled(next);
+            }}
+          />
+        </div>
 
         {installPrompt && (
           <button

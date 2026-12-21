@@ -1319,6 +1319,28 @@ async def _notify_team(
     )
 
 
+def _append_assign_event(
+    meta: dict[str, Any],
+    assignee_name: str | None,
+    actor_name: str,
+    actor_username: str,
+    at_ms: int,
+) -> None:
+    notes = list(meta.get("notes") or [])
+    notes.insert(
+        0,
+        {
+            "id": uuid.uuid4().hex[:12],
+            "kind": "system",
+            "author": actor_name,
+            "author_username": actor_username,
+            "text": f"Assigned to {assignee_name}" if assignee_name else "Unassigned",
+            "created_at_ms": at_ms,
+        },
+    )
+    meta["notes"] = notes[:100]
+
+
 @router.post("/api/inbox/threads/bulk")
 async def bulk_update_threads(
     body: BulkThreadRequest,
@@ -1390,7 +1412,12 @@ async def bulk_update_threads(
             await lock_lead(db, lead)
             meta = dict(lead.metadata_json or {})
             previous = meta.get("assigned_to")
-            meta["assigned_to"] = assignee if body.action == "assign" else None
+            next_assignee = assignee if body.action == "assign" else None
+            meta["assigned_to"] = next_assignee
+            if previous != next_assignee:
+                actor = (await _agent_profile_from_user(db, user))["name"]
+                target_name = assigned_agent["name"] if assigned_agent and next_assignee else None
+                _append_assign_event(meta, target_name, actor, str(user.get("sub") or ""), now_ms)
             lead.metadata_json = meta
             assign_events.append(lead.subscriber_id)
             if assignee and body.action == "assign" and previous != assignee:
@@ -1605,8 +1632,14 @@ async def update_lead_details(
         meta_changed = True
     if "assigned_to" in body.model_fields_set:
         assignee = (body.assigned_to or "").strip()
+        previous = meta.get("assigned_to")
         if not assignee:
             meta.pop("assigned_to", None)
+            if previous:
+                actor = (await _agent_profile_from_user(db, user))["name"]
+                _append_assign_event(
+                    meta, None, actor, str(user.get("sub") or ""), int(time.time() * 1000)
+                )
         else:
             if assignee != get_settings().ADMIN_USERNAME:
                 member_id = await db.scalar(
@@ -1623,8 +1656,13 @@ async def update_lead_details(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Unknown or unassigned teammate",
                     )
-            if meta.get("assigned_to") != assignee:
+            if previous != assignee:
                 await _notify_assigned(db, project, lead, assignee, user)
+                actor = (await _agent_profile_from_user(db, user))["name"]
+                target_name = (await _agent_profile_by_username(db, assignee))["name"]
+                _append_assign_event(
+                    meta, target_name, actor, str(user.get("sub") or ""), int(time.time() * 1000)
+                )
             meta["assigned_to"] = assignee
         meta_changed = True
     if "team_id" in body.model_fields_set:

@@ -227,6 +227,7 @@ interface MessageItem {
 
 interface LeadNote {
   id: string;
+  kind?: 'note' | 'system' | string;
   author: string;
   /** Who wrote it (login name): only they can edit it. */
   author_username?: string;
@@ -3494,7 +3495,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
-                className={`group/row relative mx-1 px-2 py-2.5 rounded-lg cursor-pointer flex gap-2 items-start transition-colors ${
+                className={`group/row relative mx-1 px-2 py-2.5 rounded-lg cursor-pointer flex gap-2.5 items-center transition-colors ${
                   activeSubId === t.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
                 }`}
               >
@@ -3511,7 +3512,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       e.stopPropagation();
                       toggleSelectSub(t.subscriber_id);
                     }}
-                    className={`mt-[8px] w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors border ${
+                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors border ${
                       selectedSubs.includes(t.subscriber_id)
                         ? 'bg-[#0a84ff] border-[#0a84ff] text-white'
                         : 'border-zinc-500/60 hover:border-zinc-300 bg-transparent'
@@ -3794,7 +3795,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     </span>
                     {leadDetails?.assigned_to && (
                       <span className="hidden sm:inline shrink-0 text-zinc-500">
-                        · Assigned to {leadDetails.assigned_to}
+                        · Assigned to {teamMembers.find((m) => m.username === leadDetails.assigned_to)?.display_name || leadDetails.assigned_to}
                       </span>
                     )}
                   </div>
@@ -4272,6 +4273,30 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                     if (item.kind === 'note') {
                       const n = item.note;
+                      if (n.kind === 'system') {
+                        return (
+                          <div key={item.key} className="space-y-4">
+                            {showDay && (
+                              <div className="flex items-center gap-3 py-1">
+                                <div className="h-px flex-1 bg-white/[0.05]" />
+                                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
+                                  {dayLabel}
+                                </span>
+                                <div className="h-px flex-1 bg-white/[0.05]" />
+                              </div>
+                            )}
+                            <div className="flex justify-center py-0.5">
+                              <span
+                                title={`${n.author} · ${formatTime(n.created_at_ms)}`}
+                                className="chat-assign-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-500/12 border border-emerald-500/25 text-emerald-300"
+                              >
+                                <UserCheck className="w-3 h-3 shrink-0" />
+                                <span>{n.text}</span>
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
                       return (
                         <div key={item.key} className="space-y-4">
                           {showDay && (
@@ -6341,9 +6366,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </form>
                       )}
 
-                      {leadDetails.notes && leadDetails.notes.length > 0 ? (
+                      {(() => {
+                        const visibleNotes = (leadDetails.notes ?? []).filter((n) => n.kind !== 'system');
+                        return visibleNotes.length > 0 ? (
                         <div className="space-y-2">
-                          {leadDetails.notes.map((n) => (
+                          {visibleNotes.map((n) => (
                             <div
                               key={n.id}
                               className="bg-white/[0.04] border border-white/[0.07] rounded-xl p-3 space-y-1.5"
@@ -6393,7 +6420,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         !addingNote && (
                           <div className="py-2 text-center text-xs text-zinc-500">No notes yet</div>
                         )
-                      )}
+                      );
+                      })()}
                     </div>
                   )}
                 </div>
