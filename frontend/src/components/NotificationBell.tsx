@@ -73,31 +73,31 @@ function NotificationAvatar({ item }: { item: BellItem }) {
 
   if (!showPerson) {
     return (
-      <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${cls}`}>
+      <span className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${cls}`}>
         <Icon className="w-4 h-4" />
       </span>
     );
   }
 
   return (
-    <span className="relative w-10 h-10 shrink-0 block">
+    <span className="relative w-9 h-9 shrink-0 block">
       {showImg ? (
         <img
           src={item.avatar_url!}
           alt={label}
           onError={() => setImgFailed(true)}
-          className="w-10 h-10 rounded-full object-cover ring-1 ring-white/[0.12]"
+          className="w-9 h-9 rounded-full object-cover ring-1 ring-white/[0.12]"
         />
       ) : (
         <span
-          className={`w-10 h-10 rounded-full flex items-center justify-center text-[12px] font-semibold ring-1 ring-white/[0.10] ${avatarTint(item.subscriber_id || label)}`}
+          className={`w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-semibold ring-1 ring-white/[0.10] ${avatarTint(item.subscriber_id || label)}`}
         >
           {getInitials(label)}
         </span>
       )}
       <span
         title={badgeTitle}
-        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full flex items-center justify-center ring-2 ring-[#1c1d22] ${badgeCls}`}
+        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[#1a1a1d] ${badgeCls}`}
       >
         <BadgeIcon className="w-2.5 h-2.5" />
       </span>
@@ -131,9 +131,19 @@ export function NotificationBell({
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<BellItem[]>([]);
   const [unread, setUnread] = useState(0);
+  const [removingIds, setRemovingIds] = useState<number[]>([]);
+  const [clearing, setClearing] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const timersRef = useRef<number[]>([]);
   const onUnreadMessagesRef = useRef(onUnreadMessages);
   onUnreadMessagesRef.current = onUnreadMessages;
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((t) => window.clearTimeout(t));
+      timersRef.current = [];
+    };
+  }, []);
 
   const load = useCallback(async () => {
     const res = await api('/api/notifications');
@@ -191,20 +201,36 @@ export function NotificationBell({
   };
 
   const removeItem = (n: BellItem) => {
-    const next = items.filter((x) => x.id !== n.id);
-    setItems(next);
+    if (clearing || removingIds.includes(n.id)) return;
+    setRemovingIds((cur) => [...cur, n.id]);
     if (!n.is_read) {
       setUnread((u) => Math.max(0, u - 1));
-      onUnreadMessagesRef.current?.(next.filter((x) => !x.is_read && x.kind === 'message').length);
     }
     void api(`/api/notifications/${n.id}`, { method: 'DELETE' });
+    const t = window.setTimeout(() => {
+      setItems((cur) => {
+        const next = cur.filter((x) => x.id !== n.id);
+        onUnreadMessagesRef.current?.(next.filter((x) => !x.is_read && x.kind === 'message').length);
+        return next;
+      });
+      setRemovingIds((cur) => cur.filter((id) => id !== n.id));
+    }, 280);
+    timersRef.current.push(t);
   };
 
   const clearAll = () => {
-    setItems([]);
+    if (clearing || items.length === 0) return;
+    setClearing(true);
     setUnread(0);
     onUnreadMessagesRef.current?.(0);
     void api('/api/notifications', { method: 'DELETE' });
+    const maxDelay = Math.min(items.length - 1, 6) * 35;
+    const t = window.setTimeout(() => {
+      setItems([]);
+      setRemovingIds([]);
+      setClearing(false);
+    }, 260 + maxDelay);
+    timersRef.current.push(t);
   };
 
   return (
@@ -233,16 +259,16 @@ export function NotificationBell({
       {open && (
         <div
           role="menu"
-          className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[28px] border border-white/[0.14] bg-[#14151a]/80 backdrop-blur-2xl saturate-150 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden`}
+          className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[24px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden`}
         >
-          <div className="ios-notif-header flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-white/[0.07]">
+          <div className="ios-notif-header flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-[#262629]">
             <span className="ios-notif-title text-[15px] font-semibold tracking-tight text-white">Notifications</span>
             <div className="flex items-center gap-1.5">
               {unread > 0 && (
                 <button
                   type="button"
                   onClick={readAll}
-                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
+                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-[#222225] border border-white/[0.06] hover:bg-[#2c2c30] hover:text-white transition-colors"
                 >
                   Mark read
                 </button>
@@ -251,74 +277,90 @@ export function NotificationBell({
                 <button
                   type="button"
                   onClick={clearAll}
-                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-white/[0.07] hover:bg-white/[0.13] hover:text-white transition-colors"
+                  className="ios-notif-pill px-2.5 py-1 rounded-full text-[11px] font-medium text-zinc-300 bg-[#222225] border border-white/[0.06] hover:bg-[#2c2c30] hover:text-white transition-colors"
                 >
                   Clear
                 </button>
               )}
             </div>
           </div>
-          <div className="ios-notif-scroll max-h-[430px] overflow-y-auto scroll-quiet px-2.5 pt-2.5 pb-2.5 space-y-2">
+          <div className="ios-notif-scroll max-h-[430px] overflow-y-auto overflow-x-hidden scroll-quiet px-2 pt-2 pb-2">
             {items.length === 0 ? (
-              <div className="ios-notif-card rounded-[20px] border border-white/[0.06] bg-white/[0.04] px-4 py-8 text-center text-xs text-zinc-400">
+              <div className="ios-notif-empty px-4 py-10 text-center text-[12.5px] text-zinc-500">
                 You're all caught up.
               </div>
             ) : (
-              items.map((n) => (
-                <div
-                  key={n.id}
-                  className={`group relative rounded-[20px] border backdrop-blur-xl transition-all duration-150 ${
-                    n.is_read
-                      ? 'ios-notif-card border-white/[0.07] bg-white/[0.045] hover:bg-white/[0.08]'
-                      : 'ios-notif-card ios-notif-card-unread border-white/[0.13] bg-white/[0.085] hover:bg-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => openItem(n)}
-                    className="w-full text-left p-3 flex items-start gap-3 min-w-0"
+              items.map((n, idx) => {
+                const isRemoving = removingIds.includes(n.id);
+                const staggerMs = clearing ? Math.min(idx, 6) * 35 : 0;
+                return (
+                  <div
+                    key={n.id}
+                    className={`ios-notif-row ${isRemoving ? 'ios-notif-row-out' : ''}`}
+                    style={clearing ? { transitionDelay: `${staggerMs}ms` } : undefined}
                   >
-                    <NotificationAvatar item={n} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-start justify-between gap-2">
-                        <span
-                          className={`ios-notif-item-title text-[13px] leading-snug truncate ${
-                            n.is_read ? 'text-zinc-200 font-medium' : 'text-white font-semibold'
-                          }`}
+                    <div className="ios-notif-row-inner">
+                      <div
+                        className={`group relative ${idx < items.length - 1 ? 'mb-1.5' : ''} rounded-[16px] border transition-colors duration-150 ${
+                          isRemoving || clearing ? 'ios-notif-card-out' : ''
+                        } ${
+                          n.is_read
+                            ? 'ios-notif-card border-[#262629] bg-[#18181b] hover:bg-[#202024]'
+                            : 'ios-notif-card ios-notif-card-unread border-white/[0.09] bg-[#1d1d21] hover:bg-[#242429] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]'
+                        }`}
+                        style={clearing ? { animationDelay: `${staggerMs}ms` } : undefined}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openItem(n)}
+                          className="w-full text-left px-2.5 py-2 flex items-center gap-2.5 min-w-0"
                         >
-                          {n.title}
-                        </span>
-                        <span className="flex items-center gap-1.5 shrink-0 mt-0.5 group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">
-                          <span className="ios-notif-meta text-[10.5px] text-zinc-400 whitespace-nowrap">
-                            {timeAgo(n.created_at_ms)}
+                          <NotificationAvatar item={n} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <span
+                                className={`ios-notif-item-title text-[12.5px] leading-tight truncate ${
+                                  n.is_read ? 'text-zinc-200 font-medium' : 'text-white font-semibold'
+                                }`}
+                              >
+                                {n.title}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0 group-hover:opacity-0 group-focus-within:opacity-0 transition-opacity">
+                                <span className="ios-notif-meta text-[10px] text-zinc-400 whitespace-nowrap">
+                                  {timeAgo(n.created_at_ms)}
+                                </span>
+                                {!n.is_read && <span className="w-1.5 h-1.5 rounded-full bg-[#0a84ff] shrink-0" />}
+                              </span>
+                            </span>
+                            {n.body && (
+                              <span className="ios-notif-body block text-[11.5px] leading-tight text-zinc-400 truncate mt-0.5 pr-1">
+                                {n.body}
+                              </span>
+                            )}
+                            {showProjectName && n.project_name && (
+                              <span className="ios-notif-meta block text-[10px] leading-tight text-zinc-500 mt-0.5 truncate">
+                                {n.project_name}
+                              </span>
+                            )}
                           </span>
-                          {!n.is_read && <span className="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0" />}
-                        </span>
-                      </span>
-                      {n.body && (
-                        <span className="ios-notif-body block text-[12px] leading-snug text-zinc-300/80 line-clamp-2 mt-0.5 pr-1">
-                          {n.body}
-                        </span>
-                      )}
-                      {showProjectName && n.project_name && (
-                        <span className="ios-notif-meta block text-[10.5px] text-zinc-500 mt-1">{n.project_name}</span>
-                      )}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeItem(n);
-                    }}
-                    aria-label="Remove notification"
-                    title="Remove notification"
-                    className="ios-notif-close absolute right-2.5 top-2.5 w-6 h-6 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-white/[0.12] hover:bg-white/[0.22] backdrop-blur-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeItem(n);
+                          }}
+                          aria-label="Remove notification"
+                          title="Remove notification"
+                          className="ios-notif-close z-10 pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto absolute right-2 top-2 w-5 h-5 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-[#2a2a2e] hover:bg-[#3a3a40] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

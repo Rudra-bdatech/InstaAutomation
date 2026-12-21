@@ -3348,7 +3348,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     }`}
                   >
                     <div className="relative w-8 h-8 shrink-0">
-                      <div className="w-8 h-8 rounded-full bg-emerald-950 border border-emerald-800/60 flex items-center justify-center text-[11px] font-semibold text-emerald-300">
+                      <div className={`w-8 h-8 rounded-full border flex items-center justify-center text-[11px] font-semibold ${avatarTint(r.subscriber_id)}`}>
                         {initialsOf(r.username || r.first_name)}
                       </div>
                       <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'email' ? 'email' : r.channel === 'whatsapp' ? 'whatsapp' : 'web'} />
@@ -3637,7 +3637,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 >
                   <ChevronLeft className="w-6 h-6" strokeWidth={2.4} />
                 </button>
-                <div className="avatar-apple relative w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-semibold shrink-0">
+                <div className={`relative w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(leadDetails?.subscriber_id || activeSubId || '')}`}>
                   {initialsOf(leadDetails?.username || leadDetails?.first_name)}
                   <FaceImg url={leadDetails?.profile_pic_url} />
                 </div>
@@ -4216,7 +4216,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             (hasNext ? (
                               <div className="w-6 shrink-0" aria-hidden="true" />
                             ) : (
-                              <div className="relative w-6 h-6 rounded-full bg-[#1c1d22] border border-white/[0.08] flex items-center justify-center text-[9px] font-semibold text-zinc-300 shrink-0 mb-4">
+                              <div className={`relative w-6 h-6 rounded-full border flex items-center justify-center text-[9px] font-semibold shrink-0 mb-4 ${avatarTint(leadDetails?.subscriber_id || activeSubId || '')}`}>
                                 {initialsOf(leadDetails?.username || leadDetails?.first_name)}
                                 <FaceImg url={leadDetails?.profile_pic_url} />
                               </div>
@@ -5276,23 +5276,50 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-zinc-500 gap-2 p-6">
-            <div className="w-10 h-10 rounded-full bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
-              <Inbox className="w-4 h-4 text-zinc-400" />
+          <div className="apple-empty-stage relative flex-1 flex flex-col items-center justify-center p-8 overflow-hidden select-none">
+            <div className="relative flex flex-col items-center text-center">
+              <div className="apple-empty-tile mb-4 flex items-center justify-center">
+                <Inbox className="apple-empty-icon w-7 h-7 stroke-[1.5]" />
+              </div>
+              {missingChat ? (
+                <>
+                  <div className="apple-empty-title text-[15px] font-semibold tracking-[-0.01em] text-zinc-100">
+                    This chat isn’t available
+                  </div>
+                  <div className="apple-empty-sub text-[12.5px] leading-relaxed text-zinc-400 max-w-xs mt-1">
+                    It may have been deleted, or it isn’t assigned to one of your teams. Pick a chat from the list.
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="apple-empty-title text-[15px] font-semibold tracking-[-0.01em] text-zinc-100">
+                    No conversation selected
+                  </div>
+                  <div className="apple-empty-sub text-[12.5px] leading-relaxed text-zinc-400 mt-1">
+                    Choose a thread from the list on the left to reply.
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] apple-empty-hints">
+                    <span className="inline-flex items-center gap-1.5">
+                      <kbd className="apple-empty-kbd">J</kbd>
+                      <kbd className="apple-empty-kbd">K</kbd>
+                      <span>Move</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <kbd className="apple-empty-kbd">/</kbd>
+                      <span>Search</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShortcutsOpen(true)}
+                      className="inline-flex items-center gap-1.5 hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <kbd className="apple-empty-kbd">?</kbd>
+                      <span>Shortcuts</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
-            {missingChat ? (
-              <>
-                <div className="text-xs font-medium text-zinc-300">This chat isn’t available</div>
-                <div className="text-[11px] text-zinc-500 text-center max-w-xs">
-                  It may have been deleted, or it isn’t given to one of your teams. Pick a chat from the list.
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="text-xs font-medium text-zinc-300">Select a conversation</div>
-                <div className="text-[11px] text-zinc-500">Choose a thread from the left panel to reply.</div>
-              </>
-            )}
           </div>
         )}
       </div>
@@ -5355,7 +5382,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 {/* Apple Contacts Hero Profile */}
                 <div className="px-2 pt-3.5 pb-2 space-y-2.5">
                   <div className="flex items-center gap-3 px-1">
-                    <div className="relative w-12 h-12 shrink-0 rounded-full bg-gradient-to-b from-emerald-400/35 to-emerald-950/90 border border-emerald-400/30 shadow-[0_6px_20px_rgba(16,185,129,0.16)] flex items-center justify-center text-sm font-semibold text-emerald-100">
+                    <div className={`relative w-12 h-12 shrink-0 rounded-full border flex items-center justify-center text-sm font-semibold ${avatarTint(leadDetails.subscriber_id)}`}>
                       {initialsOf(leadDetails.username || leadDetails.first_name)}
                       <FaceImg url={leadDetails.profile_pic_url} />
                       <span
