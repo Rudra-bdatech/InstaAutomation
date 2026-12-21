@@ -221,8 +221,9 @@ export default function LoginPage({ username, setUsername, password, setPassword
           <div className="mt-6 text-center">
             {/* Wordmark: thin, widely spaced letters over a fine line with a glowing diamond. */}
             <h1
-              className="ha-anim text-[24px] text-white"
+              className="ha-anim text-[24px]"
               style={{
+                color: '#ffffff',
                 fontWeight: 300,
                 letterSpacing: '0.42em',
                 marginRight: '-0.42em', // letter-spacing adds space after the last letter

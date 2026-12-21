@@ -487,6 +487,7 @@
 
 /* Icon-rail hover label/menu and small tooltips in light mode: white pop-up, soft shadow. */
 :root[data-theme="light"] .rail-pop,
+:root[data-theme="light"] .tag-overflow-pop,
 :root[data-theme="light"] .bg-\[\#2a2a2e\] {
   background-color: #ffffff;
   border-color: rgba(0, 0, 0, 0.08);

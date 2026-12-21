@@ -77,13 +77,21 @@ export function TourButton({
       onClick={onClick}
       data-tour="tour-button"
       aria-label="Take a tour"
-      title="Take a tour"
-      className={`apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white ${
+      title={compact ? undefined : 'Take a tour'}
+      className={`group relative apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full text-xs font-medium text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1] hover:text-white ${
         compact ? 'p-1.5' : 'px-3 py-1'
       } ${className}`}
     >
       <Compass size={13} />
       {!compact && 'Take a tour'}
+      {compact && (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute top-full right-0 mt-2 z-50 whitespace-nowrap rounded-lg bg-[#2a2a2e] border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:opacity-100"
+        >
+          Take a tour
+        </span>
+      )}
     </button>
   );
 }

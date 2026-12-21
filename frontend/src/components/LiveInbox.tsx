@@ -2948,10 +2948,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               type="button"
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
-              title="Keyboard shortcuts (?)"
-              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.08]"
+              className="group relative w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/[0.08]"
             >
               <Keyboard className="w-4 h-4" />
+              <ToolTip side="bottom" align="right">Keyboard shortcuts (?)</ToolTip>
             </button>
             <TourButton compact={tour.seen} onClick={startTour} />
           </span>
@@ -3238,14 +3238,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   setSelectedSubs([]);
                 }}
                 aria-label={selectMode ? 'Done selecting' : 'Select conversations'}
-                title={selectMode ? 'Done' : 'Select conversations'}
                 className={
                   selectMode
                     ? 'text-[11.5px] font-medium text-[#0a84ff] hover:opacity-80 px-1 transition-opacity'
-                    : 'w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors'
+                    : 'group relative w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors'
                 }
               >
-                {selectMode ? 'Done' : <CheckSquare className="w-3.5 h-3.5" />}
+                {selectMode ? (
+                  'Done'
+                ) : (
+                  <>
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <ToolTip side="bottom" align="right">Select chats</ToolTip>
+                  </>
+                )}
               </button>
             </span>
           </div>
@@ -3313,10 +3319,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   disabled={selectedSubs.length === 0 || bulkBusy}
                   onClick={() => setConfirmAction('bulk_delete')}
                   aria-label="Delete selected conversations"
-                  title="Delete selected conversations (admins only)"
-                  className="w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-40 transition-colors"
+                  className="group relative w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-40 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
+                  <ToolTip side="bottom" align="right">Delete selected (admins)</ToolTip>
                 </button>
               </div>
             </div>
@@ -3587,84 +3593,174 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     </span>
                     )}
                   </div>
-                  {(hasChips || t.assigned_to) && (
-                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
-                      {t.needs_human && (
-                        <span title="The bot handed this chat to your team" className="shrink-0 px-2 rounded-full bg-amber-950 text-[10.5px] leading-[18px] font-semibold text-amber-300">
-                          Needs reply
-                        </span>
-                      )}
-                      {t.assigned_to && (
-                        <span
-                          title={`Assigned to ${t.assigned_to}`}
-                          className="shrink-0 max-w-[90px] truncate px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300"
-                        >
-                          @{t.assigned_to}
-                        </span>
-                      )}
-                      {wait && (
-                        <span
-                          title={
-                            (wait.overdue
-                              ? `Waiting ${formatWait(wait.mins)} for a reply (target ${t.reply_target_min} min)`
-                              : `Waiting ${formatWait(wait.mins)} for a reply`) +
-                            (wait.paused ? ' (clock paused outside working hours)' : '')
-                          }
-                          className={`inline-flex items-center gap-1 px-2 rounded-full text-[10.5px] leading-[18px] font-semibold tabular-nums ${
-                            wait.overdue ? 'bg-rose-950 text-rose-300' : 'bg-white/[0.06] text-zinc-400'
-                          }`}
-                        >
-                          <Clock className="w-2.5 h-2.5" />
-                          {formatWait(wait.mins)}
-                        </span>
-                      )}
-                      {windowLow && (
-                        <span
-                          title={
-                            t.window_remaining_ms > 0
-                              ? `${formatWindow(t.window_remaining_ms)} left to reply on this channel`
-                              : 'The reply window on this channel has closed'
-                          }
-                          className={`text-[10px] font-medium ${t.window_remaining_ms > 0 ? 'text-amber-300' : 'text-rose-300'}`}
-                        >
-                          {t.window_remaining_ms > 0
-                            ? `${Math.max(1, Math.ceil(t.window_remaining_ms / 3_600_000))}h left`
-                            : 'Expired'}
-                        </span>
-                      )}
-                      {tags.slice(0, 1).map((tg) => (
-                        <span
-                          key={tg}
-                          className="inline-flex items-center gap-1 max-w-[100px] px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300"
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagDot(tg)}`} />
-                          <span className="truncate">{tg}</span>
-                        </span>
-                      ))}
-                      {tags.length > 1 && (
-                        <span title={tags.slice(1).join(', ')} className="text-[10px] text-zinc-500">
-                          +{tags.length - 1}
-                        </span>
-                      )}
-                      {peers.length > 0 && (
-                        <span
-                          title={anyTyping ? `${peers.map((p) => p.name).join(', ')} typing a reply` : `${peers.map((p) => p.name).join(', ')} viewing`}
-                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-px rounded-md border text-[10px] font-medium ${
-                            anyTyping
-                              ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                              : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
-                          }`}
-                        >
-                          {anyTyping ? (
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                          ) : (
-                            <Eye className="w-2.5 h-2.5 text-zinc-400" />
-                          )}
-                          <span className="truncate max-w-[60px]">{peers[0].name.split(' ')[0]}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  {(hasChips || t.assigned_to) && (() => {
+                    const rowChips: { key: string; inline: ReactNode; pop: ReactNode }[] = [];
+                    if (t.needs_human) {
+                      rowChips.push({
+                        key: 'needs_human',
+                        inline: (
+                          <span title="The bot handed this chat to your team" className="shrink-0 px-2 rounded-full bg-amber-950 text-[10.5px] leading-[18px] font-semibold text-amber-300">
+                            Needs reply
+                          </span>
+                        ),
+                        pop: (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                            <span>Needs reply</span>
+                          </span>
+                        ),
+                      });
+                    }
+                    if (t.assigned_to) {
+                      rowChips.push({
+                        key: 'assigned',
+                        inline: (
+                          <span
+                            title={`Assigned to ${t.assigned_to}`}
+                            className="shrink-0 max-w-[90px] truncate px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300"
+                          >
+                            @{t.assigned_to}
+                          </span>
+                        ),
+                        pop: (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-200">
+                            <User className="w-3 h-3 text-zinc-400 shrink-0" />
+                            <span className="truncate">@{t.assigned_to}</span>
+                          </span>
+                        ),
+                      });
+                    }
+                    if (wait) {
+                      const waitTitle =
+                        (wait.overdue
+                          ? `Waiting ${formatWait(wait.mins)} for a reply (target ${t.reply_target_min} min)`
+                          : `Waiting ${formatWait(wait.mins)} for a reply`) +
+                        (wait.paused ? ' (clock paused outside working hours)' : '');
+                      rowChips.push({
+                        key: 'wait',
+                        inline: (
+                          <span
+                            title={waitTitle}
+                            className={`shrink-0 inline-flex items-center gap-1 px-2 rounded-full text-[10.5px] leading-[18px] font-semibold tabular-nums ${
+                              wait.overdue ? 'bg-rose-950 text-rose-300' : 'bg-white/[0.06] text-zinc-400'
+                            }`}
+                          >
+                            <Clock className="w-2.5 h-2.5" />
+                            {formatWait(wait.mins)}
+                          </span>
+                        ),
+                        pop: (
+                          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums ${wait.overdue ? 'text-rose-300' : 'text-zinc-300'}`}>
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>Waiting {formatWait(wait.mins)}</span>
+                          </span>
+                        ),
+                      });
+                    }
+                    if (windowLow) {
+                      const winText =
+                        t.window_remaining_ms > 0
+                          ? `${Math.max(1, Math.ceil(t.window_remaining_ms / 3_600_000))}h left`
+                          : 'Expired';
+                      rowChips.push({
+                        key: 'window',
+                        inline: (
+                          <span
+                            title={
+                              t.window_remaining_ms > 0
+                                ? `${formatWindow(t.window_remaining_ms)} left to reply on this channel`
+                                : 'The reply window on this channel has closed'
+                            }
+                            className={`shrink-0 text-[10px] font-medium ${t.window_remaining_ms > 0 ? 'text-amber-300' : 'text-rose-300'}`}
+                          >
+                            {winText}
+                          </span>
+                        ),
+                        pop: (
+                          <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${t.window_remaining_ms > 0 ? 'text-amber-300' : 'text-rose-300'}`}>
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{winText}</span>
+                          </span>
+                        ),
+                      });
+                    }
+                    for (const tg of tags) {
+                      rowChips.push({
+                        key: `tag-${tg}`,
+                        inline: (
+                          <span className="shrink-0 inline-flex items-center gap-1 max-w-[96px] px-2 rounded-full bg-white/[0.06] text-[10.5px] leading-[18px] text-zinc-300">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagDot(tg)}`} />
+                            <span className="truncate">{tg}</span>
+                          </span>
+                        ),
+                        pop: (
+                          <span className="flex items-center gap-1.5 text-[11px] text-zinc-200">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagDot(tg)}`} />
+                            <span className="truncate">{tg}</span>
+                          </span>
+                        ),
+                      });
+                    }
+                    if (peers.length > 0) {
+                      rowChips.push({
+                        key: 'peers',
+                        inline: (
+                          <span
+                            title={anyTyping ? `${peers.map((p) => p.name).join(', ')} typing a reply` : `${peers.map((p) => p.name).join(', ')} viewing`}
+                            className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-px rounded-md border text-[10px] font-medium ${
+                              anyTyping
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                            }`}
+                          >
+                            {anyTyping ? (
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                            ) : (
+                              <Eye className="w-2.5 h-2.5 text-zinc-400" />
+                            )}
+                            <span className="truncate max-w-[60px]">{peers[0].name.split(' ')[0]}</span>
+                          </span>
+                        ),
+                        pop: (
+                          <span className={`inline-flex items-center gap-1.5 text-[11px] ${anyTyping ? 'text-amber-300' : 'text-zinc-200'}`}>
+                            <Eye className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {peers.map((p) => p.name).join(', ')} {anyTyping ? 'typing' : 'viewing'}
+                            </span>
+                          </span>
+                        ),
+                      });
+                    }
+
+                    const visibleChips = rowChips.slice(0, 2);
+                    const extraChips = rowChips.slice(2);
+                    return (
+                      <div className="flex items-center gap-1 flex-nowrap mt-1.5 min-w-0">
+                        {visibleChips.map((c) => (
+                          <span key={c.key} className="inline-flex shrink-0">
+                            {c.inline}
+                          </span>
+                        ))}
+                        {extraChips.length > 0 && (
+                          <span className="group/tags relative inline-flex items-center shrink-0">
+                            <span className="px-1.5 rounded-full bg-white/[0.06] group-hover/tags:bg-white/[0.12] text-[10px] leading-[18px] text-zinc-400 group-hover/tags:text-white transition-colors tabular-nums">
+                              +{extraChips.length}
+                            </span>
+                            <span
+                              role="tooltip"
+                              className="tag-overflow-pop pointer-events-none opacity-0 scale-95 group-hover/tags:opacity-100 group-hover/tags:scale-100 transition-all duration-150 origin-bottom-right absolute bottom-full right-0 mb-1.5 z-30 min-w-[120px] max-w-[210px] rounded-xl border border-[#262629] bg-[#18181b]/95 backdrop-blur-xl px-2.5 py-2 shadow-xl space-y-1.5"
+                            >
+                              {extraChips.map((c) => (
+                                <span key={c.key} className="block">
+                                  {c.pop}
+                                </span>
+                              ))}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
@@ -3832,46 +3928,47 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   }}
                   aria-pressed={chatSearchOpen}
                   aria-label="Search in this chat"
-                  title="Search in this chat"
-                  className={`apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  className={`group relative apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                     chatSearchOpen
                       ? 'bg-[#0a84ff]/15 text-[#0a84ff]'
                       : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
                   <Search className="w-4 h-4" />
+                  <ToolTip side="bottom">Search in this chat</ToolTip>
                 </button>
                 <button
                   type="button"
                   onClick={() => void togglePriority()}
                   aria-pressed={Boolean(leadDetails?.priority)}
                   aria-label={leadDetails?.priority ? 'Remove priority' : 'Mark as priority'}
-                  title={leadDetails?.priority ? 'Priority: click to remove (P)' : 'Mark as priority (P)'}
-                  className={`apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  className={`group relative apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                     leadDetails?.priority
                       ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
                       : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
                   <Star className={`w-4 h-4 ${leadDetails?.priority ? 'fill-amber-400' : ''}`} />
+                  <ToolTip side="bottom">{leadDetails?.priority ? 'Remove priority (P)' : 'Mark priority (P)'}</ToolTip>
                 </button>
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
-                    className="apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
+                    className="group relative apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Reopen</span>
+                    <ToolTip side="bottom">Reopen conversation</ToolTip>
                   </button>
                 ) : (
                   <button
                     onClick={() => setConversationStatus('closed')}
                     data-tour="close-chat"
-                    title="Close: mark this conversation as done"
-                    className="apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
+                    className="group relative apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Close</span>
+                    <ToolTip side="bottom">Mark as done</ToolTip>
                   </button>
                 )}
 
@@ -3896,14 +3993,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     aria-haspopup="menu"
                     aria-expanded={snoozeOpen}
                     aria-label="More conversation actions"
-                    title="Assign, snooze, download"
-                    className={`apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    className={`group relative apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                       snoozeOpen
                         ? 'bg-white/[0.14] text-white'
                         : 'bg-white/[0.06] hover:bg-white/[0.1] text-zinc-300 hover:text-white'
                     }`}
                   >
                     <MoreHorizontal className="w-4 h-4" />
+                    {!snoozeOpen && <ToolTip side="bottom" align="right">Assign, snooze, download</ToolTip>}
                   </button>
 
                   {snoozeOpen && menuPos && createPortal(
@@ -4072,9 +4169,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 <button
                   data-tour="details-toggle"
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
-                  title={showDetails ? 'Hide details' : 'Show details'}
                   onClick={() => setShowDetails((v) => !v)}
-                  className={`apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
+                  className={`group relative apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
                     showDetails
                       ? 'bg-white/[0.14] border-white/[0.2] text-white'
                       : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.08] text-zinc-300 hover:text-white'
@@ -4085,6 +4181,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   ) : (
                     <PanelRightOpen className="w-4 h-4" />
                   )}
+                  <ToolTip side="bottom" align="right">{showDetails ? 'Hide details' : 'Show details'}</ToolTip>
                 </button>
               </div>
             </div>
@@ -5574,24 +5671,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    title="Edit contact"
+                    aria-label="Edit contact"
                     onClick={() => (editingContact ? setEditingContact(false) : startEditContact())}
-                    className={`apple-press w-7 h-7 rounded-full flex items-center justify-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
+                    className={`group relative apple-press w-7 h-7 rounded-full flex items-center justify-center border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors ${
                       editingContact
                         ? 'bg-white/[0.15] border-white/[0.2] text-white'
                         : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300 hover:text-white'
                     }`}
                   >
                     <Pencil className="w-3.5 h-3.5" />
+                    <ToolTip side="bottom" align="right">Edit contact</ToolTip>
                   </button>
                   <button
                     type="button"
                     aria-label="Close details"
                     onClick={() => setShowDetails(false)}
-                    className="apple-press w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+                    className="group relative apple-press w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
                   >
                     <PanelRightClose className="w-3.5 h-3.5 hidden lg:block" />
                     <X className="w-3.5 h-3.5 lg:hidden" />
+                    <ToolTip side="bottom" align="right">Close details</ToolTip>
                   </button>
                 </div>
               </div>
@@ -6956,13 +7055,21 @@ function RecipientRow({
   );
 }
 
-function ToolTip({ children, align = 'center' }: { children: ReactNode; align?: 'center' | 'left' | 'right' }) {
+function ToolTip({
+  children,
+  align = 'center',
+  side = 'top',
+}: {
+  children: ReactNode;
+  align?: 'center' | 'left' | 'right';
+  side?: 'top' | 'bottom';
+}) {
   return (
     <span
       role="tooltip"
-      className={`pointer-events-none absolute bottom-full mb-2 z-50 whitespace-nowrap rounded-lg bg-[#2a2a2e] border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:opacity-100 ${
-        align === 'right' ? 'right-0' : align === 'left' ? 'left-0' : 'left-1/2 -translate-x-1/2'
-      }`}
+      className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-lg bg-[#2a2a2e] border border-white/[0.1] px-2 py-1 text-[11px] font-medium text-zinc-100 shadow-lg opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:opacity-100 ${
+        side === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2'
+      } ${align === 'right' ? 'right-0' : align === 'left' ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}
     >
       {children}
     </span>
