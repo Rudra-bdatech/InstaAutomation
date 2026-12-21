@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
@@ -52,9 +52,57 @@ import { Switch } from './components/SettingsUi';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
 // The article editor is large, so it loads only when the Help Center is opened.
+// If a new deploy replaced the hashed chunk on the server while this tab was open,
+// reload once cleanly instead of crashing to a blank screen.
+const CHUNK_RELOAD_KEY = 'ha:chunk-reloaded';
 const HelpCenterPage = lazy(() =>
-  import('./components/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage })),
+  import('./components/HelpCenterPage')
+    .then((m) => {
+      try {
+        sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      } catch {
+        // Ignore storage errors in private browsing.
+      }
+      return { default: m.HelpCenterPage };
+    })
+    .catch((err) => {
+      try {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0');
+        if (!last || Date.now() - last > 15_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+          window.location.reload();
+          return new Promise<never>(() => {});
+        }
+      } catch {
+        // Fall through to ErrorBoundary if storage is unavailable.
+      }
+      throw err;
+    }),
 );
+
+class ChunkErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="py-16 px-4 text-center space-y-3">
+          <p className="text-sm text-zinc-300">A newer version of HelpAssist is available or the page failed to load.</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded-xl bg-[#0a84ff] text-white text-xs font-medium hover:brightness-110 transition"
+          >
+            Reload page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
@@ -1610,14 +1658,16 @@ export default function App() {
             )}
 
             {role === 'admin' && tab === 'help-center' && (
-              <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
-                <HelpCenterPage
-                  projectId={projectId}
-                  projectName={currentProject?.name}
-                  openArticleId={helpArticleToOpen}
-                  onArticleOpened={() => setHelpArticleToOpen(null)}
-                />
-              </Suspense>
+              <ChunkErrorBoundary>
+                <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
+                  <HelpCenterPage
+                    projectId={projectId}
+                    projectName={currentProject?.name}
+                    openArticleId={helpArticleToOpen}
+                    onArticleOpened={() => setHelpArticleToOpen(null)}
+                  />
+                </Suspense>
+              </ChunkErrorBoundary>
             )}
 
             {role === 'admin' && tab === 'reports' && <ReportsPage projectId={projectId} />}
