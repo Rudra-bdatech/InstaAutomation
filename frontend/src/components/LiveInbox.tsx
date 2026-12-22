@@ -695,6 +695,27 @@ interface ScheduledItem {
   created_at_ms: number;
 }
 
+/** Keeps a popover mounted briefly while its Apple closing animation plays. */
+function useAnimatedOpen(open: boolean, ms = 180) {
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return;
+    }
+    if (!mounted) return;
+    setClosing(true);
+    const t = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, ms);
+    return () => window.clearTimeout(t);
+  }, [open, mounted, ms]);
+  return { mounted, closing };
+}
+
 /** A time `days` from today at `hour`:00, in the teammate's own timezone. */
 function dayAt(days: number, hour: number): number {
   const d = new Date();
@@ -728,6 +749,22 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [filter, setFilter] = useState<InboxFilter>('open');
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [snoozeMounted, setSnoozeMounted] = useState(false);
+  const [snoozeClosing, setSnoozeClosing] = useState(false);
+  useEffect(() => {
+    if (snoozeOpen) {
+      setSnoozeMounted(true);
+      setSnoozeClosing(false);
+      return;
+    }
+    if (!snoozeMounted) return;
+    setSnoozeClosing(true);
+    const t = window.setTimeout(() => {
+      setSnoozeMounted(false);
+      setSnoozeClosing(false);
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [snoozeOpen, snoozeMounted]);
   const [search, setSearch] = useState('');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [views, setViews] = useState<InboxViewItem[]>([]);
@@ -868,6 +905,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [savedReplies, setSavedReplies] = useState<QuickReplyMacro[]>([]);
   // "Send a help article": a searchable list of published Help Center articles.
   const [articleOpen, setArticleOpen] = useState(false);
+  const articleAnim = useAnimatedOpen(articleOpen);
   const [articleQuery, setArticleQuery] = useState('');
   const [articleChoices, setArticleChoices] = useState<HelpArticleChoice[] | null>(null);
   const [articleError, setArticleError] = useState('');
@@ -886,6 +924,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [newTag, setNewTag] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete' | 'bulk_delete' | 'block' | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiAnim = useAnimatedOpen(emojiOpen);
   const [editingNote, setEditingNote] = useState<{ id: string; text: string; saving?: boolean; error?: string } | null>(null);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -958,7 +997,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const [menuPos, setMenuPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   useLayoutEffect(() => {
     if (!snoozeOpen) {
-      setMenuPos(null);
+      if (!snoozeMounted) setMenuPos(null);
       return;
     }
     const place = () => {
@@ -972,7 +1011,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [snoozeOpen]);
+  }, [snoozeOpen, snoozeMounted]);
 
   useEffect(() => {
     if (!snoozeOpen) return;
@@ -1068,6 +1107,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   };
 
   const [rewriteOpen, setRewriteOpen] = useState(false);
+  const rewriteAnim = useAnimatedOpen(rewriteOpen);
   const [rewriting, setRewriting] = useState(false);
   const [rewriteUndo, setRewriteUndo] = useState<string | null>(null);
   const rewrite = async (style: 'friendly' | 'shorter' | 'formal' | 'fix') => {
@@ -4025,12 +4065,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     {!snoozeOpen && <ToolTip side="bottom" align="right">Assign, snooze, download</ToolTip>}
                   </button>
 
-                  {snoozeOpen && menuPos && createPortal(
+                  {snoozeMounted && menuPos && createPortal(
                     <div
                       ref={headerMenuListRef}
                       role="menu"
                       style={{ top: menuPos.top, left: menuPos.left, maxHeight: menuPos.maxHeight }}
-                      className="fixed z-[80] w-60 rounded-2xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto overflow-x-hidden divide-y divide-white/[0.06]"
+                      className={`ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto overflow-x-hidden divide-y divide-white/[0.06]`}
                     >
                       {leadDetails && (
                         <div className="py-1.5">
@@ -4875,7 +4915,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               >
                 {/* Slash Quick-Replies Popover */}
                 {slashOpen && slashMatches.length > 0 && (
-                  <div className={`${emailExpanded ? 'absolute bottom-28 left-3 right-3' : 'absolute bottom-full left-0 right-0 mb-2'} z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden`}>
+                  <div className={`ios-up-enter ${emailExpanded ? 'absolute bottom-28 left-3 right-3' : 'absolute bottom-full left-0 right-0 mb-2'} z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-[16px] shadow-2xl overflow-hidden`}>
                     <div className="px-3 py-1.5 border-b border-white/[0.06] flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-500">
                       <span className="flex items-center gap-1.5">
                         <Zap className="w-3 h-3 text-emerald-400" /> Quick replies
@@ -5336,13 +5376,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <ToolBtn label="Emoji" active={emojiOpen} hideTip={emojiOpen} onClick={() => setEmojiOpen((v) => !v)}>
                           <Smile className="w-4 h-4" />
                         </ToolBtn>
-                        {emojiOpen && <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
+                        {emojiAnim.mounted && (
+                          <EmojiPicker
+                            closing={emojiAnim.closing}
+                            onPick={insertEmoji}
+                            onClose={() => setEmojiOpen(false)}
+                          />
+                        )}
                       </div>
                       {!isInternalNote && (
                         <div className="relative shrink-0">
                           <ToolBtn
                             label="Send a help article"
                             active={articleOpen}
+                            hideTip={articleOpen}
                             disabled={!activeSubId}
                             onClick={() => {
                               setArticleError('');
@@ -5351,10 +5398,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           >
                             <BookOpen className="w-4 h-4" />
                           </ToolBtn>
-                          {articleOpen && (
+                          {articleAnim.mounted && (
                             <>
-                              <div className="fixed inset-0 z-30" onClick={() => setArticleOpen(false)} />
-                              <div className="absolute bottom-full left-0 mb-2 z-40 w-[300px] sm:w-[340px] rounded-xl bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)] overflow-hidden">
+                              {articleOpen && <div className="fixed inset-0 z-30" onClick={() => setArticleOpen(false)} />}
+                              <div className={`${articleAnim.closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-40 w-[300px] sm:w-[340px] rounded-[16px] bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)] overflow-hidden`}>
                                 <div className="p-2 border-b border-white/[0.06]">
                                   <div className="relative">
                                     <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -5438,18 +5485,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           label={replyText.trim() ? 'Rewrite your draft' : 'Rewrite: write a draft first'}
                           tone="violet"
                           active={rewriteOpen}
+                          hideTip={rewriteOpen}
                           disabled={!replyText.trim() || rewriting}
                           onClick={() => setRewriteOpen((v) => !v)}
                         >
                           {rewriting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
                         </ToolBtn>
-                        {rewriteOpen && (
+                        {rewriteAnim.mounted && (
                           <>
-                            <div className="fixed inset-0 z-30" onClick={() => setRewriteOpen(false)} />
+                            {rewriteOpen && <div className="fixed inset-0 z-30" onClick={() => setRewriteOpen(false)} />}
                             <div
                               role="menu"
-                              className="absolute bottom-full left-0 mb-2 z-40 w-44 p-1 rounded-xl bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]"
+                              className={`ios-menu-list ${rewriteAnim.closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-40 w-44 rounded-[16px] bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]`}
                             >
+                              <div>
                               {(
                                 [
                                   ['friendly', 'Friendlier'],
@@ -5463,11 +5512,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   type="button"
                                   role="menuitem"
                                   onClick={() => void rewrite(style)}
-                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-zinc-200 hover:bg-white/[0.08] hover:text-white"
+                                  className="w-full text-left px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white"
                                 >
                                   {label}
                                 </button>
                               ))}
+                              </div>
                             </div>
                           </>
                         )}

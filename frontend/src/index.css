@@ -790,6 +790,89 @@
   pointer-events: none;
   animation: ios-popover-out 0.15s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
+/* Real Apple iOS/macOS context-menu open & close for downward top-right menus (e.g., 3-dots) */
+@keyframes ios-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ios-menu-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.9);
+  }
+}
+.ios-menu-enter {
+  transform-origin: top right;
+  will-change: transform, opacity;
+  animation: ios-menu-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ios-menu-exit {
+  transform-origin: top right;
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: ios-menu-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+/* Apple / iOS inset rounded hover pills (concentric: 16px card - 6px inset = 10px item radius) */
+.ios-menu-list > div {
+  padding: 6px;
+}
+.ios-menu-list button[role="menuitem"] {
+  border-radius: 10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ios-menu-list button[role="menuitem"]:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+.ios-menu-list button[role="menuitem"]:active {
+  transform: scale(0.985);
+}
+:root[data-theme="light"] .ios-menu-list button[role="menuitem"]:hover {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+/* Same Apple open/close for upward bottom-left composer popovers (Emoji, Articles, Rewrite, Quick replies) */
+@keyframes ios-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes ios-up-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.9);
+  }
+}
+.ios-up-enter {
+  transform-origin: bottom left;
+  will-change: transform, opacity;
+  animation: ios-up-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ios-up-exit {
+  transform-origin: bottom left;
+  will-change: transform, opacity;
+  pointer-events: none;
+  animation: ios-up-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
 @keyframes ios-view-push {
   from { opacity: 0; transform: translateX(16px); }
   to { opacity: 1; transform: translateX(0); }
