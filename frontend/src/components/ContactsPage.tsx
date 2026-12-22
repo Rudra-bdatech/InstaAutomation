@@ -695,7 +695,7 @@ export function ContactsPage({
             return (
               <li
                 key={c.subscriber_id}
-                data-contact-id={c.subscriber_id}
+                data-zoom-id={`c:${c.subscriber_id}`}
                 data-leaving={leaving.has(c.subscriber_id)}
                 className="contact-row border-t border-white/[0.05] first:border-t-0"
               >

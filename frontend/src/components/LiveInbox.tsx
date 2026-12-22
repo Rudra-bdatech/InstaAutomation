@@ -349,11 +349,16 @@ interface LeadDetails {
   team_id?: number | null;
 }
 
+export type OpenedContact = Pick<
+  LeadDetails,
+  'subscriber_id' | 'username' | 'first_name' | 'profile_pic_url' | 'channel' | 'email'
+>;
+
 interface LiveInboxProps {
   projectId: number;
   initialSubscriberId?: string | null;
   /** What the opening page already knows about them, for the chat's header until it loads. */
-  initialContact?: Pick<LeadDetails, 'subscriber_id' | 'username' | 'first_name' | 'profile_pic_url' | 'channel' | 'email'> | null;
+  initialContact?: OpenedContact | null;
   /** Set when another page (Tickets, Contacts…) opened this chat: phone Back returns there. */
   backTo?: { label: string; go: () => void } | null;
   /** Called when the teammate leaves a chat for the Inbox list (the page link no longer applies). */
@@ -3958,6 +3963,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       <div
         key={activeSubId ?? 'empty'}
         data-vt="chat"
+        data-chat={activeSubId ?? undefined}
         data-loaded={leadDetails !== null}
         className={`${
           activeSubId ? 'flex' : 'hidden md:flex'

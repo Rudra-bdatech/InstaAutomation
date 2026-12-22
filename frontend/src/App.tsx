@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
-import { zoomBackToContact, zoomIntoChat } from './zoomTransition';
+import { zoomBackToRow, zoomIntoChat } from './zoomTransition';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
@@ -111,7 +111,7 @@ import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { BannersPage } from './components/BannersPage';
-import { LiveInbox } from './components/LiveInbox';
+import { LiveInbox, type OpenedContact } from './components/LiveInbox';
 import OverlayScrollbar from './components/OverlayScrollbar';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
@@ -265,13 +265,14 @@ export default function App() {
   const [loginZoomOut, setLoginZoomOut] = useState(false);
 
   const [tab, showTab] = useState<Tab>(() => parsePath().tab);
-  // Every way back from a contact's chat (Back, the menu, the browser) zooms to their row.
-  const openedContactRef = useRef<{ id: string | null } | null>(null);
+  // Every way back from a chat opened in Contacts or Tickets (Back, the menu, the browser)
+  // zooms to its row.
+  const openedFromRef = useRef<{ tab: Tab; chat: string | null; row: string } | null>(null);
   const setTab = useCallback((next: Tab) => {
-    const from = openedContactRef.current;
-    if (next === 'contacts' && from) {
-      openedContactRef.current = null;
-      zoomBackToContact(from.id, () => showTab(next));
+    const from = openedFromRef.current;
+    if (from && next === from.tab) {
+      openedFromRef.current = null;
+      zoomBackToRow(from.chat, from.row, () => showTab(next));
     } else {
       showTab(next);
     }
@@ -302,7 +303,8 @@ export default function App() {
   const [flows, setFlows] = useState<FlowItem[]>([]);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
   // The page that opened a chat, so Back on a phone returns there (not to the Inbox list).
-  const [inboxBackTo, setInboxBackTo] = useState<{ tab: Tab; label: string } | null>(null);
+  const [inboxBackTo, setInboxBackTo] = useState<{ tab: Tab; label: string; row?: string } | null>(null);
+  const [openedContact, setOpenedContact] = useState<OpenedContact | null>(null);
   // An article to open in the Help Center editor (e.g. one just drafted from an Inbox chat).
   const [helpArticleToOpen, setHelpArticleToOpen] = useState<number | null>(null);
   const [selectedContactId, setSelectedContactId] = useState<string | null>(() => {
@@ -313,8 +315,10 @@ export default function App() {
     if (tab !== 'inbox') setInboxBackTo(null);
   }, [tab]);
   useEffect(() => {
-    openedContactRef.current =
-      tab === 'inbox' && inboxBackTo?.tab === 'contacts' ? { id: selectedContactId } : null;
+    openedFromRef.current =
+      tab === 'inbox' && inboxBackTo?.row
+        ? { tab: inboxBackTo.tab, chat: selectedContactId, row: inboxBackTo.row }
+        : null;
   }, [tab, inboxBackTo, selectedContactId]);
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -1610,7 +1614,7 @@ export default function App() {
           key={projectId}
           projectId={projectId}
           initialSubscriberId={selectedContactId}
-          initialContact={contacts.find((c) => c.subscriber_id === selectedContactId) ?? null}
+          initialContact={openedContact}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
           onOpenHelpArticle={
@@ -1627,11 +1631,14 @@ export default function App() {
         <TicketsPage
           key={projectId}
           projectId={projectId}
-          onOpenChat={(subscriberId) => {
-            setSelectedContactId(subscriberId);
-            setInboxBackTo({ tab: 'tickets', label: 'Tickets' });
-            setTab('inbox');
-          }}
+          onOpenChat={(contact, row) =>
+            zoomIntoChat(contact.subscriber_id, row, () => {
+              setOpenedContact(contact);
+              setSelectedContactId(contact.subscriber_id);
+              setInboxBackTo({ tab: 'tickets', label: 'Tickets', row });
+              setTab('inbox');
+            })
+          }
           onEditTeams={
             role === 'admin'
               ? () => {
@@ -1650,7 +1657,7 @@ export default function App() {
           onProjectChanged={loadProjects}
         />
       ) : (
-        <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
+        <main data-vt="page" data-zoom-scroll className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
           <div key={`${tab}-${projectId}`} className="apple-enter">
             {role === 'admin' && tab === 'dashboard' && summaryError && (
               <div className="py-16 text-center text-sm text-rose-300">
@@ -1710,9 +1717,10 @@ export default function App() {
                 search={contactSearch}
                 onSearch={setContactSearch}
                 onOpen={(id) =>
-                  zoomIntoChat(id, () => {
+                  zoomIntoChat(id, `c:${id}`, () => {
+                    setOpenedContact(contacts.find((c) => c.subscriber_id === id) ?? null);
                     setSelectedContactId(id);
-                    setInboxBackTo({ tab: 'contacts', label: 'Contacts' });
+                    setInboxBackTo({ tab: 'contacts', label: 'Contacts', row: `c:${id}` });
                     setTab('inbox');
                   })
                 }

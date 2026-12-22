@@ -12,6 +12,8 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { api } from '../api';
+import { isComingBack, preloadChat } from '../zoomTransition';
+import type { OpenedContact } from './LiveInbox';
 import { DarkSelect } from './DarkSelect';
 import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
 import { TeamIcon, teamLook } from './teamIcons';
@@ -65,13 +67,32 @@ function savedView(): 'list' | 'reports' {
 const LIST_LIMIT = 200;
 const HIDE_EMPTY_KEY = 'instaflow.tickets.hideEmptyTeams';
 
+/** The page as it was when a chat was opened from it, so coming back finds it the same. */
+interface Left {
+  projectId: number;
+  filter: string;
+  overdue: boolean;
+  folder: Folder;
+  category: string;
+  q: string;
+  counts: Counts | null;
+  tickets: Ticket[] | null;
+  teams: ReturnType<typeof useInboxTeams>['teams'];
+  me: string | null;
+  teamLive: boolean | null;
+  trending: TrendingGroup[];
+  openGroup: number | null;
+}
+let left: Left | null = null;
+
 export function TicketsPage({
   projectId,
   onOpenChat,
   onEditTeams,
 }: {
   projectId: number;
-  onOpenChat: (subscriberId: string) => void;
+  /** `row` is the data-zoom-id of what was clicked: it grows into the chat. */
+  onOpenChat: (contact: OpenedContact, row: string) => void;
   /** Admins: open the team editor (Settings). */
   onEditTeams?: () => void;
 }) {
@@ -111,19 +132,36 @@ export function TicketsPage({
     peekTimer.current = null;
     setPeek(null);
   };
-  const [filter, setFilter] = useState<string>('active');
-  const [overdue, setOverdue] = useState(false);
-  const [folder, setFolder] = useState<Folder>('all');
-  const [category, setCategory] = useState('');
-  const [counts, setCounts] = useState<Counts | null>(null);
-  const [me, setMe] = useState<string | null>(null);
-  const { teams } = useInboxTeams(projectId);
+  const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
+  const [filter, setFilter] = useState<string>(was?.filter ?? 'active');
+  const [overdue, setOverdue] = useState(was?.overdue ?? false);
+  const [folder, setFolder] = useState<Folder>(was?.folder ?? 'all');
+  const [category, setCategory] = useState(was?.category ?? '');
+  const [counts, setCounts] = useState<Counts | null>(was?.counts ?? null);
+  const [me, setMe] = useState<string | null>(was?.me ?? null);
+  const { teams: loadedTeams } = useInboxTeams(projectId);
+  const teams = loadedTeams.length ? loadedTeams : (was?.teams ?? loadedTeams);
   const teamOf = (id: number | null) => teams.find((t) => t.id === id) ?? null;
-  const [q, setQ] = useState('');
-  const [tickets, setTickets] = useState<Ticket[] | null>(null);
-  const [teamLive, setTeamLive] = useState<boolean | null>(null);
-  const [trending, setTrending] = useState<TrendingGroup[]>([]);
-  const [openGroup, setOpenGroup] = useState<number | null>(null);
+  const [q, setQ] = useState(was?.q ?? '');
+  const [tickets, setTickets] = useState<Ticket[] | null>(was?.tickets ?? null);
+  const [teamLive, setTeamLive] = useState<boolean | null>(was?.teamLive ?? null);
+  const [trending, setTrending] = useState<TrendingGroup[]>(was?.trending ?? []);
+  const [openGroup, setOpenGroup] = useState<number | null>(was?.openGroup ?? null);
+  const openChat = (t: Pick<Ticket, 'id' | 'subscriber_id'> & Partial<Ticket>, row: string) => {
+    left = {
+      projectId, filter, overdue, folder, category, q, counts, tickets, teams, me, teamLive, trending, openGroup,
+    };
+    onOpenChat(
+      {
+        subscriber_id: t.subscriber_id,
+        username: t.contact?.username ?? null,
+        first_name: t.contact?.name ?? null,
+        channel: t.channel ?? 'web',
+        email: t.contact_email ?? null,
+      },
+      row,
+    );
+  };
   const [view, setView] = useState<'list' | 'reports'>(savedView);
 
   const chooseView = (v: 'list' | 'reports') => {
@@ -162,11 +200,6 @@ export function TicketsPage({
     setTickets(data);
     setCounts(countData);
   }, [filter, overdue, category, folder, q]);
-
-  useEffect(() => {
-    setFolder('all');
-    setCategory('');
-  }, [projectId]);
 
   useEffect(() => {
     api('/api/auth/me')
@@ -279,6 +312,7 @@ export function TicketsPage({
     <div className="flex-1 flex min-w-0 min-h-0 h-full gap-1.5 overflow-hidden">
       <nav
         aria-label="Ticket folders"
+        data-vt="side"
         className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
       >
         <div className="flex items-center gap-2 pl-2 pr-1 pt-1.5 mb-2 min-h-[32px]">
@@ -382,7 +416,7 @@ export function TicketsPage({
       {peek && <TeamPeek data={peek.data} top={peek.top} left={peek.left} />}
 
       {/* <main> so the light theme styles its cards the same as on other pages. */}
-      <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
+      <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
         <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
@@ -438,7 +472,9 @@ export function TicketsPage({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => onOpenChat(t.subscriber_id)}
+                      data-zoom-id={`g:${t.id}`}
+                      onPointerDown={(e) => e.button === 0 && preloadChat(t.subscriber_id)}
+                      onClick={() => openChat(t, `g:${t.id}`)}
                       title={t.subject}
                       className="px-2 py-1 rounded-lg bg-black/20 border border-amber-400/20 text-amber-100 hover:border-amber-300/50"
                     >
@@ -534,6 +570,7 @@ export function TicketsPage({
         <div className={`flex-1 min-h-0 flex flex-col ${view === 'list' ? 'px-3 md:px-4 pb-3 md:pb-4' : ''}`}>
         <div
           ref={scrollRef}
+          data-zoom-scroll
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative ${
             view === 'list' ? 'bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
           }`}
@@ -564,7 +601,9 @@ export function TicketsPage({
                     return (
                       <button
                         key={t.id}
-                        onClick={() => onOpenChat(t.subscriber_id)}
+                        data-zoom-id={`t:${t.id}`}
+                        onPointerDown={(e) => e.button === 0 && preloadChat(t.subscriber_id)}
+                        onClick={() => openChat(t, `t:${t.id}`)}
                         className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-1 md:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem] md:items-center md:gap-4"
                       >
                         <span className="text-xs font-semibold text-white">#{t.number}</span>

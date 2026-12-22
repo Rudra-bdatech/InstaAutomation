@@ -2,15 +2,18 @@ import { flushSync } from 'react-dom';
 import { api, getProjectId, holdAnswersDuring } from './api';
 
 /**
- * The iPhone "zoom" between a contact's row and their open chat: the row grows into the chat
- * while the photo and name fly to the header, and going back plays it in reverse.
+ * The iPhone "zoom" between a row (a contact, a ticket) and its open chat: the row grows into the
+ * chat, a contact's photo and name fly to the header, and going back plays it in reverse.
+ *
+ * A row is marked with data-zoom-id ("c:<chat>" or "t:<ticket>"), what flies with data-vt="face"
+ * and "name", and the part of the page that scrolls with data-zoom-scroll.
  *
  * Uses the browser's View Transitions (what moves where is in index.css, "zoom"). Browsers
  * without it, and people who ask for less motion, simply switch pages.
  */
 
 /** The most the click may wait for the chat's messages, so they're there as it opens. */
-const WAIT_MS = 120;
+const WAIT_MS = 90;
 const ROW = 'zoom-row';
 
 let preload: { key: string; at: number; data: Promise<unknown> } | null = null;
@@ -42,12 +45,21 @@ export function takePreloadedChat(id: string): Promise<unknown> | null {
   return p && p.key === keyOf(id) && Date.now() - p.at < 3000 ? p.data : null;
 }
 
-const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-contact-id="${CSS.escape(id)}"]`);
+const rowOf = (rowId: string) => document.querySelector<HTMLElement>(`[data-zoom-id="${CSS.escape(rowId)}"]`);
+const scroller = () => document.querySelector<HTMLElement>('[data-zoom-scroll]');
 
-const page = () => document.querySelector<HTMLElement>('[data-vt="page"]');
+/** Only what the row has flies. A ticket's row has neither, so the chat's stay in the card. */
+function markParts(row: HTMLElement | null) {
+  const parts = ['face', 'name'].filter((part) => row?.querySelector(`[data-vt="${part}"]`));
+  document.documentElement.dataset.zoomParts = parts.join(' ');
+}
+
+let comingBack = false;
+/** True while a page is being drawn again to land on: it should look as it was left. */
+export const isComingBack = () => comingBack;
 
 let latest: ViewTransition | null = null;
-let leftAt = 0; // how far the list was scrolled when a contact was opened
+let leftAt = 0; // how far the list was scrolled when a row was opened
 
 function run(direction: 'open' | 'back', update: () => void | Promise<void>, instant: () => void) {
   if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -66,15 +78,18 @@ function run(direction: 'open' | 'back', update: () => void | Promise<void>, ins
     .then(() => {
       if (latest !== transition) return;
       delete root.dataset.zoom;
+      delete root.dataset.zoomParts;
       document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
     });
 }
 
-export function zoomIntoChat(contactId: string, show: () => void) {
+export function zoomIntoChat(chatId: string, rowId: string, show: () => void) {
   document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
-  if (preload?.key !== keyOf(contactId)) preloadChat(contactId); // opened with the keyboard
-  rowOf(contactId)?.classList.add(ROW);
-  leftAt = page()?.scrollTop ?? 0;
+  if (preload?.key !== keyOf(chatId)) preloadChat(chatId); // opened with the keyboard
+  const row = rowOf(rowId);
+  row?.classList.add(ROW);
+  markParts(row);
+  leftAt = scroller()?.scrollTop ?? 0;
   run(
     'open',
     async () => {
@@ -88,10 +103,17 @@ export function zoomIntoChat(contactId: string, show: () => void) {
   );
 }
 
-export function zoomBackToContact(contactId: string | null, show: () => void) {
+export function zoomBackToRow(chatId: string | null, rowId: string, show: () => void) {
+  // Another chat was picked in the Inbox meanwhile: land on that person, if the page lists people.
+  const current = document.querySelector<HTMLElement>('[data-vt="chat"]')?.dataset.chat ?? chatId;
+  const target = current === chatId ? rowId : rowId.startsWith('c:') ? `c:${current}` : '';
+  document.documentElement.dataset.zoomParts = target.startsWith('c:') ? 'face name' : '';
   const land = () => {
-    const row = contactId ? rowOf(contactId) : null;
-    const list = page();
+    comingBack = true;
+    flushSync(show);
+    comingBack = false;
+    const row = target ? rowOf(target) : null;
+    const list = scroller();
     if (row && list) {
       list.scrollTop = leftAt;
       const [r, l] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
@@ -102,11 +124,9 @@ export function zoomBackToContact(contactId: string | null, show: () => void) {
   run(
     'back',
     () => {
-      flushSync(show);
       land()?.classList.add(ROW);
     },
     () => {
-      flushSync(show);
       land();
     },
   );
