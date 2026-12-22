@@ -7,6 +7,7 @@ import {
   templateToText,
   type KnowledgeTemplate,
 } from '../data/knowledgeTemplates';
+import OverlayScrollbar from './OverlayScrollbar';
 
 const card = 'bg-[#1c1c1f] border border-[#262629] rounded-xl p-4 space-y-3';
 const field =
@@ -166,8 +167,9 @@ export function KnowledgeTemplates({
                 {promptCopied ? 'Copied!' : 'Copy prompt'}
               </button>
             </div>
-            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
+            <pre className="bg-[#141416] border border-[#262629] rounded-lg p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto no-scrollbar relative">
               {aiPrompt}
+            <OverlayScrollbar as="span" />
             </pre>
           </div>
           <button

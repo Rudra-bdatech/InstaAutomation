@@ -5,6 +5,7 @@ import { DarkSelect } from './DarkSelect';
 import type { CustomField, FieldValue } from './CustomFields';
 import type { InboxTeam } from './InboxTeams';
 import { TeamIcon } from './teamIcons';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /* Inbox views: a named, saved set of Inbox filters (personal or shared with the team). */
 
@@ -246,7 +247,8 @@ export function ViewEditor({
           </button>
         </div>
 
-        <div className="px-5 pb-4 space-y-5 overflow-y-auto">
+        <div className="px-5 pb-4 space-y-5 overflow-y-auto no-scrollbar relative">
+          <OverlayScrollbar topInset={0} />
           <div>
             <Label>Name</Label>
             <input

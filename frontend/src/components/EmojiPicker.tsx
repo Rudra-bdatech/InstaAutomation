@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /** The same emojis (and search words) as the customer chat widget. */
 const EMOJI_CATS: { title: string; items: [string, string][] }[] = [
@@ -108,7 +109,8 @@ export default function EmojiPicker({
           className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-zinc-100 placeholder:text-zinc-500"
         />
       </label>
-      <div className="max-h-[240px] overflow-y-auto scroll-quiet px-2 pb-2 pt-1 space-y-2">
+      <div className="max-h-[240px] overflow-y-auto no-scrollbar relative px-2 pb-2 pt-1 space-y-2">
+        <OverlayScrollbar />
         {cats.map((c) => (
           <div key={c.title}>
             <div className="px-1 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{c.title}</div>

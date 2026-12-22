@@ -4,6 +4,7 @@ import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
 import { DarkSelect } from './DarkSelect';
 import { SlidingPill } from './SlidingPill';
+import OverlayScrollbar from './OverlayScrollbar';
 
 interface ReportData {
   days: number;
@@ -509,7 +510,8 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             })}
           </div>
           {data && data.csat.recent.length > 0 && (
-            <div className="border-t border-white/[0.06] pt-3 space-y-2 max-h-36 overflow-y-auto">
+            <div className="border-t border-white/[0.06] pt-3 space-y-2 max-h-36 overflow-y-auto no-scrollbar relative">
+              <OverlayScrollbar />
               {data.csat.recent.map((r, i) => (
                 <div key={i} className="flex items-start justify-between gap-2 text-xs">
                   <div className="min-w-0">

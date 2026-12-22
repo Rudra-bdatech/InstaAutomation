@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
+import { ChannelDot, type ChannelId } from './ChannelDot';
 import { RailIcon } from './RailIcon';
+import OverlayScrollbar from './OverlayScrollbar';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
 
@@ -97,12 +99,17 @@ function NotificationAvatar({ item }: { item: BellItem }) {
           {getInitials(label)}
         </span>
       )}
-      <span
-        title={badgeTitle}
-        className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[#1a1a1d] ${badgeCls}`}
-      >
-        <BadgeIcon className="w-2.5 h-2.5" />
-      </span>
+      {channelMeta ? (
+        // Same channel mark as the Inbox chat list.
+        <ChannelDot channel={item.channel as ChannelId} />
+      ) : (
+        <span
+          title={badgeTitle}
+          className={`ios-notif-badge absolute -right-0.5 -bottom-0.5 w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-[#1a1a1d] ${badgeCls}`}
+        >
+          <BadgeIcon className="w-2.5 h-2.5" />
+        </span>
+      )}
     </span>
   );
 }
@@ -131,6 +138,22 @@ export function NotificationBell({
   onOpen: (projectId: number, subscriberId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Opens and closes like the Knowledge page's Q&A card: height and fade on one 300ms iOS
+  // curve. The panel is added on first open and then kept, so closing can animate too.
+  const [everOpened, setEverOpened] = useState(false);
+  const [shown, setShown] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (open && !everOpened) {
+      setEverOpened(true);
+      return;
+    }
+    if (open !== shown) {
+      // Paint the closed state once so the first open animates instead of popping in.
+      void panelRef.current?.offsetHeight;
+      setShown(open);
+    }
+  }, [open, everOpened, shown]);
   const [items, setItems] = useState<BellItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [removingIds, setRemovingIds] = useState<number[]>([]);
@@ -258,11 +281,23 @@ export function NotificationBell({
         )}
       </button>
 
-      {open && (
+      {everOpened && (
         <div
+          ref={panelRef}
           role="menu"
-          className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[24px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden`}
+          aria-hidden={!open}
+          style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+          className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[24px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-opacity duration-300 motion-reduce:transition-none ${
+            shown ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
         >
+          <div
+            style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+            className={`grid transition-[grid-template-rows] duration-300 motion-reduce:transition-none ${
+              shown ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
+            }`}
+          >
+          <div className="min-h-0 overflow-hidden">
           <div className="ios-notif-header flex items-center justify-between px-4 pt-3.5 pb-2.5 border-b border-[#262629]">
             <span className="ios-notif-title text-[15px] font-semibold tracking-tight text-white">Notifications</span>
             <div className="flex items-center gap-1.5">
@@ -286,7 +321,7 @@ export function NotificationBell({
               )}
             </div>
           </div>
-          <div className="ios-notif-scroll max-h-[430px] overflow-y-auto overflow-x-hidden scroll-quiet px-2 pt-2 pb-2">
+          <div className="ios-notif-scroll max-h-[430px] overflow-y-auto no-scrollbar relative overflow-x-hidden px-2 pt-2 pb-2">
             {items.length === 0 ? (
               <div className="ios-notif-empty px-4 py-10 text-center text-[12.5px] text-zinc-500">
                 You're all caught up.
@@ -364,6 +399,9 @@ export function NotificationBell({
                 );
               })
             )}
+          <OverlayScrollbar />
+          </div>
+          </div>
           </div>
         </div>
       )}

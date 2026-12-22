@@ -6,6 +6,7 @@ import { TelegramAppIcon } from './brandIcons';
 import { Switch } from './SettingsUi';
 import { StatusPill, TileHeader, tile } from './channelUi';
 import { COUNTRIES } from './WhatsAppWebCard';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /** What GET /api/telegram returns. */
 export interface TelegramState {
@@ -333,7 +334,8 @@ function ConnectTelegramDialog({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-5 overflow-y-auto">
+        <div className="px-6 py-5 space-y-5 overflow-y-auto no-scrollbar relative">
+          <OverlayScrollbar topInset={0} />
           {!showForm && status === 'code' ? (
             <div className="space-y-3">
               <div className={fieldLabel}>Login code</div>

@@ -16,6 +16,7 @@ import {
   Position,
 } from '@xyflow/react';
 import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /** True while the app is in light mode (App sets <html data-theme="light|dark">). */
 function useLightMode(): boolean {
@@ -498,8 +499,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           <div
             key={selectedNode.id}
             style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-            className="fixed inset-x-1.5 bottom-1.5 z-40 max-h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up md:static md:inset-auto md:z-auto md:max-h-none md:shadow-none md:w-80 shrink-0 bg-[#141416] border-[#262629] p-4 overflow-y-auto space-y-4"
+            className="fixed inset-x-1.5 bottom-1.5 z-40 max-h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up md:static md:inset-auto md:z-auto md:max-h-none md:shadow-none md:w-80 shrink-0 bg-[#141416] border-[#262629] p-4 overflow-y-auto no-scrollbar space-y-4"
           >
+            <OverlayScrollbar />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
                 Edit {selectedNode.type}

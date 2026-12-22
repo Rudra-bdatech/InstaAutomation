@@ -5,6 +5,7 @@ import { api, jsonBody } from '../api';
 import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
 import { StatusPill, TileHeader, tile } from './channelUi';
 import { Switch } from './SettingsUi';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /** What GET /api/whatsapp returns. */
 export interface WhatsAppState {
@@ -363,7 +364,8 @@ function ConnectWhatsAppDialog({
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-5 overflow-y-auto">
+        <div className="px-6 py-5 space-y-5 overflow-y-auto no-scrollbar relative">
+          <OverlayScrollbar topInset={0} />
           {!showForm && status === 'qr' && state?.qr ? (
             <div className="space-y-3">
               <div className="mx-auto w-[248px] h-[248px] rounded-xl bg-white p-2.5">

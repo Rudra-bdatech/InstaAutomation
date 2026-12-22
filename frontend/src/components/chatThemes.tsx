@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import Lenis from 'lenis';
 import { Check, ImagePlus, Loader2, RotateCcw, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /* Inbox chat themes: a wallpaper behind the messages and the colour of your team's bubbles.
    Each person picks their own; customers never see it. Everything is drawn in code (original
@@ -720,7 +721,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
           </div>
         </div>
 
-        <div ref={scrollRef} data-lenis-prevent className="min-h-0 overflow-y-auto scroll-quiet overscroll-contain">
+        <div ref={scrollRef} data-lenis-prevent className="min-h-0 overflow-y-auto no-scrollbar relative overscroll-contain">
           <div ref={scrollInnerRef} className="px-5 pb-5 space-y-5">
           {chat && (
             <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] px-4 py-3 space-y-1.5">
@@ -829,6 +830,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
             {error && <p className="text-[12px] text-rose-300">{error}</p>}
           </div>
           </div>
+        <OverlayScrollbar topInset={0} />
         </div>
       </div>
     </div>,

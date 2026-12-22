@@ -78,6 +78,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /* Team icons and colours: picked in Settings → Teams, shown wherever a team appears. */
 
@@ -323,7 +324,7 @@ export function TeamLookPicker({
           className="w-full h-9 rounded-xl bg-black/20 border border-white/[0.08] pl-8 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
         />
       </label>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5 max-h-44 overflow-y-auto pr-1">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5 max-h-44 overflow-y-auto no-scrollbar relative pr-1">
         {shown.map((i) => {
           const on = look.icon.name === i.name;
           return (
@@ -346,6 +347,7 @@ export function TeamLookPicker({
         {shown.length === 0 && (
           <div className="col-span-full text-xs text-zinc-500 py-2">No icon matches “{q.trim()}”. Try another word.</div>
         )}
+      <OverlayScrollbar />
       </div>
     </div>
   );

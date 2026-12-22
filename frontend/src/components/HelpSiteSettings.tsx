@@ -3,6 +3,7 @@ import { ExternalLink, ImagePlus, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { Switch } from './SettingsUi';
+import OverlayScrollbar from './OverlayScrollbar';
 
 interface SiteSettings {
   enabled: boolean;
@@ -203,7 +204,8 @@ export function HelpSiteSettings({ onClose, onSaved }: { onClose: () => void; on
           </div>
         ) : (
           <>
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto no-scrollbar relative p-5 space-y-5">
+              <OverlayScrollbar topInset={0} />
               <div className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.04] p-4">
                 <div>
                   <p className="text-sm font-medium text-white">Help site is live</p>

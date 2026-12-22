@@ -88,6 +88,7 @@ const EDITOR_TOUR: TourStep[] = [
 ];
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
 import { SlidingPill } from './SlidingPill';
+import OverlayScrollbar from './OverlayScrollbar';
 
 /* Website banners: a message bar shown on the client's website by the chat script. */
 
@@ -768,13 +769,14 @@ function BannerStats({ banner, onChanged }: { banner: Banner; onChanged: () => v
           </div>
           {msg && <p className="text-[11px] text-rose-300">{msg}</p>}
           {emails && emails.length > 0 ? (
-            <ul className="max-h-40 overflow-y-auto divide-y divide-white/[0.05] text-xs">
+            <ul className="max-h-40 overflow-y-auto no-scrollbar relative divide-y divide-white/[0.05] text-xs">
               {emails.map((e) => (
                 <li key={e.email} className="py-1.5 flex justify-between gap-2">
                   <span className="text-zinc-200 truncate">{e.email}</span>
                   <span className="text-zinc-500 shrink-0">{fmtDate(e.created_at_ms)}</span>
                 </li>
               ))}
+            <OverlayScrollbar as="li" />
             </ul>
           ) : (
             <p className="text-[11px] text-zinc-500">No emails yet.</p>

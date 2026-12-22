@@ -7,6 +7,7 @@ import { EmailConnectGuide, MicrosoftAppSetup } from './EmailConnectHelp';
 import { InfoTip, Switch } from './SettingsUi';
 import { MailAppIcon } from './brandIcons';
 import { StatusPill, TileHeader, pillBtn, pillBtnBlue, tile } from './channelUi';
+import OverlayScrollbar from './OverlayScrollbar';
 
 type EmailSettings = {
   connected: boolean;
@@ -477,7 +478,8 @@ export function EmailSettingsCard({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="px-6 py-5 overflow-y-auto">{form}</div>
+              <div className="px-6 py-5 overflow-y-auto no-scrollbar relative">{form}<OverlayScrollbar topInset={0} />
+              </div>
               <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 border-t border-white/[0.06]">
                 <button type="button" onClick={closeDialog} className="text-[13px] font-medium px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]">
                   Cancel

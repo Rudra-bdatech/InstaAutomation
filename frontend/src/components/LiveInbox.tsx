@@ -94,6 +94,7 @@ import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
 import OverlayScrollbar from './OverlayScrollbar';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
+import { ChannelDot } from './ChannelDot';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
 
@@ -4112,7 +4113,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       ref={headerMenuListRef}
                       role="menu"
                       style={{ top: menuPos.top, left: menuPos.left, maxHeight: menuPos.maxHeight }}
-                      className={`ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto overflow-x-hidden divide-y divide-white/[0.06]`}
+                      className={`ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto no-scrollbar overflow-x-hidden divide-y divide-white/[0.06]`}
                     >
                       {activeStatus !== 'closed' && (
                         <div className="py-1.5">
@@ -4224,6 +4225,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </button>
                         )}
                       </div>
+                    <OverlayScrollbar />
                     </div>,
                     document.body,
                   )}
@@ -4929,7 +4931,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       </span>
                       <span>↑↓ to select · Enter to insert</span>
                     </div>
-                    <div className="py-1 max-h-52 overflow-y-auto">
+                    <div className="py-1 max-h-52 overflow-y-auto no-scrollbar relative">
                       {slashMatches.map((q, i) => {
                         const badges = formatMacroBadges(q);
                         return (
@@ -4964,6 +4966,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </button>
                         );
                       })}
+                    <OverlayScrollbar />
                     </div>
                   </div>
                 )}
@@ -4976,7 +4979,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       </span>
                       <span>↑↓ to select · Enter to insert</span>
                     </div>
-                    <div className="py-1 max-h-52 overflow-y-auto">
+                    <div className="py-1 max-h-52 overflow-y-auto no-scrollbar relative">
                       {mentionMatches.map((tm, i) => (
                         <button
                           key={tm.username}
@@ -4990,6 +4993,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           <span className="text-[11px] text-zinc-500">@{tm.username}</span>
                         </button>
                       ))}
+                    <OverlayScrollbar />
                     </div>
                   </div>
                 )}
@@ -5455,7 +5459,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                       : 'Click an article to send it. Website visitors can read it inside the chat.'}
                                   </p>
                                 </div>
-                                <div className="max-h-64 overflow-y-auto p-1">
+                                <div className="max-h-64 overflow-y-auto no-scrollbar relative p-1">
                                   {articleChoices === null ? (
                                     <div className="px-3 py-4 text-xs text-zinc-500 flex items-center gap-2">
                                       <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
@@ -5489,6 +5493,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                       </button>
                                     ))
                                   )}
+                                <OverlayScrollbar />
                                 </div>
                                 {articleError && (
                                   <p className="px-3 py-2 text-[11px] text-rose-400 border-t border-white/[0.06]">{articleError}</p>
@@ -6779,7 +6784,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </div>
             </div>
             {pickerError && <div className="px-5 pb-2 text-[12px] text-rose-400">{pickerError}</div>}
-            <div className="max-h-[320px] overflow-y-auto scroll-quiet px-2 pb-3">
+            <div className="max-h-[320px] overflow-y-auto no-scrollbar relative px-2 pb-3">
               {picker === 'merge'
                 ? (() => {
                     const me = threads.find((t) => t.subscriber_id === activeSubId);
@@ -6849,6 +6854,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </button>
                         );
                       })}
+            <OverlayScrollbar />
             </div>
             <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-end gap-2">
               {picker === 'merge' && mergeTarget && (
@@ -7159,44 +7165,6 @@ function ListAvatar({ url, initials, tint }: { url?: string | null; initials: st
     <div className={`w-9 h-9 rounded-full border flex items-center justify-center text-xs font-semibold ${tint}`}>
       {initials}
     </div>
-  );
-}
-
-function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' | 'telegram' }) {
-  const base =
-    'channel-cutout absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-[#141416] ring-[1px] ring-[#141416] flex items-center justify-center pointer-events-none';
-  if (channel === 'instagram') {
-    return (
-      <span title="Instagram" className={base}>
-        <InstagramGlyph className="w-3.5 h-3.5" />
-      </span>
-    );
-  }
-  if (channel === 'email') {
-    return (
-      <span title="Email" className={base}>
-        <Mail className="w-3.5 h-3.5" style={{ color: '#007aff' }} strokeWidth={2.25} />
-      </span>
-    );
-  }
-  if (channel === 'whatsapp') {
-    return (
-      <span title="WhatsApp" className={base}>
-        <WhatsAppGlyph className="w-3.5 h-3.5" />
-      </span>
-    );
-  }
-  if (channel === 'telegram') {
-    return (
-      <span title="Telegram" className={base}>
-        <TelegramGlyph className="w-3.5 h-3.5" />
-      </span>
-    );
-  }
-  return (
-    <span title="Website chatbot" className={base}>
-      <Bot className="w-3.5 h-3.5 -translate-y-[0.5px]" style={{ color: '#10b981' }} strokeWidth={2.25} />
-    </span>
   );
 }
 

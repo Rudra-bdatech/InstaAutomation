@@ -3176,7 +3176,7 @@ function WebsiteChatSetup({
                     {copied === 'prompt' ? 'Copied!' : 'Copy prompt'}
                   </button>
                 </div>
-                <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto">
+                <pre className="bg-black/20 border border-white/[0.06] rounded-xl p-3 text-[11px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-72 overflow-y-auto no-scrollbar relative">
                   {aiPrompt.split('\n').map((line, i, arr) => {
                     const isKeyLine = line.startsWith('- Widget key: ');
                     return (
@@ -3202,6 +3202,7 @@ function WebsiteChatSetup({
                       </span>
                     );
                   })}
+                <OverlayScrollbar as="span" />
                 </pre>
               </div>
               <div>

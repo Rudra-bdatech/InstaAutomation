@@ -53,6 +53,7 @@ import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DarkSelect } from './DarkSelect';
 import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
+import OverlayScrollbar from './OverlayScrollbar';
 
 export type Audience = 'everyone' | 'signed_in' | 'team';
 
@@ -400,7 +401,7 @@ function UrlPrompt({
             <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
               {typed ? 'Matching articles' : 'Or link to an article'}
             </p>
-            <div className="max-h-48 overflow-y-auto rounded-xl border border-white/[0.06] divide-y divide-white/[0.04]">
+            <div className="max-h-48 overflow-y-auto no-scrollbar relative rounded-xl border border-white/[0.06] divide-y divide-white/[0.04]">
               {picks.map((a) => (
                 <button
                   key={a.url}
@@ -415,6 +416,7 @@ function UrlPrompt({
                   {a.title}
                 </button>
               ))}
+            <OverlayScrollbar />
             </div>
           </div>
         )}
@@ -897,7 +899,7 @@ export function HelpArticleEditor({
               ai={<AiMenu editor={editor} onError={setError} />}
             />
           </div>
-          <div className="flex-1 min-h-0 md:overflow-y-auto">
+          <div className="flex-1 min-h-0 md:overflow-y-auto no-scrollbar relative">
           <div className="max-w-[820px] mx-auto px-5 md:px-10 pt-8 pb-16">
             <textarea
               value={title}
@@ -949,6 +951,7 @@ export function HelpArticleEditor({
               <EditorContent editor={editor} />
             </div>
           </div>
+          <OverlayScrollbar />
           </div>
         </div>
 
@@ -961,7 +964,7 @@ export function HelpArticleEditor({
             detailsOpen
               ? 'flex fixed z-50 inset-y-3 right-3 w-[min(320px,calc(100vw-24px))] rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-3 shadow-2xl'
               : 'hidden'
-          } lg:static lg:z-auto lg:flex lg:w-[300px] lg:rounded-none lg:bg-transparent lg:border-0 lg:p-0 lg:shadow-none flex-col gap-3 shrink-0 overflow-y-auto pr-1 [&>*]:shrink-0`}
+          } lg:relative lg:z-auto lg:flex lg:w-[300px] lg:rounded-none lg:bg-transparent lg:border-0 lg:p-0 lg:shadow-none flex-col gap-3 shrink-0 overflow-y-auto no-scrollbar pr-1 [&>*]:shrink-0`}
         >
             <div className="lg:hidden flex items-center justify-between px-1">
               <p className="text-sm font-medium text-white">Article details</p>
@@ -1134,6 +1137,7 @@ export function HelpArticleEditor({
                 </button>
               </div>
             </section>
+        <OverlayScrollbar />
         </aside>
       </div>
 
@@ -1194,7 +1198,8 @@ export function HelpArticleEditor({
               <button type="button" onClick={() => { setHistoryOpen(false); setPreview(null); }} className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]"><X size={16} /></button>
             </div>
             <div className="flex-1 min-h-0 flex">
-              <div className="w-[230px] shrink-0 border-r border-white/[0.06] overflow-y-auto p-2 space-y-1">
+              <div className="w-[230px] shrink-0 border-r border-white/[0.06] overflow-y-auto no-scrollbar relative p-2 space-y-1">
+                <OverlayScrollbar topInset={0} />
                 {versions === null ? (
                   <p className="p-3 text-xs text-zinc-500">Loading…</p>
                 ) : versions.length === 0 ? (
@@ -1213,7 +1218,7 @@ export function HelpArticleEditor({
                   ))
                 )}
               </div>
-              <div className="flex-1 min-w-0 overflow-y-auto p-6">
+              <div className="flex-1 min-w-0 overflow-y-auto no-scrollbar relative p-6">
                 {preview ? (
                   <>
                     <div className="flex items-center justify-between mb-4">
@@ -1229,6 +1234,7 @@ export function HelpArticleEditor({
                 ) : (
                   <p className="text-sm text-zinc-500">Pick a version to preview it. Restoring puts it in the editor; it goes live when you publish.</p>
                 )}
+              <OverlayScrollbar topInset={0} />
               </div>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import type { FontFamily } from '../api';
+import OverlayScrollbar from './OverlayScrollbar';
 
 const SANS = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 
@@ -165,7 +166,7 @@ export function FontPicker({
         <div
           role="listbox"
           aria-label={label}
-          className="absolute left-0 right-0 top-full mt-1.5 z-40 max-h-80 overflow-y-auto rounded-xl border border-white/[0.1] bg-[#1c1c1f] shadow-2xl p-1.5"
+          className="absolute left-0 right-0 top-full mt-1.5 z-40 max-h-80 overflow-y-auto no-scrollbar rounded-xl border border-white/[0.1] bg-[#1c1c1f] shadow-2xl p-1.5"
         >
           {allowSame && row('', 'Same as body text', undefined, 'Headings use the body font')}
           {FONT_GROUPS.map((group) => (
@@ -176,6 +177,7 @@ export function FontPicker({
               {group.fonts.map((f) => row(f.id, f.label, f.stack, f.note))}
             </div>
           ))}
+        <OverlayScrollbar />
         </div>
       )}
     </div>

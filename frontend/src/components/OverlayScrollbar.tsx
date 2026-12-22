@@ -12,16 +12,19 @@ type ElRef = { readonly current: HTMLElement | null };
  */
 export default function OverlayScrollbar({
   scrollRef,
+  as: Tag = 'div',
   topInset = 10,
   bottomInset = 10,
 }: {
   scrollRef?: ElRef;
+  /** `li` inside a list, `span` inside a <pre>, so the HTML stays valid. */
+  as?: 'div' | 'li' | 'span';
   /** Gap above the bar: 0 when the scroll area starts under a header line, so the bar meets it. */
   topInset?: number;
   /** Gap below the bar, keeping it clear of the card's rounded bottom corner. */
   bottomInset?: number;
 }) {
-  const thumbRef = useRef<HTMLDivElement | null>(null);
+  const thumbRef = useRef<HTMLElement | null>(null);
   const [scrolling, setScrolling] = useState(false);
   const [hovered, setHovered] = useState(false);
 
@@ -80,13 +83,15 @@ export default function OverlayScrollbar({
   }, [scrollRef, topInset, bottomInset]);
 
   return (
-    <div
-      ref={thumbRef}
+    <Tag
+      ref={(el: HTMLElement | null) => {
+        thumbRef.current = el;
+      }}
       aria-hidden
       className={`pointer-events-none absolute top-0 right-0 z-20 w-[2px] rounded-full bg-zinc-400/40 transition-opacity duration-300 ${
         scrolling || hovered ? 'opacity-100' : 'opacity-0'
       }`}
-      style={{ display: 'none' }}
+      style={{ display: 'none', listStyle: 'none' }}
     />
   );
 }

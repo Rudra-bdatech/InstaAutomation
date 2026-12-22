@@ -9,6 +9,7 @@ import { FormattedText } from './FormattedText';
 import { InfoTip } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import { ConfirmDialog } from './ConfirmDialog';
+import OverlayScrollbar from './OverlayScrollbar';
 
 interface QA {
   id: number;
@@ -593,7 +594,7 @@ export function KnowledgePage({
                     : 'No Q&As detected yet—check the format above.'}
                 </div>
                 {bulkItems.length > 0 && (
-                  <div className="max-h-56 overflow-y-auto divide-y divide-[#262629] border border-[#262629] rounded-lg bg-[#141416]">
+                  <div className="max-h-56 overflow-y-auto no-scrollbar relative divide-y divide-[#262629] border border-[#262629] rounded-lg bg-[#141416]">
                     {bulkItems.map((item, idx) => (
                       <div key={idx} className="p-2.5 flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -615,6 +616,7 @@ export function KnowledgePage({
                         </button>
                       </div>
                     ))}
+                  <OverlayScrollbar />
                   </div>
                 )}
               </div>
@@ -728,7 +730,7 @@ export function KnowledgePage({
                     ))}
                   </div>
                 )}
-                <div className="divide-y divide-[#262629] max-h-[420px] overflow-y-auto pr-1">
+                <div className="divide-y divide-[#262629] max-h-[420px] overflow-y-auto no-scrollbar relative pr-1">
                   {shownQas.length === 0 && (
                     <div className="py-4 text-xs text-zinc-500">Nothing here right now.</div>
                   )}
@@ -753,6 +755,7 @@ export function KnowledgePage({
                       </div>
                     </div>
                   ))}
+                <OverlayScrollbar />
                 </div>
               </div>
             </div>
@@ -1075,7 +1078,7 @@ function SitePages({
       <div className="px-3 pt-2 pb-1 text-[10.5px] text-zinc-500">
         Untick a page to leave it out. The bot forgets it, and syncing won’t add it back.
       </div>
-      <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.04]">
+      <div className="max-h-72 overflow-y-auto no-scrollbar relative divide-y divide-white/[0.04]">
         {pages.map((p) => (
           <div key={p.id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-white/[0.04]">
             {p.url !== ownUrl && box(true, p.url, `Include ${p.title}`)}
@@ -1105,6 +1108,7 @@ function SitePages({
             <span className="text-[10.5px] text-zinc-500 shrink-0">Left out</span>
           </div>
         ))}
+      <OverlayScrollbar />
       </div>
     </div>
   );

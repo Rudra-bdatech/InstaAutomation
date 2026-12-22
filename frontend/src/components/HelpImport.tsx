@@ -3,6 +3,7 @@ import { CheckCircle2, Download, Loader2, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { DarkSelect } from './DarkSelect';
 import { Switch } from './SettingsUi';
+import OverlayScrollbar from './OverlayScrollbar';
 
 interface Page {
   url: string;
@@ -119,7 +120,8 @@ export function HelpImport({
           <button type="button" onClick={onClose} className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]"><X size={16} /></button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto no-scrollbar relative p-5 space-y-5">
+          <OverlayScrollbar topInset={0} />
           {progress ? (
             <div className="space-y-4">
               <div className="rounded-2xl bg-white/[0.04] p-4 space-y-3">
@@ -188,7 +190,7 @@ export function HelpImport({
                   {allPicked ? 'Choose none' : 'Choose all'}
                 </button>
               </div>
-              <ul className="rounded-2xl border border-white/[0.06] divide-y divide-white/[0.05] max-h-[340px] overflow-y-auto">
+              <ul className="rounded-2xl border border-white/[0.06] divide-y divide-white/[0.05] max-h-[340px] overflow-y-auto no-scrollbar relative">
                 {pages.map((p) => (
                   <li key={p.url}>
                     <label className="flex items-center gap-3 px-3 py-2 cursor-pointer hover:bg-white/[0.03]">
@@ -200,6 +202,7 @@ export function HelpImport({
                     </label>
                   </li>
                 ))}
+              <OverlayScrollbar as="li" />
               </ul>
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-zinc-400">Put them in</label>

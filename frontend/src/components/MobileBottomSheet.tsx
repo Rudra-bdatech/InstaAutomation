@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import OverlayScrollbar from './OverlayScrollbar';
 
 interface MobileBottomSheetProps {
   open: boolean;
@@ -84,7 +85,8 @@ export function MobileBottomSheet({ open, onClose, title, children }: MobileBott
             </button>
           </div>
         )}
-        <div className="overflow-y-auto overscroll-contain px-2 py-2">{children}</div>
+        <div className="overflow-y-auto no-scrollbar relative overscroll-contain px-2 py-2">{children}<OverlayScrollbar />
+        </div>
       </div>
     </div>,
     document.body,
