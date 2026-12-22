@@ -13,7 +13,7 @@ import {
   WhatsAppAppIcon,
 } from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
-import { TelegramCard } from './TelegramCard';
+// Telegram switched off for now: import { TelegramCard } from './TelegramCard';
 import { EmailSettingsCard } from './EmailSettingsCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
@@ -109,10 +109,16 @@ export function ChannelsPage({
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waLinked, setWaLinked] = useState(false);
-  const [tgLinked, setTgLinked] = useState(false);
   const [range, setRange] = useState<StatRange>('24h');
   const [focus, setFocus] = useState<ChannelKey | 'all'>('all');
-  const { stats, pulse } = useChannelStats(projectId, range);
+  const { stats: allStats, pulse } = useChannelStats(projectId, range);
+  // Telegram switched off for now: leave its numbers out of the graph and legend.
+  const stats = useMemo(() => {
+    if (!allStats) return allStats;
+    const channels = { ...allStats.channels };
+    delete (channels as Partial<typeof channels>).telegram;
+    return { ...allStats, channels };
+  }, [allStats]);
 
   useEffect(() => {
     setProject(null);
@@ -140,9 +146,9 @@ export function ChannelsPage({
   const live: Record<ChannelKey, boolean> = {
     instagram: !!project?.ig_connected,
     whatsapp: waLinked,
-    telegram: tgLinked,
     web: origins.length > 0,
     email: !!emailConnected,
+    telegram: false, // Telegram switched off for now
   };
   const connectedCount = Object.values(live).filter(Boolean).length;
 
@@ -191,7 +197,7 @@ export function ChannelsPage({
           </h2>
           <p className="text-[13px] text-zinc-400 mt-1">
             {project && emailConnected !== null
-              ? `${connectedCount} of 5 channels connected · every chat lands in the Live Inbox`
+              ? `${connectedCount} of 4 channels connected · every chat lands in the Live Inbox`
               : 'Where your customers can message you'}
           </p>
         </div>
@@ -278,7 +284,7 @@ export function ChannelsPage({
             count={stats ? Object.values(stats.channels).reduce((a, c) => a + c.total_received + c.total_replied, 0) : null}
             onClick={() => setFocus('all')}
           />
-          {(Object.keys(CHANNEL_NAMES) as ChannelKey[]).map((k) => (
+          {(Object.keys(CHANNEL_NAMES) as ChannelKey[]).filter((k) => k !== 'telegram').map((k) => (
             <LegendChip
               key={k}
               active={focus === k}
@@ -379,10 +385,12 @@ export function ChannelsPage({
             activity={<ChannelActivity channel="whatsapp" stats={stats} pulse={pulse} />}
           />
 
+          {/* Telegram switched off for now.
           <TelegramCard
             onLinkedChange={setTgLinked}
             activity={<ChannelActivity channel="telegram" stats={stats} pulse={pulse} />}
           />
+          */}
 
           {/* Website chat widget */}
           <div className={`${tile} space-y-4`} data-testid="website-card">

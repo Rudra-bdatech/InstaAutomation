@@ -2809,7 +2809,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     { id: 'instagram', label: 'Instagram', icon: <InstagramGlyph className="w-4 h-4" /> },
     { id: 'email', label: 'Email', icon: <Mail className="w-4 h-4 text-sky-400" /> },
     { id: 'whatsapp', label: 'WhatsApp', icon: <WhatsAppGlyph className="w-4 h-4" /> },
-    { id: 'telegram', label: 'Telegram', icon: <TelegramGlyph className="w-4 h-4" /> },
+    // Telegram switched off for now:
+    // { id: 'telegram', label: 'Telegram', icon: <TelegramGlyph className="w-4 h-4" /> },
   ];
   const FOLDER_ICONS: Record<string, ReactNode> = {
     open: <Inbox className="w-4 h-4" />,
