@@ -4,6 +4,7 @@ import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
+import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
 import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
@@ -1694,17 +1695,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     };
   }, []);
 
-  useEffect(() => {
+  const shownChatRef = useRef<ShownChat | null>(null);
+  const newestMessageId = messages[messages.length - 1]?.id;
+  // Before the browser paints, so a new message and the scroll to it show as one movement.
+  useLayoutEffect(() => {
     const box = messagesBoxRef.current;
     const kept = prependRef.current;
     prependRef.current = null;
     if (box && kept) {
       // Older messages were added above: stay on the message you were looking at.
       box.scrollTop = box.scrollHeight - kept.height + kept.top;
+      shownChatRef.current = moveNewMessages(box, null, activeSubId, 0);
       return;
     }
-    if (box) box.scrollTop = box.scrollHeight;
-  }, [activeSubId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
+    if (!box) return;
+    const from = box.scrollTop;
+    box.scrollTop = box.scrollHeight;
+    shownChatRef.current = leadDetails
+      ? moveNewMessages(box, shownChatRef.current, activeSubId, box.scrollTop - from)
+      : null;
+  }, [activeSubId, Boolean(leadDetails), newestMessageId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -2483,6 +2493,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       body: JSON.stringify({ status: next, snoozed_until: snoozedUntil ?? null }),
     });
     if (res.ok) {
+      // Shown at once; the reload below brings the rest.
+      setThreads((cur) =>
+        cur.map((t) => (t.subscriber_id === activeSubId ? { ...t, conversation_status: next } : t)),
+      );
       await loadThreads();
       await openThread(activeSubId);
     }
@@ -2825,6 +2839,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       return lastAt(b) - lastAt(a);
     });
   }
+  useListMotion(
+    threadListRef,
+    searchResults === null ? filteredThreads.map((t) => t.subscriber_id) : [],
+    JSON.stringify([filter, channelFilter, tagFilter, activeViewId, listSort, search, selectMode]),
+  );
 
   // The reply tools only exist inside a chat, so the tour opens the newest one (not on phones,
   // where opening a chat hides the list).
@@ -3585,7 +3604,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             />
           </div>
         </div>
-        <div className={`flex-1 overflow-y-auto no-scrollbar relative py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`} ref={threadListRef}>
+        <div className={`flex-1 overflow-y-auto no-scrollbar relative py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`} ref={threadListRef} style={{ overflowAnchor: 'none' }}>
           {searchResults !== null && (
             <>
               <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -3658,6 +3677,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             return (
               <div
                 key={t.subscriber_id}
+                data-thread={t.subscriber_id}
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
@@ -4501,7 +4521,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       const n = item.note;
                       if (n.kind === 'system') {
                         return (
-                          <div key={item.key} className="space-y-4">
+                          <div key={item.key} data-item={item.key} className="space-y-4">
                             {showDay && (
                               <div className="flex items-center gap-3 py-1">
                                 <div className="h-px flex-1 bg-white/[0.05]" />
@@ -4511,7 +4531,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                 <div className="h-px flex-1 bg-white/[0.05]" />
                               </div>
                             )}
-                            <div className="flex justify-center py-0.5">
+                            <div data-item-body="note" className="flex justify-center py-0.5">
                               <span
                                 title={`${n.author} · ${formatTime(n.created_at_ms)}`}
                                 className="chat-assign-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium bg-emerald-500/12 border border-emerald-500/25 text-emerald-300"
@@ -4524,7 +4544,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         );
                       }
                       return (
-                        <div key={item.key} className="space-y-4">
+                        <div key={item.key} data-item={item.key} className="space-y-4">
                           {showDay && (
                             <div className="flex items-center gap-3 py-1">
                               <div className="h-px flex-1 bg-white/[0.05]" />
@@ -4535,7 +4555,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             </div>
                           )}
                           <div className="flex justify-end">
-                            <div className="max-w-[86%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-amber-950/50 border border-amber-500/35 px-4 py-2.5 shadow-sm space-y-1.5">
+                            <div data-item-body="me" className="max-w-[86%] sm:max-w-[75%] rounded-2xl rounded-br-sm bg-amber-950/50 border border-amber-500/35 px-4 py-2.5 shadow-sm space-y-1.5">
                               <div className="flex items-center justify-between gap-3">
                                 <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-amber-300">
                                   <Lock className="w-3 h-3 text-amber-400 shrink-0" />
@@ -4621,7 +4641,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     const prevMerged = prev?.kind === 'message' ? prev.message.merged_from || null : null;
                     const mergedStart = (m.merged_from || null) !== prevMerged;
                     return (
-                      <div key={item.key} className={`space-y-4 ${cont && !mergedStart ? '-mt-3' : ''}`}>
+                      <div key={item.key} data-item={item.key} className={`space-y-4 ${cont && !mergedStart ? '-mt-3' : ''}`}>
                         {mergedStart && (
                           <div className="flex items-center gap-3 py-1">
                             <div className="h-px flex-1 bg-violet-400/20" />
@@ -4660,6 +4680,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                           <div className={`flex flex-col max-w-[82%] sm:max-w-[72%] ${isLead ? 'items-start' : 'items-end'}`}>
                             <div
                               data-chat-msg-id={m.id}
+                              data-item-body={isLead ? 'them' : 'me'}
                               className={
                                 mediaOnly
                                   ? `text-[13.5px] break-words ${activeChatMatchId === m.id ? 'ring-2 ring-amber-400/70 rounded-xl' : ''}`

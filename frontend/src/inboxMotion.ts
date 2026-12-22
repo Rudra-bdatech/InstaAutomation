@@ -1,0 +1,211 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+
+/**
+ * How the Inbox moves as things happen: a new message rises into the chat, a chat that gets one
+ * glides up its list, and a closed chat slides away while the ones below close the gap.
+ *
+ * Only what is new moves. Opening a chat, loading older messages and picking another filter
+ * simply show the result, and so does everything for people who ask for less motion.
+ */
+
+const MESSAGE_MS = 280;
+const LIST_MS = 320;
+/** Catching up after a while away: more than this many at once just appear. */
+const MAX_NEW = 3;
+const MAX_LEAVING = 30;
+
+const still = () =>
+  document.hidden ||
+  document.documentElement.dataset.zoom !== undefined ||
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** The same spring as the zoom from Contacts (index.css). */
+function spring(): string {
+  const curve = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim();
+  return curve && CSS.supports('transition-timing-function', curve) ? curve : 'cubic-bezier(0.2, 0.9, 0.3, 1)';
+}
+
+/** What a chat last showed, to tell new messages from ones that were just loaded. */
+export interface ShownChat {
+  chat: string | null;
+  keys: Set<string>;
+}
+
+/**
+ * Call after new messages are in the page and the chat is scrolled to them; `scrolled` is how far
+ * that was. Returns what to pass as `shown` next time.
+ */
+export function moveNewMessages(
+  box: HTMLElement,
+  shown: ShownChat | null,
+  chat: string | null,
+  scrolled: number,
+): ShownChat {
+  const items = Array.from(box.querySelectorAll<HTMLElement>('[data-item]'));
+  const now: ShownChat = { chat, keys: new Set(items.map((el) => el.dataset.item ?? '')) };
+  if (!shown || shown.chat !== chat || still()) return now;
+  const fresh: HTMLElement[] = [];
+  for (let i = items.length - 1; i >= 0 && !shown.keys.has(items[i].dataset.item ?? ''); i -= 1) fresh.push(items[i]);
+  if (!fresh.length || fresh.length > MAX_NEW) return now;
+
+  const easing = spring();
+  // The chat glides up to make room, unless it was scrolled far back and has to jump.
+  const glides = scrolled > 0 && scrolled < box.clientHeight * 0.75;
+  if (glides) {
+    fresh[0].parentElement?.animate([{ transform: `translateY(${scrolled}px)` }, { transform: 'none' }], {
+      duration: MESSAGE_MS,
+      easing,
+    });
+  }
+  const floor = box.getBoundingClientRect().bottom;
+  for (const item of fresh) {
+    const body = item.querySelector<HTMLElement>('[data-item-body]');
+    if (!body) continue;
+    const theirs = body.dataset.itemBody === 'them';
+    // Yours comes up from the reply box; theirs grows out of their corner.
+    const rise = theirs ? 6 : glides ? 14 : Math.min(120, Math.max(14, floor - body.getBoundingClientRect().bottom));
+    body.style.transformOrigin = theirs ? 'left bottom' : 'right bottom';
+    body.animate(
+      [{ transform: `translateY(${rise}px) scale(${theirs ? 0.86 : 0.94})` }, { transform: 'none' }],
+      { duration: MESSAGE_MS, easing },
+    );
+    item.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+  }
+  return now;
+}
+
+interface Snapshot {
+  tops: Map<string, number>;
+  top: number;
+  bottom: number;
+  scrollTop: number;
+  leaving: { node: HTMLElement; top: number; left: number; width: number; height: number }[];
+}
+
+const rowsOf = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[data-thread]'));
+
+/** `ids` is the list in order; `view` is everything the person picks (filter, sorting, search). */
+export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: string[], view: string) {
+  const order = ids.join('\n');
+  const shown = useRef({ order, view });
+  const before = useRef<Snapshot | null>(null);
+
+  // While rendering, the page still shows the old order: note where every row is now.
+  if (order !== shown.current.order && !before.current) {
+    const list = listRef.current;
+    if (list && shown.current.order && view === shown.current.view && !still()) {
+      const area = list.getBoundingClientRect();
+      const stays = new Set(ids);
+      const snap: Snapshot = {
+        tops: new Map(),
+        top: area.top,
+        bottom: area.bottom,
+        scrollTop: list.scrollTop,
+        leaving: [],
+      };
+      for (const row of rowsOf(list)) {
+        const id = row.dataset.thread ?? '';
+        const r = row.getBoundingClientRect();
+        snap.tops.set(id, r.top);
+        if (!stays.has(id) && r.bottom > area.top && r.top < area.bottom && snap.leaving.length < MAX_LEAVING) {
+          snap.leaving.push({
+            node: row.cloneNode(true) as HTMLElement,
+            top: r.top - area.top + list.scrollTop,
+            left: r.left - area.left,
+            width: r.width,
+            height: r.height,
+          });
+        }
+      }
+      before.current = snap;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const same = view === shown.current.view;
+    shown.current = { order, view };
+    const snap = before.current;
+    before.current = null;
+    const list = listRef.current;
+    if (!snap || !list || !same) return;
+    const rows = rowsOf(list);
+    const placed = rows.map((row) => ({ row, was: snap.tops.get(row.dataset.thread ?? ''), top: 0, height: 0 }));
+    if (!placed.some((p) => p.was !== undefined)) return; // nothing in common: a different list
+
+    const measure = () =>
+      placed.forEach((p) => {
+        const r = p.row.getBoundingClientRect();
+        p.top = r.top;
+        p.height = r.height;
+      });
+    measure();
+    if (snap.scrollTop > 0) {
+      // Reading further down: most rows keep their place on screen, only the changed ones move.
+      const shifts = placed
+        .filter((p) => p.was !== undefined && p.was >= snap.top && p.was < snap.bottom)
+        .map((p) => p.top - (p.was as number))
+        .sort((a, b) => a - b);
+      const usual = shifts[Math.floor(shifts.length / 2)] ?? 0;
+      if (usual) {
+        list.scrollTop += usual;
+        measure();
+      }
+    }
+
+    const easing = spring();
+    const fellBack = placed.some((p) => p.was !== undefined && p.top > p.was + 1);
+    const card = getComputedStyle(list.closest('[data-vt="list"]') ?? list).backgroundColor;
+    for (const { row, was, top, height } of placed) {
+      const onScreen = top + height > snap.top && top < snap.bottom;
+      if (was === undefined) {
+        if (onScreen) {
+          row.animate([{ opacity: 0, transform: 'translateY(-14px)' }, { opacity: 1, transform: 'none' }], {
+            duration: LIST_MS,
+            easing,
+          });
+        }
+        continue;
+      }
+      // From far outside the list it only needs to come from just past the edge.
+      const from = Math.min(snap.bottom, Math.max(snap.top - height, was)) - top;
+      const wasOnScreen = was + height > snap.top && was < snap.bottom;
+      if (Math.abs(from) < 1 || (!onScreen && !wasOnScreen)) continue;
+      // The one moving up past the others passes in front of them, on a solid background.
+      const front = from > 0 && fellBack;
+      const tint = front ? getComputedStyle(row).backgroundColor : '';
+      const solid = front
+        ? { zIndex: 2, backgroundColor: card, backgroundImage: `linear-gradient(${tint}, ${tint})` }
+        : {};
+      row.animate([{ transform: `translateY(${from}px)`, ...solid }, { transform: 'translateY(0)', ...solid }], {
+        duration: LIST_MS,
+        easing,
+        // A row that leaves gets a head start before the gap closes.
+        delay: snap.leaving.length ? 50 : 0,
+        fill: 'backwards',
+      });
+    }
+
+    for (const { node, top, left, width, height } of snap.leaving) {
+      node.removeAttribute('data-thread');
+      node.setAttribute('aria-hidden', 'true');
+      Object.assign(node.style, {
+        position: 'absolute',
+        margin: '0',
+        top: `${top - snap.scrollTop + list.scrollTop}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+        pointerEvents: 'none',
+      });
+      list.appendChild(node);
+      node
+        .animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(-70%)', opacity: 0 }], {
+          duration: 200,
+          easing: 'cubic-bezier(0.3, 0, 0.6, 1)',
+          fill: 'forwards',
+        })
+        .finished.catch(() => undefined)
+        .then(() => node.remove());
+    }
+  }, [order, view, listRef]);
+}
