@@ -339,11 +339,12 @@ export function ChannelsPage({
               </p>
             </div>
             <div className="shrink-0">
-              <button type="button" onClick={() => onSectionChange('general')} className={manageBtn}>
+              {/* Starts Meta's login for this project (Facebook Login with a Page). */}
+              <a href={`/auth/meta/start?project_id=${projectId}`} className={manageBtn}>
                 <InstagramGlyph className="w-3.5 h-3.5" />
                 <MessengerGlyph className="w-3.5 h-3.5" />
                 <span>{project?.ig_connected ? 'Reconnect' : 'Connect'}</span>
-              </button>
+              </a>
             </div>
           </div>
 
@@ -378,6 +379,27 @@ export function ChannelsPage({
               </button>
             )}
           </div>
+
+          {project && !project.ig_connected && (
+            <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                No Facebook Page? Connect your Instagram account directly. Only for Instagram accounts without a
+                Facebook Page: if yours is linked to a Page, use Connect above and pick that Page, or messages arrive
+                late or not at all.
+              </p>
+              <div className="flex items-center gap-1.5">
+                <a
+                  href={`/auth/meta/start?project_id=${projectId}&via=instagram`}
+                  className={manageBtn}
+                  data-testid="connect-with-instagram"
+                >
+                  <InstagramGlyph className="w-3.5 h-3.5" />
+                  <span>Connect with Instagram</span>
+                </a>
+                <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Connect above instead and pick that Page, otherwise its messages arrive late or not at all." />
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3 pt-3 border-t border-white/[0.06]">
             {project?.ig_connected && (

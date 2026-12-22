@@ -94,9 +94,23 @@ def _oauth_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_settings().SESSION_SECRET, salt="instaflow-oauth-state")
 
 
-def create_oauth_state(project_id: int) -> str:
-    """Signed, short-lived Meta OAuth state naming the project being connected."""
-    return _oauth_serializer().dumps({"pid": project_id, "n": secrets.token_hex(8)})
+def create_oauth_state(project_id: int, via: str = "") -> str:
+    """Signed, short-lived Meta OAuth state naming the project being connected (and, for
+    "Connect with Instagram", which login it started)."""
+    data: dict[str, object] = {"pid": project_id, "n": secrets.token_hex(8)}
+    if via:
+        data["via"] = via
+    return _oauth_serializer().dumps(data)
+
+
+def oauth_state_via(state: str) -> str:
+    """Which login a valid state started ("instagram"), or "" for the default one."""
+    try:
+        data = _oauth_serializer().loads(state, max_age=OAUTH_STATE_MAX_AGE_SECONDS)
+    except (BadSignature, SignatureExpired):
+        return ""
+    via = data.get("via") if isinstance(data, dict) else None
+    return via if isinstance(via, str) else ""
 
 
 def verify_oauth_state(state: str) -> int | None:

@@ -34,6 +34,7 @@ from app.core.security import (
     create_oauth_state,
     create_session_token,
     hash_password,
+    oauth_state_via,
     password_link_matches,
     read_password_link_token,
     verify_oauth_state,
@@ -445,20 +446,27 @@ async def mark_tour_seen(
 @router.get("/auth/meta/start")
 async def meta_oauth_start(
     project_id: int = Query(...),
+    via: str = Query(default="", pattern="^(|instagram)$"),
     db: AsyncSession = Depends(get_db),
     _admin: dict[str, str] = Depends(get_current_admin),
 ) -> RedirectResponse:
     """Redirect to Meta's consent screen to connect Instagram to one project."""
     settings = get_settings()
-    if not settings.META_APP_ID:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="META_APP_ID is not configured",
+    app_id = (settings.INSTAGRAM_APP_ID if via == "instagram" else "") or settings.META_APP_ID
+    if not app_id:
+        # A readable note on the Settings page instead of a bare error.
+        return _back_to_settings(
+            meta_error=(
+                "Instagram connections aren't set up on this server yet. Ask your admin to add "
+                "the Meta app details (META_APP_ID, or INSTAGRAM_APP_ID for Connect with "
+                "Instagram)."
+            )
         )
     project = await load_project(db, project_id)
-    state = create_oauth_state(project.id)
+    state = create_oauth_state(project.id, via)
     redirect_uri = f"{settings.BASE_URL.rstrip('/')}/auth/meta/callback"
-    if settings.META_LOGIN_CONFIG_ID:
+    # "Connect with Instagram" always uses Instagram Login (accounts without a Facebook Page).
+    if settings.META_LOGIN_CONFIG_ID and via != "instagram":
         params = urlencode(
             {
                 "client_id": settings.META_APP_ID,
@@ -474,7 +482,7 @@ async def meta_oauth_start(
 
     params = urlencode(
         {
-            "client_id": settings.META_APP_ID,
+            "client_id": settings.INSTAGRAM_APP_ID or settings.META_APP_ID,
             "redirect_uri": redirect_uri,
             "scope": (
                 "instagram_business_basic,"
@@ -489,7 +497,10 @@ async def meta_oauth_start(
 
 
 def _back_to_settings(**params: str) -> RedirectResponse:
-    return RedirectResponse(url=f"/settings?{urlencode(params)}", status_code=status.HTTP_302_FOUND)
+    # Straight to the section the page shows, so the app keeps the ?notice in the address.
+    return RedirectResponse(
+        url=f"/settings/general?{urlencode(params)}", status_code=status.HTTP_302_FOUND
+    )
 
 
 @router.get("/auth/meta/callback")
@@ -515,7 +526,7 @@ async def meta_oauth_callback(
     redirect_uri = f"{settings.BASE_URL.rstrip('/')}/auth/meta/callback"
 
     async with httpx.AsyncClient(timeout=15.0) as client:
-        if settings.META_LOGIN_CONFIG_ID:
+        if settings.META_LOGIN_CONFIG_ID and oauth_state_via(state or "") != "instagram":
             account = await _connect_via_facebook_login(client, code, redirect_uri, db, project.id)
         else:
             account = await _connect_via_instagram_login(client, code, redirect_uri)
@@ -644,8 +655,8 @@ async def _connect_via_instagram_login(
         await client.post(
             "https://api.instagram.com/oauth/access_token",
             data={
-                "client_id": settings.META_APP_ID,
-                "client_secret": settings.META_APP_SECRET,
+                "client_id": settings.INSTAGRAM_APP_ID or settings.META_APP_ID,
+                "client_secret": settings.INSTAGRAM_APP_SECRET or settings.META_APP_SECRET,
                 "grant_type": "authorization_code",
                 "redirect_uri": redirect_uri,
                 "code": code,
@@ -661,7 +672,7 @@ async def _connect_via_instagram_login(
             "https://graph.instagram.com/access_token",
             params={
                 "grant_type": "ig_exchange_token",
-                "client_secret": settings.META_APP_SECRET,
+                "client_secret": settings.INSTAGRAM_APP_SECRET or settings.META_APP_SECRET,
                 "access_token": short_token,
             },
         )

@@ -98,7 +98,7 @@ async def test_facebook_login_saves_page_token_and_subscribes(
     resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 302
-    assert resp.headers["location"] == "/settings?connected=1"
+    assert resp.headers["location"] == "/settings/general?connected=1"
     assert project.ig_page_id == "p1"
     assert await _settings(db_session, project) == {
         "ig_token": "EAApage1",
@@ -265,3 +265,58 @@ async def test_instagram_already_on_another_project_is_refused(
     assert resp.status_code == 302
     assert "already+connected+to+project+Owner" in resp.headers["location"]
     assert await _settings(db_session, project) == {}
+
+
+async def test_connect_with_instagram_uses_instagram_login_even_with_facebook_login_set(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The "Connect with Instagram" button (no Facebook Page) always uses Instagram Login,
+    with the Instagram app ID / secret when they are set."""
+    from urllib.parse import parse_qs, urlsplit
+
+    project = await _new_project(db_session)
+    s = get_settings()
+    monkeypatch.setattr(s, "META_APP_ID", "fbapp")
+    monkeypatch.setattr(s, "META_APP_SECRET", "fbsecret")
+    monkeypatch.setattr(s, "META_LOGIN_CONFIG_ID", "cfg1")
+    monkeypatch.setattr(s, "INSTAGRAM_APP_ID", "igapp")
+    monkeypatch.setattr(s, "INSTAGRAM_APP_SECRET", "igsecret")
+    await _login(api_client)
+
+    resp = await api_client.get(f"/auth/meta/start?project_id={project.id}&via=instagram")
+    assert resp.status_code == 307
+    link = urlsplit(resp.headers["location"])
+    assert link.netloc == "www.instagram.com"
+    query = parse_qs(link.query)
+    assert query["client_id"] == ["igapp"]
+    state = query["state"][0]
+
+    v = s.META_GRAPH_VERSION
+    calls: list[httpx.Request] = []
+    responses = {
+        "/oauth/access_token": {"access_token": "IGshort"},
+        "/access_token": {"access_token": "IGlong"},
+        f"/{v}/me": {"user_id": "555", "username": "nopage"},
+    }
+    monkeypatch.setattr("app.api.routes.auth.httpx.AsyncClient", _fake_meta(responses, calls))
+    resp = await api_client.get(f"/auth/meta/callback?code=abc&state={state}")
+
+    assert resp.status_code == 302
+    assert (await _settings(db_session, project))["ig_user_id"] == "555"
+    exchange = calls[0].content.decode()
+    assert "client_id=igapp" in exchange and "client_secret=igsecret" in exchange
+    # The normal Connect button still goes to Facebook Login.
+    resp = await api_client.get(f"/auth/meta/start?project_id={project.id}")
+    assert "facebook.com" in resp.headers["location"]
+
+
+async def test_start_without_meta_app_explains_instead_of_erroring(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = await _new_project(db_session)
+    monkeypatch.setattr(get_settings(), "META_APP_ID", "")
+    monkeypatch.setattr(get_settings(), "INSTAGRAM_APP_ID", "")
+    await _login(api_client)
+    resp = await api_client.get(f"/auth/meta/start?project_id={project.id}&via=instagram")
+    assert resp.status_code == 302
+    assert resp.headers["location"].startswith("/settings/general?meta_error=")

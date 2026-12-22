@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     META_APP_SECRET: str = ""
     META_VERIFY_TOKEN: str = "instaflow-verify-token"
     META_LOGIN_CONFIG_ID: str = ""
+    # "Connect with Instagram" (Instagram Login, no Facebook Page): Meta shows this app's own
+    # Instagram app ID and secret under Instagram > API setup. Empty = use META_APP_ID/SECRET.
+    INSTAGRAM_APP_ID: str = ""
+    INSTAGRAM_APP_SECRET: str = ""
     META_GRAPH_VERSION: str = "v21.0"
 
     # "Sign in with Microsoft" for Outlook / Microsoft 365 support mailboxes (free Entra ID app).

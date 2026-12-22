@@ -35,7 +35,12 @@ async def receive_webhook(
     settings = get_settings()
     raw_body = await request.body()
 
-    if not verify_meta_signature(raw_body, x_hub_signature_256, settings.META_APP_SECRET):
+    # Accounts linked with "Connect with Instagram" get webhooks signed with the Instagram
+    # app secret; Facebook-connected ones with the Meta app secret.
+    secrets_ok = [s for s in (settings.META_APP_SECRET, settings.INSTAGRAM_APP_SECRET) if s]
+    if not secrets_ok or not any(
+        verify_meta_signature(raw_body, x_hub_signature_256, secret) for secret in secrets_ok
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid signature")
 
     try:
