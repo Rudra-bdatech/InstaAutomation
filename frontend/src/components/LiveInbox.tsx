@@ -4319,7 +4319,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             {/* Message Stream */}
             <div
               ref={messagesBoxRef}
-              className={`flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet ${chatLook ? '' : 'bg-[#0f1012]'}`}
+              className={`flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto no-scrollbar relative ${chatLook ? '' : 'bg-[#0f1012]'}`}
             >
               <div className="max-w-3xl mx-auto w-full space-y-4">
                 {leadDetails?.merged_into && (
@@ -4906,6 +4906,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 )}
                 <div ref={messagesEndRef} />
               </div>
+              <OverlayScrollbar scrollRef={messagesBoxRef} topInset={0} bottomInset={0} />
             </div>
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
