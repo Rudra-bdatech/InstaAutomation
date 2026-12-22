@@ -118,6 +118,7 @@ import { TeamPage } from './components/TeamPage';
 import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
 import { NotificationBell } from './components/NotificationBell';
+import { RailIcon, RailIconStyles, railKind } from './components/RailIcon';
 
 type Tab =
   | 'dashboard'
@@ -743,6 +744,8 @@ export default function App() {
 
   // Phones show up to 5 tabs: the everyday pages, then "More" for the rest.
   const PHONE_PINNED = ['inbox', 'tickets', 'contacts', 'dashboard'];
+  // Agents' "settings" tab is the Chat Editor (a chat icon), so it gets the plain pop.
+  const iconKind = (id: string) => (id === 'settings' && role === 'agent' ? 'pop' : railKind(id));
   const phoneTabs =
     navItems.length <= 5
       ? navItems
@@ -1243,6 +1246,7 @@ export default function App() {
             </button>
           )}
 
+          <RailIconStyles />
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -1268,14 +1272,14 @@ export default function App() {
                     }}
                     aria-expanded={sidebarOpen ? automationsMenuOpen : undefined}
                     className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
-                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
                     } ${
                       active
-                        ? 'bg-white/[0.08] text-white font-medium'
+                        ? 'bg-white/[0.08] text-white font-medium rail-on'
                         : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
                     <span
                       className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
                         sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
@@ -1352,14 +1356,14 @@ export default function App() {
                     }}
                     aria-expanded={sidebarOpen ? settingsMenuOpen : undefined}
                     className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
-                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
                     } ${
                       active
-                        ? 'bg-white/[0.08] text-white font-medium'
+                        ? 'bg-white/[0.08] text-white font-medium rail-on'
                         : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
                     <span
                       className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
                         sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
@@ -1457,13 +1461,13 @@ export default function App() {
                   }
                   setTab(item.id as Tab);
                 }}
-                className={`h-9 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-10 justify-center'
+                className={`h-9 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
                   } ${active
-                    ? 'bg-white/[0.08] text-white font-medium'
+                    ? 'bg-white/[0.08] text-white font-medium rail-on'
                     : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                   } relative`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
                 {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
                   <span aria-label="Unread messages" className="absolute top-1.5 left-6 w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
                 )}
@@ -1482,7 +1486,7 @@ export default function App() {
         <div className="w-full">
           <NotificationBell
             panelClass="absolute left-full ml-2.5 bottom-0"
-            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-10 mx-auto justify-center'}`}
+            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-full justify-center'}`}
             label={sidebarOpen ? 'Notifications' : undefined}
             showProjectName={projects.length > 1}
             onOpen={openFromBell}
@@ -1768,10 +1772,10 @@ export default function App() {
                   setTab(item.id as Tab);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'
+                className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white rail-on' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
                 {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
                   <span aria-label="Unread messages" className="absolute top-1 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
                 )}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
+import { RailIcon } from './RailIcon';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
 
@@ -248,7 +249,7 @@ export function NotificationBell({
         title="Notifications"
         className={`${buttonClass} relative ${open ? 'bg-white/[0.08] text-white' : ''}`}
       >
-        <Bell className="w-4 h-4 shrink-0" />
+        <RailIcon icon={Bell} kind="bell" active={open} />
         {label && <span className="text-sm whitespace-nowrap">{label}</span>}
         {unread > 0 && (
           <span className="absolute top-1 left-5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-semibold leading-4 text-center">
