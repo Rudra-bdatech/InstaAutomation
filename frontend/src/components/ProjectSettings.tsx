@@ -12,6 +12,7 @@ import {
   Home,
   Instagram,
   Link2,
+  Mail,
   Megaphone,
   MessageSquare,
   Monitor,
@@ -34,7 +35,6 @@ import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { CustomFieldsCard } from './CustomFields';
 import { InboxTeamsCard } from './InboxTeams';
 import { FONT_IDS, FontPicker } from './FontPicker';
-import { EmailSettingsCard } from './EmailSettingsCard';
 import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
@@ -441,7 +441,25 @@ export function ProjectSettings({
                   </details>
                 </div>
 
-                <EmailSettingsCard projectId={projectId} />
+                {/* Email moved to Settings → Channels, next to every other channel. */}
+                <SectionTitle
+                  icon={<Mail className="w-4 h-4 text-sky-300" />}
+                  tint="bg-sky-500/15"
+                  title="Email"
+                  info="Your support mailbox is now set up in Channels, with WhatsApp, Telegram and Instagram"
+                />
+                <div className={card}>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs text-zinc-400">Email is now connected and managed in Channels.</p>
+                    <button
+                      type="button"
+                      onClick={() => onSectionChange('channels')}
+                      className="apple-press shrink-0 inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white/[0.08] text-zinc-100 hover:bg-white/[0.12]"
+                    >
+                      Open Channels →
+                    </button>
+                  </div>
+                </div>
 
                 <SectionTitle
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}

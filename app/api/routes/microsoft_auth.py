@@ -25,7 +25,7 @@ router = APIRouter(tags=["email"])
 
 def _back(**params: str) -> RedirectResponse:
     return RedirectResponse(
-        url=f"/settings/general?{urlencode(params)}", status_code=status.HTTP_302_FOUND
+        url=f"/settings/channels?{urlencode(params)}", status_code=status.HTTP_302_FOUND
     )
 
 

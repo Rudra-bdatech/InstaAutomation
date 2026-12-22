@@ -5,7 +5,6 @@ import {
   InstagramAppIcon,
   InstagramGlyph,
   LineAppIcon,
-  MailAppIcon,
   MessengerAppIcon,
   SkoolAppIcon,
   TwilioAppIcon,
@@ -15,6 +14,7 @@ import {
 } from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 import { TelegramCard } from './TelegramCard';
+import { EmailSettingsCard } from './EmailSettingsCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
@@ -34,11 +34,6 @@ import {
   type ChannelKey,
   type StatRange,
 } from './channelUi';
-
-interface EmailStatus {
-  connected: boolean;
-  address: string;
-}
 
 const RANGES: { value: StatRange; label: string }[] = [
   { value: '24h', label: '24H' },
@@ -84,6 +79,20 @@ const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
   },
 ];
 
+/** Coming back from Microsoft's sign-in (Email → Outlook): what happened. */
+function readNotice(): { ok: boolean; text: string } | null {
+  const params = new URLSearchParams(window.location.search);
+  const mailbox = params.get('email_connected');
+  if (mailbox) {
+    return {
+      ok: true,
+      text: `Signed in with Microsoft: ${mailbox} is connected. New emails in its folder will appear in the Inbox within a minute.`,
+    };
+  }
+  const err = params.get('email_error');
+  return err ? { ok: false, text: err } : null;
+}
+
 /** Settings → Channels: every place customers can reach this project, with live activity. */
 export function ChannelsPage({
   projectId,
@@ -95,7 +104,8 @@ export function ChannelsPage({
   showBanners: boolean;
 }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [email, setEmail] = useState<EmailStatus | null>(null);
+  const [emailConnected, setEmailConnected] = useState<boolean | null>(null);
+  const [notice, setNotice] = useState(readNotice);
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waLinked, setWaLinked] = useState(false);
@@ -106,16 +116,11 @@ export function ChannelsPage({
 
   useEffect(() => {
     setProject(null);
-    setEmail(null);
     setError(null);
     api(`/api/projects/${projectId}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load'))))
       .then((d: ProjectDetail) => setProject(d))
       .catch(() => setError('Could not load channels. Refresh the page to try again.'));
-    api('/api/email/settings')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: EmailStatus | null) => setEmail(d ?? { connected: false, address: '' }))
-      .catch(() => setEmail({ connected: false, address: '' }));
   }, [projectId]);
 
   const disconnectIg = async () => {
@@ -137,7 +142,7 @@ export function ChannelsPage({
     whatsapp: waLinked,
     telegram: tgLinked,
     web: origins.length > 0,
-    email: !!email?.connected,
+    email: !!emailConnected,
   };
   const connectedCount = Object.values(live).filter(Boolean).length;
 
@@ -185,12 +190,25 @@ export function ChannelsPage({
             <InfoTip text="The places your customers can message you. Every connected channel's chats land in the same Live Inbox, and the chatbot answers on each of them from your Knowledge." />
           </h2>
           <p className="text-[13px] text-zinc-400 mt-1">
-            {project && email
+            {project && emailConnected !== null
               ? `${connectedCount} of 5 channels connected · every chat lands in the Live Inbox`
               : 'Where your customers can message you'}
           </p>
         </div>
       </header>
+
+      {notice && (
+        <div
+          className={`text-[13px] px-4 py-3 rounded-2xl border flex justify-between gap-3 ${
+            notice.ok ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20' : 'text-rose-300 bg-rose-500/10 border-rose-500/20'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="opacity-70 hover:opacity-100">
+            ✕
+          </button>
+        </div>
+      )}
 
       {error && (
         <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-2xl px-4 py-3">{error}</p>
@@ -392,30 +410,11 @@ export function ChannelsPage({
             </div>
           </div>
 
-          {/* Email */}
-          <div className={`${tile} space-y-4`} data-testid="email-card">
-            <TileHeader
-              icon={<MailAppIcon />}
-              title="Email"
-              subtitle={
-                email?.connected
-                  ? email.address
-                  : 'Connect a Gmail, Outlook or IMAP mailbox. Emails become chats and tickets.'
-              }
-              right={
-                <StatusPill tone={!email ? 'loading' : email.connected ? 'on' : 'off'}>
-                  {!email ? 'Checking' : email.connected ? 'Connected' : 'Not connected'}
-                </StatusPill>
-              }
-            />
-            {email?.connected && <ChannelActivity channel="email" stats={stats} pulse={pulse} />}
-            <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
-              <p className="text-[12px] text-zinc-500 min-w-0 truncate">
-                {email?.connected ? 'Mailbox, folder and reply settings' : 'Takes about two minutes'}
-              </p>
-              {manage}
-            </div>
-          </div>
+          <EmailSettingsCard
+            projectId={projectId}
+            onConnectedChange={setEmailConnected}
+            activity={<ChannelActivity channel="email" stats={stats} pulse={pulse} />}
+          />
         </div>
       </section>
 
