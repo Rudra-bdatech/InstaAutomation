@@ -195,10 +195,28 @@ export function setProjectId(id: number): void {
   }
 }
 
-export function api(path: string, init: RequestInit = {}): Promise<Response> {
+let motion: Promise<void> | null = null;
+
+/**
+ * While something big is moving on screen, answers wait until it has landed: each one redraws
+ * the page, and that is what makes an animation stutter.
+ */
+export function holdAnswersDuring(moving: Promise<unknown>): void {
+  const landed = Promise.race([moving, new Promise((r) => window.setTimeout(r, 1500))])
+    .catch(() => undefined)
+    .then(() => new Promise<void>((r) => window.setTimeout(r, 40))) // let the last frame show first
+    .then(() => {
+      if (motion === landed) motion = null;
+    });
+  motion = landed;
+}
+
+export async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (currentProjectId !== null) headers.set('X-Project-Id', String(currentProjectId));
-  return fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers });
+  while (motion) await motion;
+  return res;
 }
 
 /** The browser's minutes ahead of UTC (India = 330), for times in exported files. */

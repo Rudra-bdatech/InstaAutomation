@@ -1102,8 +1102,8 @@ button:active > .pick-slot > .pick-mark {
 
 /* Zoom: a contact's row grows into their chat, and back (see zoomTransition.ts). */
 html {
-  /* An iOS spring (response 0.42, damping 0.92): quick to answer, soft to settle. */
-  --spring: linear(0, 0.0373, 0.1246, 0.2347, 0.3505, 0.4617, 0.5626, 0.6507, 0.7253, 0.7871, 0.8373, 0.8774, 0.9089, 0.9332, 0.9519, 0.9659, 0.9763, 0.9839, 0.9894, 0.9933, 0.996, 0.9979, 0.9991, 0.9998, 1.0003, 1.0005, 1.0006, 1.0006, 1);
+  /* An iOS spring (response 0.34, damping 0.97): quick to answer, soft to settle. */
+  --spring: linear(0, 0.0351, 0.1169, 0.2201, 0.3288, 0.4338, 0.5299, 0.6148, 0.6878, 0.7495, 0.8007, 0.8427, 0.8768, 0.9041, 0.9259, 0.9431, 0.9567, 0.9672, 0.9754, 0.9817, 0.9866, 0.9903, 0.9931, 0.9952, 0.9968, 0.998, 0.9989, 0.9995, 1);
   --zoom-row: #1d1d1f; /* a contact row as it looks on its list */
   --zoom-chat: #0f1012;
   --zoom-shadow: 0 24px 70px rgb(0 0 0 / 0.5);
@@ -1130,7 +1130,7 @@ html[data-zoom] [data-vt='chat'][data-loaded] { border-color: transparent !impor
 
 ::view-transition { pointer-events: none; }
 html[data-zoom]::view-transition-group(*) {
-  animation-duration: 560ms;
+  animation-duration: 440ms;
   animation-timing-function: var(--spring);
 }
 html[data-zoom]::view-transition-old(root) { display: none; }
@@ -1141,7 +1141,7 @@ html[data-zoom]::view-transition-new(root) { animation: none; }
 html[data-zoom]::view-transition-group(zoom-chat) { z-index: 2; }
 html[data-zoom]::view-transition-image-pair(zoom-chat) {
   overflow: clip;
-  animation: zoom-card 560ms linear both;
+  animation: zoom-card 440ms linear both;
 }
 html[data-zoom='back']::view-transition-image-pair(zoom-chat) { animation-name: zoom-card-back; }
 html[data-zoom]::view-transition-old(zoom-chat),
@@ -1169,12 +1169,12 @@ html[data-zoom]::view-transition-new(zoom-name) {
 /* What's behind steps back, and the Inbox's columns glide in from the side once it's gone. */
 html[data-zoom]::view-transition-old(zoom-page) { animation: zoom-away 150ms ease-out both; }
 html[data-zoom]::view-transition-new(zoom-page) {
-  animation: zoom-return 560ms var(--spring) both, zoom-fade-in 240ms ease 90ms both;
+  animation: zoom-return 440ms var(--spring) both, zoom-fade-in 240ms ease 90ms both;
 }
 html[data-zoom]::view-transition-new(zoom-folders),
 html[data-zoom]::view-transition-new(zoom-list),
 html[data-zoom]::view-transition-new(zoom-details) {
-  animation: zoom-slide 500ms var(--spring) 60ms both, zoom-fade-in 240ms ease 110ms both;
+  animation: zoom-slide 400ms var(--spring) 40ms both, zoom-fade-in 200ms ease 90ms both;
 }
 html[data-zoom]::view-transition-old(zoom-folders),
 html[data-zoom]::view-transition-old(zoom-list),

@@ -65,10 +65,12 @@ export default function OverlayScrollbar({
     el.addEventListener('mouseleave', leave);
     // Content opening or closing (folded groups) changes the scroll height.
     const ro = new ResizeObserver(place);
+    // Never the bar itself: placing it would report a change, placing it again, on every frame.
+    const watch = () => Array.from(el.children).forEach((c) => c !== thumb && ro.observe(c));
     ro.observe(el);
-    Array.from(el.children).forEach((c) => ro.observe(c));
+    watch();
     const mo = new MutationObserver(() => {
-      Array.from(el.children).forEach((c) => ro.observe(c));
+      watch();
       place();
     });
     mo.observe(el, { childList: true });

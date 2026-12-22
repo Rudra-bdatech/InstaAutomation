@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { api, getProjectId } from './api';
+import { api, getProjectId, holdAnswersDuring } from './api';
 
 /**
  * The iPhone "zoom" between a contact's row and their open chat: the row grows into the chat
@@ -14,14 +14,25 @@ const WAIT_MS = 120;
 const ROW = 'zoom-row';
 
 let preload: { key: string; at: number; data: Promise<unknown> } | null = null;
+let list: { project: number | null; at: number; data: Promise<unknown> } | null = null;
 const keyOf = (id: string) => `${getProjectId()}:${id}`;
 
 /** Start loading a chat as the row is pressed. Not yet "seen": the Inbox does that on opening. */
 export function preloadChat(id: string) {
-  const data = api(`/api/inbox/threads/${id}?limit=100&seen=false`)
-    .then((r) => (r.ok ? r.json() : null))
-    .catch(() => null);
-  preload = { key: keyOf(id), at: Date.now(), data };
+  const load = (path: string): Promise<unknown> =>
+    api(path)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  const at = Date.now();
+  preload = { key: keyOf(id), at, data: load(`/api/inbox/threads/${id}?limit=100&seen=false`) };
+  list = { project: getProjectId(), at, data: load('/api/inbox/threads') };
+}
+
+/** The Inbox's chat list, asked for along with the chat. */
+export function takePreloadedList(): Promise<unknown> | null {
+  const l = list;
+  list = null;
+  return l && l.project === getProjectId() && Date.now() - l.at < 3000 ? l.data : null;
 }
 
 /** The chat being preloaded, once, if it is this one and only just asked for. */
@@ -47,6 +58,8 @@ function run(direction: 'open' | 'back', update: () => void | Promise<void>, ins
   root.dataset.zoom = direction;
   const transition = document.startViewTransition(update);
   latest = transition;
+  // From the moment the new page is in place (its first load is worth waiting for) until it lands.
+  transition.updateCallbackDone.then(() => holdAnswersDuring(transition.finished)).catch(() => undefined);
   transition.ready.catch(() => undefined); // skipped (a newer one started, or the tab is hidden)
   void transition.finished
     .catch(() => undefined)
@@ -59,6 +72,7 @@ function run(direction: 'open' | 'back', update: () => void | Promise<void>, ins
 
 export function zoomIntoChat(contactId: string, show: () => void) {
   document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
+  if (preload?.key !== keyOf(contactId)) preloadChat(contactId); // opened with the keyboard
   rowOf(contactId)?.classList.add(ROW);
   leftAt = page()?.scrollTop ?? 0;
   run(

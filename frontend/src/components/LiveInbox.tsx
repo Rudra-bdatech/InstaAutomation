@@ -4,7 +4,7 @@ import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
-import { takePreloadedChat } from '../zoomTransition';
+import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
@@ -1092,6 +1092,21 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const draggingRef = useRef<'list' | 'details' | null>(null);
 
   const loadThreads = async () => {
+    const show = (data: ThreadItem[]) => {
+      setThreads(data);
+      const counts: Record<string, number> = {};
+      for (const t of data) {
+        if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
+      }
+      setUnreadSubs(counts);
+      const cu = data.find((t) => t.current_user)?.current_user;
+      if (cu) setCurrentUser(cu);
+      setLoadingThreads(false);
+    };
+    let loaded = false;
+    void takePreloadedList()?.then((d) => {
+      if (Array.isArray(d) && !loaded) show(d as ThreadItem[]);
+    });
     try {
       let res: Response;
       try {
@@ -1101,14 +1116,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       }
       if (res.ok) {
         const data: ThreadItem[] = await res.json();
-        setThreads(data);
-        const counts: Record<string, number> = {};
-        for (const t of data) {
-          if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
-        }
-        setUnreadSubs(counts);
-        const cu = data.find((t) => t.current_user)?.current_user;
-        if (cu) setCurrentUser(cu);
+        loaded = true;
+        show(data);
       }
     } finally {
       setLoadingThreads(false);
