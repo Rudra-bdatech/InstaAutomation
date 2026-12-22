@@ -123,6 +123,11 @@ async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: 
     from app.services.media.cleanup import conversation_media, forget_cached
 
     media_urls, mids = await conversation_media(db, project_id, subscriber_id)
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+    )
+    if lead is not None and lead.profile_pic_url and (lead.metadata_json or {}).get("photo_copy"):
+        media_urls.append(lead.profile_pic_url)  # our copy of their profile photo
     await forget_cached(db, mids)
     await db.execute(
         delete(Message).where(

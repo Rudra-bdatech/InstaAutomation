@@ -105,6 +105,7 @@ function session(pid) {
       sentIds: new Set(), // our own sends, so they aren't reported back as "sent from the phone"
       sending: new Map(), // "chat\ntext" -> count: sends in flight (WhatsApp echoes them first)
       expectNumber: '', // the number typed in the Connect dialog: a scan by another phone is refused
+      photoAt: new Map(), // chat -> when its profile photo was last looked up
       importContacts: false, // on first link, report existing chats so the bot leaves them alone
     };
     sessions.set(pid, s);
@@ -177,6 +178,43 @@ async function contactInfo(s, msg, chatJid, fromMe) {
   }
 }
 
+const PHOTO_EVERY_MS = 24 * 60 * 60 * 1000;
+const PHOTO_GAP_MS = 2_000;
+
+/** Look up a contact's profile photo (at most once a day) and pass its link to the API. */
+async function sendPhoto(s, chatJid, number) {
+  if (!s.client || !isPersonalChat(chatJid)) return;
+  if (Date.now() - (s.photoAt.get(chatJid) || 0) < PHOTO_EVERY_MS) return;
+  s.photoAt.set(chatJid, Date.now());
+  if (s.photoAt.size > 5000) s.photoAt.delete(s.photoAt.keys().next().value);
+  let url;
+  try {
+    url = await s.client.getProfilePicUrl(chatJid);
+  } catch (err) {
+    s.photoAt.delete(chatJid); // a hiccup, not "no photo": try again on their next message
+    log('photo lookup failed project', s.pid, String(err?.message || err).slice(0, 120));
+    return;
+  }
+  if (!url) return; // no photo, or hidden by their privacy settings
+  await notify({
+    type: 'photo',
+    project_id: Number(s.pid),
+    chat: chatJid.slice(0, 128),
+    number: digits(number).slice(0, 20),
+    url: String(url),
+  });
+}
+
+/** Photos for chats that don't have one yet, one by one so WhatsApp isn't flooded. */
+async function sendPhotos(s, chats) {
+  const client = s.client;
+  for (const c of chats) {
+    if (s.client !== client || s.status !== 'linked') return;
+    await sendPhoto(s, String(c?.chat || ''), String(c?.number || ''));
+    await new Promise((r) => setTimeout(r, PHOTO_GAP_MS));
+  }
+}
+
 async function relay(s, msg, fromMe) {
   const chatJid = String(fromMe ? msg.to : msg.from);
   const kind = chatJid.split('@')[1] || '?';
@@ -202,6 +240,8 @@ async function relay(s, msg, fromMe) {
     from_me: fromMe,
     at_ms: Number(msg.timestamp) ? Number(msg.timestamp) * 1000 : Date.now(),
   });
+  // After the message, so a slow photo never holds it up.
+  if (!fromMe) await sendPhoto(s, chatJid, number);
 }
 
 async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {}) {
@@ -442,7 +482,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') return reply(res, 200, { ok: true });
     if (!sameSecret(req.headers['x-whatsapp-secret'], SECRET)) return reply(res, 401, { ok: false });
 
-    const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send))?$/);
+    const m = url.pathname.match(/^\/sessions\/([^/]+)(?:\/(start|logout|send|photos))?$/);
     const pid = m ? projectIdFrom(m[1]) : null;
     if (!pid) return reply(res, 404, { ok: false, reason: 'Not found.' });
     const action = m[2] || '';
@@ -467,6 +507,14 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && action === 'send') {
       const body = await readJson(req);
       return reply(res, 200, await send(pid, String(body.chat || ''), body.text));
+    }
+    if (req.method === 'POST' && action === 'photos') {
+      const body = await readJson(req);
+      const s = sessions.get(pid);
+      if (!s?.client || s.status !== 'linked') return reply(res, 200, { ok: false });
+      const chats = Array.isArray(body.chats) ? body.chats.slice(0, 50) : [];
+      void sendPhotos(s, chats).catch((e) => log('photos failed', String(e?.message || e)));
+      return reply(res, 200, { ok: true });
     }
     return reply(res, 404, { ok: false, reason: 'Not found.' });
   } catch (err) {

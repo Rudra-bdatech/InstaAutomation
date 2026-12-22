@@ -1473,6 +1473,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         }
         return;
       }
+      if (event.type === 'contact.photo' && subId) {
+        const url = (event as { data?: { profile_pic_url?: string } }).data?.profile_pic_url;
+        if (!url) return;
+        setThreads((cur) => cur.map((t) => (t.subscriber_id === subId ? { ...t, profile_pic_url: url } : t)));
+        if (subId === activeSubId) setLeadDetails((cur) => (cur ? { ...cur, profile_pic_url: url } : cur));
+        return;
+      }
       if ((event.type === 'email.bounced' || event.type === 'email.clicked') && subId) {
         const data = (event as { data?: EmailBounce }).data;
         if (!data?.at_ms) return;
@@ -3650,7 +3657,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   </button>
                 )}
                 <div className="relative w-9 h-9 shrink-0">
-                  <ListAvatar url={t.profile_pic_url} initials={initials} tint={tint} />
+                  <ListAvatar key={t.profile_pic_url || ''} url={t.profile_pic_url} initials={initials} tint={tint} />
                   {channelFilter === 'all' && <ChannelDot channel={ch} />}
                 </div>
                 <div className="flex-1 min-w-0">

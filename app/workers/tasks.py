@@ -44,6 +44,7 @@ from app.services.flow.engine import (
 )
 from app.services.flow.matcher import match_dm_flow
 from app.services.help_center import help_doc_ids, sync_article_to_bot
+from app.services.media import contact_photo
 from app.services.media.cleanup import delete_unused_media
 from app.services.meta.client import (
     MetaAPIError,
@@ -353,6 +354,37 @@ async def process_webhook_payload(
                 continue
             entry_payload = {"object": payload.get("object"), "entry": [entry]}
             await _process_entry(db, project, entry_payload, now_ms, schedule_delay)
+            # Last, so looking up a photo never delays a reply.
+            project_id, token = project.id, project.ig_token
+            for sender in {
+                ev.lead_id for ev in parse_messages(entry_payload, now_ms) if ev.kind == "inbound"
+            }:
+                await _refresh_instagram_photo(db, project_id, token, sender)
+
+
+async def _refresh_instagram_photo(
+    db: AsyncSession, project_id: int, token: str | None, subscriber_id: str
+) -> None:
+    """Keep the sender's Instagram photo current: looked up at most once a day per person."""
+    if not token:
+        return
+    try:
+        first_today = await get_redis().set(
+            f"instaflow:{project_id}:photo:{subscriber_id}", "1", nx=True, ex=86_400
+        )
+        if not first_today:
+            return
+        lead = await db.scalar(
+            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
+        )
+        profile = await fetch_profile(token, subscriber_id) if lead else None
+        if lead is not None and profile is not None and profile.profile_pic:
+            await contact_photo.save_contact_photo(
+                db, project_id, lead, profile.profile_pic, contact_photo.INSTAGRAM_HOSTS
+            )
+    except Exception:  # noqa: BLE001 - a photo must never fail (and repeat) the message's job
+        await db.rollback()
+        logger.exception("Refreshing an Instagram photo failed (project %s)", project_id)
 
 
 async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:

@@ -15,6 +15,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.services import whatsapp as wa
+from app.services.media import contact_photo
 
 SECRET = "test-wa-secret"
 EVENT = "/api/internal/whatsapp/event"
@@ -345,3 +346,89 @@ async def test_ticks_follow_whatsapp_delivered_and_read(
     # Acks need the service's secret.
     bad = await api_client.post(EVENT, json=ack("sent-1", 3), headers={"x-whatsapp-secret": "x"})
     assert bad.status_code == 401
+
+
+PHOTO = "https://pps.whatsapp.net/v/t61.24694-24/pic1.jpg?ccb=11-4&oe=AAA"
+
+
+async def test_profile_photo_is_copied_once_and_replaced_when_changed(
+    api_client: AsyncClient, db_session: AsyncSession, wa_project: Project, arq_pool: MagicMock
+) -> None:
+    h = {"x-whatsapp-secret": SECRET}
+    await api_client.post(EVENT, json=_msg(wa_project), headers=h)
+
+    async def photo(url: str) -> str | None:
+        body = {
+            "type": "photo",
+            "project_id": wa_project.id,
+            "chat": "919811112222@c.us",
+            "number": "919811112222",
+            "url": url,
+        }
+        assert (await api_client.post(EVENT, json=body, headers=h)).status_code == 200
+        lead = await db_session.scalar(
+            select(Lead).where(Lead.subscriber_id == "wa:919811112222")
+        )
+        assert lead is not None
+        await db_session.refresh(lead)
+        return lead.profile_pic_url
+
+    saved = [f"https://res.cloudinary.com/x/image/upload/v1/p{i}.jpg" for i in (1, 2)]
+    upload = AsyncMock(side_effect=saved)
+    unused = AsyncMock(return_value=1)
+    with (
+        patch.object(contact_photo, "configure_cloudinary", return_value=True),
+        patch.object(contact_photo, "_download", AsyncMock(return_value=b"jpg")) as download,
+        patch.object(contact_photo, "upload_bytes_to_cloudinary", upload),
+        patch.object(contact_photo, "delete_unused_media", unused),
+    ):
+        # Any address that isn't WhatsApp's picture server is ignored, never fetched.
+        for bad in (
+            "http://pps.whatsapp.net/a.jpg",
+            "https://evil.com/a.jpg",
+            "https://pps.whatsapp.net.evil.com/a.jpg",
+            "https://pps.whatsapp.net@127.0.0.1/a.jpg",
+            "https://pps.whatsapp.net:8080/a.jpg",
+        ):
+            assert await photo(bad) is None
+        download.assert_not_awaited()
+        assert await photo(PHOTO) == saved[0]
+        # The same picture with a fresh expiry isn't copied again.
+        assert await photo(PHOTO.replace("AAA", "BBB")) == saved[0]
+        assert upload.await_count == 1
+        # A new picture replaces the old copy.
+        assert await photo(PHOTO.replace("pic1", "pic2")) == saved[1]
+        assert unused.await_args.args[1] == [saved[0]]
+
+
+async def test_linking_asks_for_missing_photos(
+    api_client: AsyncClient, db_session: AsyncSession, wa_project: Project, arq_pool: MagicMock
+) -> None:
+    h = {"x-whatsapp-secret": SECRET}
+    await api_client.post(EVENT, json=_msg(wa_project), headers=h)
+    linked = {
+        "type": "status",
+        "project_id": wa_project.id,
+        "status": "linked",
+        "self_number": "919800000000",
+    }
+    call = AsyncMock(return_value={"ok": True})
+    with patch.object(wa, "_call", call):
+        assert (await api_client.post(EVENT, json=linked, headers=h)).status_code == 200
+        call.assert_awaited_once_with(
+            "POST",
+            f"/sessions/{wa_project.id}/photos",
+            {"chats": [{"chat": "919811112222@c.us", "number": "919811112222"}]},
+        )
+        lead = await db_session.scalar(select(Lead))
+        assert lead is not None
+        lead.profile_pic_url = "https://res.cloudinary.com/x/image/upload/v1/p1.jpg"
+        lead.metadata_json = {**(lead.metadata_json or {}), "photo_copy": "/pic1.jpg"}
+        await db_session.commit()
+        await api_client.post(EVENT, json=linked, headers=h)
+        assert call.await_count == 1  # already has one: not asked again
+    # Deleting the chat hands our copy of the photo over for deletion too.
+    from app.services.conversations import delete_conversation
+
+    media = await delete_conversation(db_session, wa_project.id, "wa:919811112222")
+    assert media == ["https://res.cloudinary.com/x/image/upload/v1/p1.jpg"]

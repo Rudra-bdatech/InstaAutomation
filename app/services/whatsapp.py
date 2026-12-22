@@ -33,6 +33,7 @@ from app.services.conversations import (
     publish_status,
     reopen_on_message,
 )
+from app.services.media import contact_photo
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +240,52 @@ def is_known_contact(project: Project, number: str) -> bool:
 def subscriber_id_for(number: str, chat: str) -> str:
     key = number or chat.split("@", 1)[0]
     return f"{SUBSCRIBER_PREFIX}{key}"[:128]
+
+
+# --- Profile photos -------------------------------------------------------------------------
+
+PHOTO_BATCH = 50
+
+
+async def save_photo(db: AsyncSession, project: Project, event: dict[str, Any]) -> bool:
+    """A contact's WhatsApp photo arrived. Returns True if the chat's photo changed."""
+    number = "".join(ch for ch in str(event.get("number") or "") if ch.isdigit())[:20]
+    subscriber_id = subscriber_id_for(number, str(event.get("chat") or ""))
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
+    )
+    if lead is None:
+        return False
+    return await contact_photo.save_contact_photo(
+        db, project.id, lead, str(event.get("url") or ""), contact_photo.WHATSAPP_HOSTS
+    )
+
+
+async def request_missing_photos(db: AsyncSession, project: Project) -> int:
+    """Ask the service for photos of recent chats without a saved one (they arrive later)."""
+    leads = await db.scalars(
+        select(Lead)
+        .where(Lead.project_id == project.id, Lead.channel == "whatsapp")
+        .order_by(Lead.last_inbound_at.desc().nulls_last())
+        .limit(500)
+    )
+    chats = [
+        {
+            "chat": (lead.metadata_json or {})["wa_chat"],
+            "number": lead.subscriber_id.removeprefix(SUBSCRIBER_PREFIX),
+        }
+        for lead in leads
+        if (lead.metadata_json or {}).get("wa_chat")
+        and not contact_photo.has_copy(lead)
+    ][:PHOTO_BATCH]
+    if not chats:
+        return 0
+    try:
+        await _call("POST", f"/sessions/{project.id}/photos", {"chats": chats})
+    except WhatsAppError as exc:
+        logger.info("Could not ask for WhatsApp photos: %s", exc)
+        return 0
+    return len(chats)
 
 
 async def import_message(

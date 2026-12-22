@@ -3,6 +3,7 @@
 import time
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
@@ -14,6 +15,8 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
+from app.services.media import contact_photo
+from app.services.meta.client import MetaProfile
 from app.workers import tasks
 
 GRAPH = {
@@ -195,3 +198,55 @@ async def test_instagram_read_receipt_turns_the_ticks_blue(
     await tasks.process_webhook_payload({}, read("acctA", "mid-out-1"), now)
     assert await db_session.scalar(select(Lead).where(Lead.project_id == a.id)) is None
     assert await marks() == {"visitor_delivered_at_ms": at, "visitor_seen_at_ms": at}
+
+
+async def test_instagram_photo_is_kept_as_a_lasting_copy(
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    sent: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, b = await _projects(db_session)
+    # Known from a comment, so without a photo yet.
+    db_session.add(Lead(project_id=b.id, subscriber_id="fan1", username="fan"))
+    await db_session.commit()
+    pic = "https://scontent.cdninstagram.com/v/pic1.jpg?oe=AAA"
+    copies = [f"https://res.cloudinary.com/x/image/upload/v1/p{i}.jpg" for i in (1, 2)]
+    fetch = AsyncMock(return_value=MetaProfile(username="fan", name="Fan", profile_pic=pic))
+    download = AsyncMock(return_value=b"jpg")
+    unused = AsyncMock(return_value=1)
+    monkeypatch.setattr(tasks, "fetch_profile", fetch)
+    monkeypatch.setattr(contact_photo, "configure_cloudinary", lambda: True)
+    monkeypatch.setattr(contact_photo, "_download", download)
+    monkeypatch.setattr(contact_photo, "upload_bytes_to_cloudinary", AsyncMock(side_effect=copies))
+    monkeypatch.setattr(contact_photo, "delete_unused_media", unused)
+
+    async def message(mid: str) -> str | None:
+        payload = {"object": "instagram", "entry": [dm("acctB", "fan1", "hello", mid)]}
+        await tasks.process_webhook_payload({}, payload, int(time.time() * 1000))
+        lead = await db_session.scalar(select(Lead).where(Lead.subscriber_id == "fan1"))
+        assert lead is not None
+        await db_session.refresh(lead)
+        return lead.profile_pic_url
+
+    async def next_day() -> None:
+        await fake_redis.delete(f"instaflow:{b.id}:photo:fan1")
+
+    assert await message("m1") == copies[0]
+    assert await message("m2") == copies[0]
+    assert fetch.await_count == 1  # once a day
+    # Next day, a new picture that can't be downloaded: the working copy stays.
+    await next_day()
+    fetch.return_value = MetaProfile("fan", "Fan", pic.replace("pic1", "pic2"))
+    download.return_value = None
+    assert await message("m3") == copies[0]
+    # Once it can be, it replaces the old copy, which is deleted.
+    await next_day()
+    download.return_value = b"jpg"
+    assert await message("m4") == copies[1]
+    assert unused.await_args is not None and unused.await_args.args[1] == [copies[0]]
+    # A failing lookup never loses the message.
+    await next_day()
+    fetch.side_effect = RuntimeError("Meta is down")
+    assert await message("m5") == copies[1]
+    assert await db_session.scalar(select(Message).where(Message.mid == "m5")) is not None

@@ -136,6 +136,7 @@ class EventIn(BaseModel):
     at_ms: int | None = None
     # Tick on one of our messages: 2 = delivered to their phone, 3 = read, 4 = played.
     ack: int | None = Field(default=None, ge=-1, le=4)
+    url: str | None = Field(default=None, max_length=2048)  # a contact's profile photo
 
 
 @router.post("/api/internal/whatsapp/event")
@@ -154,12 +155,17 @@ async def whatsapp_event(
     event = body.model_dump()
     if body.type == "status":
         await wa.apply_status(db, project, event)
+        if body.status == "linked":
+            await wa.request_missing_photos(db, project)
         return {"status": "ok"}
     if body.type == "contacts":
         await wa.save_known_contacts(db, project, body.numbers or [])
         return {"status": "ok"}
     if body.type == "ack":
         await wa.apply_ack(db, project, body.id or "", body.ack or 0)
+        return {"status": "ok"}
+    if body.type == "photo":
+        await wa.save_photo(db, project, event)
         return {"status": "ok"}
     if body.type != "message":
         return {"status": "ignored"}
