@@ -37,6 +37,7 @@ async def _view(project: Project, live: dict[str, Any] | None) -> dict[str, Any]
         "sent_today": await wa.sent_today(project.id, now_ms),
         "daily_limit": wa.daily_limit(project, now_ms),
         "linked_at_ms": s.get("linked_at_ms"),
+        "known_contacts": len(s.get("known_numbers") or []),
     }
 
 
@@ -54,6 +55,8 @@ async def get_whatsapp(project: Project = Depends(get_project)) -> dict[str, Any
 class ConnectIn(BaseModel):
     phone: str = Field(default="", max_length=24)
     restart: bool = False
+    mode: str = Field(default="qr", pattern="^(qr|code)$")
+    import_contacts: bool = False
 
 
 @router.post("/api/whatsapp/connect")
@@ -62,8 +65,19 @@ async def connect_whatsapp(
 ) -> dict[str, Any]:
     """Start linking: the service opens WhatsApp Web and makes a QR code (or a phone code)."""
     phone = "".join(ch for ch in body.phone if ch.isdigit())
+    if body.mode == "code" and len(phone) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter the phone number with its country code.",
+        )
     try:
-        live = await wa.service_start(project.id, phone=phone, restart=body.restart)
+        live = await wa.service_start(
+            project.id,
+            phone=phone,
+            restart=body.restart,
+            mode=body.mode,
+            import_contacts=body.import_contacts,
+        )
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     return await _view(project, live)
@@ -117,6 +131,7 @@ class EventIn(BaseModel):
     number: str | None = Field(default=None, max_length=24)
     name: str | None = Field(default=None, max_length=256)
     text: str | None = Field(default=None, max_length=8000)
+    numbers: list[str] | None = Field(default=None, max_length=wa.MAX_KNOWN)
     from_me: bool = False
     at_ms: int | None = None
 
@@ -137,6 +152,9 @@ async def whatsapp_event(
     event = body.model_dump()
     if body.type == "status":
         await wa.apply_status(db, project, event)
+        return {"status": "ok"}
+    if body.type == "contacts":
+        await wa.save_known_contacts(db, project, body.numbers or [])
         return {"status": "ok"}
     if body.type != "message":
         return {"status": "ignored"}

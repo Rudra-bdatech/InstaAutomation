@@ -122,9 +122,17 @@ async def service_status(project_id: int) -> dict[str, Any]:
     return await _call("GET", f"/sessions/{project_id}")
 
 
-async def service_start(project_id: int, phone: str = "", restart: bool = False) -> dict[str, Any]:
+async def service_start(
+    project_id: int,
+    phone: str = "",
+    restart: bool = False,
+    mode: str = "qr",
+    import_contacts: bool = False,
+) -> dict[str, Any]:
     return await _call(
-        "POST", f"/sessions/{project_id}/start", {"phone": phone, "restart": restart}
+        "POST",
+        f"/sessions/{project_id}/start",
+        {"phone": phone, "restart": restart, "mode": mode, "import_contacts": import_contacts},
     )
 
 
@@ -172,6 +180,7 @@ async def apply_status(db: AsyncSession, project: Project, event: dict[str, Any]
         s.pop("self_number", None)
         s.pop("self_name", None)
         s.pop("linked_at_ms", None)
+        s.pop("known_numbers", None)  # a new phone has its own contacts
     if status in ("linked", "off", "error", "connecting"):
         s["status"] = status
         if event.get("error") is not None:
@@ -179,6 +188,23 @@ async def apply_status(db: AsyncSession, project: Project, event: dict[str, Any]
     s["checked_at_ms"] = now_ms
     project.whatsapp_settings = s
     await db.commit()
+
+
+MAX_KNOWN = 5000
+
+
+async def save_known_contacts(db: AsyncSession, project: Project, numbers: list[str]) -> int:
+    """"Import existing contacts": people already on the phone, whom the bot never answers."""
+    clean = sorted({"".join(ch for ch in n if ch.isdigit())[:20] for n in numbers} - {""})
+    s = wa_settings(project)
+    s["known_numbers"] = clean[:MAX_KNOWN]
+    project.whatsapp_settings = s
+    await db.commit()
+    return len(s["known_numbers"])
+
+
+def is_known_contact(project: Project, number: str) -> bool:
+    return bool(number) and number in set(wa_settings(project).get("known_numbers") or [])
 
 
 def subscriber_id_for(number: str, chat: str) -> str:
@@ -237,6 +263,7 @@ async def import_message(
         return None
 
     name = str(event.get("name") or "").strip()[:256]
+    prior_lead_missing = lead is None
     if lead is None:
         lead = Lead(
             project_id=project.id,
@@ -253,6 +280,8 @@ async def import_message(
     if number:
         meta["phone"] = f"+{number}"
     meta.setdefault("entry_source", "WhatsApp")
+    if prior_lead_missing and is_known_contact(project, number):
+        meta["wa_known"] = True  # was already in the phone's chats: the bot stays quiet
     lead.metadata_json = meta
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
@@ -288,7 +317,7 @@ async def import_message(
         await publish_status(lead)
     if ticket_changed is not None:
         await ticket_svc.publish(ticket_changed)
-    if is_media_only or lead.status != "active":
+    if is_media_only or lead.status != "active" or meta.get("wa_known"):
         return None
 
     from app.services.chatbot_rules import apply_chatbot_rules

@@ -103,6 +103,8 @@ function session(pid) {
       lastSendAt: 0,
       sentIds: new Set(), // our own sends, so they aren't reported back as "sent from the phone"
       sending: new Map(), // "chat\ntext" -> count: sends in flight (WhatsApp echoes them first)
+      expectNumber: '', // the number typed in the Connect dialog: a scan by another phone is refused
+      importContacts: false, // on first link, report existing chats so the bot leaves them alone
     };
     sessions.set(pid, s);
   }
@@ -118,6 +120,30 @@ async function stopClient(s) {
   } catch {
     // the browser may already be closed
   }
+}
+
+/** Every personal chat already on the phone, as phone numbers (for "Import existing contacts"). */
+async function reportContacts(s) {
+  const chats = await s.client.getChats();
+  const jids = chats.map((c) => String(c.id?._serialized || '')).filter(isPersonalChat).slice(0, 5000);
+  const numbers = new Set();
+  const lids = jids.filter((j) => j.endsWith('@lid'));
+  for (const j of jids) if (j.endsWith('@c.us')) numbers.add(digits(j.split('@')[0]));
+  for (let i = 0; i < lids.length; i += 100) {
+    try {
+      const found = await s.client.getContactLidAndPhone(lids.slice(i, i + 100));
+      for (const f of found) {
+        const pn = digits(String(f?.pn || '').split('@')[0]);
+        if (pn) numbers.add(pn);
+      }
+    } catch {
+      // some hidden numbers can't be looked up: those chats just aren't marked
+    }
+  }
+  numbers.delete('');
+  numbers.delete(s.selfNumber);
+  log('contacts found for project', s.pid, numbers.size);
+  await notify({ type: 'contacts', project_id: Number(s.pid), numbers: [...numbers].slice(0, 5000) });
 }
 
 /** The real phone number behind a hidden-number ("@lid") chat, or '' if WhatsApp won't say. */
@@ -177,9 +203,11 @@ async function relay(s, msg, fromMe) {
   });
 }
 
-async function startSession(pid, { phone = '' } = {}) {
+async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {}) {
   const s = session(pid);
   if (s.client) return view(s);
+  if (digits(phone)) s.expectNumber = digits(phone);
+  if (importContacts !== undefined) s.importContacts = Boolean(importContacts);
   if (!existsSync(CHROME_PATH)) {
     setStatus(s, 'error', { error: 'Chrome is missing on the WhatsApp server.' });
     return view(s);
@@ -209,7 +237,7 @@ async function startSession(pid, { phone = '' } = {}) {
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
     },
   };
-  const wantsCode = digits(phone).length >= 8;
+  const wantsCode = mode === 'code' && digits(phone).length >= 8;
   if (wantsCode) options.pairWithPhoneNumber = { phoneNumber: digits(phone), showNotification: true };
   const client = new Client(options);
   s.client = client;
@@ -242,14 +270,30 @@ async function startSession(pid, { phone = '' } = {}) {
     });
   };
   for (const ev of ['qr', 'code', 'authenticated', 'ready']) client.on(ev, watchBrowser);
-  client.on('ready', () => {
+  client.on('ready', async () => {
     if (!mine()) return;
+    const self = digits(client.info?.wid?.user);
+    if (s.expectNumber && self && self !== s.expectNumber) {
+      // Scanned with a different phone than the number typed in: don't link the wrong one.
+      log('wrong phone for project', pid);
+      const expected = s.expectNumber;
+      await logout(pid);
+      setStatus(s, 'error', {
+        error: `That QR code was scanned by +${self}, not +${expected}. Scan it with the phone for +${expected}, or change the number.`,
+      });
+      return;
+    }
+    s.expectNumber = '';
     setStatus(s, 'linked', {
-      selfNumber: digits(client.info?.wid?.user),
+      selfNumber: self,
       selfName: String(client.info?.pushname || '').trim(),
       error: null,
     });
     log('linked project', pid);
+    if (s.importContacts) {
+      s.importContacts = false;
+      void reportContacts(s).catch((e) => log('contact import failed', String(e?.message || e)));
+    }
   });
   client.on('auth_failure', async () => {
     if (!mine()) return;
@@ -399,7 +443,15 @@ const server = createServer(async (req, res) => {
       const s = session(pid);
       // "Get a new QR code": start over if the last attempt failed or timed out.
       if (s.client && (s.status === 'error' || body.restart)) await stopClient(s);
-      return reply(res, 200, await startSession(pid, { phone: body.phone }));
+      return reply(
+        res,
+        200,
+        await startSession(pid, {
+          phone: String(body.phone || ''),
+          mode: body.mode === 'code' ? 'code' : 'qr',
+          importContacts: Boolean(body.import_contacts),
+        }),
+      );
     }
     if (req.method === 'POST' && action === 'logout') return reply(res, 200, await logout(pid));
     if (req.method === 'POST' && action === 'send') {

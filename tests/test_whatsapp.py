@@ -254,3 +254,48 @@ async def test_connect_and_settings_routes(
     assert r.json()["paused"] is True
     await db_session.refresh(wa_project)
     assert wa_project.whatsapp_settings["paused"] is True
+
+
+async def test_imported_contacts_reach_the_inbox_but_the_bot_stays_quiet(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    wa_project: Project,
+    arq_pool: MagicMock,
+) -> None:
+    h = {"x-whatsapp-secret": SECRET}
+    r = await api_client.post(
+        EVENT,
+        json={"type": "contacts", "project_id": wa_project.id, "numbers": ["+91 98111 12222"]},
+        headers=h,
+    )
+    assert r.status_code == 200
+    await db_session.refresh(wa_project)
+    assert wa_project.whatsapp_settings["known_numbers"] == ["919811112222"]
+    await api_client.post(EVENT, json=_msg(wa_project), headers=h)
+    lead = await db_session.scalar(select(Lead).where(Lead.subscriber_id == "wa:919811112222"))
+    assert lead is not None and lead.metadata_json.get("wa_known") is True
+    arq_pool.enqueue_job.assert_not_awaited()
+    # Someone new still gets the bot.
+    await api_client.post(
+        EVENT, json=_msg(wa_project, id="new-1", chat="919833334444@c.us", number="919833334444"),
+        headers=h,
+    )
+    arq_pool.enqueue_job.assert_awaited_once()
+
+
+async def test_connect_passes_mode_number_and_import(
+    api_client: AsyncClient, wa_project: Project
+) -> None:
+    await _login(api_client, wa_project)
+    r = await api_client.post("/api/whatsapp/connect", json={"mode": "code", "phone": ""})
+    assert r.status_code == 422
+    live = {"status": "code", "qr": None, "pairing_code": "ABCD1234"}
+    with patch.object(wa, "_call", AsyncMock(return_value=live)) as call:
+        r = await api_client.post(
+            "/api/whatsapp/connect",
+            json={"mode": "code", "phone": "+91 98000 00000", "import_contacts": True},
+        )
+    assert r.status_code == 200 and r.json()["pairing_code"] == "ABCD1234"
+    assert call.await_args.args[2] == {
+        "phone": "919800000000", "restart": False, "mode": "code", "import_contacts": True,
+    }
