@@ -91,6 +91,7 @@ import {
 } from 'lucide-react';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
+import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
 
 interface EntrySource {
   type: string;
@@ -830,6 +831,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const { teams, reload: reloadTeams } = useInboxTeams(projectId);
   const myTeamIds = new Set(teams.filter((t) => t.mine).map((t) => t.id));
   const [replyText, setReplyText] = useState('');
+  // Voice typing: spoken words are added to the reply box, never sent by themselves.
+  const dictation = useDictation(replyText, setReplyText);
+  const stopDictation = dictation.cancel;
+  // Words for one chat never land in another: switching chats stops listening.
+  useEffect(() => {
+    stopDictation();
+  }, [activeSubId, stopDictation]);
+  useEffect(() => {
+    if (!dictation.listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        stopDictation();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dictation.listening, stopDictation]);
   // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
   const [ccList, setCcList] = useState<string[]>([]);
   const [ccEdited, setCcEdited] = useState(false);
@@ -5320,6 +5340,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       )}
                     </div>
                   )}
+                  {dictation.listening && (
+                    <ListeningBar
+                      interim={dictation.interim}
+                      levels={dictation.levels}
+                      seconds={dictation.seconds}
+                      live={dictation.metered}
+                      onStop={dictation.stop}
+                      onCancel={dictation.cancel}
+                    />
+                  )}
+                  {!dictation.listening && (
+                    <DictationStatus
+                      polishing={dictation.polishing}
+                      canUndo={dictation.canUndo}
+                      notice={dictation.notice}
+                      error={dictation.error}
+                      onUndo={dictation.undo}
+                    />
+                  )}
                   <div className="flex items-center justify-between pt-2 gap-2">
                     <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-wrap">
                       <label className="group relative apple-press w-7 sm:w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
@@ -5563,6 +5602,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             ? `${Math.max(1, Math.ceil(leadDetails.window_remaining_ms / 3_600_000))}h left`
                             : 'Window closed'}
                         </span>
+                      )}
+                      {dictation.supported && (
+                        <MicButton
+                          listening={dictation.listening}
+                          onToggle={() => {
+                            if (dictation.listening) dictation.stop();
+                            else {
+                              dictation.start();
+                              requestAnimationFrame(() => textareaRef.current?.focus());
+                            }
+                          }}
+                        />
                       )}
                       {leadDetails && leadDetails.status !== 'blocked' && (() => {
                         const botPaused = leadDetails.status === 'paused';

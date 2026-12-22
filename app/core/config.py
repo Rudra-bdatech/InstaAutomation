@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # silently break replies (gemini-2.0-flash was retired and every call returned 404).
     GEMINI_MODEL: str = "gemini-flash-lite-latest"
     GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
+    # Inbox voice typing clean-up. Google counts the free limit per model, so these must be
+    # different models from the two above: voice notes then never use up the bots' allowance.
+    GEMINI_VOICE_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_VOICE_FALLBACK_MODEL: str = "gemini-3-flash-preview"
+    # Most voice clean-ups per day for the whole server (0 turns the clean-up off).
+    VOICE_CLEANUP_DAILY_LIMIT: int = 300
     EMBEDDING_MODEL_DIR: str = "/app/models/e5-small"
 
     # Meta rate limit protection: max automated DMs per hour (all flows)

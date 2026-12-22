@@ -40,6 +40,7 @@ from app.api.routes import (
     team,
     # telegram,  # Telegram switched off for now
     tickets,
+    voice,
     whatsapp,
     widget,
     widget_help,
@@ -148,6 +149,7 @@ def create_app() -> FastAPI:
     app.include_router(tickets.router)
     app.include_router(widget.router)
     app.include_router(widget_help.router)
+    app.include_router(voice.router)
     app.include_router(whatsapp.router)
     # app.include_router(telegram.router)  # Telegram switched off for now
     app.include_router(legal.router)
