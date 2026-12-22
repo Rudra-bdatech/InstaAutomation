@@ -496,6 +496,9 @@ async def list_threads(
                 # (the list's grey and blue double ticks).
                 "visitor_delivered_at_ms": meta.get("visitor_delivered_at_ms"),
                 "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
+                # Email: a link in our reply was clicked / our email bounced.
+                "email_clicked_at_ms": meta.get("email_clicked_at_ms"),
+                "email_bounce": meta.get("email_bounce"),
                 "started_at_ms": (
                     int(lead.created_at.timestamp() * 1000) if lead.created_at else None
                 ),
@@ -753,6 +756,8 @@ async def get_thread(
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
             "visitor_delivered_at_ms": meta.get("visitor_delivered_at_ms"),
+            "email_clicked_at_ms": meta.get("email_clicked_at_ms"),
+            "email_bounce": meta.get("email_bounce"),
             "agent_seen_at_ms": meta.get("agent_seen_at_ms"),
             "conversation_rating": meta.get("conversation_rating"),
             "fields": cf.shown_values(

@@ -19,6 +19,7 @@ import re
 import smtplib
 import socket
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
 from email.message import EmailMessage
@@ -563,7 +564,11 @@ def plain_text(text: str) -> str:
     return _BULLET.sub(r"\1• ", _ITALIC.sub(r"\1", _BOLD.sub(r"\1", text)))
 
 
-def _html_body(text: str) -> str:
+def _html_body(
+    text: str, wrap_link: Callable[[str], str] | None = None, pixel: str = ""
+) -> str:
+    """The reply as simple HTML. `wrap_link` routes links through click tracking, and
+    `pixel` is the "opened" image's address (both only when tracking is on)."""
     escaped = _BULLET.sub(r"\1• ", html.escape(text, quote=False))
     # Links are set aside first, so bold/italic rules never touch their addresses.
     links: list[str] = []
@@ -572,20 +577,28 @@ def _html_body(text: str) -> str:
         links.append(html_link)
         return f"\x00{len(links) - 1}\x00"
 
+    def href(raw: str) -> str:
+        target = html.unescape(raw)
+        return html.escape(wrap_link(target) if wrap_link else target, quote=True)
+
     def named(m: re.Match[str]) -> str:
-        url = html.escape(html.unescape(m.group(2)), quote=True)
-        return keep(f'<a href="{url}">{m.group(1)}</a>')
+        return keep(f'<a href="{href(m.group(2))}">{m.group(1)}</a>')
 
     def bare(m: re.Match[str]) -> str:
-        url = html.escape(html.unescape(m.group(1)), quote=True)
-        return keep(f'<a href="{url}">{m.group(1)}</a>')
+        return keep(f'<a href="{href(m.group(1))}">{m.group(1)}</a>')
 
     escaped = _URL.sub(bare, _LINK.sub(named, escaped))
     escaped = _ITALIC.sub(r"<em>\1</em>", _BOLD.sub(r"<strong>\1</strong>", escaped))
     linked = re.sub(r"\x00(\d+)\x00", lambda m: links[int(m.group(1))], escaped)
+    image = (
+        f'<img src="{html.escape(pixel, quote=True)}" width="1" height="1" alt="" '
+        'style="display:block;width:1px;height:1px;border:0">'
+        if pixel
+        else ""
+    )
     return (
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;'
-        'color:#111">' + linked.replace("\n", "<br>") + "</div>"
+        'color:#111">' + linked.replace("\n", "<br>") + image + "</div>"
     )
 
 
@@ -627,6 +640,9 @@ def build_reply(
     automated: bool,
     cc: list[str] | None = None,
     bcc: list[str] | None = None,
+    message_id: str = "",
+    wrap_link: Callable[[str], str] | None = None,
+    pixel: str = "",
 ) -> EmailMessage:
     msg = EmailMessage()
     name = " ".join((cfg.from_name or "").split())[:80]
@@ -640,7 +656,7 @@ def build_reply(
     if hidden:
         msg["Bcc"] = ", ".join(hidden)
     msg["Subject"] = reply_subject(subject)[:250]
-    msg["Message-ID"] = make_msgid(domain=cfg.address.rsplit("@", 1)[-1])
+    msg["Message-ID"] = message_id or new_message_id(cfg.address)
     if in_reply_to:
         msg["In-Reply-To"] = in_reply_to
     refs = [r for r in references if r][-20:]
@@ -652,8 +668,128 @@ def build_reply(
         # Tells other mail robots this is an automatic answer, so they don't answer back.
         msg["Auto-Submitted"] = "auto-replied"
     msg.set_content(plain_text(text))
-    msg.add_alternative(_html_body(text), subtype="html")
+    msg.add_alternative(_html_body(text, wrap_link, pixel), subtype="html")
     return msg
+
+
+def new_message_id(address: str) -> str:
+    return make_msgid(domain=address.rsplit("@", 1)[-1])
+
+
+# --- Bounces ("Mail delivery failed") ------------------------------------------------------------
+
+
+@dataclass
+class Bounce:
+    original_ids: list[str]  # Message-IDs of the email that couldn't be delivered
+    recipient: str
+    reason: str
+    final: bool  # False: only delayed, the server keeps trying
+
+
+_BOUNCE_SUBJECT = re.compile(
+    r"undeliver|delivery status|delivery (has )?fail|failure notice|returned mail|"
+    r"mail delivery|could not be delivered|not delivered",
+    re.I,
+)
+_DAEMON = re.compile(r"^(mailer-daemon|postmaster|mail-daemon|bounces?)\b", re.I)
+
+
+_STATUS_REASONS = {
+    "5.1.1": "The address doesn't exist",
+    "5.1.0": "The address doesn't exist",
+    "5.1.6": "The address doesn't exist",
+    "5.1.10": "The address doesn't exist",
+    "5.1.2": "The email domain doesn't exist",
+    "5.4.4": "The email domain doesn't exist",
+    "5.2.2": "Their mailbox is full",
+    "4.2.2": "Their mailbox is full",
+    "5.2.1": "Their mailbox is turned off",
+    "5.2.3": "The email was too large",
+    "5.3.4": "The email was too large",
+}
+
+
+def _bounce_reason(status: str, diagnostic: str) -> str:
+    """A short, plain reason. The status code is exact; the server's words are a fallback."""
+    s, d = status.strip(), diagnostic.lower()
+    if s in _STATUS_REASONS:
+        return _STATUS_REASONS[s]
+    if s.startswith("5.7"):
+        return "Their mail server blocked it"
+    if re.search(r"quota|mailbox (is )?full", d):
+        return "Their mailbox is full"
+    if re.search(
+        r"does not exist|doesn't exist|user unknown|no such user|unknown user|"
+        r"invalid recipient|recipient rejected|address rejected|unrouteable",
+        d,
+    ):
+        return "The address doesn't exist"
+    if re.search(r"block|spam|policy|denied", d):
+        return "Their mail server blocked it"
+    return "Their mail server refused it"
+
+
+def parse_bounce(raw: bytes) -> Bounce | None:
+    """A "Mail delivery failed" report about an email we sent, or None for normal email."""
+    try:
+        msg = message_from_bytes(raw, policy=policy.default)
+    except Exception:  # noqa: BLE001
+        return None
+    sender = parseaddr(str(msg.get("From") or ""))[1].lower()
+    is_report = (
+        msg.get_content_type() == "multipart/report"
+        and str(msg.get_param("report-type", "", header="content-type")).lower()
+        == "delivery-status"
+    )
+    looks_like = bool(_DAEMON.match(sender.split("@", 1)[0])) and bool(
+        _BOUNCE_SUBJECT.search(str(msg.get("Subject") or ""))
+    )
+    if not (is_report or looks_like):
+        return None
+    ids: list[str] = []
+    recipient = status = diagnostic = ""
+    actions: list[str] = []
+    texts: list[str] = []
+    for part in msg.walk():
+        ctype = part.get_content_type()
+        if ctype == "message/delivery-status":
+            for block in part.get_payload() or []:
+                if not hasattr(block, "get"):
+                    continue
+                action = str(block.get("Action") or "").strip().lower()
+                if action:
+                    actions.append(action)
+                if block.get("Final-Recipient") and not recipient:
+                    recipient = str(block.get("Final-Recipient")).split(";")[-1].strip().lower()
+                if block.get("Status") and not status:
+                    status = str(block.get("Status")).strip()
+                if block.get("Diagnostic-Code") and not diagnostic:
+                    diagnostic = " ".join(str(block.get("Diagnostic-Code")).split())[:300]
+        elif ctype == "message/rfc822":
+            for inner in part.get_payload() or []:
+                if hasattr(inner, "get"):
+                    ids += _ids(inner.get("Message-ID"))
+        elif ctype in ("text/rfc822-headers", "text/plain"):
+            try:
+                texts.append(str(part.get_content()))
+            except (LookupError, ValueError):
+                pass
+    for text in texts:  # the original's headers, quoted in the report
+        for found in re.findall(r"^Message-ID:\s*(<[^<>\s]+>)", text, re.I | re.M):
+            ids.append(found)
+    ids += _ids(msg.get("In-Reply-To")) + _ids(msg.get("References"))
+    own = set(_ids(msg.get("Message-ID")))
+    ids = [i for i in dict.fromkeys(ids) if i not in own]
+    if not ids:
+        return None
+    final = not actions or "failed" in actions
+    return Bounce(
+        original_ids=ids[:10],
+        recipient=recipient[:254],
+        reason=_bounce_reason(status, diagnostic),
+        final=final,
+    )
 
 
 def send_sync(cfg: MailboxConfig, msg: EmailMessage) -> None:

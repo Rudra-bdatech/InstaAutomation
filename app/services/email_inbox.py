@@ -16,7 +16,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import email_channel as mail
-from app.services import microsoft_mail
+from app.services import email_tracking, microsoft_mail
 from app.services import tickets as ticket_svc
 from app.services.conversations import lock_lead, publish_status, reopen_on_message
 from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
@@ -111,6 +111,14 @@ async def check_mailbox(db: AsyncSession, project: Project) -> int:
 
     imported = 0
     for _uid, raw in result.raws:
+        bounce = mail.parse_bounce(raw)
+        if bounce is not None:
+            try:
+                if await apply_bounce(db, project, bounce):
+                    continue  # shown on the chat as "not delivered", not as a new chat
+            except Exception:  # noqa: BLE001
+                await db.rollback()
+                logger.exception("Reading a bounce failed (project %s)", project.id)
         parsed = mail.parse_email(raw)
         if parsed is None or parsed.from_email == str(project.email_address).lower():
             continue  # our own sent replies, or an unreadable email
@@ -306,6 +314,37 @@ def email_text(text: str, sources: list[dict[str, Any]] | None = None) -> str:
     return text
 
 
+async def apply_bounce(db: AsyncSession, project: Project, bounce: mail.Bounce) -> bool:
+    """Mark our email as not delivered on its chat. False if the bounce isn't about one of ours."""
+    msg = await db.scalar(
+        select(Message).where(
+            Message.project_id == project.id,
+            Message.mid.in_([i[:256] for i in bounce.original_ids]),
+            Message.role != "lead",
+        )
+    )
+    if msg is None:
+        return False
+    if not bounce.final:
+        return True  # "still trying": nothing to show yet, and not worth a chat
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == msg.subscriber_id)
+    )
+    if lead is None:
+        return False
+    await lock_lead(db, lead)
+    meta = dict(lead.metadata_json or {})
+    info = {"at_ms": int(msg.created_at_ms), "reason": bounce.reason, "to": bounce.recipient}
+    if int((meta.get("email_bounce") or {}).get("at_ms") or 0) > info["at_ms"]:
+        return True  # a newer email already bounced
+    meta["email_bounce"] = info
+    lead.metadata_json = meta
+    lead.needs_human = True  # someone should fix the address or reach them another way
+    await db.commit()
+    await publish_inbox_event(project.id, lead.subscriber_id, "email.bounced", info)
+    return True
+
+
 async def send_email_reply(
     db: AsyncSession,
     project: Project,
@@ -343,6 +382,8 @@ async def send_email_reply(
         cfg.from_name = project.name
     signature = str((project.email_settings or {}).get("signature") or "")
     text = mail.with_signature(text, signature, sender_name or cfg.from_name)
+    message_id = mail.new_message_id(cfg.address)
+    tracked = email_tracking.tracking_on(project)
     msg = mail.build_reply(
         cfg,
         to,
@@ -353,6 +394,13 @@ async def send_email_reply(
         automated,
         cc=[] if automated else list(thread.get("cc") or []),
         bcc=[] if automated else bcc,
+        message_id=message_id,
+        wrap_link=(
+            (lambda url: email_tracking.click_url(project.id, message_id, url))
+            if tracked
+            else None
+        ),
+        pixel=email_tracking.open_url(project.id, message_id) if tracked else "",
     )
     try:
         await mail.send(cfg, msg)

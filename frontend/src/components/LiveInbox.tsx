@@ -184,6 +184,8 @@ interface HelpArticleChoice {
   signed_in?: boolean;
 }
 
+type EmailBounce = { at_ms: number; reason: string; to?: string };
+
 interface ThreadItem {
   subscriber_id: string;
   username: string | null;
@@ -214,9 +216,14 @@ interface ThreadItem {
   last_message: string;
   last_message_at?: number | null;
   last_message_role?: string | null;
-  /** Website and WhatsApp chats: our replies up to these times reached / were read by them. */
+  /** Our replies up to these times reached / were read by them (website, WhatsApp,
+   *  Instagram, and email when open tracking is on). */
   visitor_delivered_at_ms?: number | null;
   visitor_seen_at_ms?: number | null;
+  /** Email: a link in our reply up to this time was clicked. */
+  email_clicked_at_ms?: number | null;
+  /** Email: our reply sent at `at_ms` bounced. */
+  email_bounce?: EmailBounce | null;
   started_at_ms?: number | null;
   profile_pic_url?: string | null;
 }
@@ -317,6 +324,8 @@ interface LeadDetails {
   snoozed_until?: number | null;
   bot_paused_until?: number | null;
   visitor_seen_at_ms?: number | null;
+  email_clicked_at_ms?: number | null;
+  email_bounce?: EmailBounce | null;
   agent_seen_at_ms?: number | null;
   conversation_rating?: {
     rating: number;
@@ -1462,6 +1471,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             cur ? { ...cur, visitor_seen_at_ms: Math.max(cur.visitor_seen_at_ms || 0, atMs) } : cur,
           );
         }
+        return;
+      }
+      if ((event.type === 'email.bounced' || event.type === 'email.clicked') && subId) {
+        const data = (event as { data?: EmailBounce }).data;
+        if (!data?.at_ms) return;
+        const patch = event.type === 'email.bounced' ? { email_bounce: data } : { email_clicked_at_ms: data.at_ms };
+        setThreads((cur) => cur.map((t) => (t.subscriber_id === subId ? { ...t, ...patch } : t)));
+        if (subId === activeSubId) setLeadDetails((cur) => (cur ? { ...cur, ...patch } : cur));
         return;
       }
       if (event.type === 'message.created' && subId) {
@@ -4733,11 +4750,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{senderLabel}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
-                                {!isLead &&
-                                  m.id === lastOutgoingId &&
-                                  (leadDetails?.visitor_seen_at_ms || 0) >= m.created_at_ms && (
-                                    <span className="text-sky-400/90 font-medium">· Seen</span>
-                                  )}
+                                {!isLead && m.id === lastOutgoingId && (() => {
+                                  const bounce = leadDetails?.email_bounce;
+                                  if (bounce && bounce.at_ms >= m.created_at_ms) {
+                                    return (
+                                      <span className="text-red-400 font-medium" title={bounce.to ? `Not delivered to ${bounce.to}` : undefined}>
+                                        · Not delivered: {bounce.reason}
+                                      </span>
+                                    );
+                                  }
+                                  if ((leadDetails?.visitor_seen_at_ms || 0) < m.created_at_ms) return null;
+                                  const email = leadDetails?.channel === 'email';
+                                  const clicked = email && (leadDetails?.email_clicked_at_ms || 0) >= m.created_at_ms;
+                                  return (
+                                    <span className="text-sky-400/90 font-medium">
+                                      · {clicked ? 'Clicked a link' : email ? 'Opened' : 'Seen'}
+                                    </span>
+                                  );
+                                })()}
                               </span>
                             )}
                           </div>
@@ -7151,10 +7181,19 @@ function FaceImg({ url }: { url?: string | null }) {
 /**
  * WhatsApp-style ticks before a chat's preview when the bot or the team spoke last:
  * one grey tick = sent, two grey = reached them (their page or phone), two blue = they saw it.
- * Website chats and WhatsApp report delivery and reading; other channels show the single tick.
+ * Email (with tracking on) counts an open or a link click as read; a bounce shows a red warning.
  */
 function ReplyTicks({ thread: t }: { thread: ThreadItem }) {
   const at = t.last_message_at || 0;
+  const bounce = t.email_bounce;
+  if (at && bounce && bounce.at_ms >= at) {
+    const label = `Not delivered${bounce.to ? ` to ${bounce.to}` : ''} · ${bounce.reason}`;
+    return (
+      <span title={label} aria-label={label} className="shrink-0 inline-flex text-red-400">
+        <AlertTriangle className="w-3.5 h-3.5" strokeWidth={2} />
+      </span>
+    );
+  }
   const state =
     at && (t.visitor_seen_at_ms || 0) >= at
       ? 'read'
@@ -7162,7 +7201,9 @@ function ReplyTicks({ thread: t }: { thread: ThreadItem }) {
         ? 'delivered'
         : 'sent';
   const who = t.last_message_role === 'bot' ? 'Bot replied' : 'Your team replied';
-  const label = `${who} · ${state === 'read' ? 'Seen' : state === 'delivered' ? 'Delivered' : 'Sent'}`;
+  const email = t.channel === 'email';
+  const seenWord = email ? ((t.email_clicked_at_ms || 0) >= at ? 'Clicked a link' : 'Opened') : 'Seen';
+  const label = `${who} · ${state === 'read' ? seenWord : state === 'delivered' ? 'Delivered' : 'Sent'}`;
   return (
     <span
       title={label}

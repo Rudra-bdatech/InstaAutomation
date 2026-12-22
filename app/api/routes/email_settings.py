@@ -35,6 +35,7 @@ async def _view(project: Project, db: AsyncSession) -> dict[str, Any]:
         "smtp_port": es.get("smtp_port") or 465,
         "folder": es.get("folder") or mail.DEFAULT_FOLDER,
         "bot_enabled": bool(es.get("bot_enabled")),
+        "track_opens": bool(es.get("track_opens")),
         "from_name": es.get("from_name") or "",
         "signature": es.get("signature") or "",
         "auth": "microsoft" if mail.uses_microsoft(es) else "basic",
@@ -204,6 +205,22 @@ def mark_connected(es: dict[str, Any], validity: int, uidnext: int, same_folder:
     es["error"] = ""
     es["checked_at_ms"] = now
     es.setdefault("connected_at_ms", now)
+
+
+class TrackingIn(BaseModel):
+    track_opens: bool
+
+
+@router.put("/settings/tracking")
+async def save_email_tracking(
+    body: TrackingIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Turn "opened" and "clicked" ticks for email replies on or off."""
+    project.email_settings = {**dict(project.email_settings or {}), "track_opens": body.track_opens}
+    await db.commit()
+    return await _view(project, db)
 
 
 @router.delete("/settings")

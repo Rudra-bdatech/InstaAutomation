@@ -18,6 +18,7 @@ from app.api.routes import (
     custom_fields,
     email_links,
     email_settings,
+    email_track,
     exports,
     flows,
     health,
@@ -127,6 +128,7 @@ def create_app() -> FastAPI:
     app.include_router(flows.router)
     app.include_router(inbox.router)
     app.include_router(email_links.router)
+    app.include_router(email_track.router)
     app.include_router(links.router)
     app.include_router(media.router)
     app.include_router(analytics.router)
