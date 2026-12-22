@@ -169,8 +169,7 @@ export function EmailSettingsCard({
   const saveTracking = async (on: boolean) => {
     setS((cur) => (cur ? { ...cur, track_opens: on } : cur));
     const r = await api('/api/email/settings/tracking', { method: 'PUT', ...jsonBody({ track_opens: on }) });
-    if (r.ok) apply((await r.json()) as EmailSettings);
-    else {
+    if (!r.ok) {
       setS((cur) => (cur ? { ...cur, track_opens: !on } : cur));
       setMsg({ ok: false, text: 'Could not save. Try again.' });
     }
@@ -351,6 +350,29 @@ export function EmailSettingsCard({
     </button>
   );
 
+  // Always listed, so people can find it; it only works once a mailbox is connected.
+  const trackingRow = (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5">
+          <span className={`text-[13px] ${s.connected ? 'text-zinc-100' : 'text-zinc-500'}`}>Track opens and clicks</span>
+          <InfoTip text="Adds an invisible image and tracked links to email replies. The Inbox then shows two grey ticks when the email reaches their mailbox, and blue ticks when they open it or click a link. Apple Mail and company mail filters load images by themselves, so those count as delivered, not opened." />
+        </div>
+        <div className="text-[11px] text-zinc-500">
+          {s.connected
+            ? 'On: ticks show when replies are delivered, opened and clicked. Off: replies show one tick.'
+            : 'Connect a mailbox to turn this on.'}
+        </div>
+      </div>
+      <Switch
+        checked={s.connected && s.track_opens}
+        disabled={!s.connected}
+        onChange={(v) => void saveTracking(v)}
+        label="Track opens and clicks"
+      />
+    </div>
+  );
+
   return (
     <div className={`${tile} space-y-4`} data-testid="email-card">
       <TileHeader
@@ -383,6 +405,7 @@ export function EmailSettingsCard({
           </button>
         </div>
       )}
+      {!s.connected && trackingRow}
 
       {s.connected && activity}
 
@@ -408,18 +431,7 @@ export function EmailSettingsCard({
               label="Bot replies to emails"
             />
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[13px] text-zinc-100">Track opens and clicks</span>
-                <InfoTip text="Adds an invisible image and tracked links to email replies. The Inbox then shows two grey ticks when the email reaches their mailbox, and blue ticks when they open it or click a link. Apple Mail and company mail filters load images by themselves, so those count as delivered, not opened." />
-              </div>
-              <div className="text-[11px] text-zinc-500">
-                On: ticks show when replies are delivered, opened and clicked. Off: replies show one tick.
-              </div>
-            </div>
-            <Switch checked={!!s.track_opens} onChange={(v) => void saveTracking(v)} label="Track opens and clicks" />
-          </div>
+          {trackingRow}
           <div>
             <div className="flex items-center gap-1.5 mb-1">
               <label className="text-[13px] text-zinc-100">Email signature</label>
