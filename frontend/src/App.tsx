@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
+import { zoomBackToContact, zoomIntoChat } from './zoomTransition';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
@@ -263,7 +264,18 @@ export default function App() {
   const [loginError, setLoginError] = useState('');
   const [loginZoomOut, setLoginZoomOut] = useState(false);
 
-  const [tab, setTab] = useState<Tab>(() => parsePath().tab);
+  const [tab, showTab] = useState<Tab>(() => parsePath().tab);
+  // Every way back from a contact's chat (Back, the menu, the browser) zooms to their row.
+  const openedContactRef = useRef<{ id: string | null } | null>(null);
+  const setTab = useCallback((next: Tab) => {
+    const from = openedContactRef.current;
+    if (next === 'contacts' && from) {
+      openedContactRef.current = null;
+      zoomBackToContact(from.id, () => showTab(next));
+    } else {
+      showTab(next);
+    }
+  }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(() => parsePath().settingsSection);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState<boolean>(() => parsePath().tab === 'settings');
   const [automationsSection, setAutomationsSection] = useState<AutomationsSection>(
@@ -300,6 +312,10 @@ export default function App() {
   useEffect(() => {
     if (tab !== 'inbox') setInboxBackTo(null);
   }, [tab]);
+  useEffect(() => {
+    openedContactRef.current =
+      tab === 'inbox' && inboxBackTo?.tab === 'contacts' ? { id: selectedContactId } : null;
+  }, [tab, inboxBackTo, selectedContactId]);
   const [pushOn, setPushOn] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
@@ -1594,7 +1610,8 @@ export default function App() {
           key={projectId}
           projectId={projectId}
           initialSubscriberId={selectedContactId}
-          backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => { const t = inboxBackTo.tab; setInboxBackTo(null); setTab(t); } } : null}
+          initialContact={contacts.find((c) => c.subscriber_id === selectedContactId) ?? null}
+          backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
           onOpenHelpArticle={
             role === 'admin'
@@ -1633,7 +1650,7 @@ export default function App() {
           onProjectChanged={loadProjects}
         />
       ) : (
-        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
+        <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
           <div key={`${tab}-${projectId}`} className="apple-enter">
             {role === 'admin' && tab === 'dashboard' && summaryError && (
               <div className="py-16 text-center text-sm text-rose-300">
@@ -1682,14 +1699,23 @@ export default function App() {
 
             {role === 'admin' && tab === 'contacts' && (
               <ContactsPage
+                key={projectId ?? 0}
+                projectId={projectId}
+                onDeleted={(ids) => {
+                  const gone = new Set(ids);
+                  setContacts((cur) => cur.filter((c) => !gone.has(c.subscriber_id)));
+                  setSelectedContactId((cur) => (cur && gone.has(cur) ? null : cur));
+                }}
                 contacts={contacts}
                 search={contactSearch}
                 onSearch={setContactSearch}
-                onOpen={(id) => {
-                  setSelectedContactId(id);
-                  setInboxBackTo({ tab: 'contacts', label: 'Contacts' });
-                  setTab('inbox');
-                }}
+                onOpen={(id) =>
+                  zoomIntoChat(id, () => {
+                    setSelectedContactId(id);
+                    setInboxBackTo({ tab: 'contacts', label: 'Contacts' });
+                    setTab('inbox');
+                  })
+                }
               />
             )}
 

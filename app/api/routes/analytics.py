@@ -5,8 +5,9 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import desc, func, or_, select
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
@@ -18,13 +19,17 @@ from app.models.flow import Flow, FlowSend
 from app.models.lead import Lead
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import Message
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
+from app.services.conversations import delete_conversation, schedule_media_cleanup
 
 router = APIRouter(prefix="/api", tags=["analytics"])
+
+MAX_LISTED = 5000  # contacts sent to the Contacts page, newest first
 
 
 @router.get("/analytics/summary")
@@ -113,7 +118,7 @@ async def list_contacts(
                 Lead.email.ilike(pattern),
             )
         )
-    leads = list((await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(200))).all())
+    leads = list((await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(MAX_LISTED))).all())
     return [
         {
             "subscriber_id": lead.subscriber_id,
@@ -128,6 +133,39 @@ async def list_contacts(
         }
         for lead in leads
     ]
+
+
+class DeleteContactsRequest(BaseModel):
+    subscriber_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@router.post("/contacts/delete")
+async def delete_contacts(
+    body: DeleteContactsRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, int]:
+    """Permanently delete contacts with their chats, tickets and files. Admins only (as is the
+    whole Contacts page): it can't be undone. The page sends large selections in batches."""
+    project_id = project.id
+    found = (
+        await db.scalars(
+            select(Lead.subscriber_id).where(
+                Lead.project_id == project_id, Lead.subscriber_id.in_(body.subscriber_ids)
+            )
+        )
+    ).all()
+    for subscriber_id in found:
+        await db.execute(
+            delete(Notification).where(
+                Notification.project_id == project_id,
+                Notification.subscriber_id == subscriber_id,
+            )
+        )
+        media = await delete_conversation(db, project_id, subscriber_id)
+        await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
+    return {"deleted": len(found)}
 
 
 @router.get("/reports")

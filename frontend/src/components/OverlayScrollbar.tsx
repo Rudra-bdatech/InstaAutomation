@@ -88,7 +88,7 @@ export default function OverlayScrollbar({
         thumbRef.current = el;
       }}
       aria-hidden
-      className={`pointer-events-none absolute top-0 right-0 z-20 w-[2px] rounded-full bg-zinc-400/40 transition-opacity duration-300 ${
+      className={`overlay-bar pointer-events-none absolute top-0 right-0 z-20 w-[2px] rounded-full bg-zinc-400/40 transition-opacity duration-300 ${
         scrolling || hovered ? 'opacity-100' : 'opacity-0'
       }`}
       style={{ display: 'none', listStyle: 'none' }}

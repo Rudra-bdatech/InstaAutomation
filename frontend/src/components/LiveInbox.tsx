@@ -4,6 +4,7 @@ import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
+import { takePreloadedChat } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
@@ -351,6 +352,8 @@ interface LeadDetails {
 interface LiveInboxProps {
   projectId: number;
   initialSubscriberId?: string | null;
+  /** What the opening page already knows about them, for the chat's header until it loads. */
+  initialContact?: Pick<LeadDetails, 'subscriber_id' | 'username' | 'first_name' | 'profile_pic_url' | 'channel' | 'email'> | null;
   /** Set when another page (Tickets, Contacts…) opened this chat: phone Back returns there. */
   backTo?: { label: string; go: () => void } | null;
   /** Called when the teammate leaves a chat for the Inbox list (the page link no longer applies). */
@@ -758,7 +761,7 @@ function scheduleLabel(ms: number): string {
   });
 }
 
-export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [articleBusy, setArticleBusy] = useState(false);
@@ -1023,6 +1026,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   // Chat + details open on a laptop screen: fold the folder column into the chips above the
   // list (as on smaller screens) so the conversation keeps its width.
   const compactFolders = Boolean(activeSubId && showDetails);
+  const detailsLoading = Boolean(activeSubId && showDetails && !leadDetails);
+  // Once its place was held, the Details card fills in there instead of sliding in again.
+  const detailsHeldRef = useRef(false);
+  if (detailsLoading) detailsHeldRef.current = window.innerWidth >= 1024;
+  else if (!showDetails) detailsHeldRef.current = false;
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const filtersColRef = useRef<HTMLDivElement | null>(null);
@@ -1222,6 +1230,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     // Reloading the same chat keeps the older messages already loaded on screen.
     const limit = activeSubId === subId ? Math.max(100, messages.length) : 100;
     if (activeSubId !== subId) setHasOlder(false);
+    const show = (d: any) => {
+      setHasOlder(Boolean(d.has_more));
+      setMessages(d.messages || []);
+      setScheduled(d.scheduled || []);
+      setLeadDetails(d.lead || null);
+      if (d.current_user || d.lead?.current_user) {
+        setCurrentUser(d.current_user || d.lead.current_user);
+      }
+    };
+    // Opened from Contacts: show what was loaded during the press while the real load runs.
+    let loaded = false;
+    void takePreloadedChat(subId)?.then((d) => {
+      if (d && !loaded && activeSubRef.current === subId) show(d);
+    });
     let res: Response;
     try {
       res = await api(`/api/inbox/threads/${subId}?limit=${limit}${seen}`);
@@ -1237,13 +1259,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
     if (res.ok) {
       const d = await res.json();
-      setHasOlder(Boolean(d.has_more));
-      setMessages(d.messages || []);
-      setScheduled(d.scheduled || []);
-      setLeadDetails(d.lead || null);
-      if (d.current_user || d.lead?.current_user) {
-        setCurrentUser(d.current_user || d.lead.current_user);
-      }
+      loaded = true;
+      show(d);
     }
   };
 
@@ -1474,8 +1491,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         return;
       }
       if (event.type === 'contact.photo' && subId) {
-        const url = (event as { data?: { profile_pic_url?: string } }).data?.profile_pic_url;
-        if (!url) return;
+        const url = (event as { data?: { profile_pic_url?: string | null } }).data?.profile_pic_url;
+        if (url === undefined) return; // null: the photo was removed
         setThreads((cur) => cur.map((t) => (t.subscriber_id === subId ? { ...t, profile_pic_url: url } : t)));
         if (subId === activeSubId) setLeadDetails((cur) => (cur ? { ...cur, profile_pic_url: url } : cur));
         return;
@@ -2842,9 +2859,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     }
   };
 
-  const displayName = leadDetails?.username
-    ? `@${leadDetails.username}`
-    : leadDetails?.first_name || activeSubId || 'Conversation';
+  const who = leadDetails ?? (initialContact?.subscriber_id === activeSubId ? initialContact : null);
+  const displayName = who?.username ? `@${who.username}` : who?.first_name || activeSubId || 'Conversation';
 
   const countIn = (st: ConversationStatus) =>
     threads.filter((t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === st).length;
@@ -3056,7 +3072,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       )}
       <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div data-tour="inbox-filters" className={`hidden ${compactFolders ? '2xl:flex' : 'lg:flex'} w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative`} ref={filtersColRef}>
+      <div data-tour="inbox-filters" data-vt="folders" className={`hidden ${compactFolders ? '2xl:flex' : 'lg:flex'} w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative`} ref={filtersColRef}>
         {/* Thin overlay scrollbar: never takes width, so folding groups doesn't squeeze the column. */}
         <OverlayScrollbar scrollRef={filtersColRef} />
         {/* Title the same size as the chat list's header, with the open count beside it */}
@@ -3335,6 +3351,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
           activeSubId ? 'hidden md:flex' : 'flex'
         } w-full md:w-[var(--list-w)] shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col overflow-hidden`}
         data-tour="chat-list"
+        data-vt="list"
       >
         <div className="px-3 pt-3 pb-2.5 border-b border-white/[0.06] space-y-2.5" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
@@ -3931,6 +3948,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       {/* Pane 3: Main Chat Window */}
       <div
         key={activeSubId ?? 'empty'}
+        data-vt="chat"
+        data-loaded={leadDetails !== null}
         className={`${
           activeSubId ? 'flex' : 'hidden md:flex'
         } flex-1 min-w-0 md:min-w-[280px] bg-[#0f1012] border border-white/[0.07] rounded-xl flex-col overflow-hidden select-text`}
@@ -3957,16 +3976,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 >
                   <ChevronLeft className="w-6 h-6" strokeWidth={2.4} />
                 </button>
-                <div className={`relative w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(leadDetails?.subscriber_id || activeSubId || '')}`}>
-                  {initialsOf(leadDetails?.username || leadDetails?.first_name)}
-                  <FaceImg url={leadDetails?.profile_pic_url} />
+                <div data-vt="face" className={`relative w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(activeSubId)}`}>
+                  {initialsOf(who?.username || who?.first_name)}
+                  <FaceImg url={who?.profile_pic_url} />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[15px] font-semibold tracking-tight text-white truncate">{displayName}</span>
+                    <span data-vt="name" className="text-[15px] font-semibold tracking-tight text-white truncate">{displayName}</span>
                     <span
                       title={activeStatus === 'closed' ? 'Closed' : activeStatus === 'snoozed' ? 'Snoozed' : 'Open'}
-                      className={`shrink-0 inline-flex items-center gap-1.5 text-[10.5px] p-1 sm:px-2 sm:py-0.5 rounded-full font-medium ${
+                      className={`chat-late shrink-0 inline-flex items-center gap-1.5 text-[10.5px] p-1 sm:px-2 sm:py-0.5 rounded-full font-medium ${
                         activeStatus === 'closed'
                           ? 'bg-white/[0.06] text-zinc-400'
                           : activeStatus === 'snoozed'
@@ -4005,19 +4024,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 text-[12px] text-zinc-500 truncate mt-px">
-                    {leadDetails?.channel === 'web' ? (
+                    {who?.channel === 'web' ? (
                       <BotGlyph className="w-3 h-3 shrink-0" />
-                    ) : leadDetails?.channel === 'email' ? (
+                    ) : who?.channel === 'email' ? (
                       <Mail className="w-3 h-3 text-sky-400 shrink-0" />
-                    ) : leadDetails?.channel === 'whatsapp' ? (
+                    ) : who?.channel === 'whatsapp' ? (
                       <WhatsAppGlyph className="w-3.5 h-3.5" />
-                    ) : leadDetails?.channel === 'telegram' ? (
+                    ) : who?.channel === 'telegram' ? (
                       <TelegramGlyph className="w-3.5 h-3.5" />
                     ) : (
                       <InstagramGlyph className="w-3.5 h-3.5" />
                     )}
                     <span className="truncate">
-                      {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : leadDetails?.channel === 'whatsapp' ? 'WhatsApp' : leadDetails?.channel === 'telegram' ? 'Telegram' : 'Instagram DM')}
+                      {who?.email || (who?.channel === 'web' ? 'Website visitor' : who?.channel === 'email' ? 'Email' : who?.channel === 'whatsapp' ? 'WhatsApp' : who?.channel === 'telegram' ? 'Telegram' : 'Instagram DM')}
                     </span>
                     {leadDetails?.assigned_to && (
                       <span className="hidden sm:inline shrink-0 text-zinc-500">
@@ -4084,7 +4103,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
-                    className="group relative apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
+                    className="chat-late group relative apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Reopen</span>
@@ -4094,7 +4113,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   <button
                     onClick={() => setConversationStatus('closed')}
                     data-tour="close-chat"
-                    className="group relative apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
+                    className="chat-late group relative apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Close</span>
@@ -4348,7 +4367,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               ref={messagesBoxRef}
               className={`flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto no-scrollbar relative ${chatLook ? '' : 'bg-[#0f1012]'}`}
             >
-              <div className="max-w-3xl mx-auto w-full space-y-4">
+              <div className="chat-late max-w-3xl mx-auto w-full space-y-4">
                 {leadDetails?.merged_into && (
                   <div className="flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3.5 py-2.5 text-[12.5px] text-violet-100">
                     <GitMerge className="w-4 h-4 text-violet-300 shrink-0" />
@@ -5790,6 +5809,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       </div>
 
       {/* Pane 4: Resizable Right-Side Contact Details Card (inline on lg+, drawer on < lg) */}
+      {/* While the chat loads (lg+): the empty card holds its place, so the chat never resizes. */}
+      {detailsLoading && (
+        <div className="hidden lg:flex shrink-0 pl-1.5">
+          <div
+            data-vt="details"
+            style={{ width: detailsWidth }}
+            className="h-full bg-[#121316]/95 border border-white/[0.08] rounded-2xl"
+          />
+        </div>
+      )}
       {activeSubId && showDetails && leadDetails && (
         <>
           <div
@@ -5809,9 +5838,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] p-1.5 sm:p-3 flex justify-end apple-backdrop lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none lg:p-0"
           >
             <div
+              data-vt="details"
               onClick={(e) => e.stopPropagation()}
               style={{ '--details-w': `${detailsWidth}px` } as CSSProperties}
-              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#121316]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col overflow-hidden select-text apple-drawer-right"
+              className="w-80 max-w-full lg:w-[var(--details-w)] h-full shrink-0 bg-[#121316]/95 backdrop-blur-2xl border border-white/[0.08] rounded-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] lg:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex flex-col overflow-hidden select-text details-card" data-held={detailsHeldRef.current}
             >
               {/* Apple-style Inspector Header */}
               <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between shrink-0">
@@ -7162,7 +7192,7 @@ function hashOf(text: string): number {
 }
 
 /** Each person keeps the same avatar colour, so faces in the list are easy to tell apart. */
-function avatarTint(subscriberId: string): string {
+export function avatarTint(subscriberId: string): string {
   return AVATAR_TINTS[hashOf(subscriberId) % AVATAR_TINTS.length];
 }
 

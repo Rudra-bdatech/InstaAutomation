@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Users, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Trash2, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
+import { ConfirmDialog } from './ConfirmDialog';
+import { preloadChat } from '../zoomTransition';
+import { avatarTint } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
 
 export interface ContactItem {
@@ -83,15 +86,6 @@ function dateFilterLabel(f: DateFilterState): string {
 const channelOf = (c: { channel?: string }): 'web' | 'instagram' | 'email' =>
   c.channel === 'instagram' ? 'instagram' : c.channel === 'email' ? 'email' : 'web';
 
-const AVATAR_TINTS = [
-  'bg-violet-500/20 text-violet-200',
-  'bg-sky-500/20 text-sky-200',
-  'bg-emerald-500/20 text-emerald-200',
-  'bg-amber-500/20 text-amber-200',
-  'bg-pink-500/20 text-pink-200',
-  'bg-teal-500/20 text-teal-200',
-];
-
 function displayName(c: ContactItem): string {
   if (c.first_name) return c.first_name;
   if (c.username) return `@${c.username}`;
@@ -125,10 +119,21 @@ function initials(name: string): string {
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
 }
 
-function tint(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return AVATAR_TINTS[h % AVATAR_TINTS.length];
+const PAGE = 200; // rows drawn at a time
+const DELETE_BATCH = 50; // the server's limit per request
+const LEAVE_MS = 360; // matches .contact-row in index.css
+
+const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
+
+/** The round iOS tick: fills blue and draws its check when on. */
+function PickMark({ on, some = false }: { on: boolean; some?: boolean }) {
+  return (
+    <span aria-hidden className="pick-mark" data-on={on || some}>
+      <svg viewBox="0 0 20 20" className="w-full h-full" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+        <path pathLength={1} d={some ? 'M6 10h8' : 'M5.8 10.4l2.8 2.8 5.6-6.2'} />
+      </svg>
+    </span>
+  );
 }
 
 /** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
@@ -137,7 +142,11 @@ export function ContactsPage({
   search,
   onSearch,
   onOpen,
+  projectId,
+  onDeleted,
 }: {
+  projectId: number | null;
+  onDeleted: (subscriberIds: string[]) => void;
   contacts: ContactItem[];
   search: string;
   onSearch: (q: string) => void;
@@ -157,6 +166,35 @@ export function ContactsPage({
   const [viewYear, setViewYear] = useState(now.getFullYear());
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const dateRef = useRef<HTMLDivElement | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const [deleteError, setDeleteError] = useState('');
+  const [rows, setRows] = useState(PAGE);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+
+  useEffect(() => {
+    if (!selecting || confirming || progress || dateOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stopSelecting();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [selecting, confirming, progress, dateOpen]);
 
   useEffect(() => {
     if (!dateOpen) return;
@@ -209,6 +247,51 @@ export function ContactsPage({
     email: dateMatched.filter((c) => channelOf(c) === 'email').length,
   };
   const shown = dateMatched.filter((c) => channel === 'all' || channelOf(c) === channel);
+  // Only what the search and filters show right now can be deleted, never a hidden pick.
+  const chosen = shown.filter((c) => picked.has(c.subscriber_id));
+  const allChosen = shown.length > 0 && chosen.length === shown.length;
+  const blockedChosen = chosen.filter((c) => c.status === 'blocked').length;
+  const toggle = (id: string) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const toggleAll = () => setPicked(allChosen ? new Set() : new Set(shown.map((c) => c.subscriber_id)));
+
+  const deleteChosen = async () => {
+    const ids = chosen.map((c) => c.subscriber_id);
+    setConfirming(false);
+    setDeleteError('');
+    setProgress({ done: 0, total: ids.length });
+    const gone: string[] = [];
+    let error = '';
+    for (let i = 0; i < ids.length && !error; i += DELETE_BATCH) {
+      const batch = ids.slice(i, i + DELETE_BATCH);
+      try {
+        // Not api(): the project must stay the one these contacts are from, even if it's switched.
+        const res = await fetch('/api/contacts/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Project-Id': String(projectId) },
+          body: JSON.stringify({ subscriber_ids: batch }),
+        });
+        if (!res.ok) throw new Error();
+        gone.push(...batch);
+      } catch {
+        error = `Deleted ${gone.length.toLocaleString()} of ${people(ids.length)}, then something went wrong. Try again.`;
+      }
+      if (!mounted.current) return;
+      setLeaving(new Set(gone));
+      setProgress({ done: gone.length, total: ids.length });
+    }
+    await new Promise((r) => window.setTimeout(r, LEAVE_MS));
+    if (!mounted.current) return;
+    onDeleted(gone);
+    setLeaving(new Set());
+    setProgress(null);
+    setDeleteError(error);
+    if (!error) stopSelecting();
+  };
   const isDateActive = dateFilter.mode !== 'all';
   const resetDate = () => {
     setDateFilter({ mode: 'all', year: now.getFullYear(), month: now.getMonth(), day: now.getDate() });
@@ -280,7 +363,8 @@ export function ContactsPage({
           ))}
         </div>
 
-        <div ref={dateRef} className="relative">
+        <div className="relative sm:static flex items-center justify-end gap-2 w-full sm:w-auto">
+        <div ref={dateRef} className="sm:relative">
           <button
             type="button"
             onClick={() => setDateOpen((v) => !v)}
@@ -506,7 +590,75 @@ export function ContactsPage({
             </div>
           )}
         </div>
+
+        {/* One tap starts selecting; the card then opens up into select all, delete and close. */}
+        <div
+          className="pick-card inline-flex items-center h-9 rounded-full border shrink-0"
+          data-open={selecting}
+        >
+          <button
+            type="button"
+            disabled={shown.length === 0 || progress !== null}
+            onClick={() => (selecting ? toggleAll() : setSelecting(true))}
+            aria-label={selecting ? (allChosen ? 'Clear selection' : `Select all ${shown.length}`) : 'Select contacts'}
+            title={selecting ? undefined : 'Select contacts to delete'}
+            className="apple-press inline-flex items-center h-full pl-[8px] pr-[8px] rounded-full text-[12.5px] font-medium text-zinc-200 disabled:opacity-40"
+          >
+            <PickMark on={!selecting || allChosen} some={selecting && !allChosen && chosen.length > 0} />
+            <span className="pick-reveal" data-open={selecting}>
+              <span className="whitespace-nowrap tabular-nums">
+                <span className="block pl-2">
+                  {progress
+                    ? `Deleting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
+                    : chosen.length > 0
+                      ? `${chosen.length.toLocaleString()} selected`
+                      : 'Select all'}
+                </span>
+              </span>
+            </span>
+          </button>
+          <span className="pick-reveal" data-open={selecting}>
+            <span className="flex items-center gap-1 pr-1">
+              <button
+                type="button"
+                disabled={chosen.length === 0 || progress !== null}
+                onClick={() => setConfirming(true)}
+                aria-label={`Delete ${people(chosen.length)}`}
+                title="Delete selected"
+                className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-35"
+              >
+                {progress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                disabled={progress !== null}
+                onClick={stopSelecting}
+                aria-label="Stop selecting"
+                title="Done"
+                className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-white/[0.08] hover:bg-white/[0.14] text-zinc-300 disabled:opacity-35"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          </span>
+        </div>
+        </div>
       </div>
+
+      {deleteError && (
+        <p role="alert" className="apple-enter text-xs text-rose-300 text-right">{deleteError}</p>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete ${people(chosen.length)}?`}
+        message={`Their chats, files and tickets are deleted too. This can't be undone.${
+          blockedChosen > 0
+            ? ` ${blockedChosen} of them ${blockedChosen === 1 ? 'is' : 'are'} blocked, and could write to you again.`
+            : ''
+        }`}
+        onConfirm={() => void deleteChosen()}
+        onCancel={() => setConfirming(false)}
+      />
 
       {shown.length === 0 ? (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
@@ -532,27 +684,46 @@ export function ContactsPage({
           )}
         </div>
       ) : (
-        <ul className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-          {shown.map((c) => {
+        <ul data-selecting={selecting} className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+          {shown.slice(0, rows).map((c) => {
             const name = displayName(c);
             const instagram = c.channel === 'instagram';
             const isEmail = c.channel === 'email';
             const addedDate = formatContactDate(c.created_at);
             return (
-              <li key={c.subscriber_id} className="border-t border-white/[0.05] first:border-t-0">
+              <li
+                key={c.subscriber_id}
+                data-contact-id={c.subscriber_id}
+                data-leaving={leaving.has(c.subscriber_id)}
+                className="contact-row border-t border-white/[0.05] first:border-t-0"
+              >
                 <button
                   type="button"
-                  onClick={() => onOpen(c.subscriber_id)}
-                  className="group w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors"
+                  role={selecting ? 'checkbox' : undefined}
+                  aria-checked={selecting ? picked.has(c.subscriber_id) : undefined}
+                  disabled={progress !== null}
+                  onPointerDown={(e) => {
+                    if (!selecting && e.button === 0) preloadChat(c.subscriber_id);
+                  }}
+                  onClick={() => (selecting ? toggle(c.subscriber_id) : onOpen(c.subscriber_id))}
+                  className={`group min-h-0 overflow-hidden w-full flex items-center gap-3 px-4 text-left transition-colors ${
+                    selecting && picked.has(c.subscriber_id)
+                      ? 'bg-[#0a84ff]/[0.09]'
+                      : 'hover:bg-white/[0.04] active:bg-white/[0.06]'
+                  }`}
                 >
+                  <span className="pick-slot">
+                    <PickMark on={picked.has(c.subscriber_id)} />
+                  </span>
                   <span
-                    className={`relative w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 ${tint(c.subscriber_id)}`}
+                    data-vt="face"
+                    className={`relative my-3 w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(c.subscriber_id)}`}
                   >
                     {initials(name)}
                     <ContactPic url={c.profile_pic_url} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-white truncate">{name}</span>
+                    <span data-vt="name" className="block w-fit max-w-full text-sm leading-[1.5] font-semibold tracking-tight text-white truncate">{name}</span>
                     <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
                   </span>
                   {c.status !== 'active' && (
@@ -576,16 +747,29 @@ export function ContactsPage({
                   >
                     {instagram ? <Instagram className="w-3.5 h-3.5" /> : isEmail ? <Mail className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
                   </span>
-                  <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0" />
+                  <ChevronRight
+                    className={`w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-opacity ${selecting ? 'opacity-0' : ''}`}
+                  />
                 </button>
               </li>
             );
           })}
         </ul>
       )}
-      {contacts.length >= 200 && (
+      {shown.length > rows && (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => setRows((n) => n + PAGE)}
+            className="apple-press h-9 px-4 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
+          >
+            Show more ({(shown.length - rows).toLocaleString()} left)
+          </button>
+        </div>
+      )}
+      {contacts.length >= 5000 && (
         <p className="text-xs text-zinc-500 text-center">
-          Showing latest 200 contacts — use search or Export CSV for more.
+          Showing the latest 5,000 contacts. Use search or Export for older ones.
         </p>
       )}
     </div>
