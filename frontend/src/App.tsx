@@ -46,6 +46,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { Palette } from 'lucide-react';
+import { ChatThemePickerHost, openChatThemePicker } from './components/chatThemes';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
@@ -1013,6 +1015,20 @@ export default function App() {
             );
           })}
         </div>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setProfileOpen(false);
+            setMobileProfileOpen(false);
+            openChatThemePicker();
+          }}
+          className="apple-press w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+        >
+          <Palette className="w-3.5 h-3.5" />
+          <span className="flex-1 text-left">Chat theme</span>
+          <span className="text-[11px] text-zinc-500">Inbox wallpaper</span>
+        </button>
       </div>
 
       {/* Sign Out */}
@@ -1247,6 +1263,7 @@ export default function App() {
           )}
 
           <RailIconStyles />
+          <ChatThemePickerHost />
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;

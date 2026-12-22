@@ -89,6 +89,8 @@ import {
   GitMerge,
   Ticket as TicketGlyph,
 } from 'lucide-react';
+import { Palette } from 'lucide-react';
+import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
@@ -1009,6 +1011,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const compactFolders = Boolean(activeSubId && showDetails);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
+  // This person's chat theme for the open chat (its own one, or the all-chats one); null keeps
+  // the default look.
+  const chatLook = useChatThemeStyle(activeSubId);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const headerMenuListRef = useRef<HTMLDivElement | null>(null);
@@ -4086,7 +4091,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     }`}
                   >
                     <MoreHorizontal className="w-4 h-4" />
-                    {!snoozeOpen && <ToolTip side="bottom" align="right">Assign, snooze, download</ToolTip>}
+                    {!snoozeOpen && <ToolTip side="bottom" align="right">Snooze, chat theme, download</ToolTip>}
                   </button>
 
                   {snoozeMounted && menuPos && createPortal(
@@ -4096,59 +4101,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       style={{ top: menuPos.top, left: menuPos.left, maxHeight: menuPos.maxHeight }}
                       className={`ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto overflow-x-hidden divide-y divide-white/[0.06]`}
                     >
-                      {leadDetails && (
-                        <div className="py-1.5">
-                          <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                            <UserCheck className="w-3 h-3" /> Assign to
-                          </div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setSnoozeOpen(false);
-                              void saveAssignedTo('');
-                            }}
-                            className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between"
-                          >
-                            <span>Unassigned</span>
-                            {!leadDetails.assigned_to && <Check className="w-3.5 h-3.5 text-emerald-400" />}
-                          </button>
-                          {leadDetails.assigned_to &&
-                            !teamMembers.some((tm) => tm.username === leadDetails.assigned_to) && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => setSnoozeOpen(false)}
-                                className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between"
-                              >
-                                <span className="truncate">{leadDetails.assigned_to}</span>
-                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              </button>
-                            )}
-                          {teamMembers.map((tm) => {
-                            const active = leadDetails.assigned_to === tm.username;
-                            return (
-                              <button
-                                key={tm.username}
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setSnoozeOpen(false);
-                                  void saveAssignedTo(tm.username);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center justify-between gap-2"
-                              >
-                                <span className="truncate">
-                                  {tm.display_name || tm.username}
-                                  {tm.away && <span className="ml-1.5 text-[10.5px] text-amber-400">Away</span>}
-                                </span>
-                                {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-
                       {activeStatus !== 'closed' && (
                         <div className="py-1.5">
                           <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
@@ -4170,6 +4122,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       )}
 
                       <div className="py-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setSnoozeOpen(false);
+                            if (activeSubId) openChatThemePicker({ id: activeSubId, name: displayName });
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                        >
+                          <Palette className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Chat theme</span>
+                        </button>
                         <button
                           type="button"
                           role="menuitem"
@@ -4337,8 +4301,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               </div>
             )}
 
+            {/* Chat wallpaper (Chat theme) runs behind the messages and the reply box. */}
+            <div style={chatLook ?? undefined} className={`flex-1 min-h-0 flex flex-col ${chatLook ? 'chat-themed' : ''}`}>
             {/* Message Stream */}
-            <div ref={messagesBoxRef} className="flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet bg-[#0f1012]">
+            <div
+              ref={messagesBoxRef}
+              className={`flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto scroll-quiet ${chatLook ? '' : 'bg-[#0f1012]'}`}
+            >
               <div className="max-w-3xl mx-auto w-full space-y-4">
                 {leadDetails?.merged_into && (
                   <div className="flex items-center gap-2.5 rounded-xl border border-violet-400/25 bg-violet-500/[0.08] px-3.5 py-2.5 text-[12.5px] text-violet-100">
@@ -4462,7 +4431,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             {showDay && (
                               <div className="flex items-center gap-3 py-1">
                                 <div className="h-px flex-1 bg-white/[0.05]" />
-                                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
+                                <span className="chat-meta text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
                                   {dayLabel}
                                 </span>
                                 <div className="h-px flex-1 bg-white/[0.05]" />
@@ -4485,7 +4454,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           {showDay && (
                             <div className="flex items-center gap-3 py-1">
                               <div className="h-px flex-1 bg-white/[0.05]" />
-                              <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
+                              <span className="chat-meta text-[10px] font-medium uppercase tracking-wider text-zinc-500 px-2 py-0.5 rounded-full bg-white/[0.03] border border-white/[0.05]">
                                 {dayLabel}
                               </span>
                               <div className="h-px flex-1 bg-white/[0.05]" />
@@ -4591,7 +4560,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         )}
                         {showDay && (
                           <div className="flex justify-center pt-2">
-                            <span className="text-[11px] font-semibold text-zinc-500">
+                            <span className="chat-meta text-[11px] font-semibold text-zinc-500">
                               {dayLabel}
                               <span className="font-normal"> {formatTime(item.created_at_ms)}</span>
                             </span>
@@ -4600,7 +4569,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                         {showGap && (
                           <div className="flex justify-center pt-1">
-                            <span className="text-[11px] font-medium text-zinc-500">{formatTime(item.created_at_ms)}</span>
+                            <span className="chat-meta text-[11px] font-medium text-zinc-500">{formatTime(item.created_at_ms)}</span>
                           </div>
                         )}
                         <div className={`flex items-end gap-2.5 ${isLead ? 'justify-start' : 'justify-end'}`}>
@@ -4743,7 +4712,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                 })}
                             </div>
                             {!hasNext && (
-                              <span className="text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
+                              <span className="chat-meta text-[10px] text-zinc-500 mt-1 px-1 flex items-center gap-1.5">
                                 {!isLead && (
                                   <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{senderLabel}</span>
                                 )}
@@ -4927,7 +4896,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
-            <div className="px-3 md:px-5 pb-3 md:pb-4 pt-1.5 bg-[#0f1012] shrink-0">
+            <div className={`px-3 md:px-5 pb-3 md:pb-4 pt-1.5 shrink-0 ${chatLook ? '' : 'bg-[#0f1012]'}`}>
               {(() => {
                 const composer = (
               <div
@@ -5711,6 +5680,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     )
                   : composer;
               })()}
+            </div>
             </div>
           </>
         ) : (

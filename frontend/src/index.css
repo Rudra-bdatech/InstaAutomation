@@ -477,6 +477,29 @@
 :root[data-theme="light"] .bubble-me [class*="text-"]:not(button),
 :root[data-theme="light"] .bubble-bot [class*="text-"]:not(button) { color: #ffffff !important; }
 
+/* Inbox chat themes (components/chatThemes.tsx): team and bot bubbles take the theme's colours.
+   Doubled :root so it beats the light-mode bubble rules above. */
+:root:root .chat-themed .bubble-me { background-color: var(--chat-me); }
+:root:root .chat-themed .bubble-bot { background-color: var(--chat-bot); }
+
+/* On a wallpaper, dates and "You · 8:00 PM" lines sit on a small frosted chip so they stay
+   readable on bright pictures (like WhatsApp). Without a theme these look as before. */
+.chat-themed .chat-meta {
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border-color: transparent;
+  background: rgba(18, 19, 22, 0.62);
+  -webkit-backdrop-filter: blur(8px) saturate(1.4);
+  backdrop-filter: blur(8px) saturate(1.4);
+  color: #e4e4e7 !important;
+}
+.chat-themed .chat-meta.text-zinc-500,
+.chat-themed .chat-meta .text-zinc-500 { color: #d4d4d8 !important; }
+:root[data-theme="light"] .chat-themed .chat-meta { background: rgba(255, 255, 255, 0.72); color: #3f3f46 !important; }
+:root[data-theme="light"] .chat-themed .chat-meta.text-zinc-500,
+:root[data-theme="light"] .chat-themed .chat-meta .text-zinc-500 { color: #52525b !important; }
+
 /* Reply box send button: Apple blue with a white arrow, in both themes. */
 .send-blue { background-color: #0a84ff; color: #ffffff; }
 

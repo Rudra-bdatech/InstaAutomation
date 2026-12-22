@@ -345,13 +345,17 @@ async def me(
     if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
-            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+            select(TeamUser).where(TeamUser.id == uid)
+            if uid
+            else select(TeamUser).where(TeamUser.username == username)
         )
         if member is not None:
             display_name = member.display_name
             avatar_url = member.avatar_url
     else:
-        setting = await db.scalar(select(AppSetting).where(AppSetting.key == f"user_avatar:{username}"))
+        setting = await db.scalar(
+            select(AppSetting).where(AppSetting.key == f"user_avatar:{username}")
+        )
         if setting is not None and setting.value:
             avatar_url = setting.value
     return {
@@ -375,7 +379,9 @@ async def update_my_avatar(
     if role == "agent" or user.get("uid") is not None:
         uid = user.get("uid")
         member = await db.scalar(
-            select(TeamUser).where(TeamUser.id == uid) if uid else select(TeamUser).where(TeamUser.username == username)
+            select(TeamUser).where(TeamUser.id == uid)
+            if uid
+            else select(TeamUser).where(TeamUser.username == username)
         )
         if member is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -389,6 +395,92 @@ async def update_my_avatar(
             setting.value = url or ""
     await db.commit()
     return {"avatar_url": url}
+
+
+_THEME_ID = re.compile(r"^[a-z0-9-]{1,40}$")
+# A picture the person uploads is shrunk and compressed in the browser first (about 1600 px,
+# JPEG/WebP), so this only guards against abuse.
+_WALLPAPER = re.compile(r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$")
+_WALLPAPER_MAX = 1_500_000
+
+
+_MAX_CHAT_THEMES = 1000
+
+
+class ChatLook(BaseModel):
+    """A theme picked for one chat only."""
+
+    theme: str = Field(default="default", max_length=40)
+    dim: float = Field(default=0.0, ge=0.0, le=0.85)
+
+
+class ChatThemeBody(BaseModel):
+    # The look for all chats ...
+    theme: str = Field(default="default", max_length=40)
+    dim: float = Field(default=0.0, ge=0.0, le=0.85)
+    image: str | None = Field(default=None, max_length=_WALLPAPER_MAX)
+    # ... and chats that have their own (key = the chat's subscriber id).
+    chats: dict[str, ChatLook] = Field(default_factory=dict)
+
+
+def _chat_theme_key(user: dict[str, Any]) -> str:
+    """Each person's Inbox chat theme (teammates by id, the admin by username)."""
+    uid = user.get("uid")
+    return f"chat_theme:uid:{uid}" if uid is not None else f"chat_theme:{user['sub']}"
+
+
+_DEFAULT_THEME: dict[str, Any] = {"theme": "default", "dim": 0.0, "image": None, "chats": {}}
+
+
+@router.get("/api/auth/me/chat-theme")
+async def my_chat_theme(
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """This person's Inbox chat wallpaper and bubble colours (same on every device)."""
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == _chat_theme_key(user)))
+    if row is None or not row.value:
+        return {**_DEFAULT_THEME, "chats": {}}
+    try:
+        data = json.loads(row.value)
+    except ValueError:
+        return {**_DEFAULT_THEME, "chats": {}}
+    if not isinstance(data, dict):
+        return {**_DEFAULT_THEME, "chats": {}}
+    try:
+        return ChatThemeBody(**data).model_dump()
+    except ValueError:
+        return {**_DEFAULT_THEME, "chats": {}}
+
+
+@router.put("/api/auth/me/chat-theme")
+async def save_my_chat_theme(
+    body: ChatThemeBody,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Save this person's chat theme. Only they see it; customers never do."""
+    if not _THEME_ID.match(body.theme):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown theme")
+    if len(body.chats) > _MAX_CHAT_THEMES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Too many chat themes")
+    for chat_id, look in body.chats.items():
+        if not chat_id or len(chat_id) > 200 or not _THEME_ID.match(look.theme):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown theme")
+    if body.image is not None and not _WALLPAPER.match(body.image):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The wallpaper must be a JPEG, PNG or WebP picture",
+        )
+    key = _chat_theme_key(user)
+    value = json.dumps(body.model_dump())
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == key))
+    if row is None:
+        db.add(AppSetting(key=key, value=value))
+    else:
+        row.value = value
+    await db.commit()
+    return body.model_dump()
 
 
 _TOUR_ID = re.compile(r"^[a-z0-9-]{1,40}$")
@@ -604,9 +696,7 @@ async def _connect_via_facebook_login(
             },
         )
     ).json()
-    page = next(
-        (p for p in pages.get("data", []) if p.get("instagram_business_account")), None
-    )
+    page = next((p for p in pages.get("data", []) if p.get("instagram_business_account")), None)
     if page is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
