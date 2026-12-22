@@ -47,6 +47,11 @@ EMAIL_AWAY_REPLY = (
     "Thanks for your email. Our team is away right now and will reply here "
     f"within {svc.REPLY_WITHIN_HOURS} hours."
 )
+# WhatsApp has no buttons, and every extra message counts towards the number's daily limit.
+WHATSAPP_AWAY_REPLY = (
+    "Thanks for your message. Our team is away right now and will reply here "
+    f"within {svc.REPLY_WITHIN_HOURS} hours."
+)
 AWAY_REPLY = (
     "Our team is away right now. Do you want to raise a ticket? "
     f"We'll reply within {svc.REPLY_WITHIN_HOURS} hours."
@@ -80,13 +85,14 @@ async def handoff_reply(
     db: AsyncSession, project: Project, lead: Lead, at_ms: int, already_handed_off: bool
 ) -> tuple[str | None, list[dict[str, Any]]]:
     """What the bot says when it can't help. None means say nothing (an email already answered)."""
-    if lead.channel == "email":
-        # The email itself is the request: no ticket buttons, just say who will answer.
+    if lead.channel in ("email", "whatsapp"):
+        # The message itself is the request: no ticket buttons, just say who will answer, once
+        # (on WhatsApp, repeating it would look like spam and use up the daily limit).
         if already_handed_off:
             return None, []
         if await svc.team_live(project, at_ms):
             return project.handoff_message, []
-        return EMAIL_AWAY_REPLY, []
+        return (EMAIL_AWAY_REPLY if lead.channel == "email" else WHATSAPP_AWAY_REPLY), []
     ticket = await svc.active_ticket(db, project.id, lead.subscriber_id)
     if ticket is not None:
         return (followup_ticket_reply(ticket) if already_handed_off else active_reply(ticket)), []

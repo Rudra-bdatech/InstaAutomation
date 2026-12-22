@@ -65,7 +65,7 @@ async def deliver_bot_message(
     now_ms: int,
     sources: list[dict[str, Any]] | None = None,
 ) -> bool:
-    """Send `text` to the lead (Instagram DM, or the website widget) and log it in the inbox."""
+    """Send `text` to the lead (Instagram, email, WhatsApp, or the website widget) and log it."""
     mid: str | None = None
     if lead.channel != "web":
         text = strip_citations(text)  # numbered sources only show in the website chat
@@ -104,6 +104,24 @@ async def deliver_bot_message(
                 db, project, lead, email_text(text, sources), automated=True
             )
         except MailboxError:
+            return False
+    elif lead.channel == "whatsapp":
+        from app.services import whatsapp as wa
+
+        try:
+            mid = await wa.send_text(project, lead, text, now_ms)
+        except wa.WhatsAppError as exc:
+            db.add(
+                ErrorLog(
+                    project_id=project.id,
+                    kind="whatsapp_send",
+                    ref=lead.subscriber_id,
+                    detail=str(exc)[:500],
+                    created_at_ms=now_ms,
+                )
+            )
+            lead.needs_human = True  # couldn't answer: a person should
+            await db.commit()
             return False
 
     db.add(
@@ -161,6 +179,12 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         return
     if lead.channel == "email" and not (project.email_settings or {}).get("bot_enabled"):
         return
+    if lead.channel == "whatsapp":
+        from app.services import whatsapp as wa
+
+        if not wa.bot_enabled(project):
+            await _person_owes_reply(db, project, lead)
+            return
 
     from app.services.bot.ticket_flow import ticket_status_reply
 

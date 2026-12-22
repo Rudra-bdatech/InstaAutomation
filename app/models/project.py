@@ -85,6 +85,10 @@ class Project(Base):
     email_settings: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )
+    # WhatsApp linked like WhatsApp Web: status, number, bot switch, warm-up start.
+    whatsapp_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONVariant, default=dict, nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

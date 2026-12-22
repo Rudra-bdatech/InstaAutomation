@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Globe,
-  Instagram,
   KeyRound,
   Link2,
   Mail,
@@ -16,7 +15,8 @@ import {
   Smartphone,
   Users,
 } from 'lucide-react';
-import { WhatsAppGlyph } from './brandIcons';
+import { InstagramAppIcon, InstagramGlyph, MessengerAppIcon, MessengerGlyph, WhatsAppGlyph } from './brandIcons';
+import { WhatsAppWebCard } from './WhatsAppWebCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
@@ -228,6 +228,7 @@ export function ChannelsPage({
   const [igMetric, setIgMetric] = useState<'sent' | 'received'>('sent');
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [waLinked, setWaLinked] = useState(false);
 
   useEffect(() => {
     setProject(null);
@@ -269,7 +270,8 @@ export function ChannelsPage({
   const websiteStatus: Status = !project ? 'loading' : origins.length ? 'connected' : 'off';
   const igStatus: Status = !project ? 'loading' : project.ig_connected ? 'connected' : 'off';
   const emailStatus: Status = !email ? 'loading' : email.connected ? 'connected' : 'off';
-  const connected = [websiteStatus, igStatus, emailStatus].filter((s) => s === 'connected').length;
+  const connected =
+    [websiteStatus, igStatus, emailStatus].filter((s) => s === 'connected').length + (waLinked ? 1 : 0);
 
   const manage = (
     <button type="button" onClick={() => onSectionChange('general')} className={manageBtn}>
@@ -303,7 +305,7 @@ export function ChannelsPage({
         </h2>
         <p className="text-xs text-zinc-500 mt-1">
           WhatsApp, SMS, Instagram, Messenger, and the website widget
-          {project && email ? ` · ${connected} of 3 live channels connected.` : '.'}
+          {project && email ? ` · ${connected} of 4 live channels connected.` : '.'}
         </p>
       </header>
 
@@ -328,8 +330,8 @@ export function ChannelsPage({
             </div>
             <div className="shrink-0">
               <button type="button" onClick={() => onSectionChange('general')} className={manageBtn}>
-                <Instagram className="w-3.5 h-3.5 text-pink-400" />
-                <MessageCircle className="w-3.5 h-3.5 text-blue-400 -ml-0.5" />
+                <InstagramGlyph className="w-3.5 h-3.5" />
+                <MessengerGlyph className="w-3.5 h-3.5" />
                 <span>{project?.ig_connected ? 'Reconnect' : 'Connect'}</span>
               </button>
             </div>
@@ -337,13 +339,9 @@ export function ChannelsPage({
 
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="flex items-center -space-x-1.5 shrink-0">
-                <span className="w-8 h-8 rounded-full bg-pink-500/20 border-2 border-[#141416] flex items-center justify-center">
-                  <Instagram className="w-4 h-4 text-pink-300" />
-                </span>
-                <span className="w-8 h-8 rounded-full bg-blue-500/20 border-2 border-[#141416] flex items-center justify-center">
-                  <MessageCircle className="w-4 h-4 text-blue-300" />
-                </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                <InstagramAppIcon className="w-8 h-8" />
+                <MessengerAppIcon className="w-8 h-8" />
               </span>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -382,7 +380,7 @@ export function ChannelsPage({
                   <span>{project.name}</span>
                   {project.ig_handle && (
                     <>
-                      <Instagram className="w-3 h-3 opacity-85 ml-0.5" />
+                      <InstagramGlyph className="w-3 h-3 ml-0.5" />
                       <span className="opacity-90">@{project.ig_handle}</span>
                     </>
                   )}
@@ -438,12 +436,7 @@ export function ChannelsPage({
           statusDetail="No WhatsApp Business numbers yet. Buy a managed number, or connect your own Meta Cloud API."
         />
 
-        <StackedChannelCard
-          title="WhatsApp Web"
-          description="Pair your phone's WhatsApp — no Business API needed. Each number warms up to a daily send limit."
-          action={soonBtn('Connect', <WhatsAppGlyph className="w-3.5 h-3.5" />, 'WhatsApp Web')}
-          statusDetail="No WhatsApp Web numbers paired. Click Connect to scan a QR code."
-        />
+        <WhatsAppWebCard onLinkedChange={setWaLinked} />
 
         <StackedChannelCard
           title="Telegram"
@@ -460,10 +453,10 @@ export function ChannelsPage({
         <StackedChannelCard
           title="Instagram (Personal)"
           description="Sign in with your Instagram username and password instead of Meta, so it also works on a personal account. Sees your follower list and can welcome new followers."
-          action={soonBtn('Connect', <Instagram className="w-3.5 h-3.5 text-rose-300" />, 'Instagram (Personal)')}
+          action={soonBtn('Connect', <InstagramGlyph className="w-3.5 h-3.5" />, 'Instagram (Personal)')}
           privateNotice="Instagram (Personal) is in private beta and isn't enabled on your account yet."
-          rowIcon={<Instagram className="w-4 h-4 text-rose-300" />}
-          rowTint="bg-rose-500/15"
+          rowIcon={<InstagramAppIcon className="w-8 h-8" />}
+          rowTint="bg-transparent"
           rowLabel="Instagram"
           status="off"
           statusDetail="Not connected yet."

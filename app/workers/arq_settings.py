@@ -53,7 +53,8 @@ class WorkerSettings:
         # Up to 30 questions, paced for Gemini's free tier.
         func(batch_test_job, timeout=900),
         suggest_reply_job,
-        widget_bot_reply,
+        # Waits its turn behind the chat's previous reply (WhatsApp sends take seconds).
+        func(widget_bot_reply, timeout=240),
         email_missed_replies_job,
         func(delete_media_job, timeout=300),
         # Embedding a long document on CPU can take minutes.

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
-from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
+from app.core.redis import acquire_dm_rate_slot, get_redis, publish_inbox_event
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowRun
 from app.models.knowledge import KnowledgeDoc
@@ -579,14 +579,24 @@ async def test_bot_answer(ctx: dict[str, Any], project_id: int, question: str) -
 async def widget_bot_reply(
     ctx: dict[str, Any], project_id: int, subscriber_id: str, text: str, now_ms: int
 ) -> None:
-    """Let the project's bot answer a website visitor's message."""
-    async with AsyncSessionLocal() as db:
-        project = await db.scalar(select(Project).where(Project.id == project_id))
-        lead = await db.scalar(
-            select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
-        )
-        if project is not None and lead is not None:
-            await run_bot(db, project, lead, text, now_ms)
+    """Let the project's bot answer a website visitor's (or WhatsApp contact's) message.
+
+    Replies in one chat run one at a time: two quick messages must not both see "not handed
+    off yet" and send the hand-over line twice (WhatsApp replies take several seconds).
+    """
+    lock = get_redis().lock(
+        f"instaflow:{project_id}:botreply:{subscriber_id}", timeout=120, blocking_timeout=110
+    )
+    async with lock:
+        async with AsyncSessionLocal() as db:
+            project = await db.scalar(select(Project).where(Project.id == project_id))
+            lead = await db.scalar(
+                select(Lead).where(
+                    Lead.project_id == project_id, Lead.subscriber_id == subscriber_id
+                )
+            )
+            if project is not None and lead is not None:
+                await run_bot(db, project, lead, text, now_ms)
 
 
 async def email_missed_replies_job(

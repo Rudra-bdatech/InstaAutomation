@@ -1054,7 +1054,7 @@ async def send_manual_reply(
     )
     # Instagram and email can't show the card: they get the title and the link.
     sent_text = text
-    if article_card is not None and lead.channel in ("instagram", "email"):
+    if article_card is not None and lead.channel in ("instagram", "email", "whatsapp"):
         if not article_card["url"]:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1156,6 +1156,19 @@ async def send_manual_reply(
                 bcc=bcc,
             )
         except MailboxError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    elif lead.channel == "whatsapp":
+        from app.services import whatsapp as wa
+
+        wa_text = sent_text
+        if attachment is not None:
+            # Files go as a link for now (sending media comes later).
+            label = body.attachment_name or "Attachment"
+            link = f"{label}: {body.attachment_url}"
+            wa_text = f"{sent_text}\n{link}" if sent_text else link
+        try:
+            mid = await wa.send_text(project, lead, wa_text, now_ms)
+        except wa.WhatsAppError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     # Website chats need no send call: the visitor's widget receives the inbox event below.
 

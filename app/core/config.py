@@ -66,6 +66,9 @@ class Settings(BaseSettings):
 
     # Meta rate limit protection: max automated DMs per hour (all flows)
     HOURLY_DM_LIMIT: int = 250
+    # WhatsApp (linked like WhatsApp Web): the private `whatsapp` container and its shared secret.
+    WHATSAPP_SERVICE_URL: str = "http://whatsapp:4100"
+    WHATSAPP_SERVICE_SECRET: str = ""
 
     # Free phone alerts via ntfy.sh: install the ntfy app and subscribe to this topic.
     # Anyone who knows the topic name can read it, so use a long random one. Empty = off.
