@@ -35,6 +35,7 @@ import {
   Bell,
   Camera,
   Megaphone,
+  Radio,
   ChevronDown,
   ChevronRight,
   Download,
@@ -110,6 +111,7 @@ import { BannersPage } from './components/BannersPage';
 import { LiveInbox } from './components/LiveInbox';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
+import { ChannelsPage } from './components/ChannelsPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { ReportsPage } from './components/ReportsPage';
 import { TeamPage } from './components/TeamPage';
@@ -171,7 +173,9 @@ function parsePath(): {
   const settingsSection: SettingsSection =
     tab === 'settings' && idStr === 'chat-editor'
       ? 'chat-editor'
-      : tab === 'settings' && idStr === 'banners'
+      : tab === 'settings' && idStr === 'channels'
+        ? 'channels'
+        : tab === 'settings' && idStr === 'banners'
         ? 'banners'
         : 'general';
   return { tab, flowId: null, settingsSection, automationsSection: 'chatbot' };
@@ -1087,6 +1091,15 @@ export default function App() {
           },
         },
         {
+          label: 'Channels',
+          icon: Radio,
+          active: tab === 'settings' && settingsSection === 'channels',
+          go: () => {
+            setTab('settings');
+            setSettingsSection('channels');
+          },
+        },
+        {
           label: 'Chat Editor',
           icon: MessageSquare,
           active: tab === 'settings' && settingsSection === 'chat-editor',
@@ -1380,6 +1393,21 @@ export default function App() {
                       >
                         <SlidersHorizontal className="w-4 h-4 shrink-0" />
                         <span className="whitespace-nowrap">General & Setup</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('settings');
+                          setSettingsSection('channels');
+                        }}
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && settingsSection === 'channels'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Radio className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Channels</span>
                       </button>
                       <button
                         type="button"
@@ -1699,11 +1727,15 @@ export default function App() {
               />
             )}
 
+            {role === 'admin' && tab === 'settings' && settingsSection === 'channels' && (
+              <ChannelsPage projectId={projectId} onSectionChange={setSettingsSection} showBanners={bannersOn} />
+            )}
+
             {role === 'admin' && tab === 'settings' && settingsSection === 'banners' && bannersOn && (
               <BannersPage projectId={projectId} onSectionChange={setSettingsSection} />
             )}
 
-            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && !(settingsSection === 'banners' && bannersOn && role === 'admin') && (
+            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && !(role === 'admin' && (settingsSection === 'channels' || (settingsSection === 'banners' && bannersOn))) && (
               <ProjectSettings
                 projectId={projectId}
                 role={role}

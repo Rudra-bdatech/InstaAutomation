@@ -14,7 +14,6 @@ import { FormattedText, plainPreview } from './FormattedText';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import {
   Inbox,
-  MessageCircle,
   Search,
   Send,
   PauseCircle,
@@ -89,6 +88,7 @@ import {
   GitMerge,
   Ticket as TicketGlyph,
 } from 'lucide-react';
+import { WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
 
 interface EntrySource {
@@ -2756,7 +2756,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-4 h-4 shrink-0" /> },
     { id: 'instagram', label: 'Instagram', icon: <InstagramGlyph className="w-4 h-4" /> },
     { id: 'email', label: 'Email', icon: <Mail className="w-4 h-4 text-sky-400" /> },
-    { id: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle className="w-4 h-4 text-emerald-400" />, soon: true },
+    { id: 'whatsapp', label: 'WhatsApp', icon: <WhatsAppGlyph className="w-4 h-4" />, soon: true },
   ];
   const FOLDER_ICONS: Record<string, ReactNode> = {
     open: <Inbox className="w-4 h-4" />,
@@ -3143,9 +3143,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
-              <span className={`flex items-center gap-2.5 min-w-0 ${c.soon ? 'opacity-50' : ''}`}>
+              <span className="flex items-center gap-2.5 min-w-0">
                 {c.icon}
-                <span className="truncate">{c.label}</span>
+                <span className={`truncate ${c.soon ? 'opacity-50' : ''}`}>{c.label}</span>
               </span>
               {c.soon ? (
                 <span className="text-[11px] text-zinc-600">Soon</span>
@@ -6959,7 +6959,7 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
   if (channel === 'whatsapp') {
     return (
       <span title="WhatsApp" className={base}>
-        <MessageCircle className="w-3.5 h-3.5" style={{ color: '#25D366' }} strokeWidth={2.25} />
+        <WhatsAppGlyph className="w-3 h-3" />
       </span>
     );
   }

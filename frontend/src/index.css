@@ -182,6 +182,13 @@
 :root[data-theme="light"] {
   color-scheme: light;
 }
+/* WhatsApp logo: bright brand green on dark, deeper brand green on light backgrounds. */
+.wa-glyph {
+  color: #25D366;
+}
+:root[data-theme="light"] .wa-glyph {
+  color: #1DAA61;
+}
 :root[data-theme="light"] body {
   background-color: #f3f4f6;
   color: #18181b;

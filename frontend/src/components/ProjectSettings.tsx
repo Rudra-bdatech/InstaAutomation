@@ -18,6 +18,7 @@ import {
   Moon,
   MousePointerClick,
   Palette,
+  Radio,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -81,7 +82,7 @@ function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   return err ? { kind: 'error', text: err } : null;
 }
 
-export type SettingsSection = 'general' | 'chat-editor' | 'banners';
+export type SettingsSection = 'general' | 'channels' | 'chat-editor' | 'banners';
 
 /** Phone-size switcher between the Settings sections (the sidebar has them on computers). */
 export function SettingsTabs({
@@ -95,6 +96,7 @@ export function SettingsTabs({
 }) {
   const tabs: [SettingsSection, string, typeof MessageSquare][] = [
     ['general', 'General & Setup', SlidersHorizontal],
+    ['channels', 'Channels', Radio],
     ['chat-editor', 'Chat Editor', MessageSquare],
   ];
   if (showBanners) tabs.push(['banners', 'Banners', Megaphone]);
