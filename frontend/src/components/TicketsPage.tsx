@@ -19,6 +19,7 @@ import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './Ticke
 import { TicketReportCard } from './TicketReportCard';
 import { CATEGORIES, STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
 import { SlidingPill } from './SlidingPill';
+import OverlayScrollbar from './OverlayScrollbar';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
@@ -278,7 +279,7 @@ export function TicketsPage({
     <div className="flex-1 flex min-w-0 min-h-0 h-full gap-1.5 overflow-hidden">
       <nav
         aria-label="Ticket folders"
-        className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet"
+        className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
       >
         <div className="flex items-center gap-2 pl-2 pr-1 pt-1.5 mb-2 min-h-[32px]">
           <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Tickets</span>
@@ -376,6 +377,7 @@ export function TicketsPage({
             })()}
           </>
         )}
+        <OverlayScrollbar />
       </nav>
       {peek && <TeamPeek data={peek.data} top={peek.top} left={peek.left} />}
 
@@ -532,7 +534,7 @@ export function TicketsPage({
         <div className={`flex-1 min-h-0 flex flex-col ${view === 'list' ? 'px-3 md:px-4 pb-3 md:pb-4' : ''}`}>
         <div
           ref={scrollRef}
-          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain scroll-quiet ${
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative ${
             view === 'list' ? 'bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
           }`}
         >
@@ -630,6 +632,7 @@ export function TicketsPage({
               )}
             </>
           )}
+          <OverlayScrollbar bottomInset={16} topInset={view === 'list' ? 16 : 0} />
         </div>
         </div>
       </main>

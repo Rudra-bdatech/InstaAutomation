@@ -8,13 +8,14 @@ type ElRef = { readonly current: HTMLElement | null };
  * scroll (for example when a group is unfolded). Shows while scrolling or hovering, then fades.
  *
  * Put it inside the scroll area (which needs `relative` and `no-scrollbar` to hide the real bar).
+ * Without `scrollRef` it uses the element it sits in.
  */
 export default function OverlayScrollbar({
   scrollRef,
   topInset = 10,
   bottomInset = 10,
 }: {
-  scrollRef: ElRef;
+  scrollRef?: ElRef;
   /** Gap above the bar: 0 when the scroll area starts under a header line, so the bar meets it. */
   topInset?: number;
   /** Gap below the bar, keeping it clear of the card's rounded bottom corner. */
@@ -25,8 +26,8 @@ export default function OverlayScrollbar({
   const [hovered, setHovered] = useState(false);
 
   useEffect(() => {
-    const el = scrollRef.current;
     const thumb = thumbRef.current;
+    const el = scrollRef?.current ?? thumb?.parentElement;
     if (!el || !thumb) return;
     const place = () => {
       const { scrollTop, scrollHeight, clientHeight } = el;

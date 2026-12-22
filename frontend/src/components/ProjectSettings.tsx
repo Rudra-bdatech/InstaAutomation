@@ -36,6 +36,7 @@ import { FONT_IDS, FontPicker } from './FontPicker';
 import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
+import OverlayScrollbar from './OverlayScrollbar';
 import {
   api,
   jsonBody,
@@ -293,7 +294,7 @@ export function ProjectSettings({
               )}
             </div>
           </header>
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 md:p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar relative p-4 md:p-5 space-y-4">
             {banners}
             <ChatEditorSettings
               project={project}
@@ -301,6 +302,7 @@ export function ProjectSettings({
               saved={saved}
               onPreviewChange={setPreview}
             />
+            <OverlayScrollbar topInset={0} />
           </div>
         </section>
 

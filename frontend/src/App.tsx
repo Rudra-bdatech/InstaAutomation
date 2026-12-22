@@ -111,6 +111,7 @@ import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { BannersPage } from './components/BannersPage';
 import { LiveInbox } from './components/LiveInbox';
+import OverlayScrollbar from './components/OverlayScrollbar';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
 import { ChannelsPage } from './components/ChannelsPage';
@@ -1632,7 +1633,7 @@ export default function App() {
           onProjectChanged={loadProjects}
         />
       ) : (
-        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden">
+        <main className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
           <div key={`${tab}-${projectId}`} className="apple-enter">
             {role === 'admin' && tab === 'dashboard' && summaryError && (
               <div className="py-16 text-center text-sm text-rose-300">
@@ -1766,6 +1767,8 @@ export default function App() {
               />
             )}
           </div>
+          {/* Thin scrollbar that takes no width (same as the Inbox). */}
+          <OverlayScrollbar />
         </main>
       )}
 
