@@ -91,6 +91,7 @@ import {
 } from 'lucide-react';
 import { Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
+import { useKeepInView } from './revealScroll';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
@@ -6036,12 +6037,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <span>Activity stats</span>
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                        className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                           openSections.activity ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
-                    {openSections.activity && (
+                    <Fold open={openSections.activity}>
                       <div className="px-3 pb-3 grid grid-cols-6 gap-1.5">
                         {(
                           [
@@ -6063,7 +6064,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </div>
                         ))}
                       </div>
-                    )}
+                    </Fold>
                   </div>
                 )}
 
@@ -6079,12 +6080,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   >
                     <span>Actions</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.actions ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.actions && (
+                  <Fold open={openSections.actions}>
                     <div className="border-t border-white/[0.05] divide-y divide-white/[0.05]">
                       {leadDetails.status === 'active' && leadDetails.bot_paused_until && (
                         <div className="px-3.5 py-2.5 bg-amber-500/[0.07] text-[11px] text-amber-200 space-y-1">
@@ -6190,7 +6191,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <span>Delete conversation</span>
                       </button>
                     </div>
-                  )}
+                  </Fold>
                 </div>
 
                 {/* Accordion 2: Information */}
@@ -6202,12 +6203,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   >
                     <span>Information</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.info ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.info && (
+                  <Fold open={openSections.info}>
                     <div className="border-t border-white/[0.05] divide-y divide-white/[0.04] px-3.5 text-xs">
                       <div className="py-2.5 flex items-center justify-between gap-2">
                         <span className="text-zinc-400">Inbox</span>
@@ -6341,7 +6342,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </div>
                       )}
                     </div>
-                  )}
+                  </Fold>
                 </div>
 
                 {/* Accordion 3: Tags */}
@@ -6361,12 +6362,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       )}
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.tags ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.tags && (
+                  <Fold open={openSections.tags}>
                     <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                       <div className="flex flex-wrap gap-1.5">
                         {leadDetails.tags.map((tag) => (
@@ -6401,7 +6402,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </button>
                       </form>
                     </div>
-                  )}
+                  </Fold>
                 </div>
 
                 {/* Accordion 3b: Shared attachments */}
@@ -6436,12 +6437,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           )}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                          className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                             openSections.attachments ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
-                      {openSections.attachments && (
+                      <Fold open={openSections.attachments}>
                         <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                           {sharedAttachments.length === 0 ? (
                             <div className="py-2 text-center text-xs text-zinc-500">
@@ -6495,7 +6496,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             </>
                           )}
                         </div>
-                      )}
+                      </Fold>
                     </div>
                   );
                 })()}
@@ -6509,12 +6510,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   >
                     <span>Last visited pages</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.pages ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.pages && (
+                  <Fold open={openSections.pages}>
                     <div className="border-t border-white/[0.05] px-3.5 py-3">
                       {leadDetails.visited_pages && leadDetails.visited_pages.length > 0 ? (
                         <div className="space-y-1.5">
@@ -6535,7 +6536,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <div className="py-2 text-center text-xs text-zinc-500">No results found</div>
                       )}
                     </div>
-                  )}
+                  </Fold>
                 </div>
 
                 {/* Accordion 5: Notes */}
@@ -6547,12 +6548,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   >
                     <span>Notes</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.notes ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.notes && (
+                  <Fold open={openSections.notes}>
                     <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2.5">
                       <div className="flex justify-end">
                         <button
@@ -6671,7 +6672,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       );
                       })()}
                     </div>
-                  )}
+                  </Fold>
                 </div>
 
                 {/* Accordion 6: Conversations */}
@@ -6683,12 +6684,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                   >
                     <span>Conversations</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                         openSections.conversations ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
-                  {openSections.conversations && (
+                  <Fold open={openSections.conversations}>
                     <div className="border-t border-white/[0.05] px-3.5 py-3 space-y-2">
                       {threads
                         .filter(
@@ -6713,7 +6714,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           </button>
                         ))}
                     </div>
-                  )}
+                  </Fold>
                 </div>
               </div>
             </div>
@@ -6993,6 +6994,56 @@ function BotGlyph({ className }: { className?: string }) {
 }
 
 /** Small channel mark on the corner of a contact's avatar. */
+/** A Details card's body that slides open and shut exactly like the Knowledge page's Q&A list:
+ * height + fade on one 300 ms iOS curve, both ways, starting on the frame you click. The body is
+ * added the first time the card opens and then stays, so later opens and closes start at once. */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const [everOpened, setEverOpened] = useState(open);
+  const [shown, setShown] = useState(open);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  // Before the browser paints: first add the body folded, then (after the browser has noted the
+  // folded height) switch to open, so the very first open animates too, with no frame of delay.
+  useLayoutEffect(() => {
+    if (open && !everOpened) {
+      setEverOpened(true);
+      return;
+    }
+    if (open !== shown) {
+      void wrapRef.current?.offsetHeight;
+      setShown(open);
+    }
+  }, [open, everOpened, shown]);
+  // Only a card you open yourself scrolls into view; ones already open when the chat loads don't.
+  const firstRun = useRef(true);
+  const [clicked, setClicked] = useState(false);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    setClicked(open);
+  }, [open]);
+  // As it opens, scroll the Details panel just enough to show the whole card.
+  useKeepInView(open && clicked, cardRef);
+  if (!everOpened) return null;
+  return (
+    <div
+      ref={(el) => {
+        wrapRef.current = el;
+        cardRef.current = el?.parentElement ?? null;
+      }}
+      aria-hidden={!open}
+      style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+      className={`grid transition-[grid-template-rows,opacity] duration-300 motion-reduce:transition-none ${
+        shown ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+      }`}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  );
+}
+
 /** A group title in the Inbox's left column that folds the group open or closed. */
 function FoldTitle({
   label,

@@ -70,3 +70,47 @@ export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wra
     };
   }, [open, key, rootRef, wrapRef, headingRef]);
 }
+
+/**
+ * For a card that folds open inside a scrolling panel (the Inbox Details cards): while it grows,
+ * scroll just enough to keep the whole card on screen, like iOS. It never pushes the card's own
+ * title off the top, so a card taller than the panel stops with its title near the top.
+ * Nothing moves if the card already fits. Scrolling yourself hands control back.
+ */
+export function useKeepInView(open: boolean, cardRef: ElRef, margin = 12) {
+  useEffect(() => {
+    if (!open) return;
+    const card = cardRef.current;
+    if (!card) return;
+    let sc: HTMLElement | null = card.parentElement;
+    while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+    if (!sc) return;
+    const scroller = sc;
+    const t0 = performance.now();
+    let raf = 0;
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+    const step = () => {
+      if (stopped) return;
+      const view = scroller.getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      const below = box.bottom + margin - view.bottom;
+      const room = box.top - margin - view.top; // how far it can go up before the title is hidden
+      const by = Math.min(below, room);
+      if (by > 0.5) scroller.scrollTop += by;
+      // Follow the card while it grows (the open animation is ~0.4 s; allow for slow machines).
+      if (performance.now() - t0 < 700) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    scroller.addEventListener('wheel', stop, { passive: true });
+    scroller.addEventListener('touchstart', stop, { passive: true });
+    return () => {
+      stop();
+      scroller.removeEventListener('wheel', stop);
+      scroller.removeEventListener('touchstart', stop);
+    };
+  }, [open, cardRef, margin]);
+}
