@@ -64,11 +64,16 @@ export function moveNewMessages(
     const theirs = body.dataset.itemBody === 'them';
     // Yours comes up from the reply box; theirs grows out of their corner.
     const rise = theirs ? 6 : glides ? 14 : Math.min(120, Math.max(14, floor - body.getBoundingClientRect().bottom));
-    body.style.transformOrigin = theirs ? 'left bottom' : 'right bottom';
-    body.animate(
-      [{ transform: `translateY(${rise}px) scale(${theirs ? 0.86 : 0.94})` }, { transform: 'none' }],
-      { duration: MESSAGE_MS, easing },
-    );
+    // Its time and photo rise with it; only the bubble grows.
+    const row = Array.from(item.children).find((el) => el.contains(body)) ?? body;
+    row.animate([{ transform: `translateY(${rise}px)` }, { transform: 'none' }], { duration: MESSAGE_MS, easing });
+    if (row !== body) {
+      body.style.transformOrigin = theirs ? 'left bottom' : 'right bottom';
+      body.animate([{ transform: `scale(${theirs ? 0.86 : 0.94})` }, { transform: 'none' }], {
+        duration: MESSAGE_MS,
+        easing,
+      });
+    }
     item.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
   }
   return now;
@@ -170,11 +175,12 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
       const from = Math.min(snap.bottom, Math.max(snap.top - height, was)) - top;
       const wasOnScreen = was + height > snap.top && was < snap.bottom;
       if (Math.abs(from) < 1 || (!onScreen && !wasOnScreen)) continue;
-      // The one moving up past the others passes in front of them, on a solid background.
+      // The one moving up past the others passes in front of them, on a solid background
+      // (as images: the light theme's colour rules are !important, which an animation can't beat).
       const front = from > 0 && fellBack;
       const tint = front ? getComputedStyle(row).backgroundColor : '';
       const solid = front
-        ? { zIndex: 2, backgroundColor: card, backgroundImage: `linear-gradient(${tint}, ${tint})` }
+        ? { zIndex: 2, backgroundImage: `linear-gradient(${tint}, ${tint}), linear-gradient(${card}, ${card})` }
         : {};
       row.animate([{ transform: `translateY(${from}px)`, ...solid }, { transform: 'translateY(0)', ...solid }], {
         duration: LIST_MS,

@@ -235,7 +235,7 @@
 :root[data-theme="light"] [class*="divide-white\/\[0."] > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(15, 23, 42, 0.08) !important;
 }
-:root[data-theme="light"] .text-white:not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]):not(.bubble-me *):not(.bubble-bot *):not(.send-blue):not(.send-blue *),
+:root[data-theme="light"] .text-white:not([class*="bg-[#0a84ff]"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]):not(.bubble-me *):not(.bubble-bot *):not(.send-blue):not(.send-blue *),
 :root[data-theme="light"] .text-zinc-100:not(.bubble-me *):not(.bubble-bot *),
 :root[data-theme="light"] .text-zinc-200:not(.bubble-me *):not(.bubble-bot *) {
   color: #18181b !important;
@@ -322,6 +322,9 @@
 :root[data-theme="light"] [class*="bg-rose-950"],
 :root[data-theme="light"] .bg-rose-900 { background-color: #ffe4e6 !important; }
 :root[data-theme="light"] [class*="bg-violet-950"] { background-color: #ede9fe !important; }
+:root[data-theme="light"] [class*="bg-teal-950"] { background-color: #ccfbf1 !important; }
+:root[data-theme="light"] [class*="bg-indigo-950"] { background-color: #e0e7ff !important; }
+:root[data-theme="light"] [class*="bg-orange-950"] { background-color: #ffedd5 !important; }
 :root[data-theme="light"] .border-sky-900 { border-color: #bae6fd !important; }
 :root[data-theme="light"] [class*="border-amber-900"] { border-color: #fde68a !important; }
 :root[data-theme="light"] .border-pink-900 { border-color: #fbcfe8 !important; }
@@ -342,6 +345,9 @@
 :root[data-theme="light"] [class*="text-violet-100"],
 :root[data-theme="light"] [class*="text-violet-200"],
 :root[data-theme="light"] [class*="text-violet-300"] { color: #6d28d9 !important; }
+:root[data-theme="light"] [class*="text-teal-300"] { color: #0f766e !important; }
+:root[data-theme="light"] [class*="text-indigo-300"] { color: #4338ca !important; }
+:root[data-theme="light"] [class*="text-orange-300"] { color: #c2410c !important; }
 :root[data-theme="light"] [class*="text-sky-200"],
 :root[data-theme="light"] [class*="text-sky-300"],
 :root[data-theme="light"] [class*="text-sky-400"] { color: #0369a1 !important; }
