@@ -87,6 +87,7 @@ const EDITOR_TOUR: TourStep[] = [
   },
 ];
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
+import { SlidingPill } from './SlidingPill';
 
 /* Website banners: a message bar shown on the client's website by the chat script. */
 
@@ -311,11 +312,12 @@ function PreviewFrame({ d }: { d: Design }) {
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Preview</span>
-        <div className="inline-flex rounded-full bg-white/[0.04] border border-white/[0.08] p-0.5">
-          <button type="button" onClick={() => setPhone(false)} aria-label="Computer preview" className={`p-1.5 rounded-full ${!phone ? 'bg-white/[0.12] text-white' : 'text-zinc-400'}`}>
+        <div className="relative inline-flex rounded-full bg-white/[0.04] border border-white/[0.08] p-0.5">
+          <SlidingPill activeKey={phone} className="bg-white/[0.12]" />
+          <button type="button" onClick={() => setPhone(false)} aria-label="Computer preview" data-active={!phone} className={`relative z-10 p-1.5 rounded-full transition-colors duration-200 ${!phone ? 'text-white' : 'text-zinc-400'}`}>
             <Monitor className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={() => setPhone(true)} aria-label="Phone preview" className={`p-1.5 rounded-full ${phone ? 'bg-white/[0.12] text-white' : 'text-zinc-400'}`}>
+          <button type="button" onClick={() => setPhone(true)} aria-label="Phone preview" data-active={phone} className={`relative z-10 p-1.5 rounded-full transition-colors duration-200 ${phone ? 'text-white' : 'text-zinc-400'}`}>
             <Smartphone className="w-3.5 h-3.5" />
           </button>
         </div>

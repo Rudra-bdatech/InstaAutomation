@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Gauge, Globe, Inbox, Instagram, Star, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../api';
 import { duration, type TicketReport } from './tickets';
+import { SlidingPill } from './SlidingPill';
 
 const PERIODS = [7, 30] as const;
 
@@ -99,13 +100,15 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
         <span className="text-xs text-zinc-500">
           Last {days} days, compared with the {days} days before
         </span>
-        <div className="shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-[11px]">
+        <div className="relative shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-[11px]">
+          <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
           {PERIODS.map((d) => (
             <button
               key={d}
               onClick={() => setDays(d)}
-              className={`apple-press px-3 py-1 rounded-full font-medium whitespace-nowrap transition-colors ${
-                d === days ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+              data-active={d === days}
+              className={`apple-press relative z-10 px-3 py-1 rounded-full font-medium whitespace-nowrap transition-colors ${
+                d === days ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {d === 7 ? '7 days' : '30 days'}

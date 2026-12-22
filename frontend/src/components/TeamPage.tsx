@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
+import { useRevealScroll } from './revealScroll';
 
 interface TeamMember {
   id: number;
@@ -43,6 +44,14 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [brokenPhotos, setBrokenPhotos] = useState<Set<number>>(() => new Set());
   const [editing, setEditing] = useState<number | 'new' | null>(null);
+  // Keep the form's last contents on screen while it slides closed.
+  const lastEditingRef = useRef<number | 'new' | null>(null);
+  if (editing !== null) lastEditingRef.current = editing;
+  const shownEditing = editing ?? lastEditingRef.current;
+  const formWrapRef = useRef<HTMLDivElement | null>(null);
+  // The form sits at the top of the page: glide up (or down) so it's in view, even when
+  // the pencil was clicked far down the list.
+  useRevealScroll(editing !== null, editing, formWrapRef, formWrapRef, formWrapRef);
 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -257,223 +266,235 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         </div>
       )}
 
-      {editing !== null && (
-        <form onSubmit={save} className={card}>
-          <div className="text-sm font-medium text-white">
-            {editing === 'new' ? 'New teammate' : `Edit @${username}`}
-          </div>
-          {editing === 'new' && (
-            <input
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Username (for login, e.g. priya)"
-              minLength={2}
-              maxLength={64}
-              required
-              className={inputCls}
-            />
-          )}
-          <input
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="Full name (e.g. Priya Sharma)"
-            maxLength={128}
-            required
-            className={inputCls}
-          />
-          <div className="flex items-center gap-3">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt="Avatar preview"
-                className="w-11 h-11 rounded-full object-cover border border-[#262629] shrink-0"
-              />
-            ) : (
-              <div className="w-11 h-11 rounded-full bg-zinc-800 border border-[#262629] flex items-center justify-center text-xs font-semibold text-zinc-300 uppercase shrink-0">
-                {(displayName || username || '?').charAt(0)}
+      <div
+        ref={formWrapRef}
+        aria-hidden={editing === null}
+        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+          editing !== null ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          {shownEditing !== null &&
+            ((editing: number | 'new') => (
+            <form onSubmit={save} className={card}>
+              <div className="text-sm font-medium text-white">
+                {editing === 'new' ? 'New teammate' : `Edit @${username}`}
               </div>
-            )}
-            <div className="flex items-center gap-2 flex-wrap">
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void uploadAvatar(file);
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploadingAvatar}
-                onClick={() => avatarInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#141416] border border-[#262629] text-zinc-200 hover:border-zinc-500 disabled:opacity-50"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                {uploadingAvatar ? 'Uploading…' : 'Upload photo'}
-              </button>
-              {avatarUrl && (
-                <button
-                  type="button"
-                  onClick={() => setAvatarUrl('')}
-                  className="text-xs px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-[#262629]"
-                >
-                  Remove
-                </button>
+              {editing === 'new' && (
+                <input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Username (for login, e.g. priya)"
+                  minLength={2}
+                  maxLength={64}
+                  required
+                  className={inputCls}
+                />
               )}
-            </div>
-          </div>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email (for invites and password resets)"
-            maxLength={254}
-            required={editing === 'new' && sendInvite}
-            className={inputCls}
-          />
-          {editing === 'new' && (
-            <div className="flex gap-2 text-xs">
-              {[
-                { invite: true, label: 'Email an invite' },
-                { invite: false, label: 'Set a password now' },
-              ].map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={() => setSendInvite(opt.invite)}
-                  className={`px-3 py-1.5 rounded-lg border transition-colors ${
-                    sendInvite === opt.invite
-                      ? 'bg-white text-[#0a0a0a] border-white font-medium'
-                      : 'bg-[#141416] text-zinc-300 border-[#262629] hover:border-zinc-500'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-          {editing === 'new' && sendInvite ? (
-            <p className="text-xs text-zinc-500">
-              They’ll get an email with a link to pick their own password. The link works for 7 days.
-            </p>
-          ) : (
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={
-                editing === 'new' ? 'Password (min 6 characters)' : 'New password (leave blank to keep)'
-              }
-              minLength={editing === 'new' ? 6 : undefined}
-              required={editing === 'new'}
-              className={inputCls}
-            />
-          )}
-          <div>
-            <div className="text-xs text-zinc-400 mb-2">Assigned projects (Inbox access)</div>
-            <div className="flex flex-wrap gap-2">
-              {projects.map((p) => {
-                const checked = selectedProjects.includes(p.id);
-                return (
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Full name (e.g. Priya Sharma)"
+                maxLength={128}
+                required
+                className={inputCls}
+              />
+              <div className="flex items-center gap-3">
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt="Avatar preview"
+                    className="w-11 h-11 rounded-full object-cover border border-[#262629] shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-full bg-zinc-800 border border-[#262629] flex items-center justify-center text-xs font-semibold text-zinc-300 uppercase shrink-0">
+                    {(displayName || username || '?').charAt(0)}
+                  </div>
+                )}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadAvatar(file);
+                    }}
+                  />
                   <button
-                    key={p.id}
                     type="button"
-                    onClick={() => toggleProject(p.id)}
-                    className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
-                      checked
-                        ? 'bg-white text-[#0a0a0a] border-white font-medium'
-                        : 'bg-[#141416] text-zinc-300 border-[#262629] hover:border-zinc-500'
-                    }`}
+                    disabled={uploadingAvatar}
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#141416] border border-[#262629] text-zinc-200 hover:border-zinc-500 disabled:opacity-50"
                   >
-                    {p.name}
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingAvatar ? 'Uploading…' : 'Upload photo'}
                   </button>
-                );
-              })}
-            </div>
-            {!isAdmin && selectedProjects.length > 0 && (
-              <div className="mt-3 space-y-2">
-                <div className="text-xs text-zinc-400">What they see in each project</div>
-                {projects
-                  .filter((p) => selectedProjects.includes(p.id))
-                  .map((p) => {
-                    const scope = projectScopes[p.id] ?? 'all';
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setAvatarUrl('')}
+                      className="text-xs px-2.5 py-1.5 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-[#262629]"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email (for invites and password resets)"
+                maxLength={254}
+                required={editing === 'new' && sendInvite}
+                className={inputCls}
+              />
+              {editing === 'new' && (
+                <div className="flex gap-2 text-xs">
+                  {[
+                    { invite: true, label: 'Email an invite' },
+                    { invite: false, label: 'Set a password now' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setSendInvite(opt.invite)}
+                      className={`px-3 py-1.5 rounded-lg border transition-colors ${
+                        sendInvite === opt.invite
+                          ? 'bg-white text-[#0a0a0a] border-white font-medium'
+                          : 'bg-[#141416] text-zinc-300 border-[#262629] hover:border-zinc-500'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {editing === 'new' && sendInvite ? (
+                <p className="text-xs text-zinc-500">
+                  They’ll get an email with a link to pick their own password. The link works for 7 days.
+                </p>
+              ) : (
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={
+                    editing === 'new' ? 'Password (min 6 characters)' : 'New password (leave blank to keep)'
+                  }
+                  minLength={editing === 'new' ? 6 : undefined}
+                  required={editing === 'new'}
+                  className={inputCls}
+                />
+              )}
+              <div>
+                <div className="text-xs text-zinc-400 mb-2">Assigned projects (Inbox access)</div>
+                <div className="flex flex-wrap gap-2">
+                  {projects.map((p) => {
+                    const checked = selectedProjects.includes(p.id);
                     return (
-                      <div key={p.id} className="flex flex-wrap items-center gap-2">
-                        <span className="w-32 truncate text-xs text-zinc-300">{p.name}</span>
-                        <div
-                          role="radiogroup"
-                          aria-label={`What they see in ${p.name}`}
-                          className="inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
-                        >
-                          {(
-                            [
-                              ['all', 'All chats'],
-                              ['teams', 'Only their teams’ chats'],
-                            ] as const
-                          ).map(([value, label]) => (
-                            <button
-                              key={value}
-                              type="button"
-                              role="radio"
-                              aria-checked={scope === value}
-                              onClick={() => setProjectScopes((prev) => ({ ...prev, [p.id]: value }))}
-                              className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
-                                scope === value ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'
-                              }`}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => toggleProject(p.id)}
+                        className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+                          checked
+                            ? 'bg-white text-[#0a0a0a] border-white font-medium'
+                            : 'bg-[#141416] text-zinc-300 border-[#262629] hover:border-zinc-500'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
                     );
                   })}
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  “Only their teams’ chats” means they see chats given to one of their teams (Settings → Teams) and
-                  chats assigned to them, nothing else in that project.
-                </p>
+                </div>
+                {!isAdmin && selectedProjects.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <div className="text-xs text-zinc-400">What they see in each project</div>
+                    {projects
+                      .filter((p) => selectedProjects.includes(p.id))
+                      .map((p) => {
+                        const scope = projectScopes[p.id] ?? 'all';
+                        return (
+                          <div key={p.id} className="flex flex-wrap items-center gap-2">
+                            <span className="w-32 truncate text-xs text-zinc-300">{p.name}</span>
+                            <div
+                              role="radiogroup"
+                              aria-label={`What they see in ${p.name}`}
+                              className="inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
+                            >
+                              {(
+                                [
+                                  ['all', 'All chats'],
+                                  ['teams', 'Only their teams’ chats'],
+                                ] as const
+                              ).map(([value, label]) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={scope === value}
+                                  onClick={() => setProjectScopes((prev) => ({ ...prev, [p.id]: value }))}
+                                  className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                                    scope === value ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      “Only their teams’ chats” means they see chats given to one of their teams (Settings → Teams) and
+                      chats assigned to them, nothing else in that project.
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isAdmin}
-              onChange={(e) => setIsAdmin(e.target.checked)}
-              className="accent-white mt-0.5"
-            />
-            <span>
-              Admin
-              <span className="block text-zinc-500">
-                Full access: every project, settings, team and reports. Give this only to people you trust.
-              </span>
-            </span>
-          </label>
-          {editing !== 'new' && (
-            <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-                className="accent-white"
-              />
-              Account active
-            </label>
-          )}
-          <div className="flex gap-2 pt-1">
-            <button className={primaryBtn}>Save</button>
-            <button
-              type="button"
-              onClick={() => setEditing(null)}
-              className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
+              <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isAdmin}
+                  onChange={(e) => setIsAdmin(e.target.checked)}
+                  className="accent-white mt-0.5"
+                />
+                <span>
+                  Admin
+                  <span className="block text-zinc-500">
+                    Full access: every project, settings, team and reports. Give this only to people you trust.
+                  </span>
+                </span>
+              </label>
+              {editing !== 'new' && (
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={(e) => setIsActive(e.target.checked)}
+                    className="accent-white"
+                  />
+                  Account active
+                </label>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button className={primaryBtn}>Save</button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="text-xs px-3 py-2 rounded-lg text-zinc-300 hover:bg-[#262629]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+            ))(shownEditing)}
+        </div>
+      </div>
 
       <div className="divide-y divide-white/[0.05] bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
         {members.map((m) => {

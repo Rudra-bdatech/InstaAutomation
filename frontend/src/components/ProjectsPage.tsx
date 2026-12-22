@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SlidingPill } from './SlidingPill';
 
 interface ProjectOverview extends ProjectSummary {
   contacts: number;
@@ -439,10 +440,11 @@ export function ProjectsPage({
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Projects</h2>
         <div className="flex items-center gap-2">
           <div
-            className="flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5"
+            className="relative flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5"
             role="tablist"
             aria-label="View"
           >
+            <SlidingPill activeKey={view} className="bg-white/[0.14] shadow-sm" />
             {(['grid', 'list'] as const).map((v) => (
               <button
                 key={v}
@@ -451,8 +453,9 @@ export function ProjectsPage({
                 aria-label={v === 'grid' ? 'Grid view' : 'List view'}
                 title={v === 'grid' ? 'Grid view' : 'List view'}
                 onClick={() => chooseView(v)}
-                className={`apple-press w-8 h-7 rounded-full flex items-center justify-center transition-colors ${
-                  view === v ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-500 hover:text-zinc-200'
+                data-active={view === v}
+                className={`apple-press relative z-10 w-8 h-7 rounded-full flex items-center justify-center transition-colors ${
+                  view === v ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
                 }`}
               >
                 {v === 'grid' ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}

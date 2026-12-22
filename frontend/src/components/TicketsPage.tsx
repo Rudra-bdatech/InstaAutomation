@@ -18,6 +18,7 @@ import { TeamIcon, teamLook } from './teamIcons';
 import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './TicketTeamPeople';
 import { TicketReportCard } from './TicketReportCard';
 import { CATEGORIES, STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
+import { SlidingPill } from './SlidingPill';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
@@ -394,15 +395,17 @@ export function TicketsPage({
                   {teamLive ? 'Team online' : 'Team away'}
                 </span>
               )}
-              <div className="shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
+              <div className="relative shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
+                <SlidingPill activeKey={view} className="bg-white/[0.14] shadow-sm" />
                 {(['list', 'reports'] as const).map((v) => (
                   <button
                     key={v}
                     role="tab"
                     aria-selected={view === v}
                     onClick={() => chooseView(v)}
-                    className={`apple-press px-3.5 py-1.5 rounded-full font-medium transition-colors ${
-                      view === v ? 'bg-white/[0.14] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    data-active={view === v}
+                    className={`apple-press relative z-10 px-3.5 py-1.5 rounded-full font-medium transition-colors ${
+                      view === v ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {v === 'list' ? 'Tickets' : 'Reports'}
@@ -484,13 +487,15 @@ export function TicketsPage({
                   ]}
                 />
               </div>
-              <div className="flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+              <div className="relative flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+                <SlidingPill activeKey={filter} className="bg-white/[0.13] shadow-sm" />
                 {FILTERS.map((f) => (
                   <button
                     key={f.id || 'all'}
                     onClick={() => setFilter(f.id)}
-                    className={`apple-press px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
-                      filter === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    data-active={filter === f.id}
+                    className={`apple-press relative z-10 px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
+                      filter === f.id ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {f.label}

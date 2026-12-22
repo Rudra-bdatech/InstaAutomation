@@ -9,9 +9,10 @@ type ElRef = { readonly current: HTMLElement | null };
  * (with its Cancel / Save buttons) run off screen. Scrolling yourself hands control back.
  *
  * `rootRef` is the component's root (inside the card, right after the section heading);
- * `wrapRef` is the sliding wrapper; `key` changes when a different item opens.
+ * `wrapRef` is the sliding wrapper; `key` changes when a different item opens. `headingRef`
+ * overrides what should land near the top (by default the section heading above the card).
  */
-export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wrapRef: ElRef) {
+export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wrapRef: ElRef, headingRef?: ElRef) {
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
@@ -24,9 +25,10 @@ export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wra
     const viewBottom = () => (sc ? sc.getBoundingClientRect().bottom : window.innerHeight);
     // The section heading sits just above the card that holds this component.
     const card = root.parentElement;
-    const heading = (card?.previousElementSibling as HTMLElement | null) ?? card ?? root;
+    const heading = headingRef?.current ?? (card?.previousElementSibling as HTMLElement | null) ?? card ?? root;
     const start = scroller.scrollTop;
-    const goal = Math.max(start, start + heading.getBoundingClientRect().top - viewTop() - 24);
+    // Up or down: a form that opens above the button (or far from it) still comes into view.
+    const goal = Math.max(0, start + heading.getBoundingClientRect().top - viewTop() - 24);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const duration = reduce ? 0 : 420;
     const t0 = performance.now();
@@ -52,7 +54,7 @@ export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wra
     // One last settle once the open animation really ends.
     const settle = (e: TransitionEvent) => {
       if (e.target !== wrap || stopped) return;
-      scroller.scrollTop = Math.max(scroller.scrollTop, goal);
+      scroller.scrollTop = goal;
       const overflow = wrap.getBoundingClientRect().bottom + 24 - viewBottom();
       if (overflow > 0) scroller.scrollTop += overflow;
     };
@@ -66,5 +68,5 @@ export function useRevealScroll(open: boolean, key: unknown, rootRef: ElRef, wra
       scroller.removeEventListener('wheel', stop);
       scroller.removeEventListener('touchstart', stop);
     };
-  }, [open, key, rootRef, wrapRef]);
+  }, [open, key, rootRef, wrapRef, headingRef]);
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, FileText, MessageSquareText, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../api';
+import { SlidingPill } from './SlidingPill';
 
 interface Health {
   days: number;
@@ -114,14 +115,16 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
           </span>
           <span>Bot health</span>
         </div>
-        <div className="flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-[11px]">
+        <div className="relative flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-[11px]">
+          <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
           {PERIODS.map((d) => (
             <button
               key={d}
               onClick={() => setDays(d)}
-              className={`apple-press px-3 py-1 rounded-full font-medium transition-colors ${
+              data-active={d === days}
+              className={`apple-press relative z-10 px-3 py-1 rounded-full font-medium transition-colors ${
                 d === days
-                  ? 'bg-white/[0.14] text-white shadow-sm'
+                  ? 'text-white'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >

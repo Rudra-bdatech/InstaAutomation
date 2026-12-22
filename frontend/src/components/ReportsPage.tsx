@@ -3,6 +3,7 @@ import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, St
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
 import { DarkSelect } from './DarkSelect';
+import { SlidingPill } from './SlidingPill';
 
 interface ReportData {
   days: number;
@@ -191,14 +192,16 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
           Export chats
         </button>
-        <div className="inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
+        <div className="relative inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
+          <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
           {RANGES.map((r) => (
             <button
               key={r}
               type="button"
               onClick={() => setDays(r)}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
-                days === r ? 'bg-white text-[#0a0a0a]' : 'text-zinc-400 hover:text-white'
+              data-active={days === r}
+              className={`relative z-10 px-3 py-1 rounded-full text-xs font-medium transition-colors duration-200 ${
+                days === r ? 'text-white' : 'text-zinc-400 hover:text-white'
               }`}
             >
               {r} days

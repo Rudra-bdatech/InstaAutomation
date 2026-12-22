@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
+import { SlidingPill } from './SlidingPill';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -258,15 +259,17 @@ export function ContactsPage({
       </header>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex w-full sm:inline-flex sm:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+        <div className="relative flex w-full sm:inline-flex sm:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+          <SlidingPill activeKey={channel} className="bg-white/[0.13] shadow-sm" />
           {filters.map((f) => (
             <button
               key={f.id}
               role="tab"
               aria-selected={channel === f.id}
               onClick={() => setChannel(f.id)}
-              className={`apple-press flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] transition-colors ${
-                channel === f.id ? 'bg-white/[0.13] text-white font-medium shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+              data-active={channel === f.id}
+              className={`apple-press relative z-10 flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] transition-colors ${
+                channel === f.id ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {f.label}

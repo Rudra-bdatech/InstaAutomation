@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DarkSelect } from './DarkSelect';
 import { Check, Pencil, Plus, Tag, Trash2, UserCheck, X, Zap } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { useRevealScroll } from './revealScroll';
 
 type MacroStatus = 'open' | 'closed' | 'snoozed_1h' | 'snoozed_24h';
 
@@ -52,6 +53,9 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const addWrapRef = useRef<HTMLDivElement | null>(null);
+  useRevealScroll(adding, null, rootRef, addWrapRef);
 
   const load = async () => {
     const res = await api(`/api/saved-replies?project_id=${projectId}`);
@@ -67,7 +71,8 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   }, [projectId]);
 
   useEffect(() => {
-    if (adding || editingId !== null) titleRef.current?.focus();
+    // preventScroll: the glide above brings the form into view smoothly, without a jump.
+    if (adding || editingId !== null) titleRef.current?.focus({ preventScroll: true });
   }, [adding, editingId]);
 
   const startAdd = () => {
@@ -142,7 +147,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   };
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {/* Reply list */}
       {replies.length === 0 && !adding && (
         <p className="text-xs text-zinc-400 leading-relaxed">
@@ -152,6 +157,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
       {/* Add form */}
       <div
+        ref={addWrapRef}
         aria-hidden={!adding}
         style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
         className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
