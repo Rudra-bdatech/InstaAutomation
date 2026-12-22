@@ -3,19 +3,25 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronRight,
-  Globe,
   KeyRound,
   Link2,
-  Mail,
   MessageCircle,
-  MessagesSquare,
-  MessageSquare,
-  Phone,
-  Send,
-  Smartphone,
-  Users,
 } from 'lucide-react';
-import { InstagramAppIcon, InstagramGlyph, MessengerAppIcon, MessengerGlyph, WhatsAppGlyph } from './brandIcons';
+import {
+  AndroidSmsAppIcon,
+  InstagramAppIcon,
+  InstagramGlyph,
+  LineAppIcon,
+  MailAppIcon,
+  MessengerAppIcon,
+  MessengerGlyph,
+  SkoolAppIcon,
+  TelegramAppIcon,
+  TwilioAppIcon,
+  ViberAppIcon,
+  WebWidgetAppIcon,
+  WhatsAppGlyph,
+} from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
@@ -184,9 +190,13 @@ function StackedChannelCard({
 
       {rowLabel && status ? (
         <div className="flex items-center gap-3 pt-3 border-t border-white/[0.06]">
-          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${rowTint ?? 'bg-white/[0.06]'}`}>
-            {rowIcon}
-          </span>
+          {rowTint ? (
+            <span className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 ${rowTint}`}>
+              {rowIcon}
+            </span>
+          ) : (
+            <span className="shrink-0">{rowIcon}</span>
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[13px] font-semibold text-white">{rowLabel}</span>
@@ -441,10 +451,9 @@ export function ChannelsPage({
         <StackedChannelCard
           title="Telegram"
           description="Connect a personal Telegram account to reply to DMs from your own number."
-          action={soonBtn('Connect', <Send className="w-3.5 h-3.5 text-sky-400" />, 'Telegram')}
+          action={soonBtn('Connect', <TelegramAppIcon className="w-4 h-4 rounded-[4px]" />, 'Telegram')}
           betaNotice
-          rowIcon={<Send className="w-4 h-4 text-sky-400" />}
-          rowTint="bg-sky-500/15"
+          rowIcon={<TelegramAppIcon className="w-8 h-8" />}
           rowLabel="Telegram"
           status="off"
           statusDetail="Not connected yet."
@@ -456,7 +465,6 @@ export function ChannelsPage({
           action={soonBtn('Connect', <InstagramGlyph className="w-3.5 h-3.5" />, 'Instagram (Personal)')}
           privateNotice="Instagram (Personal) is in private beta and isn't enabled on your account yet."
           rowIcon={<InstagramAppIcon className="w-8 h-8" />}
-          rowTint="bg-transparent"
           rowLabel="Instagram"
           status="off"
           statusDetail="Not connected yet."
@@ -465,10 +473,9 @@ export function ChannelsPage({
         <StackedChannelCard
           title="Skool"
           description="Answer your Skool direct messages and the comments on your community posts from your inbox."
-          action={soonBtn('Connect', <Users className="w-3.5 h-3.5 text-indigo-300" />, 'Skool')}
+          action={soonBtn('Connect', <SkoolAppIcon className="w-4 h-4 rounded-[4px]" />, 'Skool')}
           betaNotice
-          rowIcon={<Users className="w-4 h-4 text-indigo-300" />}
-          rowTint="bg-indigo-500/15"
+          rowIcon={<SkoolAppIcon className="w-8 h-8" />}
           rowLabel="Skool"
           betaTag
           status="off"
@@ -479,9 +486,8 @@ export function ChannelsPage({
         <StackedChannelCard
           title="LINE"
           description="Connect a LINE Official Account with your own channel credentials."
-          action={soonBtn('Connect', <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />, 'LINE')}
-          rowIcon={<MessageSquare className="w-4 h-4 text-emerald-400" />}
-          rowTint="bg-emerald-500/15"
+          action={soonBtn('Connect', <LineAppIcon className="w-4 h-4 rounded-[4px]" />, 'LINE')}
+          rowIcon={<LineAppIcon className="w-8 h-8" />}
           rowLabel="LINE"
           status="off"
           statusDetail="Not connected yet."
@@ -490,9 +496,8 @@ export function ChannelsPage({
         <StackedChannelCard
           title="Viber"
           description="Connect your own Viber bot to reply to Viber messages automatically."
-          action={soonBtn('Connect', <Phone className="w-3.5 h-3.5 text-violet-300" />, 'Viber')}
-          rowIcon={<Phone className="w-4 h-4 text-violet-300" />}
-          rowTint="bg-violet-500/15"
+          action={soonBtn('Connect', <ViberAppIcon className="w-4 h-4 rounded-[4px]" />, 'Viber')}
+          rowIcon={<ViberAppIcon className="w-8 h-8" />}
           rowLabel="Viber"
           status="off"
           statusDetail="Not connected yet."
@@ -503,8 +508,7 @@ export function ChannelsPage({
           description="Connect an email mailbox (Gmail, Outlook, IMAP) or use a managed system inbox."
           action={manage}
           betaNotice
-          rowIcon={<Mail className="w-4 h-4 text-amber-300" />}
-          rowTint="bg-amber-500/15"
+          rowIcon={<MailAppIcon className="w-8 h-8" />}
           rowLabel="Email"
           status={emailStatus}
           statusDetail={
@@ -519,10 +523,9 @@ export function ChannelsPage({
         <StackedChannelCard
           title="Android SMS Gateway"
           description="Send and receive SMS through an Android phone running the SMS gateway app."
-          action={soonBtn('Connect', <Smartphone className="w-3.5 h-3.5 text-teal-300" />, 'Android SMS Gateway')}
+          action={soonBtn('Connect', <AndroidSmsAppIcon className="w-4 h-4 rounded-[4px]" />, 'Android SMS Gateway')}
           betaNotice
-          rowIcon={<Smartphone className="w-4 h-4 text-teal-300" />}
-          rowTint="bg-teal-500/15"
+          rowIcon={<AndroidSmsAppIcon className="w-8 h-8" />}
           rowLabel="Android SMS"
           status="off"
           statusDetail="Not connected yet."
@@ -531,9 +534,8 @@ export function ChannelsPage({
         <StackedChannelCard
           title="SMS via Twilio"
           description="Connect your own Twilio account to send and receive SMS from your own number."
-          action={soonBtn('Connect', <MessagesSquare className="w-3.5 h-3.5 text-sky-300" />, 'SMS via Twilio')}
-          rowIcon={<MessagesSquare className="w-4 h-4 text-sky-300" />}
-          rowTint="bg-sky-500/15"
+          action={soonBtn('Connect', <TwilioAppIcon className="w-4 h-4 rounded-[4px]" />, 'SMS via Twilio')}
+          rowIcon={<TwilioAppIcon className="w-8 h-8" />}
           rowLabel="SMS"
           status="off"
           statusDetail="Not connected yet."
@@ -542,7 +544,7 @@ export function ChannelsPage({
         <StackedChannelCard
           title="iMessage"
           description="Link a Mac signed into Messages to send and receive iMessages from your inbox. Each Mac and Apple ID is its own line."
-          action={soonBtn('Connect', <MessageCircle className="w-3.5 h-3.5 text-blue-300" />, 'iMessage')}
+          action={soonBtn('Connect', <MessageCircle className="w-3.5 h-3.5 text-blue-400" />, 'iMessage')}
           statusDetail="No Mac connected yet. Connect one to start sending and receiving iMessages."
         />
 
@@ -550,8 +552,7 @@ export function ChannelsPage({
           title="Website chat widget"
           description="Embed an AI chat bubble on your website."
           action={manage}
-          rowIcon={<Globe className="w-4 h-4 text-sky-300" />}
-          rowTint="bg-sky-500/15"
+          rowIcon={<WebWidgetAppIcon className="w-8 h-8" />}
           rowLabel="Web widget"
           status={websiteStatus}
           statusDetail={
