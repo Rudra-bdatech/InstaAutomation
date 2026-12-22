@@ -423,7 +423,8 @@ async def test_linking_asks_for_missing_photos(
         lead = await db_session.scalar(select(Lead))
         assert lead is not None
         lead.profile_pic_url = "https://res.cloudinary.com/x/image/upload/v1/p1.jpg"
-        lead.metadata_json = {**(lead.metadata_json or {}), "photo_copy": "/pic1.jpg"}
+        lead.metadata_json = {**(lead.metadata_json or {}), "photo_copy": "/pic1.jpg",
+            "photo_copy_url": lead.profile_pic_url}
         await db_session.commit()
         await api_client.post(EVENT, json=linked, headers=h)
         assert call.await_count == 1  # already has one: not asked again

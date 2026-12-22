@@ -21,6 +21,7 @@ from app.workers.tasks import (
     import_help_job,
     ingest_document_job,
     process_webhook_payload,
+    refresh_gravatar_photos,
     refresh_meta_tokens,
     route_chats,
     run_delayed_flow,
@@ -71,6 +72,7 @@ class WorkerSettings:
         cron(route_chats, minute=set(range(60))),
         cron(send_scheduled_replies, minute=set(range(60)), timeout=240),
         cron(check_mailboxes, minute=set(range(60)), timeout=240),
+        cron(refresh_gravatar_photos, minute=set(range(60)), timeout=240),
         cron(close_resolved_tickets, minute={0, 15, 30, 45}),
         cron(analyze_tickets, minute=set(range(60)), timeout=300),
     ]

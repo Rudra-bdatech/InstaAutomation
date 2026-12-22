@@ -11,6 +11,7 @@ import {
   Globe,
   Home,
   Link2,
+  CircleUserRound,
   Megaphone,
   MessageSquare,
   Monitor,
@@ -189,6 +190,7 @@ export function ProjectSettings({
     handoffMessage !== project.handoff_message;
 
   const bannersOn = Boolean(project.widget_settings?.banners_enabled);
+  const gravatarOn = project.widget_settings?.gravatar_photos !== false; // on unless switched off
   const mobileSwitcher = role === 'admin' && (
     <SettingsTabs section={isGeneral ? 'general' : 'chat-editor'} onChange={onSectionChange} showBanners={bannersOn} />
   );
@@ -466,6 +468,35 @@ export function ProjectSettings({
                       <Megaphone className="w-3.5 h-3.5" /> Open website banners
                     </button>
                   )}
+                </div>
+
+                <SectionTitle
+                  icon={<CircleUserRound className="w-4 h-4 text-teal-300" />}
+                  tint="bg-teal-500/15"
+                  title="Customer photos"
+                  info="Gravatar is a free public service where people attach a photo to their email address. When a customer gives an email and has a photo there, the Inbox shows it instead of initials. Gravatar receives a scrambled code (a hash) of the email, never the address itself. A photo is not proof of who someone is: anyone can type any email. Switching this off removes the photos that came from Gravatar."
+                />
+                <div className={card}>
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-sm text-white">Use Gravatar photos</p>
+                      <p className="text-xs text-zinc-500 mt-0.5">
+                        {gravatarOn
+                          ? 'On: customers with a public photo for their email show it. Others keep initials.'
+                          : 'Off: no emails are checked, and these customers show initials.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      {saved === 'gravatar' && <span className="text-xs text-emerald-400">Saved</span>}
+                      <Switch
+                        checked={gravatarOn}
+                        onChange={(v) =>
+                          void save({ widget_settings: { ...project.widget_settings, gravatar_photos: v } }, 'gravatar')
+                        }
+                        label="Use Gravatar photos"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 

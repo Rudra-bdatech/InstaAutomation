@@ -154,6 +154,8 @@ export interface ProjectDetail extends ProjectSummary {
     powered_by_url?: string;
     team_chat_editor?: boolean;
     banners_enabled?: boolean;
+    /** Missing means on. */
+    gravatar_photos?: boolean;
   };
   ticket_settings: TicketSettings;
 }

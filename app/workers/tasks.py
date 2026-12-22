@@ -754,6 +754,14 @@ async def delete_media_job(ctx: dict[str, Any], urls: list[str]) -> int:
         return await delete_unused_media(db, urls)
 
 
+async def refresh_gravatar_photos(ctx: dict[str, Any]) -> None:
+    """Cron: photos for contacts known only by email (website chats, tickets, emails)."""
+    from app.services.media.gravatar import refresh_gravatars
+
+    async with AsyncSessionLocal() as db:
+        await refresh_gravatars(db)
+
+
 async def check_mailboxes(ctx: dict[str, Any]) -> None:
     """Cron: import new emails from every connected support mailbox."""
     from app.core.redis import get_redis

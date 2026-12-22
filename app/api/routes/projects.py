@@ -577,7 +577,7 @@ async def update_project(
                 ws[key] = clean_path_rules(ws[key])
         if "suggested_articles" in incoming:
             ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
-        for key in ("show_on_mobile", "help_tab", "banners_enabled"):
+        for key in ("show_on_mobile", "help_tab", "banners_enabled", "gravatar_photos"):
             if key in incoming:
                 ws[key] = bool(ws[key])
         if "chatbot_rules" in incoming:
