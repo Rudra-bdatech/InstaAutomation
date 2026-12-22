@@ -92,6 +92,7 @@ import {
 import { Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
+import OverlayScrollbar from './OverlayScrollbar';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
@@ -1012,6 +1013,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const compactFolders = Boolean(activeSubId && showDetails);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
+  const filtersColRef = useRef<HTMLDivElement | null>(null);
+  const threadListRef = useRef<HTMLDivElement | null>(null);
+  const detailsScrollRef = useRef<HTMLDivElement | null>(null);
   // This person's chat theme for the open chat (its own one, or the all-chats one); null keeps
   // the default look.
   const chatLook = useChatThemeStyle(activeSubId);
@@ -3021,7 +3025,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
       )}
       <PageTour steps={INBOX_TOUR} open={tour.open} onClose={tour.close} />
       {/* Pane 1: Inbox Filter Sub-Sidebar (Desktop lg+) */}
-      <div data-tour="inbox-filters" className={`hidden ${compactFolders ? '2xl:flex' : 'lg:flex'} w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain scroll-quiet`}>
+      <div data-tour="inbox-filters" className={`hidden ${compactFolders ? '2xl:flex' : 'lg:flex'} w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 mr-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative`} ref={filtersColRef}>
+        {/* Thin overlay scrollbar: never takes width, so folding groups doesn't squeeze the column. */}
+        <OverlayScrollbar scrollRef={filtersColRef} />
         {/* Title the same size as the chat list's header, with the open count beside it */}
         <div className="flex items-center gap-2 pl-2 pr-0.5 pt-1.5 mb-2 min-h-[32px]">
           <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Inbox</span>
@@ -3096,7 +3102,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </button>
           </span>
         </div>
-        {!folded.views && (
+        <Fold open={!folded.views} follow={false}>
         <div className="space-y-px text-[13px]">
           {views.length === 0 && (
             <button
@@ -3149,7 +3155,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </div>
           ))}
         </div>
-        )}
+        </Fold>
         {teamViews.length > 0 && (
           <>
             <div className="flex items-center justify-between px-1 mt-5 mb-2">
@@ -3161,7 +3167,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               />
               <InfoTip text="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup." />
             </div>
-            {!folded.teams && (
+            <Fold open={!folded.teams} follow={false}>
             <div className="space-y-px text-[13px]">
               {teamViews.map((v) => (
                 <button
@@ -3186,7 +3192,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               ))}
             </div>
-            )}
+            </Fold>
           </>
         )}
         <div className="flex items-center px-1 mt-5 mb-2">
@@ -3201,7 +3207,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             }
           />
         </div>
-        {!folded.channels && (
+        <Fold open={!folded.channels} follow={false}>
         <div className="space-y-px text-[13px]">
           {channelOptions.map((c) => (
             <button
@@ -3237,7 +3243,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             </button>
           ))}
         </div>
-        )}
+        </Fold>
         {allTags.length > 0 && (
           <div className="mt-5 space-y-px text-[13px]">
             <div className="flex items-center justify-between px-1 mb-2">
@@ -3257,7 +3263,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               )}
             </div>
-            {!folded.tags && allTags.map((tg) => {
+            <Fold open={!folded.tags} follow={false}>
+            <div className="space-y-px">
+            {allTags.map((tg) => {
               const cnt = threads.filter(
                 (t) => inStatusFilter(t) && inChannel(t) && (t.tags ?? []).includes(tg),
               ).length;
@@ -3283,6 +3291,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </button>
               );
             })}
+            </div>
+            </Fold>
           </div>
         )}
       </div>
@@ -3513,7 +3523,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             />
           </div>
         </div>
-        <div className={`flex-1 overflow-y-auto scroll-quiet py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`}>
+        <div className={`flex-1 overflow-y-auto no-scrollbar relative py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`} ref={threadListRef}>
           {searchResults !== null && (
             <>
               <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -3873,6 +3883,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
               <div className="text-[11px] text-zinc-600 mt-0.5">Try adjusting filters</div>
             </div>
           )}
+        {/* Last child, so the search results' row dividers never touch it. */}
+        <OverlayScrollbar scrollRef={threadListRef} topInset={0} />
         </div>
       </div>
 
@@ -5789,7 +5801,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                 </div>
               </div>
 
-              <div className="flex-1 overflow-y-auto pb-3">
+              <div ref={detailsScrollRef} className="flex-1 overflow-y-auto no-scrollbar relative pb-3">
                 {/* Apple Contacts Hero Profile */}
                 <div className="px-2 pt-3.5 pb-2 space-y-2.5">
                   <div className="flex items-center gap-3 px-1">
@@ -6716,6 +6728,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                     </div>
                   </Fold>
                 </div>
+                <OverlayScrollbar scrollRef={detailsScrollRef} topInset={0} />
               </div>
             </div>
           </div>
@@ -6997,7 +7010,16 @@ function BotGlyph({ className }: { className?: string }) {
 /** A Details card's body that slides open and shut exactly like the Knowledge page's Q&A list:
  * height + fade on one 300 ms iOS curve, both ways, starting on the frame you click. The body is
  * added the first time the card opens and then stays, so later opens and closes start at once. */
-function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+function Fold({
+  open,
+  children,
+  follow = true,
+}: {
+  open: boolean;
+  children: ReactNode;
+  /** Scroll the panel to show the whole card as it opens (off for the left column's groups). */
+  follow?: boolean;
+}) {
   const [everOpened, setEverOpened] = useState(open);
   const [shown, setShown] = useState(open);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -7025,7 +7047,7 @@ function Fold({ open, children }: { open: boolean; children: ReactNode }) {
     setClicked(open);
   }, [open]);
   // As it opens, scroll the Details panel just enough to show the whole card.
-  useKeepInView(open && clicked, cardRef);
+  useKeepInView(follow && open && clicked, cardRef);
   if (!everOpened) return null;
   return (
     <div
