@@ -134,6 +134,8 @@ class EventIn(BaseModel):
     numbers: list[str] | None = Field(default=None, max_length=wa.MAX_KNOWN)
     from_me: bool = False
     at_ms: int | None = None
+    # Tick on one of our messages: 2 = delivered to their phone, 3 = read, 4 = played.
+    ack: int | None = Field(default=None, ge=-1, le=4)
 
 
 @router.post("/api/internal/whatsapp/event")
@@ -155,6 +157,9 @@ async def whatsapp_event(
         return {"status": "ok"}
     if body.type == "contacts":
         await wa.save_known_contacts(db, project, body.numbers or [])
+        return {"status": "ok"}
+    if body.type == "ack":
+        await wa.apply_ack(db, project, body.id or "", body.ack or 0)
         return {"status": "ok"}
     if body.type != "message":
         return {"status": "ignored"}

@@ -320,6 +320,15 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
   client.on('message_create', (msg) => {
     if (mine() && msg.fromMe) void relay(s, msg, true).catch((e) => log('relay failed', String(e)));
   });
+  // Ticks on our own messages: 2 = reached their phone (grey double tick), 3 = read and
+  // 4 = voice note played (blue). Wait a moment so the API has saved the reply it matches.
+  client.on('message_ack', (msg, ack) => {
+    if (!mine() || !msg.fromMe || !(ack >= 2)) return;
+    const chatJid = String(msg.to || '');
+    const id = msg.id?._serialized ? String(msg.id._serialized).slice(0, 250) : '';
+    if (!id || !isPersonalChat(chatJid)) return;
+    setTimeout(() => void notify({ type: 'ack', project_id: Number(s.pid), id, ack: Math.min(4, ack) }), 1500);
+  });
 
   const fail = async (err) => {
     if (!mine()) return;

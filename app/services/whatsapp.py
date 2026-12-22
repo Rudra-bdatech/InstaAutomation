@@ -193,6 +193,44 @@ async def apply_status(db: AsyncSession, project: Project, event: dict[str, Any]
 MAX_KNOWN = 5000
 
 
+async def apply_ack(db: AsyncSession, project: Project, mid: str, ack: int) -> bool:
+    """WhatsApp's ticks for one of our messages: move the chat's delivered / read marks.
+
+    The marks are times (the message's own time), shared with website chats, so the Inbox
+    shows a grey double tick once a reply reaches their phone and blue once they read it.
+    Later marks also cover every earlier reply, as on WhatsApp. Returns True if a mark moved.
+    """
+    if ack < 2 or not mid:
+        return False
+    msg = await db.scalar(
+        select(Message).where(Message.project_id == project.id, Message.mid == mid)
+    )
+    if msg is None or msg.role == "lead":
+        return False
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == project.id, Lead.subscriber_id == msg.subscriber_id
+        )
+    )
+    if lead is None:
+        return False
+    at = int(msg.created_at_ms)
+    await lock_lead(db, lead)
+    meta = dict(lead.metadata_json or {})
+    keys = ["visitor_delivered_at_ms"] + (["visitor_seen_at_ms"] if ack >= 3 else [])
+    moved = [k for k in keys if at > int(meta.get(k) or 0)]
+    if not moved:
+        return False
+    for k in moved:
+        meta[k] = at
+    lead.metadata_json = meta
+    await db.commit()
+    for k in moved:
+        kind = "visitor.seen" if k == "visitor_seen_at_ms" else "visitor.delivered"
+        await publish_inbox_event(project.id, lead.subscriber_id, kind, {"at_ms": at})
+    return True
+
+
 async def save_known_contacts(db: AsyncSession, project: Project, numbers: list[str]) -> int:
     """"Import existing contacts": people already on the phone, whom the bot never answers."""
     clean = sorted({"".join(ch for ch in n if ch.isdigit())[:20] for n in numbers} - {""})

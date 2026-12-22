@@ -1046,11 +1046,14 @@ class SeenIn(BaseModel):
     at_ms: int = Field(ge=0)
 
 
-@router.post("/api/widget/seen")
-async def widget_seen(
-    body: SeenIn, request: Request, db: AsyncSession = Depends(get_db)
+async def _visitor_receipt(
+    db: AsyncSession, request: Request, body: SeenIn, *, seen: bool
 ) -> dict[str, Any]:
-    """Record that the visitor has read replies up to at_ms."""
+    """Move the visitor's delivered (and, when seen, read) mark forward to at_ms.
+
+    These drive the Inbox ticks: grey double tick once replies reach the visitor's page,
+    blue once the visitor has the chat open. A read reply was delivered too.
+    """
     project, visitor = await _visitor(db, body.token)
     _check_origin(project, _request_origin(request))
     lead = await db.scalar(
@@ -1065,15 +1068,39 @@ async def widget_seen(
     clamped = min(body.at_ms, now_ms + 60_000)
     await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
-    prev = int(meta.get("visitor_seen_at_ms") or 0)
-    if clamped > prev:
-        meta["visitor_seen_at_ms"] = clamped
+    keys = ["visitor_delivered_at_ms"] + (["visitor_seen_at_ms"] if seen else [])
+    moved = [k for k in keys if clamped > int(meta.get(k) or 0)]
+    if moved:
+        for k in moved:
+            meta[k] = clamped
         lead.metadata_json = meta
         await db.commit()
-        await publish_inbox_event(
-            project.id, lead.subscriber_id, "visitor.seen", {"at_ms": clamped}
-        )
-    return {"status": "ok", "at_ms": max(prev, clamped)}
+        if "visitor_delivered_at_ms" in moved:
+            await publish_inbox_event(
+                project.id, lead.subscriber_id, "visitor.delivered", {"at_ms": clamped}
+            )
+        if "visitor_seen_at_ms" in moved:
+            await publish_inbox_event(
+                project.id, lead.subscriber_id, "visitor.seen", {"at_ms": clamped}
+            )
+    mark = "visitor_seen_at_ms" if seen else "visitor_delivered_at_ms"
+    return {"status": "ok", "at_ms": int(meta.get(mark) or 0)}
+
+
+@router.post("/api/widget/seen")
+async def widget_seen(
+    body: SeenIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Record that the visitor has read replies up to at_ms."""
+    return await _visitor_receipt(db, request, body, seen=True)
+
+
+@router.post("/api/widget/delivered")
+async def widget_delivered(
+    body: SeenIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    """Record that replies up to at_ms reached the visitor's page (not read yet)."""
+    return await _visitor_receipt(db, request, body, seen=False)
 
 
 @router.post("/api/widget/ticket")

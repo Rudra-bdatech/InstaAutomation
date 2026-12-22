@@ -543,6 +543,64 @@ async def test_seen_receipts_both_ways(
     assert thread2.json()["lead"]["visitor_seen_at_ms"] == seen_ms
 
 
+async def test_delivered_and_seen_ticks_in_thread_list(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    arq_pool: MagicMock,
+) -> None:
+    import time
+
+    from app.core.config import get_settings
+
+    sess = await _session(api_client)
+    await _send(api_client, sess["token"], "hi there")
+    sub_id = f"web:{sess['visitor_id']}"
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    headers = {"X-Project-Id": str(site_project.id)}
+
+    async def marks() -> tuple[int | None, int | None]:
+        rows = (await api_client.get("/api/inbox/threads", headers=headers)).json()
+        row = next(r for r in rows if r["subscriber_id"] == sub_id)
+        return row["visitor_delivered_at_ms"], row["visitor_seen_at_ms"]
+
+    assert await marks() == (None, None)
+
+    # The reply reaches the visitor's page: delivered moves, seen does not.
+    t1 = int(time.time() * 1000)
+    got = await api_client.post(
+        "/api/widget/delivered", json={"token": sess["token"], "at_ms": t1}, headers={"Origin": SITE}
+    )
+    assert got.status_code == 200 and got.json()["at_ms"] == t1
+    assert await marks() == (t1, None)
+
+    # The visitor opens the chat: seen moves, and delivered with it.
+    t2 = t1 + 500
+    await api_client.post(
+        "/api/widget/seen", json={"token": sess["token"], "at_ms": t2}, headers={"Origin": SITE}
+    )
+    assert await marks() == (t2, t2)
+
+    # Marks never go backwards.
+    old = await api_client.post(
+        "/api/widget/delivered", json={"token": sess["token"], "at_ms": t1}, headers={"Origin": SITE}
+    )
+    assert old.json()["at_ms"] == t2
+    assert await marks() == (t2, t2)
+
+    # Another site cannot send receipts for this visitor.
+    bad = await api_client.post(
+        "/api/widget/delivered",
+        json={"token": sess["token"], "at_ms": t2 + 1},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert bad.status_code == 403
+
+
 async def test_chat_close_rating(
     api_client: AsyncClient,
     db_session: AsyncSession,

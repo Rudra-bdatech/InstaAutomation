@@ -492,6 +492,10 @@ async def list_threads(
                 "last_message_at": last_msg.created_at_ms if last_msg else None,
                 # Who wrote the last message (lead, bot or agent): the list marks team replies.
                 "last_message_role": last_msg.role if last_msg else None,
+                # Website chats: how far the visitor's page has received and read replies
+                # (the list's grey and blue double ticks).
+                "visitor_delivered_at_ms": meta.get("visitor_delivered_at_ms"),
+                "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
                 "started_at_ms": (
                     int(lead.created_at.timestamp() * 1000) if lead.created_at else None
                 ),
@@ -748,6 +752,7 @@ async def get_thread(
             "bot_paused_until": _bot_paused_until(lead, now_ms),
             "window_remaining_ms": _window_remaining_ms(lead, now_ms),
             "visitor_seen_at_ms": meta.get("visitor_seen_at_ms"),
+            "visitor_delivered_at_ms": meta.get("visitor_delivered_at_ms"),
             "agent_seen_at_ms": meta.get("agent_seen_at_ms"),
             "conversation_rating": meta.get("conversation_rating"),
             "fields": cf.shown_values(

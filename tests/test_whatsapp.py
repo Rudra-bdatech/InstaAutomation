@@ -304,3 +304,44 @@ async def test_connect_passes_mode_number_and_import(
     assert call.await_args.args[2] == {
         "phone": "919800000000", "restart": False, "mode": "code", "import_contacts": True,
     }
+
+
+async def test_ticks_follow_whatsapp_delivered_and_read(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    wa_project: Project,
+    arq_pool: MagicMock,
+) -> None:
+    h = {"x-whatsapp-secret": SECRET}
+    await api_client.post(EVENT, json=_msg(wa_project), headers=h)
+    await _login(api_client, wa_project)
+    with patch.object(wa, "_call", AsyncMock(return_value={"ok": True, "id": "sent-1"})):
+        await api_client.post("/api/inbox/threads/wa:919811112222/reply", json={"text": "Hi!"})
+    sent_at = await db_session.scalar(
+        select(Message.created_at_ms).where(Message.mid == "sent-1")
+    )
+
+    async def marks() -> tuple[int | None, int | None]:
+        rows = (await api_client.get("/api/inbox/threads")).json()
+        row = next(r for r in rows if r["subscriber_id"] == "wa:919811112222")
+        return row["visitor_delivered_at_ms"], row["visitor_seen_at_ms"]
+
+    def ack(mid: str, level: int) -> dict[str, Any]:
+        return {"type": "ack", "project_id": wa_project.id, "id": mid, "ack": level}
+
+    # Sent only (ack 1): still a single tick.
+    assert (await api_client.post(EVENT, json=ack("sent-1", 1), headers=h)).status_code == 200
+    assert await marks() == (None, None)
+    # Reached their phone: grey double tick.
+    await api_client.post(EVENT, json=ack("sent-1", 2), headers=h)
+    assert await marks() == (sent_at, None)
+    # Read: blue double tick.
+    await api_client.post(EVENT, json=ack("sent-1", 3), headers=h)
+    assert await marks() == (sent_at, sent_at)
+    # Unknown ids and the customer's own messages change nothing.
+    await api_client.post(EVENT, json=ack("nope", 3), headers=h)
+    await api_client.post(EVENT, json=ack("wamid-1", 3), headers=h)
+    assert await marks() == (sent_at, sent_at)
+    # Acks need the service's secret.
+    bad = await api_client.post(EVENT, json=ack("sent-1", 3), headers={"x-whatsapp-secret": "x"})
+    assert bad.status_code == 401

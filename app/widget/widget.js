@@ -3901,6 +3901,13 @@
         postJson('/api/widget/seen', { token: state.token, at_ms: state.latestAt }).catch(function () {});
       }
     }
+    // Tell the team the replies reached this page (their Inbox shows a grey double tick).
+    function markDelivered() {
+      if (!state.token || !state.latestAt) return;
+      if (state.latestAt <= (state.sentDeliveredAt || 0) || state.latestAt <= (state.sentSeenAt || 0)) return;
+      state.sentDeliveredAt = state.latestAt;
+      postJson('/api/widget/delivered', { token: state.token, at_ms: state.latestAt }).catch(function () {});
+    }
     var audioCtx = null;
     function chime() {
       if (!soundEnabled) return;
@@ -3935,6 +3942,7 @@
       if (m.role === 'bot' && offersTicket) setTeamLive(false);
       else if (m.role === 'bot') refreshPresence();
       if (isViewing()) { markSeen(); return; }
+      markDelivered();
       unread += 1;
       setThreadUnread(state.token, unread);
       renderUnread();
@@ -3947,6 +3955,7 @@
       state.latestAt = (messages || []).reduce(function (a, m) { return Math.max(a, m.created_at_ms || 0); }, 0);
       var seen = readSeen();
       if (seen === null || isViewing()) { markSeen(); return; }  // first visit: nothing is "new"
+      markDelivered();
       var missed = replies.filter(function (m) { return (m.created_at_ms || 0) > seen; });
       unread = missed.length;
       setThreadUnread(state.token, unread);

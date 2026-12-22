@@ -69,7 +69,6 @@ import {
   Undo2,
   BookOpen,
   ArrowDownUp,
-  CornerUpLeft,
   Bold,
   Italic,
   List,
@@ -215,6 +214,9 @@ interface ThreadItem {
   last_message: string;
   last_message_at?: number | null;
   last_message_role?: string | null;
+  /** Website and WhatsApp chats: our replies up to these times reached / were read by them. */
+  visitor_delivered_at_ms?: number | null;
+  visitor_seen_at_ms?: number | null;
   started_at_ms?: number | null;
   profile_pic_url?: string | null;
 }
@@ -1447,14 +1449,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
         }
         return;
       }
-      if (event.type === 'visitor.seen' && subId) {
-        if (subId === activeSubId) {
-          const atMs = Number((event as { data?: { at_ms?: number } }).data?.at_ms || 0);
-          if (atMs) {
-            setLeadDetails((cur) =>
-              cur ? { ...cur, visitor_seen_at_ms: Math.max(cur.visitor_seen_at_ms || 0, atMs) } : cur,
-            );
-          }
+      if ((event.type === 'visitor.seen' || event.type === 'visitor.delivered') && subId) {
+        const atMs = Number((event as { data?: { at_ms?: number } }).data?.at_ms || 0);
+        if (!atMs) return;
+        const key = event.type === 'visitor.seen' ? 'visitor_seen_at_ms' : 'visitor_delivered_at_ms';
+        // Live ticks in the chat list: grey double tick when delivered, blue when seen.
+        setThreads((cur) =>
+          cur.map((t) => (t.subscriber_id === subId ? { ...t, [key]: Math.max(t[key] || 0, atMs) } : t)),
+        );
+        if (key === 'visitor_seen_at_ms' && subId === activeSubId) {
+          setLeadDetails((cur) =>
+            cur ? { ...cur, visitor_seen_at_ms: Math.max(cur.visitor_seen_at_ms || 0, atMs) } : cur,
+          );
         }
         return;
       }
@@ -3662,12 +3668,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <div
                         className={`flex items-center gap-1 min-w-0 text-[13px] leading-[18px] ${isUnread ? 'text-zinc-100 font-medium' : 'text-zinc-400'}`}
                       >
-                        {teamReplied && (
-                          <CornerUpLeft
-                            aria-label={t.last_message_role === 'bot' ? 'The bot replied last' : 'Your team replied last'}
-                            className="w-3 h-3 shrink-0 text-zinc-500"
-                          />
-                        )}
+                        {teamReplied && <ReplyTicks thread={t} />}
                         <span className="truncate">{plainPreview(t.last_message)}</span>
                       </div>
                     )}
@@ -7144,6 +7145,42 @@ function FaceImg({ url }: { url?: string | null }) {
       onError={() => setBroken(true)}
       className="absolute inset-0 w-full h-full rounded-full object-cover"
     />
+  );
+}
+
+/**
+ * WhatsApp-style ticks before a chat's preview when the bot or the team spoke last:
+ * one grey tick = sent, two grey = reached them (their page or phone), two blue = they saw it.
+ * Website chats and WhatsApp report delivery and reading; other channels show the single tick.
+ */
+function ReplyTicks({ thread: t }: { thread: ThreadItem }) {
+  const at = t.last_message_at || 0;
+  const state =
+    at && (t.visitor_seen_at_ms || 0) >= at
+      ? 'read'
+      : at && (t.visitor_delivered_at_ms || 0) >= at
+        ? 'delivered'
+        : 'sent';
+  const who = t.last_message_role === 'bot' ? 'Bot replied' : 'Your team replied';
+  const label = `${who} · ${state === 'read' ? 'Seen' : state === 'delivered' ? 'Delivered' : 'Sent'}`;
+  return (
+    <span
+      title={label}
+      aria-label={label}
+      className={`shrink-0 inline-flex transition-colors duration-300 ${state === 'read' ? 'text-[#53bdeb]' : 'text-[#8696a0]'}`}
+    >
+      {/* Thin, slanted ticks; the second one tucks behind the first. */}
+      <svg viewBox="0 0 16 11" className="w-4 h-[11px]" fill="none" stroke="currentColor" strokeWidth={1.35} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {state === 'sent' ? (
+          <path d="M2.5 5.9 5.4 8.8 11.6 1.6" />
+        ) : (
+          <>
+            <path d="M0.9 5.9 3.8 8.8 10 1.6" />
+            <path d="M7.1 8.1 7.8 8.8 14 1.6" />
+          </>
+        )}
+      </svg>
+    </span>
   );
 }
 
