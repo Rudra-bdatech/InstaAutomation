@@ -1,10 +1,11 @@
 """Project (workspace) management: create, rename, settings, Instagram disconnect."""
 
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -642,6 +643,70 @@ async def disconnect_instagram(
     project.comments_watermark = 0
     await db.commit()
     return _detail(project)
+
+
+@router.get("/{project_id}/instagram-stats")
+async def instagram_stats(
+    project_id: int,
+    days: int = Query(default=30, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Daily sent/received Instagram message counts for the Channels page sparkline."""
+    await load_project(db, project_id)
+    now_ms = int(time.time() * 1000)
+    since_ms = now_ms - (days - 1) * 86_400_000
+    end_day = datetime.fromtimestamp(now_ms / 1000, UTC).date()
+    start_day = end_day - timedelta(days=days - 1)
+
+    buckets: dict[str, dict[str, Any]] = {}
+    cur = start_day
+    while cur <= end_day:
+        key = cur.isoformat()
+        buckets[key] = {
+            "date": key,
+            "label": cur.strftime("%b %d").replace(" 0", " "),
+            "sent": 0,
+            "received": 0,
+        }
+        cur += timedelta(days=1)
+
+    rows = (
+        await db.execute(
+            select(Message.created_at_ms, Message.role)
+            .join(
+                Lead,
+                (Lead.project_id == Message.project_id)
+                & (Lead.subscriber_id == Message.subscriber_id),
+            )
+            .where(
+                Message.project_id == project_id,
+                Lead.channel == "instagram",
+                Lead.is_test.is_(False),
+                Message.created_at_ms >= since_ms,
+            )
+        )
+    ).all()
+
+    total_sent = 0
+    total_received = 0
+    for created_at_ms, role in rows:
+        day_key = datetime.fromtimestamp(created_at_ms / 1000, UTC).date().isoformat()
+        if day_key not in buckets:
+            continue
+        if role in ("bot", "agent"):
+            buckets[day_key]["sent"] += 1
+            total_sent += 1
+        elif role == "lead":
+            buckets[day_key]["received"] += 1
+            total_received += 1
+
+    return {
+        "days": days,
+        "total_sent": total_sent,
+        "total_received": total_received,
+        "daily": list(buckets.values()),
+    }
 
 
 @router.post("/{project_id}/widget-key")
