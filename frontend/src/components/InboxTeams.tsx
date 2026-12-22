@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Loader2, Pencil, Plus, Trash2, UserPlus, UsersRound, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { useRevealScroll } from './revealScroll';
 import { DarkSelect } from './DarkSelect';
 import { TeamIcon, TeamLookPicker } from './teamIcons';
 
@@ -62,6 +63,11 @@ export function InboxTeamsCard() {
   const [teams, setTeams] = useState<InboxTeam[] | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Keep the last draft on screen while the editor slides closed.
+  const lastDraftRef = useRef<Draft | null>(null);
+  if (draft) lastDraftRef.current = draft;
+  const shownDraft = draft ?? lastDraftRef.current;
+  const formWrapRef = useRef<HTMLDivElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
@@ -98,13 +104,11 @@ export function InboxTeamsCard() {
     }, 3000);
     const team = teams.find((t) => String(t.id) === wanted);
     if (!team) return;
+    // Opening the editor glides it into view (useRevealScroll below).
     setDraft({ id: team.id, name: team.name, members: [...team.members], grant: [], icon: team.icon, color: team.color });
-    // The editor sits under the list of teams: bring it (not the list) into view.
-    window.setTimeout(() => {
-      const editor = document.getElementById('team-name') ?? rootRef.current;
-      editor?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 150);
   }, [teams]);
+
+  useRevealScroll(draft !== null, draft?.id ?? null, rootRef, formWrapRef);
 
   const nameOf = (u: string) => people.find((p) => p.username === u)?.display_name ?? u;
   const personOf = (u: string) => people.find((p) => p.username === u);
@@ -331,153 +335,166 @@ export function InboxTeamsCard() {
         <p className="text-[11px] text-zinc-500">The team’s chats stay where they are; they just won’t have a team.</p>
       )}
 
-      {draft ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save();
-          }}
-          className="space-y-4 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
-        >
-          <div className="text-sm font-medium text-white">{draft.id === null ? 'New team' : 'Edit team'}</div>
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="team-name">
-              Name
-            </label>
-            <input
-              id="team-name"
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              maxLength={40}
-              autoFocus
-              placeholder="e.g. Billing"
-              className={inputCls}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Icon and colour</div>
-            <TeamLookPicker
-              name={draft.name}
-              icon={draft.icon}
-              color={draft.color}
-              onChange={(next) => setDraft({ ...draft, ...next })}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
-              Who’s in it {draft.members.length > 0 && <span className="normal-case tracking-normal text-zinc-600">({draft.members.length})</span>}
-            </div>
-            {onProject.length === 0 && fromOtherProjects.length === 0 && draft.members.length === 0 ? (
-              <p className="text-xs text-zinc-500">Add teammates on the Team page first.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {onProject.map((p) => {
-                  const on = draft.members.includes(p.username);
-                  return (
-                    <button
-                      key={p.username}
-                      type="button"
-                      onClick={() => toggleMember(p.username)}
-                      aria-pressed={on}
-                      className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                        on
-                          ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
-                          : 'bg-transparent border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
-                      }`}
-                    >
-                      {on && <Check className="w-3 h-3" />}
-                      {p.display_name}
-                    </button>
-                  );
-                })}
-                {draft.members
-                  .filter((u) => !canOpen(u))
-                  .map((u) =>
-                    draft.grant.includes(u) ? (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => toggleMember(u)}
-                        aria-pressed
-                        title="Click to take them out again"
-                        className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-sky-500/15 border-sky-400/40 text-sky-200"
-                      >
-                        <Check className="w-3 h-3" />
-                        {nameOf(u)}
-                        <span className="text-[10px] text-sky-300/70">· gets access</span>
-                      </button>
-                    ) : (
-                      <span
-                        key={u}
-                        className="inline-flex items-center gap-1.5 text-xs pl-3 pr-1 py-1 rounded-full border bg-amber-500/10 border-amber-400/40 text-amber-200"
-                      >
-                        {nameOf(u)}
-                        <span className="text-[10px] text-amber-300/80">
-                          · {personOf(u)?.active === false ? 'account off' : 'no access'}
-                        </span>
-                        {personOf(u)?.active !== false && personOf(u) && (
-                          <button
-                            type="button"
-                            onClick={() => giveAccess(u)}
-                            className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100"
-                          >
-                            Give access
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => toggleMember(u)}
-                          aria-label={`Remove ${nameOf(u)} from the team`}
-                          className="p-1 rounded-full hover:bg-white/[0.08] text-amber-200"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ),
-                  )}
-              </div>
-            )}
-            {fromOtherProjects.length > 0 && (
-              <div className="flex items-center gap-2 pt-1">
-                <UserPlus className="w-3.5 h-3.5 text-zinc-500" />
-                <DarkSelect
-                  value=""
-                  placeholder="Add someone from another project"
-                  ariaLabel="Add someone from another project"
-                  options={fromOtherProjects.map((p) => ({ value: p.username, label: p.display_name }))}
-                  onChange={(v) => giveAccess(v)}
+      <div
+        ref={formWrapRef}
+        aria-hidden={!draft}
+        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+          draft ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          {shownDraft &&
+            ((draft: Draft) => (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void save();
+              }}
+              className="space-y-4 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
+            >
+              <div className="text-sm font-medium text-white">{draft.id === null ? 'New team' : 'Edit team'}</div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="team-name">
+                  Name
+                </label>
+                <input
+                  id="team-name"
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  maxLength={40}
+                  autoFocus
+                  placeholder="e.g. Billing"
+                  className={inputCls}
                 />
               </div>
-            )}
-            {draft.grant.length > 0 && (
-              <p className="text-[11px] text-zinc-500 leading-relaxed">
-                When you save, {draft.grant.map(nameOf).join(', ')} will get access to this project, but only to chats
-                given to their teams and chats assigned to them. You can change this on the Team page.
-              </p>
-            )}
-            {stuck.length > 0 && (
-              <p className="text-[11px] text-amber-300/90 leading-relaxed">
-                {stuck.map(nameOf).join(', ')} can’t open this project. Give access or remove them before saving.
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDraft(null)}
-              className="min-h-[44px] md:min-h-0 text-sm text-zinc-300 hover:text-white px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
-            >
-              Cancel
-            </button>
-            <button
-              disabled={saving || !draft.name.trim() || stuck.length > 0}
-              className="apple-press min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50"
-            >
-              {saving ? 'Saving…' : draft.id === null ? 'Create team' : 'Save'}
-            </button>
-          </div>
-        </form>
-      ) : (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Icon and colour</div>
+                <TeamLookPicker
+                  name={draft.name}
+                  icon={draft.icon}
+                  color={draft.color}
+                  onChange={(next) => setDraft({ ...draft, ...next })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  Who’s in it {draft.members.length > 0 && <span className="normal-case tracking-normal text-zinc-600">({draft.members.length})</span>}
+                </div>
+                {onProject.length === 0 && fromOtherProjects.length === 0 && draft.members.length === 0 ? (
+                  <p className="text-xs text-zinc-500">Add teammates on the Team page first.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {onProject.map((p) => {
+                      const on = draft.members.includes(p.username);
+                      return (
+                        <button
+                          key={p.username}
+                          type="button"
+                          onClick={() => toggleMember(p.username)}
+                          aria-pressed={on}
+                          className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border transition-colors ${
+                            on
+                              ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                              : 'bg-transparent border-white/[0.08] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          {on && <Check className="w-3 h-3" />}
+                          {p.display_name}
+                        </button>
+                      );
+                    })}
+                    {draft.members
+                      .filter((u) => !canOpen(u))
+                      .map((u) =>
+                        draft.grant.includes(u) ? (
+                          <button
+                            key={u}
+                            type="button"
+                            onClick={() => toggleMember(u)}
+                            aria-pressed
+                            title="Click to take them out again"
+                            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full border bg-sky-500/15 border-sky-400/40 text-sky-200"
+                          >
+                            <Check className="w-3 h-3" />
+                            {nameOf(u)}
+                            <span className="text-[10px] text-sky-300/70">· gets access</span>
+                          </button>
+                        ) : (
+                          <span
+                            key={u}
+                            className="inline-flex items-center gap-1.5 text-xs pl-3 pr-1 py-1 rounded-full border bg-amber-500/10 border-amber-400/40 text-amber-200"
+                          >
+                            {nameOf(u)}
+                            <span className="text-[10px] text-amber-300/80">
+                              · {personOf(u)?.active === false ? 'account off' : 'no access'}
+                            </span>
+                            {personOf(u)?.active !== false && personOf(u) && (
+                              <button
+                                type="button"
+                                onClick={() => giveAccess(u)}
+                                className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100"
+                              >
+                                Give access
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleMember(u)}
+                              aria-label={`Remove ${nameOf(u)} from the team`}
+                              className="p-1 rounded-full hover:bg-white/[0.08] text-amber-200"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ),
+                      )}
+                  </div>
+                )}
+                {fromOtherProjects.length > 0 && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <UserPlus className="w-3.5 h-3.5 text-zinc-500" />
+                    <DarkSelect
+                      value=""
+                      placeholder="Add someone from another project"
+                      ariaLabel="Add someone from another project"
+                      options={fromOtherProjects.map((p) => ({ value: p.username, label: p.display_name }))}
+                      onChange={(v) => giveAccess(v)}
+                    />
+                  </div>
+                )}
+                {draft.grant.length > 0 && (
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    When you save, {draft.grant.map(nameOf).join(', ')} will get access to this project, but only to chats
+                    given to their teams and chats assigned to them. You can change this on the Team page.
+                  </p>
+                )}
+                {stuck.length > 0 && (
+                  <p className="text-[11px] text-amber-300/90 leading-relaxed">
+                    {stuck.map(nameOf).join(', ')} can’t open this project. Give access or remove them before saving.
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="min-h-[44px] md:min-h-0 text-sm text-zinc-300 hover:text-white px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={saving || !draft.name.trim() || stuck.length > 0}
+                  className="apple-press min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : draft.id === null ? 'Create team' : 'Save'}
+                </button>
+              </div>
+            </form>
+            ))(shownDraft)}
+        </div>
+      </div>
+      {!draft &&
         teams.length < 20 && (
           <button
             type="button"
@@ -486,8 +503,7 @@ export function InboxTeamsCard() {
           >
             <Plus className="w-4 h-4" /> New team
           </button>
-        )
-      )}
+        )}
     </div>
   );
 }

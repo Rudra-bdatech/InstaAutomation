@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Hash, List, Loader2, Pencil, Plus, ToggleLeft, Trash2, Type, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { useRevealScroll } from './revealScroll';
 import { DarkSelect } from './DarkSelect';
 
 /* Custom fields: extra details the team records on chats and tickets (Order ID, Issue type…). */
@@ -182,19 +183,11 @@ export function CustomFieldsCard() {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const formWrapRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const formOpen = draft !== null;
   const formIndex = draft?.index ?? null;
 
-  // The form opens below the fold near the bottom of Settings: once it has slid open,
-  // scroll just enough that all of it (with Cancel / Add field) is on screen.
-  useEffect(() => {
-    if (!formOpen) return;
-    const t = window.setTimeout(() => {
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      formWrapRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
-    }, 320);
-    return () => window.clearTimeout(t);
-  }, [formOpen, formIndex]);
+  useRevealScroll(formOpen, formIndex, rootRef, formWrapRef);
 
   useEffect(() => {
     void (async () => {
@@ -264,7 +257,7 @@ export function CustomFieldsCard() {
   }
 
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       {error && (
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg flex justify-between gap-3">
           <span>{error}</span>
@@ -358,7 +351,7 @@ export function CustomFieldsCard() {
       <div
         ref={formWrapRef}
         aria-hidden={!draft}
-        style={{ scrollMarginBottom: 24, transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
         className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
           draft ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
