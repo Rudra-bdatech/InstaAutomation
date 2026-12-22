@@ -760,6 +760,7 @@ async def get_thread(
                 for s, n in (await _chat_names(db, project.id, merged_from)).items()
             ],
             "linked_tickets": await _linked_tickets(db, project.id, subscriber_id),
+            "activity": await _activity_stats(db, project.id, [subscriber_id, *merged_from]),
         },
         "has_more": has_more,
         "scheduled": await thread_scheduled(db, project.id, subscriber_id)
@@ -782,6 +783,30 @@ async def get_thread(
             }
             for m in msgs
         ],
+    }
+
+
+async def _activity_stats(
+    db: AsyncSession, project_id: int, subscriber_ids: list[str]
+) -> dict[str, int]:
+    """Message counts for the details card: everything in the chat, merged chats included."""
+    rows = (
+        await db.execute(
+            select(Message.role, func.count())
+            .where(Message.project_id == project_id, Message.subscriber_id.in_(subscriber_ids))
+            .group_by(Message.role)
+        )
+    ).all()
+    by_role = {str(role): int(count) for role, count in rows}
+    received = by_role.get("lead", 0)
+    ai = by_role.get("bot", 0)
+    human = by_role.get("agent", 0)
+    return {
+        "total": received + ai + human,
+        "received": received,
+        "sent": ai + human,
+        "ai_replies": ai,
+        "human": human,
     }
 
 

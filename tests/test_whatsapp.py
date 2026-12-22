@@ -238,6 +238,11 @@ async def test_agent_reply_goes_out_on_whatsapp(
     assert (method, path) == ("POST", f"/sessions/{wa_project.id}/send")
     assert body == {"chat": "919811112222@c.us", "text": "Plans start at 999."}
     assert await db_session.scalar(select(Message.role).where(Message.mid == "sent-9")) == "agent"
+    # The details card's activity stats count the chat's messages.
+    r = await api_client.get("/api/inbox/threads/wa:919811112222")
+    assert r.json()["lead"]["activity"] == {
+        "total": 2, "received": 1, "sent": 1, "ai_replies": 0, "human": 1,
+    }
 
 
 async def test_connect_and_settings_routes(

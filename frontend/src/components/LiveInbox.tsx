@@ -13,6 +13,7 @@ import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxView
 import { FormattedText, plainPreview } from './FormattedText';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import {
+  BarChart3,
   Inbox,
   Search,
   Send,
@@ -286,6 +287,8 @@ interface LeadDetails {
   merged_into?: string | null;
   merged_from?: { subscriber_id: string; name: string }[];
   linked_tickets?: LinkedTicket[];
+  /** Message counts for the details card (Meta channels). */
+  activity?: { total: number; received: number; sent: number; ai_replies: number; human: number };
   email_cc?: string[];
   // Email only: the fixed sender and the subject the reply goes out with.
   email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
@@ -914,9 +917,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
   const lastTypingSentRef = useRef(0);
   const [teamMembers, setTeamMembers] = useState<InboxTeamMember[]>([]);
   const [currentUser, setCurrentUser] = useState<string | null>(null);
-  type SectionKey = 'actions' | 'info' | 'tags' | 'attachments' | 'pages' | 'notes' | 'conversations';
+  type SectionKey =
+    | 'activity'
+    | 'actions'
+    | 'info'
+    | 'tags'
+    | 'attachments'
+    | 'pages'
+    | 'notes'
+    | 'conversations';
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>(() => {
     const defaults: Record<SectionKey, boolean> = {
+      activity: true,
       actions: false,
       info: false,
       tags: false,
@@ -5925,6 +5937,54 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </button>
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {/* Activity stats: Meta channels (Instagram, WhatsApp). Live: the chat reloads on
+                    every new message, so these counts follow without a page refresh. */}
+                {leadDetails.activity && (leadDetails.channel === 'instagram' || leadDetails.channel === 'whatsapp') && (
+                  <div
+                    data-testid="activity-stats"
+                    className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('activity')}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] font-medium tracking-[-0.01em] text-zinc-100 hover:bg-white/[0.03] transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <BarChart3 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Activity stats</span>
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-zinc-500 transition-transform duration-200 ${
+                          openSections.activity ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {openSections.activity && (
+                      <div className="px-3 pb-3 grid grid-cols-6 gap-1.5">
+                        {(
+                          [
+                            ['Total', leadDetails.activity.total, 'col-span-2'],
+                            ['Received', leadDetails.activity.received, 'col-span-2'],
+                            ['Sent', leadDetails.activity.sent, 'col-span-2'],
+                            ['AI replies', leadDetails.activity.ai_replies, 'col-span-3'],
+                            ['Human', leadDetails.activity.human, 'col-span-3'],
+                          ] as const
+                        ).map(([label, value, span]) => (
+                          <div
+                            key={label}
+                            className={`${span} rounded-xl bg-white/[0.04] border border-white/[0.05] px-2 py-2 text-center`}
+                          >
+                            <div className="text-[15px] font-semibold tabular-nums text-white leading-tight">
+                              {value.toLocaleString()}
+                            </div>
+                            <div className="text-[10.5px] text-zinc-400 mt-0.5">{label}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
