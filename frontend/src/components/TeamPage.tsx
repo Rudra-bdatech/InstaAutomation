@@ -20,10 +20,10 @@ type ChatScope = 'all' | 'teams';
 
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const inputCls =
-  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500';
+  'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-xl px-3.5 py-2 text-base md:text-sm text-white placeholder-zinc-500';
 const primaryBtn =
-  'inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-lg disabled:opacity-50';
-const iconBtn = 'p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-[#262629]';
+  'apple-press inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-full disabled:opacity-50 transition-colors';
+const iconBtn = 'apple-press p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors';
 
 function errorMessage(data: unknown, fallback: string): string {
   const detail = (data as { detail?: unknown } | null)?.detail;

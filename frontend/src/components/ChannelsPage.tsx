@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronRight, Globe, KeyRound, Link2, MessageCircle } from 'lucide-react';
+import { ChevronRight, Globe } from 'lucide-react';
 import {
-  AndroidSmsAppIcon,
   InstagramAppIcon,
   InstagramGlyph,
-  LineAppIcon,
   MessengerAppIcon,
-  SkoolAppIcon,
-  TwilioAppIcon,
-  ViberAppIcon,
   WebWidgetAppIcon,
-  WhatsAppAppIcon,
 } from './brandIcons';
+// Coming soon section switched off for now:
+// import { KeyRound, Link2, MessageCircle } from 'lucide-react';
+// import { AndroidSmsAppIcon, LineAppIcon, SkoolAppIcon, TwilioAppIcon, ViberAppIcon, WhatsAppAppIcon } from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 // Telegram switched off for now: import { TelegramCard } from './TelegramCard';
 import { EmailSettingsCard } from './EmailSettingsCard';
@@ -41,7 +38,7 @@ const RANGES: { value: StatRange; label: string }[] = [
   { value: '30d', label: '30D' },
 ];
 
-/** Channels that aren't built yet, shown as one compact list. */
+/* Coming soon section switched off for now:
 const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
   { name: 'WhatsApp Business API', detail: 'Official WhatsApp numbers through Meta Cloud API.', icon: <WhatsAppAppIcon /> },
   { name: 'Instagram (Personal)', detail: 'Sign in with Instagram directly, for personal accounts.', icon: <InstagramAppIcon /> },
@@ -78,6 +75,7 @@ const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
     ),
   },
 ];
+*/
 
 /** Coming back from Microsoft's sign-in (Email → Outlook): what happened. */
 function readNotice(): { ok: boolean; text: string } | null {
@@ -426,7 +424,7 @@ export function ChannelsPage({
         </div>
       </section>
 
-      {/* Not built yet */}
+      {/* Not built yet (switched off for now)
       <section className="space-y-3">
         <SectionLabel>Coming soon</SectionLabel>
         <div className="rounded-[22px] border border-white/[0.06] bg-[#141416] overflow-hidden" data-testid="coming-soon-list">
@@ -445,6 +443,7 @@ export function ChannelsPage({
           ))}
         </div>
       </section>
+      */}
     </div>
   );
 }

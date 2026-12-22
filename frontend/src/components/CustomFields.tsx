@@ -175,6 +175,9 @@ const chip = (on: boolean) =>
 export function CustomFieldsCard() {
   const [fields, setFields] = useState<CustomField[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const lastDraftRef = useRef<Draft | null>(null);
+  if (draft) lastDraftRef.current = draft;
+  const activeDraft = draft ?? lastDraftRef.current;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
@@ -338,105 +341,119 @@ export function CustomFieldsCard() {
         <p className="text-[11px] text-zinc-500">Deleting a field hides it and its saved answers everywhere.</p>
       )}
 
-      {draft ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void saveDraft();
-          }}
-          className="space-y-4 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
-        >
-          <div className="text-sm font-medium text-white">{draft.index === null ? 'New field' : 'Edit field'}</div>
-          <div className="space-y-1.5">
-            <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="cf-label">
-              Name
-            </label>
-            <input
-              id="cf-label"
-              value={draft.label}
-              onChange={(e) => setDraft({ ...draft, label: e.target.value })}
-              maxLength={40}
-              autoFocus
-              placeholder="e.g. Order ID"
-              className={inputCls}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Used on</div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setDraft({ ...draft, applies_to: 'chat' })} className={chip(draft.applies_to === 'chat')}>
-                Chats
-              </button>
-              <button type="button" onClick={() => setDraft({ ...draft, applies_to: 'ticket' })} className={chip(draft.applies_to === 'ticket')}>
-                Tickets
-              </button>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Type</div>
-            <div className="grid grid-cols-2 gap-2">
-              {(Object.keys(TYPE_INFO) as FieldType[]).map((t) => (
+      <div
+        aria-hidden={!draft}
+        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+          draft ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          {activeDraft && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveDraft();
+              }}
+              className="space-y-4 border-t border-white/[0.06] pt-4 first:border-t-0 first:pt-0"
+            >
+              <div className="text-sm font-medium text-white">{activeDraft.index === null ? 'New field' : 'Edit field'}</div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="cf-label">
+                  Name
+                </label>
+                <input
+                  id="cf-label"
+                  value={activeDraft.label}
+                  onChange={(e) => draft && setDraft({ ...draft, label: e.target.value })}
+                  maxLength={40}
+                  placeholder="e.g. Order ID"
+                  className={inputCls}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Used on</div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => draft && setDraft({ ...draft, applies_to: 'chat' })} className={chip(activeDraft.applies_to === 'chat')}>
+                    Chats
+                  </button>
+                  <button type="button" onClick={() => draft && setDraft({ ...draft, applies_to: 'ticket' })} className={chip(activeDraft.applies_to === 'ticket')}>
+                    Tickets
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Type</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(TYPE_INFO) as FieldType[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => draft && setDraft({ ...draft, type: t })}
+                      className={`text-left rounded-xl border px-3 py-2 transition-colors ${
+                        activeDraft.type === t ? 'bg-sky-500/10 border-sky-400/40' : 'border-white/[0.08] hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <span className={`flex items-center gap-1.5 text-sm ${activeDraft.type === t ? 'text-sky-200' : 'text-zinc-200'}`}>
+                        {TYPE_INFO[t].icon}
+                        {TYPE_INFO[t].label}
+                      </span>
+                      <span className="block text-[11px] text-zinc-500 mt-0.5">{TYPE_INFO[t].hint}</span>
+                    </button>
+                  ))}
+                </div>
+                {typeChanged && (
+                  <p className="text-[11px] text-amber-300/90">Changing the type clears this field’s saved answers.</p>
+                )}
+              </div>
+              <div
+                aria-hidden={activeDraft.type !== 'select'}
+                style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+                className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+                  activeDraft.type === 'select' ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+                }`}
+              >
+                <div className="overflow-hidden min-h-0 space-y-1.5">
+                  <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="cf-options">
+                    Choices, one per line
+                  </label>
+                  <textarea
+                    id="cf-options"
+                    value={activeDraft.optionsText}
+                    onChange={(e) => draft && setDraft({ ...draft, optionsText: e.target.value })}
+                    rows={4}
+                    placeholder={'Delivery\nRefund\nDamaged item'}
+                    className={`${inputCls} resize-y leading-relaxed`}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => setDraft({ ...draft, type: t })}
-                  className={`text-left rounded-xl border px-3 py-2 transition-colors ${
-                    draft.type === t ? 'bg-sky-500/10 border-sky-400/40' : 'border-white/[0.08] hover:bg-white/[0.04]'
-                  }`}
+                  onClick={() => setDraft(null)}
+                  className="min-h-[44px] md:min-h-0 text-sm text-zinc-300 hover:text-white px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
                 >
-                  <span className={`flex items-center gap-1.5 text-sm ${draft.type === t ? 'text-sky-200' : 'text-zinc-200'}`}>
-                    {TYPE_INFO[t].icon}
-                    {TYPE_INFO[t].label}
-                  </span>
-                  <span className="block text-[11px] text-zinc-500 mt-0.5">{TYPE_INFO[t].hint}</span>
+                  Cancel
                 </button>
-              ))}
-            </div>
-            {typeChanged && (
-              <p className="text-[11px] text-amber-300/90">Changing the type clears this field’s saved answers.</p>
-            )}
-          </div>
-          {draft.type === 'select' && (
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-medium uppercase tracking-wider text-zinc-500" htmlFor="cf-options">
-                Choices, one per line
-              </label>
-              <textarea
-                id="cf-options"
-                value={draft.optionsText}
-                onChange={(e) => setDraft({ ...draft, optionsText: e.target.value })}
-                rows={4}
-                placeholder={'Delivery\nRefund\nDamaged item'}
-                className={`${inputCls} resize-y leading-relaxed`}
-              />
-            </div>
+                <button
+                  disabled={saving || !activeDraft.label.trim()}
+                  className="apple-press min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50"
+                >
+                  {saving ? 'Saving…' : activeDraft.index === null ? 'Add field' : 'Save'}
+                </button>
+              </div>
+            </form>
           )}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDraft(null)}
-              className="min-h-[44px] md:min-h-0 text-sm text-zinc-300 hover:text-white px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
-            >
-              Cancel
-            </button>
-            <button
-              disabled={saving || !draft.label.trim()}
-              className="apple-press min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm px-5 py-2 rounded-full disabled:opacity-50"
-            >
-              {saving ? 'Saving…' : draft.index === null ? 'Add field' : 'Save'}
-            </button>
-          </div>
-        </form>
-      ) : (
-        fields.length < 20 && (
-          <button
-            type="button"
-            onClick={() => setDraft({ index: null, label: '', type: 'text', optionsText: '', applies_to: 'chat' })}
-            className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
-          >
-            <Plus className="w-4 h-4" /> Add field
-          </button>
-        )
+        </div>
+      </div>
+      {!draft && fields.length < 20 && (
+        <button
+          type="button"
+          onClick={() => setDraft({ index: null, label: '', type: 'text', optionsText: '', applies_to: 'chat' })}
+          className="inline-flex items-center gap-1.5 min-h-[44px] md:min-h-0 text-sm text-zinc-200 px-4 py-2 rounded-full border border-white/[0.1] hover:bg-white/[0.06]"
+        >
+          <Plus className="w-4 h-4" /> Add field
+        </button>
       )}
     </div>
   );

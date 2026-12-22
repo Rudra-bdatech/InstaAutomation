@@ -143,27 +143,35 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
   return (
     <div className="space-y-4">
-      {/* Add form */}
-      {adding && (
-        <ReplyForm
-          form={form}
-          team={team}
-          onChange={setForm}
-          onSave={save}
-          onCancel={cancel}
-          busy={busy}
-          titleRef={titleRef}
-          label="Add"
-          flat
-        />
-      )}
-
       {/* Reply list */}
       {replies.length === 0 && !adding && (
         <p className="text-xs text-zinc-400 leading-relaxed">
           No saved replies yet.
         </p>
       )}
+
+      {/* Add form */}
+      <div
+        aria-hidden={!adding}
+        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+          adding ? 'grid-rows-[1fr] opacity-100 pt-2' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
+        }`}
+      >
+        <div className="overflow-hidden min-h-0">
+          <ReplyForm
+            form={form}
+            team={team}
+            onChange={setForm}
+            onSave={save}
+            onCancel={cancel}
+            busy={busy}
+            titleRef={titleRef}
+            label="Add"
+            flat
+          />
+        </div>
+      </div>
 
       <div className="space-y-2">
         {replies.map((r) =>

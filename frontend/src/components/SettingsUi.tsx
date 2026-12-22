@@ -90,7 +90,7 @@ export function InfoTip({ text }: { text: string }) {
             setFocused(false);
           }
         }}
-        className="text-zinc-500 hover:text-zinc-200 focus:text-zinc-200 focus:outline-none p-0.5 rounded-full transition-colors"
+        className="text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.08] focus:text-zinc-200 focus:outline-none p-0.5 rounded-full transition-colors"
       >
         <Info className="w-4 h-4" />
       </button>
@@ -107,7 +107,7 @@ export function InfoTip({ text }: { text: string }) {
               top: pos?.top ?? 0,
               visibility: pos ? 'visible' : 'hidden',
             }}
-            className="fixed z-[1000] w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-white/[0.14] bg-[#18191d] px-3.5 py-2.5 text-xs font-normal leading-relaxed text-zinc-100 shadow-2xl"
+            className="ios-infotip fixed z-[1000] w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl px-3.5 py-2.5 text-xs font-normal leading-relaxed backdrop-blur-2xl"
           >
             {text}
           </span>,
