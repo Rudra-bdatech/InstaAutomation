@@ -25,7 +25,8 @@ const require = createRequire(import.meta.url);
 const { Client, LocalAuth } = require('whatsapp-web.js');
 const QRCode = require('qrcode');
 
-const PORT = Number(process.env.PORT || 4100);
+// Its own name: a shared PORT (e.g. the api's PORT=8000 in Coolify) must not move it.
+const PORT = Number(process.env.WHATSAPP_PORT || 4100);
 const SECRET = process.env.WHATSAPP_SERVICE_SECRET || '';
 const API_URL = (process.env.API_URL || 'http://api:8000').replace(/\/+$/, '');
 const DATA_DIR = process.env.DATA_DIR || '/data';
