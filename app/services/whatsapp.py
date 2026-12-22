@@ -27,7 +27,12 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.services import tickets as ticket_svc
-from app.services.conversations import lock_lead, publish_status, reopen_on_message
+from app.services.conversations import (
+    lock_lead,
+    mark_receipt,
+    publish_status,
+    reopen_on_message,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -214,21 +219,7 @@ async def apply_ack(db: AsyncSession, project: Project, mid: str, ack: int) -> b
     )
     if lead is None:
         return False
-    at = int(msg.created_at_ms)
-    await lock_lead(db, lead)
-    meta = dict(lead.metadata_json or {})
-    keys = ["visitor_delivered_at_ms"] + (["visitor_seen_at_ms"] if ack >= 3 else [])
-    moved = [k for k in keys if at > int(meta.get(k) or 0)]
-    if not moved:
-        return False
-    for k in moved:
-        meta[k] = at
-    lead.metadata_json = meta
-    await db.commit()
-    for k in moved:
-        kind = "visitor.seen" if k == "visitor_seen_at_ms" else "visitor.delivered"
-        await publish_inbox_event(project.id, lead.subscriber_id, kind, {"at_ms": at})
-    return True
+    return await mark_receipt(db, project.id, lead, int(msg.created_at_ms), seen=ack >= 3)
 
 
 async def save_known_contacts(db: AsyncSession, project: Project, numbers: list[str]) -> int:

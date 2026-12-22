@@ -46,10 +46,16 @@ class ParsedPostback:
 
 @dataclass(frozen=True)
 class ParsedRead:
-    """Normalized read receipt event."""
+    """Normalized read receipt event: the contact read our messages.
+
+    Instagram names the last message read (`mid`); Messenger gives a time (`watermark_ms`)
+    up to which everything was read. `at_ms` is when the read happened.
+    """
 
     lead_id: str
     watermark_ms: int
+    mid: str = ""
+    at_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -195,11 +201,15 @@ def parse_reads(payload: dict[str, Any]) -> list[ParsedRead]:
                 continue
             lead_id = str((msg_event.get("sender") or {}).get("id") or "")
             watermark = int(read.get("watermark") or 0)
-            if not lead_id or not watermark:
+            mid = str(read.get("mid") or "")
+            if not lead_id or not (watermark or mid):
                 continue
-            if watermark < 1_000_000_000_000:
+            if watermark and watermark < 1_000_000_000_000:
                 watermark *= 1000
-            results.append(ParsedRead(lead_id=lead_id, watermark_ms=watermark))
+            at = int(msg_event.get("timestamp") or 0)
+            if at and at < 1_000_000_000_000:
+                at *= 1000
+            results.append(ParsedRead(lead_id=lead_id, watermark_ms=watermark, mid=mid, at_ms=at))
     return results
 
 

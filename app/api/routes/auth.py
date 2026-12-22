@@ -713,7 +713,7 @@ async def _connect_via_facebook_login(
     sub = await client.post(
         f"{graph}/{page['id']}/subscribed_apps",
         params={
-            "subscribed_fields": "messages,messaging_postbacks",
+            "subscribed_fields": "messages,messaging_postbacks,messaging_seen",
             "access_token": page_token,
         },
     )

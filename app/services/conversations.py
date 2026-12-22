@@ -49,6 +49,32 @@ async def lock_lead(db: AsyncSession, lead: Lead) -> None:
     await db.refresh(lead, with_for_update=True)
 
 
+async def mark_receipt(
+    db: AsyncSession, project_id: int, lead: Lead, at: int, *, seen: bool
+) -> bool:
+    """Our replies up to `at` reached the contact (and were read, if `seen`).
+
+    Moves the chat's `visitor_delivered_at_ms` / `visitor_seen_at_ms` forward only, commits,
+    and tells the Inbox so the ticks update live. Returns True if a mark moved.
+    """
+    if at <= 0:
+        return False
+    await lock_lead(db, lead)
+    meta = dict(lead.metadata_json or {})
+    keys = ["visitor_delivered_at_ms"] + (["visitor_seen_at_ms"] if seen else [])
+    moved = [k for k in keys if at > int(meta.get(k) or 0)]
+    if not moved:
+        return False
+    for k in moved:
+        meta[k] = at
+    lead.metadata_json = meta
+    await db.commit()
+    for k in moved:
+        kind = "visitor.seen" if k == "visitor_seen_at_ms" else "visitor.delivered"
+        await publish_inbox_event(project_id, lead.subscriber_id, kind, {"at_ms": at})
+    return True
+
+
 async def publish_status(lead: Lead) -> None:
     """Tell open dashboards and the visitor's widget about the new status."""
     await publish_inbox_event(

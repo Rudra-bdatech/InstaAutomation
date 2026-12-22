@@ -158,3 +158,40 @@ async def test_button_payload_cannot_start_another_projects_flow(
     )
 
     assert sent == []
+
+
+async def test_instagram_read_receipt_turns_the_ticks_blue(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, sent: list[Any]
+) -> None:
+    a, b = await _projects(db_session)
+    now = int(time.time() * 1000)
+    await tasks.process_webhook_payload(
+        {}, {"object": "instagram", "entry": [dm("acctB", "fan1", "price?", "m1")]}, now
+    )
+    reply = await db_session.scalar(select(Message).where(Message.role == "bot"))
+    assert reply is not None and reply.mid == "mid-out-1"
+
+    def read(account: str, mid: str) -> dict[str, Any]:
+        event = {
+            "sender": {"id": "fan1"},
+            "recipient": {"id": account},
+            "timestamp": now + 5000,
+            "read": {"mid": mid},
+        }
+        return {"object": "instagram", "entry": [{"id": account, "messaging": [event]}]}
+
+    async def marks() -> dict[str, Any]:
+        lead = await db_session.scalar(select(Lead).where(Lead.project_id == b.id))
+        assert lead is not None
+        await db_session.refresh(lead)
+        meta = lead.metadata_json or {}
+        return {k: meta.get(k) for k in ("visitor_delivered_at_ms", "visitor_seen_at_ms")}
+
+    # Fan read the bot's reply: seen (and so delivered) up to that reply.
+    await tasks.process_webhook_payload({}, read("acctB", "mid-out-1"), now)
+    at = reply.created_at_ms
+    assert await marks() == {"visitor_delivered_at_ms": at, "visitor_seen_at_ms": at}
+    # The same read sent to another project's account changes nothing there or here.
+    await tasks.process_webhook_payload({}, read("acctA", "mid-out-1"), now)
+    assert await db_session.scalar(select(Lead).where(Lead.project_id == a.id)) is None
+    assert await marks() == {"visitor_delivered_at_ms": at, "visitor_seen_at_ms": at}

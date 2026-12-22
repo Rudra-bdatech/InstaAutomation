@@ -30,7 +30,13 @@ from app.services.bot.misses import suggest_answer
 from app.services.bot.respond import run_bot
 from app.services.comment_sync import sync_missed_comments
 from app.services.comments import handle_comment
-from app.services.conversations import lock_lead, publish_status, reopen_on_message, wake_snoozed
+from app.services.conversations import (
+    lock_lead,
+    mark_receipt,
+    publish_status,
+    reopen_on_message,
+    wake_snoozed,
+)
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
@@ -45,9 +51,11 @@ from app.services.meta.client import (
     refresh_long_lived_token,
 )
 from app.services.meta.parser import (
+    ParsedRead,
     parse_comments,
     parse_messages,
     parse_postbacks,
+    parse_reads,
 )
 from app.services.reply_email import email_missed_replies
 from app.services.tickets import close_resolved, on_customer_message
@@ -297,6 +305,28 @@ async def _process_entry(
         )
         if lead is not None:
             await _continue_from_button(db, project, lead, pb.payload, schedule_delay)
+
+    # 4. Read receipts: blue ticks in the Inbox. Instagram reports reads, not deliveries.
+    for rd in parse_reads(entry_payload):
+        await _apply_read(db, project, rd)
+
+
+async def _apply_read(db: AsyncSession, project: Project, rd: ParsedRead) -> None:
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == rd.lead_id)
+    )
+    if lead is None:
+        return
+    at = 0
+    if rd.mid:  # Instagram: the message they read, and everything before it
+        msg = await db.scalar(
+            select(Message).where(Message.project_id == project.id, Message.mid == rd.mid)
+        )
+        if msg is not None and msg.subscriber_id == lead.subscriber_id and msg.role != "lead":
+            at = int(msg.created_at_ms)
+    if not at:  # Messenger's watermark, or a message we don't have: when they read
+        at = rd.watermark_ms or rd.at_ms
+    await mark_receipt(db, project.id, lead, at, seen=True)
 
 
 async def process_webhook_payload(
