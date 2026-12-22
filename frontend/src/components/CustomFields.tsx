@@ -181,6 +181,20 @@ export function CustomFieldsCard() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  const formWrapRef = useRef<HTMLDivElement | null>(null);
+  const formOpen = draft !== null;
+  const formIndex = draft?.index ?? null;
+
+  // The form opens below the fold near the bottom of Settings: once it has slid open,
+  // scroll just enough that all of it (with Cancel / Add field) is on screen.
+  useEffect(() => {
+    if (!formOpen) return;
+    const t = window.setTimeout(() => {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      formWrapRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [formOpen, formIndex]);
 
   useEffect(() => {
     void (async () => {
@@ -342,8 +356,9 @@ export function CustomFieldsCard() {
       )}
 
       <div
+        ref={formWrapRef}
         aria-hidden={!draft}
-        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        style={{ scrollMarginBottom: 24, transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
         className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
           draft ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
