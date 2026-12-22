@@ -497,9 +497,9 @@ async def meta_oauth_start(
 
 
 def _back_to_settings(**params: str) -> RedirectResponse:
-    # Straight to the section the page shows, so the app keeps the ?notice in the address.
+    # Back to Settings > Channels, where Instagram is connected; the page shows the ?notice.
     return RedirectResponse(
-        url=f"/settings/general?{urlencode(params)}", status_code=status.HTTP_302_FOUND
+        url=f"/settings/channels?{urlencode(params)}", status_code=status.HTTP_302_FOUND
     )
 
 

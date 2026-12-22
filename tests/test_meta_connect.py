@@ -98,7 +98,7 @@ async def test_facebook_login_saves_page_token_and_subscribes(
     resp = await api_client.get(_callback(project))
 
     assert resp.status_code == 302
-    assert resp.headers["location"] == "/settings/general?connected=1"
+    assert resp.headers["location"] == "/settings/channels?connected=1"
     assert project.ig_page_id == "p1"
     assert await _settings(db_session, project) == {
         "ig_token": "EAApage1",
@@ -319,4 +319,4 @@ async def test_start_without_meta_app_explains_instead_of_erroring(
     await _login(api_client)
     resp = await api_client.get(f"/auth/meta/start?project_id={project.id}&via=instagram")
     assert resp.status_code == 302
-    assert resp.headers["location"].startswith("/settings/general?meta_error=")
+    assert resp.headers["location"].startswith("/settings/channels?meta_error=")

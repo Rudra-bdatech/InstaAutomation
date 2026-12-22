@@ -113,6 +113,30 @@ export function MessengerAppIcon({ className = 'w-8 h-8' }: { className?: string
   );
 }
 
+/** Meta (Facebook Login) app icon: the blue squircle with the white Meta loop. */
+export function MetaAppIcon({ className = 'w-8 h-8' }: { className?: string }) {
+  const id = `meta-app-${useId().replace(/:/g, '')}`;
+  return (
+    <svg viewBox="0 0 32 32" className={`${className} rounded-[9px] shrink-0 shadow-sm`} aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#0A7CFF" />
+          <stop offset="100%" stopColor="#0064E0" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="8" fill={`url(#${id})`} />
+      <path
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M16 16.4c-2-3.3-3.8-5.3-5.8-5.3-2.3 0-3.9 2.6-3.9 5.6 0 2.3 1.1 3.9 3 3.9 2.1 0 3.9-2.5 6.3-6.5 2.4-4 4.1-5.6 6.2-5.6 2.2 0 3.7 2.8 3.7 6.1 0 2.8-1.2 4.6-3.1 4.6-2 0-3.7-2.1-6.4-6.4"
+      />
+    </svg>
+  );
+}
+
 /** iOS Settings–style full-bleed WhatsApp squircle app icon. */
 export function WhatsAppAppIcon({ className = 'w-8 h-8' }: { className?: string }) {
   const id = `wa-app-${useId().replace(/:/g, '')}`;

@@ -10,7 +10,6 @@ import {
   EyeOff,
   Globe,
   Home,
-  Instagram,
   Link2,
   Megaphone,
   MessageSquare,
@@ -69,7 +68,6 @@ const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p
 
 function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   const params = new URLSearchParams(window.location.search);
-  if (params.get('connected')) return { kind: 'ok', text: 'Instagram connected.' };
   const mailbox = params.get('email_connected');
   if (mailbox) {
     return {
@@ -77,7 +75,7 @@ function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
       text: `Signed in with Microsoft: ${mailbox} is connected. New emails in its folder will appear in the Inbox within a minute.`,
     };
   }
-  const err = params.get('meta_error') || params.get('email_error');
+  const err = params.get('email_error');
   return err ? { kind: 'error', text: err } : null;
 }
 
@@ -132,9 +130,6 @@ export function ProjectSettings({
   onProjectChanged: () => void;
 }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [igToken, setIgToken] = useState('');
-  const [igUserId, setIgUserId] = useState('');
-  const [igHandle, setIgHandle] = useState('');
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiSystemPrompt, setAiSystemPrompt] = useState('');
   const [handoffMessage, setHandoffMessage] = useState('');
@@ -155,9 +150,6 @@ export function ProjectSettings({
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Forbidden'))))
       .then((d: ProjectDetail) => {
         setProject(d);
-        setIgUserId(d.ig_user_id ?? '');
-        setIgHandle(d.ig_handle ?? '');
-        setIgToken('');
         setAiEnabled(Boolean(d.ai_enabled));
         setAiSystemPrompt(d.ai_system_prompt ?? '');
         setHandoffMessage(d.handoff_message ?? '');
@@ -174,30 +166,9 @@ export function ProjectSettings({
       return;
     }
     setProject(await res.json());
-    if (label === 'credentials') setIgToken('');
     onProjectChanged();
     setSaved(label);
     setTimeout(() => setSaved(null), 2000);
-  };
-
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-
-  const disconnect = async () => {
-    setDisconnecting(true);
-    try {
-      const res = await api(`/api/projects/${projectId}/disconnect-instagram`, { method: 'POST' });
-      if (res.ok) {
-        const d: ProjectDetail = await res.json();
-        setProject(d);
-        setIgUserId('');
-        setIgHandle('');
-        onProjectChanged();
-        setConfirmDisconnect(false);
-      }
-    } finally {
-      setDisconnecting(false);
-    }
   };
 
   if (!project) {
@@ -211,8 +182,6 @@ export function ProjectSettings({
   const isGeneral = role === 'admin' && section === 'general';
   const isChatEditor = role === 'agent' || section === 'chat-editor';
   const teamChatEditor = Boolean(project.widget_settings?.team_chat_editor);
-  const igDirty =
-    igHandle !== project.ig_handle || igUserId !== project.ig_user_id || igToken !== '';
   const aiDirty =
     aiEnabled !== project.ai_enabled ||
     aiSystemPrompt !== project.ai_system_prompt ||
@@ -359,86 +328,12 @@ export function ProjectSettings({
             <header>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
               <p className="text-xs text-zinc-500 mt-1">
-                Instagram connection, AI replies, team availability, and website chatbot setup.
+                AI replies, team availability, and website chatbot setup.
               </p>
             </header>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
               <div className="min-w-0 space-y-4">
-
-                <SectionTitle
-                  icon={<Instagram className="w-4 h-4 text-pink-300" />}
-                  tint="bg-pink-500/15"
-                  title="Instagram"
-                  info="The account this project replies from"
-                />
-                <div className={card}>
-                  <div className="flex flex-wrap justify-between items-center gap-3">
-                    <span className="inline-flex items-center gap-2 text-sm text-white">
-                      <span className={`w-2 h-2 rounded-full ${project.ig_connected ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-                      {project.ig_connected
-                        ? `Connected${project.ig_handle ? ` · @${project.ig_handle}` : ''}`
-                        : 'Not connected'}
-                    </span>
-                    <div className="flex gap-2">
-                      {project.ig_connected && !confirmDisconnect && (
-                        <button
-                          onClick={() => setConfirmDisconnect(true)}
-                          className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full text-rose-300 hover:bg-rose-500/10"
-                        >
-                          Disconnect
-                        </button>
-                      )}
-                      {project.ig_connected && confirmDisconnect && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={disconnecting}
-                            onClick={disconnect}
-                            className="apple-press inline-flex items-center min-h-[32px] text-xs font-medium px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-                          >
-                            {disconnecting ? 'Disconnecting...' : 'Confirm disconnect'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={disconnecting}
-                            onClick={() => setConfirmDisconnect(false)}
-                            className="inline-flex items-center min-h-[32px] text-xs px-2.5 py-1 rounded-full text-zinc-400 hover:text-white"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                      <a
-                        href={`/auth/meta/start?project_id=${projectId}`}
-                        className="apple-press inline-flex items-center min-h-[36px] text-xs font-medium px-3.5 py-1.5 rounded-full bg-white hover:bg-zinc-200 text-[#0a0a0a]"
-                      >
-                        {project.ig_connected ? 'Reconnect with Meta' : 'Log in with Meta'}
-                      </a>
-                    </div>
-                  </div>
-                  <details className="text-xs text-zinc-400">
-                    <summary className="cursor-pointer select-none hover:text-zinc-200">Enter the account details by hand instead</summary>
-                    <div className="space-y-3 pt-3">
-                      <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={inputCls} />
-                      <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={inputCls} />
-                      <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" className={inputCls} />
-                      <button
-                        disabled={!igDirty}
-                        onClick={() =>
-                          save(
-                            { ig_handle: igHandle, ig_user_id: igUserId, ...(igToken ? { ig_token: igToken } : {}) },
-                            'credentials',
-                          )
-                        }
-                        className={primaryBtn}
-                      >
-                        Save details
-                      </button>
-                      {saved === 'credentials' && <span className="ml-3 text-emerald-400">Saved</span>}
-                    </div>
-                  </details>
-                </div>
 
                 <SectionTitle
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}

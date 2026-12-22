@@ -3,7 +3,7 @@ import { ChevronRight, Globe } from 'lucide-react';
 import {
   InstagramAppIcon,
   InstagramGlyph,
-  MessengerAppIcon,
+  MetaAppIcon,
   WebWidgetAppIcon,
 } from './brandIcons';
 // Coming soon section switched off for now:
@@ -12,7 +12,7 @@ import {
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 // Telegram switched off for now: import { TelegramCard } from './TelegramCard';
 import { EmailSettingsCard } from './EmailSettingsCard';
-import { api, type ProjectDetail } from '../api';
+import { api, jsonBody, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
 import {
@@ -77,9 +77,10 @@ const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
 ];
 */
 
-/** Coming back from Microsoft's sign-in (Email → Outlook): what happened. */
+/** Coming back from Meta's login (Instagram) or Microsoft's sign-in (Email → Outlook). */
 function readNotice(): { ok: boolean; text: string } | null {
   const params = new URLSearchParams(window.location.search);
+  if (params.get('connected')) return { ok: true, text: 'Instagram connected.' };
   const mailbox = params.get('email_connected');
   if (mailbox) {
     return {
@@ -87,9 +88,12 @@ function readNotice(): { ok: boolean; text: string } | null {
       text: `Signed in with Microsoft: ${mailbox} is connected. New emails in its folder will appear in the Inbox within a minute.`,
     };
   }
-  const err = params.get('email_error');
+  const err = params.get('meta_error') || params.get('email_error');
   return err ? { ok: false, text: err } : null;
 }
+
+const igInput =
+  'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
 
 /** Settings → Channels: every place customers can reach this project, with live activity. */
 export function ChannelsPage({
@@ -104,6 +108,11 @@ export function ChannelsPage({
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [emailConnected, setEmailConnected] = useState<boolean | null>(null);
   const [notice, setNotice] = useState(readNotice);
+  // Instagram details typed by hand (when Meta's login can't be used).
+  const [igHandle, setIgHandle] = useState('');
+  const [igUserId, setIgUserId] = useState('');
+  const [igToken, setIgToken] = useState('');
+  const [igSaving, setIgSaving] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waLinked, setWaLinked] = useState(false);
@@ -118,14 +127,45 @@ export function ChannelsPage({
     return { ...allStats, channels };
   }, [allStats]);
 
+  // The ?connected / ?meta_error notice is shown once: drop it from the address.
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, []);
+
   useEffect(() => {
     setProject(null);
     setError(null);
     api(`/api/projects/${projectId}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load'))))
-      .then((d: ProjectDetail) => setProject(d))
+      .then((d: ProjectDetail) => {
+        setProject(d);
+        setIgHandle(d.ig_handle ?? '');
+        setIgUserId(d.ig_user_id ?? '');
+        setIgToken('');
+      })
       .catch(() => setError('Could not load channels. Refresh the page to try again.'));
   }, [projectId]);
+
+  const saveIgByHand = async () => {
+    if (igSaving) return;
+    setIgSaving(true);
+    setError(null);
+    try {
+      const r = await api(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        ...jsonBody({ ig_handle: igHandle.trim().replace(/^@/, ''), ig_user_id: igUserId.trim(), ...(igToken ? { ig_token: igToken.trim() } : {}) }),
+      });
+      if (!r.ok) {
+        setError((await r.json().catch(() => null))?.detail ?? 'Could not save the Instagram details.');
+        return;
+      }
+      setProject((await r.json()) as ProjectDetail);
+      setIgToken('');
+      setNotice({ ok: true, text: 'Instagram details saved.' });
+    } finally {
+      setIgSaving(false);
+    }
+  };
 
   const disconnectIg = async () => {
     if (!project || disconnecting) return;
@@ -347,12 +387,12 @@ export function ChannelsPage({
                 <div className="space-y-3 pt-4 border-t border-white/[0.06]">
                   <div className="flex items-center justify-between gap-4">
                     <div className="flex items-center gap-2 min-w-0">
-                      <MessengerAppIcon className="w-7 h-7" />
-                      <p className="text-[12px] text-zinc-500">Log in with Facebook and pick your Page.</p>
+                      <MetaAppIcon className="w-7 h-7" />
+                      <p className="text-[12px] text-zinc-500">Log in with your Facebook account and pick your Page.</p>
                     </div>
                     {/* Starts Meta's login for this project (Facebook Login with a Page). */}
                     <a href={`/auth/meta/start?project_id=${projectId}`} className={pillBtnBlue}>
-                      Connect
+                      Log in with Meta
                     </a>
                   </div>
                   <div className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.03] border border-white/[0.05] px-3.5 py-3">
@@ -373,6 +413,25 @@ export function ChannelsPage({
                       <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Connect above instead and pick that Page, otherwise its messages arrive late or not at all." />
                     </div>
                   </div>
+                  <details className="group text-[12px] text-zinc-500" data-testid="instagram-by-hand">
+                    <summary className="cursor-pointer select-none list-none inline-flex items-center gap-1 hover:text-zinc-300">
+                      <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" />
+                      Enter the account details by hand instead
+                    </summary>
+                    <div className="space-y-2.5 pt-3">
+                      <input value={igHandle} onChange={(e) => setIgHandle(e.target.value)} placeholder="Instagram @username" className={igInput} />
+                      <input value={igUserId} onChange={(e) => setIgUserId(e.target.value)} placeholder="Instagram Business Account ID" className={igInput} />
+                      <input type="password" value={igToken} onChange={(e) => setIgToken(e.target.value)} placeholder="Long-Lived Access Token" autoComplete="off" className={igInput} />
+                      <button
+                        type="button"
+                        disabled={igSaving || !igUserId.trim() || !igToken.trim()}
+                        onClick={() => void saveIgByHand()}
+                        className={`${pillBtn} disabled:opacity-40 disabled:cursor-not-allowed`}
+                      >
+                        {igSaving ? 'Saving…' : 'Save details'}
+                      </button>
+                    </div>
+                  </details>
                 </div>
               )
             )}
