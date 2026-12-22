@@ -7086,14 +7086,14 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
   if (channel === 'whatsapp') {
     return (
       <span title="WhatsApp" className={base}>
-        <WhatsAppGlyph className="w-3 h-3" />
+        <WhatsAppGlyph className="w-3.5 h-3.5" />
       </span>
     );
   }
   if (channel === 'telegram') {
     return (
       <span title="Telegram" className={base}>
-        <TelegramGlyph className="w-3 h-3" />
+        <TelegramGlyph className="w-3.5 h-3.5" />
       </span>
     );
   }
