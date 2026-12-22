@@ -41,6 +41,20 @@ export function DarkSelect({
   const md = size === 'md';
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // The desktop menu stays mounted for a moment after closing so it can shrink back into the
+  // button (Apple pop-up menu style) instead of vanishing.
+  const [mounted, setMounted] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
+      return () => cancelAnimationFrame(raf);
+    }
+    setShown(false);
+    const t = window.setTimeout(() => setMounted(false), 220);
+    return () => window.clearTimeout(t);
+  }, [open]);
 
   useEffect(() => {
     if (!open || window.innerWidth < 768) return;
@@ -82,14 +96,22 @@ export function DarkSelect({
           <span className="truncate">{current?.label ?? placeholder}</span>
         </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          style={{ transitionTimingFunction: 'cubic-bezier(0.34, 1.56, 0.64, 1)' }}
+          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-300 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
-      {open && (
+      {mounted && (
         <div
           role="listbox"
-          className={`hidden md:block absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-1.5 z-30 min-w-full w-max ${md ? 'max-w-[320px] max-h-72' : 'max-w-[220px] max-h-56'} overflow-y-auto rounded-xl border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-xl shadow-2xl py-1 ${menuClassName}`}
+          aria-hidden={!open}
+          style={{
+            transitionDuration: shown ? '240ms' : '150ms',
+            transitionTimingFunction: shown ? 'cubic-bezier(0.32, 0.72, 0, 1)' : 'cubic-bezier(0.4, 0, 1, 1)',
+          }}
+          className={`hidden md:block absolute ${align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left'} mt-1.5 z-30 min-w-full w-max ${md ? 'max-w-[320px] max-h-[min(24rem,60vh)]' : 'max-w-[220px] max-h-[min(20rem,60vh)]'} overflow-y-auto overscroll-contain scroll-quiet rounded-[14px] border border-white/[0.09] bg-[#1c1c1f]/80 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_12px_40px_rgba(0,0,0,0.55),0_2px_8px_rgba(0,0,0,0.35)] p-1.5 transition-[opacity,scale,translate] motion-reduce:transition-none ${
+            shown ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-[0.94] -translate-y-1 pointer-events-none'
+          } ${menuClassName}`}
         >
           {options.map((opt) => {
             const active = opt.value === value;
@@ -99,21 +121,22 @@ export function DarkSelect({
                 type="button"
                 role="option"
                 aria-selected={active}
+                tabIndex={open ? 0 : -1}
                 onClick={() => {
                   setOpen(false);
                   if (opt.value !== value) onChange(opt.value);
                 }}
-                className={`w-full text-left px-3 ${md ? 'py-2 text-sm' : 'py-1.5 text-xs'} flex items-center justify-between gap-2 transition-colors ${
-                  active
-                    ? 'bg-white/[0.08] text-white font-medium'
-                    : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
+                className={`w-full text-left pl-2 pr-3 ${md ? 'py-2 text-sm' : 'py-1.5 text-[13px]'} rounded-lg flex items-center gap-1.5 transition-colors duration-150 ease-out active:bg-white/[0.12] ${
+                  active ? 'text-white font-medium' : 'text-zinc-300 hover:bg-white/[0.08] hover:text-white'
                 }`}
               >
+                <span className="w-4 shrink-0 flex justify-center">
+                  {active && <Check className="w-3.5 h-3.5 text-[#0A84FF]" strokeWidth={2.75} />}
+                </span>
                 <span className="flex items-center gap-2 min-w-0">
                   {opt.icon}
                   <span className="truncate">{opt.label}</span>
                 </span>
-                {active && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
               </button>
             );
           })}
