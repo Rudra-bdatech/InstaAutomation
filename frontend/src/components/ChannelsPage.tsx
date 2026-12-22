@@ -1,12 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ChevronRight,
-  KeyRound,
-  Link2,
-  MessageCircle,
-} from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ChevronRight, Globe, KeyRound, Link2, MessageCircle } from 'lucide-react';
 import {
   AndroidSmsAppIcon,
   InstagramAppIcon,
@@ -14,215 +7,85 @@ import {
   LineAppIcon,
   MailAppIcon,
   MessengerAppIcon,
-  MessengerGlyph,
   SkoolAppIcon,
   TelegramAppIcon,
   TwilioAppIcon,
   ViberAppIcon,
   WebWidgetAppIcon,
-  WhatsAppGlyph,
+  WhatsAppAppIcon,
 } from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
-
-type Status = 'connected' | 'off' | 'loading';
+import {
+  CHANNEL_COLORS,
+  CHANNEL_NAMES,
+  ChannelActivity,
+  LiveGraph,
+  Segmented,
+  StatusPill,
+  TileHeader,
+  pillBtn,
+  pillBtnBlue,
+  tile,
+  sinceLabel,
+  useChannelStats,
+  type ChannelKey,
+  type StatRange,
+} from './channelUi';
 
 interface EmailStatus {
   connected: boolean;
   address: string;
 }
 
-interface IgStats {
-  days: number;
-  total_sent: number;
-  total_received: number;
-  daily: { date: string; label: string; sent: number; received: number }[];
-}
+const RANGES: { value: StatRange; label: string }[] = [
+  { value: '24h', label: '24H' },
+  { value: '7d', label: '7D' },
+  { value: '30d', label: '30D' },
+];
 
-function IgSparkline({
-  daily,
-  metric,
-}: {
-  daily: IgStats['daily'];
-  metric: 'sent' | 'received';
-}) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const w = 640;
-  const h = 68;
-  const padX = 4;
-  const padTop = 8;
-  const padBottom = 4;
-  const values = daily.map((d) => d[metric]);
-  const max = Math.max(1, ...values);
-  const stepX = values.length > 1 ? (w - padX * 2) / (values.length - 1) : 0;
-  const pts = values.map((v, i) => ({
-    x: padX + i * stepX,
-    y: padTop + (1 - v / max) * (h - padTop - padBottom),
-    label: daily[i].label,
-    value: v,
-  }));
-  const lineD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
-  const areaD = pts.length
-    ? `${lineD} L${pts[pts.length - 1].x.toFixed(1)},${h} L${pts[0].x.toFixed(1)},${h} Z`
-    : '';
-  const active = hoverIdx !== null ? pts[hoverIdx] : null;
-
-  return (
-    <div
-      className="relative w-full h-[68px] select-none"
-      onMouseLeave={() => setHoverIdx(null)}
-    >
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
-        <defs>
-          <linearGradient id="ig-spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#e11d48" stopOpacity="0.26" />
-            <stop offset="100%" stopColor="#e11d48" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
-        <path d={areaD} fill="url(#ig-spark-fill)" />
-        <path d={lineD} fill="none" stroke="#e11d48" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className="absolute inset-0 flex">
-        {pts.map((p, i) => (
-          <div
-            key={p.label}
-            className="flex-1 h-full cursor-crosshair"
-            onMouseEnter={() => setHoverIdx(i)}
-          />
-        ))}
-      </div>
-      {active && (
-        <div
-          className="pointer-events-none absolute -top-7 px-2 py-0.5 rounded-md bg-[#1f1f23] border border-white/[0.1] text-[10.5px] font-medium text-white shadow-lg whitespace-nowrap -translate-x-1/2"
-          style={{ left: `${(active.x / w) * 100}%` }}
-        >
-          {active.label}: {active.value} {metric}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const card = 'rounded-2xl border border-white/[0.06] bg-[#141416] p-5 space-y-3.5';
-
-function StatusBadge({ status, beta }: { status: Status; beta?: boolean }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      {beta && (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-300">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-          Beta
-        </span>
-      )}
-      <span
-        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${
-          status === 'connected'
-            ? 'bg-emerald-500/15 text-emerald-300'
-            : 'bg-white/[0.06] text-zinc-400'
-        }`}
-      >
-        <span
-          className={`w-1.5 h-1.5 rounded-full ${
-            status === 'connected'
-              ? 'bg-emerald-400'
-              : status === 'loading'
-                ? 'bg-zinc-500 animate-pulse'
-                : 'bg-zinc-500'
-          }`}
-        />
-        {status === 'connected' ? 'Connected' : status === 'loading' ? 'Checking' : 'Not connected'}
+/** Channels that aren't built yet, shown as one compact list. */
+const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
+  { name: 'WhatsApp Business API', detail: 'Official WhatsApp numbers through Meta Cloud API.', icon: <WhatsAppAppIcon /> },
+  { name: 'Instagram (Personal)', detail: 'Sign in with Instagram directly, for personal accounts.', icon: <InstagramAppIcon /> },
+  { name: 'Telegram', detail: 'Reply to Telegram DMs from your own account.', icon: <TelegramAppIcon /> },
+  { name: 'SMS via Twilio', detail: 'Send and receive SMS from your own Twilio number.', icon: <TwilioAppIcon /> },
+  { name: 'Android SMS Gateway', detail: 'SMS through an Android phone running the gateway app.', icon: <AndroidSmsAppIcon /> },
+  {
+    name: 'iMessage',
+    detail: 'Link a Mac signed into Messages.',
+    icon: (
+      <span className="w-8 h-8 rounded-[9px] flex items-center justify-center bg-gradient-to-b from-[#5ac8fa] to-[#0a84ff]">
+        <MessageCircle className="w-[18px] h-[18px] text-white" fill="white" />
       </span>
-    </span>
-  );
-}
+    ),
+  },
+  { name: 'LINE', detail: 'A LINE Official Account with your own credentials.', icon: <LineAppIcon /> },
+  { name: 'Viber', detail: 'Your own Viber bot, answered automatically.', icon: <ViberAppIcon /> },
+  { name: 'Skool', detail: 'Skool DMs and community post comments.', icon: <SkoolAppIcon /> },
+  {
+    name: 'Connect link',
+    detail: 'One link someone opens to connect their accounts, with no login.',
+    icon: (
+      <span className="w-8 h-8 rounded-[9px] flex items-center justify-center bg-gradient-to-b from-[#8e8e93] to-[#636366]">
+        <Link2 className="w-4 h-4 text-white" />
+      </span>
+    ),
+  },
+  {
+    name: 'Twilio Account',
+    detail: 'The Twilio account your WhatsApp senders run under.',
+    icon: (
+      <span className="w-8 h-8 rounded-[9px] flex items-center justify-center bg-gradient-to-b from-[#ffd60a] to-[#ff9f0a]">
+        <KeyRound className="w-4 h-4 text-white" />
+      </span>
+    ),
+  },
+];
 
-function StackedChannelCard({
-  title,
-  description,
-  action,
-  betaNotice,
-  privateNotice,
-  rowIcon,
-  rowTint,
-  rowLabel,
-  status,
-  statusDetail,
-  betaTag,
-  footerNote,
-}: {
-  title: string;
-  description: string;
-  action: ReactNode;
-  betaNotice?: boolean;
-  privateNotice?: string;
-  rowIcon?: ReactNode;
-  rowTint?: string;
-  rowLabel?: string;
-  status?: Status;
-  statusDetail?: string;
-  betaTag?: boolean;
-  footerNote?: string;
-}) {
-  return (
-    <div className={card}>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-white">{title}</h3>
-          <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">{description}</p>
-        </div>
-        <div className="shrink-0">{action}</div>
-      </div>
-
-      {betaNotice && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/[0.08] border border-amber-500/20 text-[11.5px] text-amber-300">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>Beta: this channel is new, expect occasional issues.</span>
-        </div>
-      )}
-
-      {privateNotice && (
-        <div className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.06] text-[11.5px] text-zinc-400">
-          {privateNotice}
-        </div>
-      )}
-
-      {rowLabel && status ? (
-        <div className="flex items-center gap-3 pt-3 border-t border-white/[0.06]">
-          {rowTint ? (
-            <span className={`w-8 h-8 rounded-[9px] flex items-center justify-center shrink-0 ${rowTint}`}>
-              {rowIcon}
-            </span>
-          ) : (
-            <span className="shrink-0">{rowIcon}</span>
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-semibold text-white">{rowLabel}</span>
-              <StatusBadge status={status} beta={betaTag} />
-            </div>
-            {statusDetail && <p className="text-xs text-zinc-500 mt-0.5 truncate">{statusDetail}</p>}
-          </div>
-        </div>
-      ) : (
-        statusDetail && (
-          <p className="text-xs text-zinc-500 pt-2.5 border-t border-white/[0.06]">{statusDetail}</p>
-        )
-      )}
-
-      {footerNote && <p className="text-[11.5px] text-zinc-500">{footerNote}</p>}
-    </div>
-  );
-}
-
-const manageBtn =
-  'apple-press inline-flex items-center gap-1.5 min-h-[32px] text-xs font-medium px-3.5 py-1.5 rounded-xl border border-white/[0.08] bg-white/[0.06] text-zinc-100 hover:bg-white/[0.1]';
-
-const disabledBtn =
-  'inline-flex items-center gap-1.5 min-h-[32px] text-xs font-medium px-3.5 py-1.5 rounded-xl border border-white/[0.06] bg-white/[0.04] text-zinc-400 opacity-65 cursor-not-allowed';
-
-/** Settings → Channels: every place customers can reach this project, and whether it's set up. */
+/** Settings → Channels: every place customers can reach this project, with live activity. */
 export function ChannelsPage({
   projectId,
   onSectionChange,
@@ -234,25 +97,21 @@ export function ChannelsPage({
 }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [email, setEmail] = useState<EmailStatus | null>(null);
-  const [igStats, setIgStats] = useState<IgStats | null>(null);
-  const [igMetric, setIgMetric] = useState<'sent' | 'received'>('sent');
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waLinked, setWaLinked] = useState(false);
+  const [range, setRange] = useState<StatRange>('24h');
+  const [focus, setFocus] = useState<ChannelKey | 'all'>('all');
+  const { stats, pulse } = useChannelStats(projectId, range);
 
   useEffect(() => {
     setProject(null);
     setEmail(null);
-    setIgStats(null);
     setError(null);
     api(`/api/projects/${projectId}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('load'))))
       .then((d: ProjectDetail) => setProject(d))
       .catch(() => setError('Could not load channels. Refresh the page to try again.'));
-    api(`/api/projects/${projectId}/instagram-stats?days=30`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: IgStats | null) => setIgStats(d))
-      .catch(() => setIgStats(null));
     api('/api/email/settings')
       .then((r) => (r.ok ? r.json() : null))
       .then((d: EmailStatus | null) => setEmail(d ?? { connected: false, address: '' }))
@@ -265,333 +124,351 @@ export function ChannelsPage({
     setDisconnecting(true);
     try {
       const r = await api(`/api/projects/${projectId}/disconnect-instagram`, { method: 'POST' });
-      if (r.ok) {
-        const d = (await r.json()) as ProjectDetail;
-        setProject(d);
-      } else {
-        setError('Could not disconnect Instagram. Please try again.');
-      }
+      if (r.ok) setProject((await r.json()) as ProjectDetail);
+      else setError('Could not disconnect Instagram. Please try again.');
     } finally {
       setDisconnecting(false);
     }
   };
 
   const origins = project?.widget_origins ?? [];
-  const websiteStatus: Status = !project ? 'loading' : origins.length ? 'connected' : 'off';
-  const igStatus: Status = !project ? 'loading' : project.ig_connected ? 'connected' : 'off';
-  const emailStatus: Status = !email ? 'loading' : email.connected ? 'connected' : 'off';
-  const connected =
-    [websiteStatus, igStatus, emailStatus].filter((s) => s === 'connected').length + (waLinked ? 1 : 0);
+  const live: Record<ChannelKey, boolean> = {
+    instagram: !!project?.ig_connected,
+    whatsapp: waLinked,
+    web: origins.length > 0,
+    email: !!email?.connected,
+  };
+  const connectedCount = Object.values(live).filter(Boolean).length;
+
+  // The big graph: every channel added up, or just the one picked in the legend.
+  const hero = useMemo(() => {
+    if (!stats) return null;
+    const keys = (focus === 'all' ? (Object.keys(stats.channels) as ChannelKey[]) : [focus]).filter(
+      (k) => stats.channels[k],
+    );
+    const n = stats.starts.length;
+    const received = Array.from({ length: n }, (_, i) => keys.reduce((a, k) => a + stats.channels[k].received[i], 0));
+    const replied = Array.from({ length: n }, (_, i) => keys.reduce((a, k) => a + stats.channels[k].replied[i], 0));
+    const totalReceived = received.reduce((a, b) => a + b, 0);
+    const totalReplied = replied.reduce((a, b) => a + b, 0);
+    const chats = keys.reduce((a, k) => a + stats.channels[k].chats, 0);
+    const answered = keys.reduce((a, k) => a + stats.channels[k].chats_answered, 0);
+    return {
+      received,
+      replied,
+      values: received.map((v, i) => v + replied[i]),
+      totalReceived,
+      totalReplied,
+      chats,
+      answered,
+      total: totalReceived + totalReplied,
+    };
+  }, [stats, focus]);
+
+  const heroColor = focus === 'all' ? '#0a84ff' : CHANNEL_COLORS[focus];
 
   const manage = (
-    <button type="button" onClick={() => onSectionChange('general')} className={manageBtn}>
-      Manage <ChevronRight className="w-3.5 h-3.5" />
-    </button>
-  );
-
-  const soonBtn = (label: string, icon: ReactNode, name: string, primaryGreen = false) => (
-    <button
-      type="button"
-      disabled
-      title={`${name} integration is coming soon`}
-      className={
-        primaryGreen
-          ? 'inline-flex items-center gap-1.5 min-h-[32px] text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-emerald-600/25 text-emerald-300 border border-emerald-500/25 opacity-75 cursor-not-allowed'
-          : disabledBtn
-      }
-    >
-      {icon}
-      <span>{label}</span>
+    <button type="button" onClick={() => onSectionChange('general')} className={pillBtn}>
+      Manage <ChevronRight className="w-3.5 h-3.5 -mr-1" />
     </button>
   );
 
   return (
-    <div className="w-full space-y-5">
+    <div className="w-full space-y-6">
       <SettingsTabs section="channels" onChange={onSectionChange} showBanners={showBanners} />
-      <header>
-        <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-[-0.02em] text-white">
-          Channels
-          <InfoTip text="The places your customers can message you. Every connected channel's chats land in the same Live Inbox, and the chatbot answers on each of them from your Knowledge." />
-        </h2>
-        <p className="text-xs text-zinc-500 mt-1">
-          WhatsApp, SMS, Instagram, Messenger, and the website widget
-          {project && email ? ` · ${connected} of 4 live channels connected.` : '.'}
-        </p>
+
+      <header className="flex items-end justify-between gap-4 flex-wrap">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-[28px] font-bold tracking-[-0.03em] text-white leading-tight">
+            Channels
+            <InfoTip text="The places your customers can message you. Every connected channel's chats land in the same Live Inbox, and the chatbot answers on each of them from your Knowledge." />
+          </h2>
+          <p className="text-[13px] text-zinc-400 mt-1">
+            {project && email
+              ? `${connectedCount} of 4 channels connected · every chat lands in the Live Inbox`
+              : 'Where your customers can message you'}
+          </p>
+        </div>
       </header>
 
       {error && (
-        <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-xl px-4 py-3">{error}</p>
+        <p className="text-sm text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-2xl px-4 py-3">{error}</p>
       )}
 
-      <div className="space-y-4">
-        <StackedChannelCard
-          title="Connect link"
-          description="One link you send to someone so they connect their own accounts here, with no login."
-          action={soonBtn('Get link', <Link2 className="w-3.5 h-3.5" />, 'Connect link')}
-        />
-
-        <div className={card}>
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-white">Instagram & Messenger</h3>
-              <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                The official Meta connection, through Facebook. For Instagram business or creator accounts linked to a Facebook Page: DMs, comment-to-DM and Story replies. This is the one most accounts need.
-              </p>
-            </div>
-            <div className="shrink-0">
-              {/* Starts Meta's login for this project (Facebook Login with a Page). */}
-              <a href={`/auth/meta/start?project_id=${projectId}`} className={manageBtn}>
-                <InstagramGlyph className="w-3.5 h-3.5" />
-                <MessengerGlyph className="w-3.5 h-3.5" />
-                <span>{project?.ig_connected ? 'Reconnect' : 'Connect'}</span>
-              </a>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="flex items-center gap-1.5 shrink-0">
-                <InstagramAppIcon className="w-8 h-8" />
-                <MessengerAppIcon className="w-8 h-8" />
+      {/* Live activity across every channel */}
+      <section className={`${tile} space-y-4`} data-testid="channels-activity">
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div>
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-zinc-400">
+              <span className="relative flex w-2 h-2">
+                <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />
+                <span className="relative w-2 h-2 rounded-full bg-emerald-400" />
               </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-semibold text-white">Meta</span>
-                  <StatusBadge status={igStatus} />
-                </div>
-                <p className="text-xs text-zinc-500 mt-0.5 truncate">
-                  {igStatus === 'loading'
-                    ? 'Checking…'
-                    : project?.ig_connected
-                      ? `${project.ig_handle ? `@${project.ig_handle} · ` : ''}Instagram + Messenger`
-                      : 'Instagram + Messenger · Not connected yet.'}
-                </p>
-              </div>
+              Live activity
             </div>
-            {project?.ig_connected && (
-              <button
-                type="button"
-                disabled={disconnecting}
-                onClick={() => void disconnectIg()}
-                className="text-xs font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50 shrink-0"
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span
+                key={hero?.total}
+                className="text-[34px] font-bold tracking-[-0.035em] text-white tabular-nums leading-none apple-number-in"
+                data-testid="channels-activity-total"
               >
-                {disconnecting ? 'Disconnecting…' : 'Disconnect'}
-              </button>
+                {hero ? hero.total : '–'}
+              </span>
+              <span className="text-[13px] text-zinc-400">messages {stats ? sinceLabel(stats) : ''}</span>
+            </div>
+            {hero && (
+              <div className="mt-1.5 text-[12px] text-zinc-500">
+                <span className="text-zinc-300 font-medium tabular-nums">{hero.totalReceived}</span> received ·{' '}
+                <span className="text-zinc-300 font-medium tabular-nums">{hero.totalReplied}</span> replied
+                {hero.chats > 0 && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <span className="text-zinc-300 font-medium tabular-nums" data-testid="chats-answered">
+                      {hero.answered} of {hero.chats}
+                    </span>{' '}
+                    {hero.chats === 1 ? 'chat' : 'chats'} answered
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+          <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
+        </div>
+
+        {hero && stats ? (
+          <LiveGraph
+            values={hero.values}
+            starts={stats.starts}
+            range={range}
+            color={heroColor}
+            height={150}
+            pulse={pulse}
+            testId="channels-activity-graph"
+            detail={(i) => `${hero.received[i]} received · ${hero.replied[i]} replied`}
+          />
+        ) : (
+          <div className="h-[172px] rounded-2xl bg-white/[0.03] animate-pulse" />
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <LegendChip
+            active={focus === 'all'}
+            color="#0a84ff"
+            label="All channels"
+            count={stats ? Object.values(stats.channels).reduce((a, c) => a + c.total_received + c.total_replied, 0) : null}
+            onClick={() => setFocus('all')}
+          />
+          {(Object.keys(CHANNEL_NAMES) as ChannelKey[]).map((k) => (
+            <LegendChip
+              key={k}
+              active={focus === k}
+              color={CHANNEL_COLORS[k]}
+              label={CHANNEL_NAMES[k]}
+              dim={!live[k]}
+              count={stats ? stats.channels[k].total_received + stats.channels[k].total_replied : null}
+              onClick={() => setFocus(focus === k ? 'all' : k)}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* Working channels */}
+      <section className="space-y-3">
+        <SectionLabel>Your channels</SectionLabel>
+        <div className="grid gap-4 xl:grid-cols-2 items-start">
+          {/* Instagram & Messenger */}
+          <div className={`${tile} space-y-4`} data-testid="instagram-card">
+            <TileHeader
+              icon={<InstagramAppIcon />}
+              title="Instagram & Messenger"
+              subtitle={
+                project?.ig_connected
+                  ? `${project.ig_handle ? `@${project.ig_handle} · ` : ''}DMs, comment replies and Story replies`
+                  : 'The official Meta connection, for business or creator accounts linked to a Facebook Page.'
+              }
+              right={
+                <StatusPill tone={!project ? 'loading' : project.ig_connected ? 'on' : 'off'}>
+                  {!project ? 'Checking' : project.ig_connected ? 'Connected' : 'Not connected'}
+                </StatusPill>
+              }
+            />
+
+            {project?.ig_connected ? (
+              <>
+                <ChannelActivity channel="instagram" stats={stats} pulse={pulse} />
+                <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
+                  <p className="text-[12px] text-zinc-500 min-w-0">
+                    New chats answered by <span className="text-zinc-200 font-medium">{project.name}</span>.{' '}
+                    <button type="button" onClick={() => onSectionChange('general')} className="apple-blue-text hover:underline">
+                      Change
+                    </button>
+                  </p>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a href={`/auth/meta/start?project_id=${projectId}`} className={pillBtn}>
+                      Reconnect
+                    </a>
+                    <button
+                      type="button"
+                      disabled={disconnecting}
+                      onClick={() => void disconnectIg()}
+                      className="apple-press text-[13px] font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50 px-2 py-1"
+                    >
+                      {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              project && (
+                <div className="space-y-3 pt-4 border-t border-white/[0.06]">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MessengerAppIcon className="w-7 h-7" />
+                      <p className="text-[12px] text-zinc-500">Log in with Facebook and pick your Page.</p>
+                    </div>
+                    {/* Starts Meta's login for this project (Facebook Login with a Page). */}
+                    <a href={`/auth/meta/start?project_id=${projectId}`} className={pillBtnBlue}>
+                      Connect
+                    </a>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.03] border border-white/[0.05] px-3.5 py-3">
+                    <p className="text-[12px] text-zinc-400 leading-relaxed min-w-0">
+                      <span className="text-zinc-200 font-medium">No Facebook Page?</span> Connect your Instagram account
+                      directly. If yours is linked to a Page, use Connect above instead, or messages arrive late or not
+                      at all.
+                    </p>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a
+                        href={`/auth/meta/start?project_id=${projectId}&via=instagram`}
+                        className={pillBtn}
+                        data-testid="connect-with-instagram"
+                      >
+                        <InstagramGlyph className="w-3.5 h-3.5" />
+                        Connect with Instagram
+                      </a>
+                      <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Connect above instead and pick that Page, otherwise its messages arrive late or not at all." />
+                    </div>
+                  </div>
+                </div>
+              )
             )}
           </div>
 
-          {project && !project.ig_connected && (
-            <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                No Facebook Page? Connect your Instagram account directly. Only for Instagram accounts without a
-                Facebook Page: if yours is linked to a Page, use Connect above and pick that Page, or messages arrive
-                late or not at all.
+          <WhatsAppWebCard
+            onLinkedChange={setWaLinked}
+            activity={<ChannelActivity channel="whatsapp" stats={stats} pulse={pulse} />}
+          />
+
+          {/* Website chat widget */}
+          <div className={`${tile} space-y-4`} data-testid="website-card">
+            <TileHeader
+              icon={<WebWidgetAppIcon />}
+              title="Website chat"
+              subtitle={
+                origins.length
+                  ? `Live on ${origins.length === 1 ? origins[0].replace(/^https?:\/\//, '') : `${origins.length} websites`}`
+                  : 'An AI chat bubble on your website, answered from your Knowledge.'
+              }
+              right={
+                <StatusPill tone={!project ? 'loading' : origins.length ? 'on' : 'off'}>
+                  {!project ? 'Checking' : origins.length ? 'Connected' : 'Not connected'}
+                </StatusPill>
+              }
+            />
+            {origins.length > 0 && <ChannelActivity channel="web" stats={stats} pulse={pulse} />}
+            <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
+              <p className="flex items-center gap-1.5 text-[12px] text-zinc-500 min-w-0 truncate">
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                {origins.length ? 'Domains, look and install code' : 'Add your website and paste one line of code'}
               </p>
-              <div className="flex items-center gap-1.5">
-                <a
-                  href={`/auth/meta/start?project_id=${projectId}&via=instagram`}
-                  className={manageBtn}
-                  data-testid="connect-with-instagram"
-                >
-                  <InstagramGlyph className="w-3.5 h-3.5" />
-                  <span>Connect with Instagram</span>
-                </a>
-                <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Connect above instead and pick that Page, otherwise its messages arrive late or not at all." />
-              </div>
+              {manage}
             </div>
-          )}
+          </div>
 
-          <div className="space-y-3 pt-3 border-t border-white/[0.06]">
-            {project?.ig_connected && (
-              <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-                  Select Facebook / Instagram Page
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-700/80 text-white text-xs font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{project.name}</span>
-                  {project.ig_handle && (
-                    <>
-                      <InstagramGlyph className="w-3 h-3 ml-0.5" />
-                      <span className="opacity-90">@{project.ig_handle}</span>
-                    </>
-                  )}
-                </span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                <span>Instagram · Last 30 days</span>
-                <select
-                  aria-label="Instagram metric"
-                  value={igMetric}
-                  onChange={(e) => setIgMetric(e.target.value === 'received' ? 'received' : 'sent')}
-                  className="bg-transparent text-zinc-300 text-[11px] font-medium normal-case tracking-normal cursor-pointer focus:outline-none"
-                >
-                  <option value="sent" className="bg-[#18181b] text-white">
-                    {igStats ? igStats.total_sent : 0} sent
-                  </option>
-                  <option value="received" className="bg-[#18181b] text-white">
-                    {igStats ? igStats.total_received : 0} received
-                  </option>
-                </select>
-              </div>
-              {igStats ? (
-                <IgSparkline daily={igStats.daily} metric={igMetric} />
-              ) : (
-                <div className="h-[68px] rounded-xl bg-white/[0.02] animate-pulse" />
-              )}
-            </div>
-
-            <div className="space-y-1 text-xs text-zinc-400">
-              <p>
-                Instagram: New chats answered by{' '}
-                <span className="text-zinc-200 font-medium">{project?.name ?? 'this workspace'}</span>.{' '}
-                <button
-                  type="button"
-                  onClick={() => onSectionChange('general')}
-                  className="underline underline-offset-2 text-zinc-300 hover:text-white"
-                >
-                  Change
-                </button>
+          {/* Email */}
+          <div className={`${tile} space-y-4`} data-testid="email-card">
+            <TileHeader
+              icon={<MailAppIcon />}
+              title="Email"
+              subtitle={
+                email?.connected
+                  ? email.address
+                  : 'Connect a Gmail, Outlook or IMAP mailbox. Emails become chats and tickets.'
+              }
+              right={
+                <StatusPill tone={!email ? 'loading' : email.connected ? 'on' : 'off'}>
+                  {!email ? 'Checking' : email.connected ? 'Connected' : 'Not connected'}
+                </StatusPill>
+              }
+            />
+            {email?.connected && <ChannelActivity channel="email" stats={stats} pulse={pulse} />}
+            <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
+              <p className="text-[12px] text-zinc-500 min-w-0 truncate">
+                {email?.connected ? 'Mailbox, folder and reply settings' : 'Takes about two minutes'}
               </p>
-              <p className="text-zinc-500">Messenger: Not connected yet.</p>
+              {manage}
             </div>
           </div>
         </div>
+      </section>
 
-        <StackedChannelCard
-          title="WhatsApp Business API"
-          description="Official WhatsApp numbers — use one you own or get one from us, connected the way you choose."
-          action={soonBtn('Connect WhatsApp', <WhatsAppGlyph className="w-3.5 h-3.5" />, 'WhatsApp Business API', true)}
-          statusDetail="No WhatsApp Business numbers yet. Buy a managed number, or connect your own Meta Cloud API."
-        />
-
-        <WhatsAppWebCard onLinkedChange={setWaLinked} />
-
-        <StackedChannelCard
-          title="Telegram"
-          description="Connect a personal Telegram account to reply to DMs from your own number."
-          action={soonBtn('Connect', <TelegramAppIcon className="w-4 h-4 rounded-[4px]" />, 'Telegram')}
-          betaNotice
-          rowIcon={<TelegramAppIcon className="w-8 h-8" />}
-          rowLabel="Telegram"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="Instagram (Personal)"
-          description="Sign in with your Instagram username and password instead of Meta, so it also works on a personal account. Sees your follower list and can welcome new followers."
-          action={soonBtn('Connect', <InstagramGlyph className="w-3.5 h-3.5" />, 'Instagram (Personal)')}
-          privateNotice="Instagram (Personal) is in private beta and isn't enabled on your account yet."
-          rowIcon={<InstagramAppIcon className="w-8 h-8" />}
-          rowLabel="Instagram"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="Skool"
-          description="Answer your Skool direct messages and the comments on your community posts from your inbox."
-          action={soonBtn('Connect', <SkoolAppIcon className="w-4 h-4 rounded-[4px]" />, 'Skool')}
-          betaNotice
-          rowIcon={<SkoolAppIcon className="w-8 h-8" />}
-          rowLabel="Skool"
-          betaTag
-          status="off"
-          statusDetail="Not connected yet."
-          footerNote="50 credits every 30 days while connected. AI replies use credits as usual."
-        />
-
-        <StackedChannelCard
-          title="LINE"
-          description="Connect a LINE Official Account with your own channel credentials."
-          action={soonBtn('Connect', <LineAppIcon className="w-4 h-4 rounded-[4px]" />, 'LINE')}
-          rowIcon={<LineAppIcon className="w-8 h-8" />}
-          rowLabel="LINE"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="Viber"
-          description="Connect your own Viber bot to reply to Viber messages automatically."
-          action={soonBtn('Connect', <ViberAppIcon className="w-4 h-4 rounded-[4px]" />, 'Viber')}
-          rowIcon={<ViberAppIcon className="w-8 h-8" />}
-          rowLabel="Viber"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="Email"
-          description="Connect an email mailbox (Gmail, Outlook, IMAP) or use a managed system inbox."
-          action={manage}
-          betaNotice
-          rowIcon={<MailAppIcon className="w-8 h-8" />}
-          rowLabel="Email"
-          status={emailStatus}
-          statusDetail={
-            emailStatus === 'loading'
-              ? 'Checking…'
-              : email?.connected
-                ? `Connected · ${email.address}`
-                : 'Not connected yet.'
-          }
-        />
-
-        <StackedChannelCard
-          title="Android SMS Gateway"
-          description="Send and receive SMS through an Android phone running the SMS gateway app."
-          action={soonBtn('Connect', <AndroidSmsAppIcon className="w-4 h-4 rounded-[4px]" />, 'Android SMS Gateway')}
-          betaNotice
-          rowIcon={<AndroidSmsAppIcon className="w-8 h-8" />}
-          rowLabel="Android SMS"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="SMS via Twilio"
-          description="Connect your own Twilio account to send and receive SMS from your own number."
-          action={soonBtn('Connect', <TwilioAppIcon className="w-4 h-4 rounded-[4px]" />, 'SMS via Twilio')}
-          rowIcon={<TwilioAppIcon className="w-8 h-8" />}
-          rowLabel="SMS"
-          status="off"
-          statusDetail="Not connected yet."
-        />
-
-        <StackedChannelCard
-          title="iMessage"
-          description="Link a Mac signed into Messages to send and receive iMessages from your inbox. Each Mac and Apple ID is its own line."
-          action={soonBtn('Connect', <MessageCircle className="w-3.5 h-3.5 text-blue-400" />, 'iMessage')}
-          statusDetail="No Mac connected yet. Connect one to start sending and receiving iMessages."
-        />
-
-        <StackedChannelCard
-          title="Website chat widget"
-          description="Embed an AI chat bubble on your website."
-          action={manage}
-          rowIcon={<WebWidgetAppIcon className="w-8 h-8" />}
-          rowLabel="Web widget"
-          status={websiteStatus}
-          statusDetail={
-            websiteStatus === 'loading'
-              ? 'Checking…'
-              : origins.length
-                ? `Live on ${origins.length === 1 ? origins[0].replace(/^https?:\/\//, '') : `${origins.length} websites`}`
-                : 'Not connected yet.'
-          }
-        />
-
-        <StackedChannelCard
-          title="Twilio Account"
-          description="The Twilio account your WhatsApp senders run under, managed by us or your own. SMS connects separately, with your own Twilio number."
-          action={soonBtn('Manage', <KeyRound className="w-3.5 h-3.5 text-amber-300" />, 'Twilio Account')}
-        />
-      </div>
+      {/* Not built yet */}
+      <section className="space-y-3">
+        <SectionLabel>Coming soon</SectionLabel>
+        <div className="rounded-[22px] border border-white/[0.06] bg-[#141416] overflow-hidden" data-testid="coming-soon-list">
+          {COMING_SOON.map((c, i) => (
+            <div key={c.name} className="relative flex items-center gap-3.5 px-4 py-3">
+              {i > 0 && <span className="absolute top-0 right-0 left-[62px] h-px bg-white/[0.06]" />}
+              <span className="shrink-0 [&>svg]:w-8 [&>svg]:h-8">{c.icon}</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-zinc-100">{c.name}</div>
+                <div className="text-[12px] text-zinc-500 truncate">{c.detail}</div>
+              </div>
+              <span className="shrink-0 h-6 px-2.5 inline-flex items-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-400">
+                Soon
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
+  );
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return <h3 className="px-1 text-[13px] font-semibold text-zinc-400">{children}</h3>;
+}
+
+function LegendChip({
+  active,
+  color,
+  label,
+  count,
+  dim,
+  onClick,
+}: {
+  active: boolean;
+  color: string;
+  label: string;
+  count: number | null;
+  dim?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`apple-press inline-flex items-center gap-2 h-8 pl-2.5 pr-3 rounded-full text-[12px] font-medium border transition-colors ${
+        active
+          ? 'bg-white/[0.1] border-white/[0.14] text-white'
+          : 'bg-transparent border-white/[0.07] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'
+      } ${dim && !active ? 'opacity-60' : ''}`}
+    >
+      <span className="w-2 h-2 rounded-full" style={{ background: color }} />
+      {label}
+      {count !== null && <span className="tabular-nums text-zinc-500">{count}</span>}
+    </button>
   );
 }

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, ChevronDown, Info, Loader2, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
-import { WhatsAppGlyph } from './brandIcons';
+import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
+import { StatusPill, TileHeader, tile } from './channelUi';
 import { Switch } from './SettingsUi';
 
 /** What GET /api/whatsapp returns. */
@@ -22,9 +23,8 @@ export interface WhatsAppState {
   known_contacts: number;
 }
 
-const card = 'rounded-2xl border border-white/[0.06] bg-[#141416] p-5 space-y-3.5';
 const greenBtn =
-  'apple-press inline-flex items-center justify-center gap-1.5 min-h-[32px] text-xs font-semibold px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed';
+  'apple-press inline-flex items-center justify-center gap-1.5 min-h-[34px] text-[13px] font-semibold px-4 py-1.5 rounded-full bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed';
 
 function formatNumber(n: string): string {
   if (!n) return '';
@@ -35,7 +35,14 @@ function formatNumber(n: string): string {
 const WORKING = new Set(['starting', 'qr', 'code', 'connecting']);
 
 /** Settings → Channels → WhatsApp Web: link a phone like WhatsApp Web does, by QR or code. */
-export function WhatsAppWebCard({ onLinkedChange }: { onLinkedChange?: (linked: boolean) => void }) {
+export function WhatsAppWebCard({
+  onLinkedChange,
+  activity,
+}: {
+  onLinkedChange?: (linked: boolean) => void;
+  /** The live graph shown while a number is linked. */
+  activity?: ReactNode;
+}) {
   const [state, setState] = useState<WhatsAppState | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,29 +93,45 @@ export function WhatsAppWebCard({ onLinkedChange }: { onLinkedChange?: (linked: 
   const limitPct = state ? Math.min(100, Math.round((state.sent_today / Math.max(1, state.daily_limit)) * 100)) : 0;
 
   return (
-    <div className={card} data-testid="whatsapp-web-card">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-white">WhatsApp Web</h3>
-          <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-            Pair your phone's WhatsApp — no Business API needed. Chats land in the Live Inbox and the bot answers
-            first. Each number warms up to a daily send limit.
-          </p>
-        </div>
-        <div className="shrink-0">
-          {!linked && (
-            <button
-              type="button"
-              onClick={() => setOpen(true)}
-              disabled={!state || !state.configured}
-              className={greenBtn}
-            >
-              <WhatsAppGlyph className="w-3.5 h-3.5 [&_path]:fill-white" />
-              {status === 'error' || WORKING.has(status) ? 'Continue' : 'Connect'}
-            </button>
-          )}
-        </div>
-      </div>
+    <div className={`${tile} space-y-4`} data-testid="whatsapp-web-card">
+      <TileHeader
+        icon={<WhatsAppAppIcon />}
+        title="WhatsApp Web"
+        subtitle={
+          linked
+            ? `${formatNumber(state!.self_number) || 'Linked'}${state!.self_name ? ` · ${state!.self_name}` : ''}`
+            : "Pair your phone's WhatsApp by QR code or a pairing code. No Business API needed."
+        }
+        right={
+          <StatusPill
+            tone={
+              !state
+                ? 'loading'
+                : linked
+                  ? state.paused
+                    ? 'warn'
+                    : 'on'
+                  : status === 'error'
+                    ? 'error'
+                    : WORKING.has(status)
+                      ? 'working'
+                      : 'off'
+            }
+          >
+            {!state
+              ? 'Checking'
+              : linked
+                ? state.paused
+                  ? 'Paused'
+                  : 'Connected'
+                : status === 'error'
+                  ? 'Problem'
+                  : WORKING.has(status)
+                    ? 'Linking'
+                    : 'Not connected'}
+          </StatusPill>
+        }
+      />
 
       {state && !state.configured && (
         <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-500/[0.08] border border-amber-500/20 text-[11.5px] text-amber-300">
@@ -117,80 +140,28 @@ export function WhatsAppWebCard({ onLinkedChange }: { onLinkedChange?: (linked: 
         </div>
       )}
 
-      <div className="flex items-center gap-3 pt-3 border-t border-white/[0.06]">
-        <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15">
-          <WhatsAppGlyph className="w-[18px] h-[18px]" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] font-semibold text-white">
-              {linked ? formatNumber(state!.self_number) || 'WhatsApp' : 'WhatsApp'}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${
-                linked
-                  ? state?.paused
-                    ? 'bg-amber-500/15 text-amber-300'
-                    : 'bg-emerald-500/15 text-emerald-300'
-                  : status === 'error'
-                    ? 'bg-rose-500/15 text-rose-300'
-                    : 'bg-white/[0.06] text-zinc-400'
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  linked ? (state?.paused ? 'bg-amber-400' : 'bg-emerald-400') : status === 'error' ? 'bg-rose-400' : 'bg-zinc-500'
-                } ${WORKING.has(status) ? 'animate-pulse' : ''}`}
-              />
-              {!state
-                ? 'Checking'
-                : linked
-                  ? state.paused
-                    ? 'Paused'
-                    : 'Connected'
-                  : status === 'error'
-                    ? 'Problem'
-                    : WORKING.has(status)
-                      ? 'Linking…'
-                      : 'Not connected'}
-            </span>
-          </div>
-          <p className="text-xs text-zinc-500 mt-0.5 truncate">
-            {!state
-              ? 'Checking…'
-              : linked
-                ? `${state.self_name ? `${state.self_name} · ` : ''}${state.sent_today} of ${state.daily_limit} replies sent today`
-                : state.error || 'No WhatsApp Web numbers paired. Click Connect to scan a QR code.'}
+      {!linked && (
+        <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
+          <p className={`text-[12px] leading-relaxed ${status === 'error' && state?.error ? 'text-rose-300' : 'text-zinc-500'}`}>
+            {(status === 'error' && state?.error) ||
+              'Chats land in the Live Inbox and the bot answers first. Each number warms up to a daily send limit.'}
           </p>
-        </div>
-        {linked && !confirmOff && (
           <button
             type="button"
-            onClick={() => setConfirmOff(true)}
-            className="text-xs font-medium text-rose-400 hover:text-rose-300 shrink-0"
+            onClick={() => setOpen(true)}
+            disabled={!state || !state.configured}
+            className={greenBtn}
           >
-            Disconnect
+            <WhatsAppGlyph className="w-3.5 h-3.5 [&_path]:fill-white" />
+            {status === 'error' || WORKING.has(status) ? 'Continue' : 'Connect'}
           </button>
-        )}
-        {linked && confirmOff && (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void disconnect()}
-              className="text-xs font-semibold px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-            >
-              {busy ? 'Disconnecting…' : 'Confirm disconnect'}
-            </button>
-            <button type="button" onClick={() => setConfirmOff(false)} className="text-xs text-zinc-400 hover:text-white">
-              Cancel
-            </button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {linked && activity}
 
       {linked && state && (
-        <div className="space-y-3 pt-3 border-t border-white/[0.06]">
+        <div className="space-y-3.5 pt-4 border-t border-white/[0.06]">
           <div>
             <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
               <span>Today's replies</span>
@@ -229,6 +200,31 @@ export function WhatsAppWebCard({ onLinkedChange }: { onLinkedChange?: (linked: 
             {state.known_contacts > 0 &&
               ` ${state.known_contacts} existing contact${state.known_contacts === 1 ? '' : 's'} never get bot replies.`}
           </p>
+          <div className="flex items-center justify-end gap-2 pt-1">
+            {!confirmOff ? (
+              <button
+                type="button"
+                onClick={() => setConfirmOff(true)}
+                className="apple-press text-[13px] font-medium text-rose-400 hover:text-rose-300 px-2 py-1"
+              >
+                Disconnect
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={() => setConfirmOff(false)} className="text-[13px] text-zinc-400 hover:text-white px-2 py-1">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void disconnect()}
+                  className="apple-press text-[13px] font-semibold px-3.5 py-1.5 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+                >
+                  {busy ? 'Disconnecting…' : 'Confirm disconnect'}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 

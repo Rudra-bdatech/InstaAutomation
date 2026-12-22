@@ -645,6 +645,90 @@ async def disconnect_instagram(
     return _detail(project)
 
 
+CHANNEL_STAT_KEYS = ("instagram", "whatsapp", "web", "email")
+_STAT_RANGES = {"24h": (24, 3_600_000), "7d": (7, 86_400_000), "30d": (30, 86_400_000)}
+
+
+@router.get("/{project_id}/channel-stats")
+async def channel_stats(
+    project_id: int,
+    range_: str = Query(default="24h", alias="range", pattern="^(24h|7d|30d)$"),
+    tz_offset_min: int = Query(default=0, ge=-840, le=840),
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, str] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """Messages per channel over time for the Channels page's live graphs.
+
+    24h is hourly, 7d/30d daily. tz_offset_min is the browser's minutes east of UTC, so day
+    buckets start at the admin's local midnight. "received" is customer messages, "replied"
+    is bot plus team replies. "chats" is chats with a customer message in the range;
+    "chats_answered" is those that got a bot or team reply after it.
+    """
+    await load_project(db, project_id)
+    count, step = _STAT_RANGES[range_]
+    offset = tz_offset_min * 60_000
+    now_ms = int(time.time() * 1000)
+    # Bucket starts in local time; the last bucket holds "now".
+    last_start = (now_ms + offset) // step * step - offset
+    first_start = last_start - (count - 1) * step
+    starts = [first_start + i * step for i in range(count)]
+
+    def empty() -> dict[str, Any]:
+        return {
+            "received": [0] * count,
+            "replied": [0] * count,
+            "total_received": 0,
+            "total_replied": 0,
+            "chats": 0,
+            "chats_answered": 0,
+        }
+
+    channels: dict[str, dict[str, Any]] = {key: empty() for key in CHANNEL_STAT_KEYS}
+    rows = (
+        await db.execute(
+            select(Message.created_at_ms, Message.role, Lead.channel, Message.subscriber_id)
+            .join(
+                Lead,
+                (Lead.project_id == Message.project_id)
+                & (Lead.subscriber_id == Message.subscriber_id),
+            )
+            .where(
+                Message.project_id == project_id,
+                Lead.is_test.is_(False),
+                Message.created_at_ms >= first_start,
+            )
+        )
+    ).all()
+    first_ask: dict[tuple[str, str], int] = {}  # chat -> its first customer message in range
+    reply_times: dict[tuple[str, str], list[int]] = {}
+    for created_at_ms, role, channel, sid in rows:
+        stats = channels.get(channel or "")
+        idx = (created_at_ms - first_start) // step
+        if stats is None or not 0 <= idx < count:
+            continue
+        chat = (channel, sid)
+        if role == "lead":
+            stats["received"][idx] += 1
+            stats["total_received"] += 1
+            first_ask[chat] = min(created_at_ms, first_ask.get(chat, created_at_ms))
+        elif role in ("bot", "agent"):
+            stats["replied"][idx] += 1
+            stats["total_replied"] += 1
+            reply_times.setdefault(chat, []).append(created_at_ms)
+    for chat, asked_at in first_ask.items():
+        stats = channels[chat[0]]
+        stats["chats"] += 1
+        if any(t >= asked_at for t in reply_times.get(chat, ())):
+            stats["chats_answered"] += 1
+    return {
+        "range": range_,
+        "step_ms": step,
+        "starts": starts,
+        "now_ms": now_ms,
+        "channels": channels,
+    }
+
+
 @router.get("/{project_id}/instagram-stats")
 async def instagram_stats(
     project_id: int,

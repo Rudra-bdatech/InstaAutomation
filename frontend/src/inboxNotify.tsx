@@ -9,6 +9,9 @@ import { NOTIFICATIONS_REFRESH_EVENT } from './components/NotificationBell';
 /** Which chat the Inbox has open right now (LiveInbox keeps this up to date). */
 export const inboxView: { activeSubId: string | null } = { activeSubId: null };
 
+/** Fired on window for every new inbox message, so live views (Channels graphs) refresh. */
+export const INBOX_MESSAGE_EVENT = 'ha:inbox-message';
+
 const BASE_TITLE = 'HelpAssist';
 const PROMPT_DISMISSED_KEY = 'ha:notify-prompt-dismissed';
 
@@ -328,6 +331,7 @@ export function useInboxNotifications(opts: {
               mentions?: string[];
             };
           };
+          if (event.type === 'message.created') window.dispatchEvent(new Event(INBOX_MESSAGE_EVENT));
           if (event.type === 'message.created' || event.type === 'note.mention') {
             // The bell entry is written just after the event, so give it a moment.
             window.setTimeout(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)), 1200);
