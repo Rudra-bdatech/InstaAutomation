@@ -89,7 +89,7 @@ import {
   GitMerge,
   Ticket as TicketGlyph,
 } from 'lucide-react';
-import { WhatsAppGlyph } from './brandIcons';
+import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import EmojiPicker from './EmojiPicker';
 
 interface EntrySource {
@@ -378,7 +378,7 @@ const LIST_SORTS: { value: ListSort; label: string }[] = [
   { value: 'waiting', label: 'Waiting longest' },
   { value: 'needs_reply', label: 'Needs reply first' },
 ];
-type ChannelFilter = 'all' | 'web' | 'instagram' | 'email' | 'whatsapp';
+type ChannelFilter = 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' | 'telegram';
 
 function statusOf(t: { conversation_status?: ConversationStatus }): ConversationStatus {
   return t.conversation_status ?? 'open';
@@ -2514,7 +2514,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     const roleLabel: Record<string, string> = { lead: who, bot: 'Bot', agent: 'Team' };
     const lines = [
       `Conversation with ${who}${leadDetails.email ? ` <${leadDetails.email}>` : ''}`,
-      `Channel: ${leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : 'Instagram'}`,
+      `Channel: ${leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : leadDetails.channel === 'telegram' ? 'Telegram' : 'Instagram'}`,
       `Exported: ${new Date().toLocaleString()}`,
       '',
       ...messages.map(
@@ -2596,7 +2596,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     return filter === 'blocked' ? t.status === 'blocked' : t.status !== 'blocked' && statusOf(t) === filter;
   };
   const channelOf = (t: { channel?: string }): ChannelFilter =>
-    t.channel === 'web' ? 'web' : t.channel === 'email' ? 'email' : t.channel === 'whatsapp' ? 'whatsapp' : 'instagram';
+    t.channel === 'web' ? 'web' : t.channel === 'email' ? 'email' : t.channel === 'whatsapp' ? 'whatsapp' : t.channel === 'telegram' ? 'telegram' : 'instagram';
   const inChannel = (t: ThreadItem) => channelFilter === 'all' || channelOf(t) === channelFilter;
 
   const allTags = Array.from(
@@ -2809,6 +2809,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
     { id: 'instagram', label: 'Instagram', icon: <InstagramGlyph className="w-4 h-4" /> },
     { id: 'email', label: 'Email', icon: <Mail className="w-4 h-4 text-sky-400" /> },
     { id: 'whatsapp', label: 'WhatsApp', icon: <WhatsAppGlyph className="w-4 h-4" /> },
+    { id: 'telegram', label: 'Telegram', icon: <TelegramGlyph className="w-4 h-4" /> },
   ];
   const FOLDER_ICONS: Record<string, ReactNode> = {
     open: <Inbox className="w-4 h-4" />,
@@ -3507,7 +3508,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <div className={`w-8 h-8 rounded-full border flex items-center justify-center text-[11px] font-semibold ${avatarTint(r.subscriber_id)}`}>
                         {initialsOf(r.username || r.first_name)}
                       </div>
-                      <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'email' ? 'email' : r.channel === 'whatsapp' ? 'whatsapp' : 'web'} />
+                      <ChannelDot channel={r.channel === 'instagram' ? 'instagram' : r.channel === 'email' ? 'email' : r.channel === 'whatsapp' ? 'whatsapp' : r.channel === 'telegram' ? 'telegram' : 'web'} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -3553,7 +3554,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
             const teamReplied = t.last_message_role != null && t.last_message_role !== 'lead';
             const peers = Object.values(peerPresence[t.subscriber_id] || {});
             const anyTyping = peers.some((p) => p.typing);
-            const windowLow = t.channel !== 'web' && t.channel !== 'whatsapp' && t.window_remaining_ms < 4 * 3_600_000;
+            const windowLow = t.channel !== 'web' && t.channel !== 'whatsapp' && t.channel !== 'telegram' && t.window_remaining_ms < 4 * 3_600_000;
             const hasChips = Boolean(t.needs_human || wait || windowLow || tags.length || peers.length);
             return (
               <div
@@ -3945,11 +3946,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                       <Mail className="w-3 h-3 text-sky-400 shrink-0" />
                     ) : leadDetails?.channel === 'whatsapp' ? (
                       <WhatsAppGlyph className="w-3.5 h-3.5" />
+                    ) : leadDetails?.channel === 'telegram' ? (
+                      <TelegramGlyph className="w-3.5 h-3.5" />
                     ) : (
                       <InstagramGlyph className="w-3.5 h-3.5" />
                     )}
                     <span className="truncate">
-                      {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : leadDetails?.channel === 'whatsapp' ? 'WhatsApp' : 'Instagram DM')}
+                      {leadDetails?.email || (leadDetails?.channel === 'web' ? 'Website visitor' : leadDetails?.channel === 'email' ? 'Email' : leadDetails?.channel === 'whatsapp' ? 'WhatsApp' : leadDetails?.channel === 'telegram' ? 'Telegram' : 'Instagram DM')}
                     </span>
                     {leadDetails?.assigned_to && (
                       <span className="hidden sm:inline shrink-0 text-zinc-500">
@@ -5285,6 +5288,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                           ? 'Reply by email, / for quick replies...'
                           : leadDetails?.channel === 'whatsapp'
                             ? 'Reply on WhatsApp, / for quick replies...'
+                            : leadDetails?.channel === 'telegram'
+                              ? 'Reply on Telegram, / for quick replies...'
                             : 'Reply to visitor, / for quick replies...'
                     }
                     className={`w-full bg-transparent leading-relaxed text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none ${
@@ -5797,7 +5802,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         </button>
                       </div>
                       <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                        {leadDetails.channel === 'web' ? 'Website visitor' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : 'Instagram DM'}
+                        {leadDetails.channel === 'web' ? 'Website visitor' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : leadDetails.channel === 'telegram' ? 'Telegram' : 'Instagram DM'}
                       </div>
                     </div>
                   </div>
@@ -5938,6 +5943,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                                   ? 'Email'
                                   : leadDetails.channel === 'whatsapp'
                                     ? 'WhatsApp'
+                                    : leadDetails.channel === 'telegram'
+                                      ? 'Telegram'
                                     : 'Instagram DM')}
                         </span>
                       </div>
@@ -5992,7 +5999,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
 
                 {/* Activity stats: Meta channels (Instagram, WhatsApp). Live: the chat reloads on
                     every new message, so these counts follow without a page refresh. */}
-                {leadDetails.activity && (leadDetails.channel === 'instagram' || leadDetails.channel === 'whatsapp') && (
+                {leadDetails.activity && (leadDetails.channel === 'instagram' || leadDetails.channel === 'whatsapp' || leadDetails.channel === 'telegram') && (
                   <div
                     data-testid="activity-stats"
                     className="mx-1.5 mb-2 bg-white/[0.035] border border-white/[0.06] rounded-2xl overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
@@ -6189,10 +6196,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                             <Mail className="w-3.5 h-3.5 text-sky-400" />
                           ) : leadDetails.channel === 'whatsapp' ? (
                             <WhatsAppGlyph className="w-3.5 h-3.5" />
+                          ) : leadDetails.channel === 'telegram' ? (
+                            <TelegramGlyph className="w-3.5 h-3.5" />
                           ) : (
                             <InstagramGlyph className="w-3.5 h-3.5" />
                           )}
-                          {leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : 'Instagram'}
+                          {leadDetails.channel === 'web' ? 'Website' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : leadDetails.channel === 'telegram' ? 'Telegram' : 'Instagram'}
                         </span>
                       </div>
                       <div className="py-2.5 flex items-start justify-between gap-2">
@@ -6200,7 +6209,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <div className="text-right min-w-0">
                           <div className="text-zinc-100 font-medium truncate">
                             {leadDetails.entry_source?.label ||
-                              (leadDetails.channel === 'web' ? 'Website widget' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : 'Instagram DM')}
+                              (leadDetails.channel === 'web' ? 'Website widget' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : leadDetails.channel === 'telegram' ? 'Telegram' : 'Instagram DM')}
                           </div>
                           {(leadDetails.entry_source?.utm_source ||
                             leadDetails.entry_source?.keyword ||
@@ -6301,7 +6310,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, backTo = null
                         <span className="text-zinc-400">Resolved at</span>
                         <span className="text-zinc-200 text-right">{formatFullDate(leadDetails.closed_at)}</span>
                       </div>
-                      {leadDetails.channel !== 'web' && leadDetails.channel !== 'whatsapp' && (
+                      {leadDetails.channel !== 'web' && leadDetails.channel !== 'whatsapp' && leadDetails.channel !== 'telegram' && (
                         <div className="py-2.5 flex items-center justify-between gap-2">
                           <span className="text-zinc-400 flex items-center gap-1">
                             <Clock className="w-3 h-3" /> 24h Window
@@ -7057,7 +7066,7 @@ function ListAvatar({ url, initials, tint }: { url?: string | null; initials: st
   );
 }
 
-function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' }) {
+function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' | 'telegram' }) {
   const base =
     'channel-cutout absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-[#141416] ring-[1px] ring-[#141416] flex items-center justify-center pointer-events-none';
   if (channel === 'instagram') {
@@ -7078,6 +7087,13 @@ function ChannelDot({ channel }: { channel: 'all' | 'web' | 'instagram' | 'email
     return (
       <span title="WhatsApp" className={base}>
         <WhatsAppGlyph className="w-3 h-3" />
+      </span>
+    );
+  }
+  if (channel === 'telegram') {
+    return (
+      <span title="Telegram" className={base}>
+        <TelegramGlyph className="w-3 h-3" />
       </span>
     );
   }

@@ -8,13 +8,13 @@ import {
   MailAppIcon,
   MessengerAppIcon,
   SkoolAppIcon,
-  TelegramAppIcon,
   TwilioAppIcon,
   ViberAppIcon,
   WebWidgetAppIcon,
   WhatsAppAppIcon,
 } from './brandIcons';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
+import { TelegramCard } from './TelegramCard';
 import { api, type ProjectDetail } from '../api';
 import { InfoTip } from './SettingsUi';
 import { SettingsTabs, type SettingsSection } from './ProjectSettings';
@@ -50,7 +50,6 @@ const RANGES: { value: StatRange; label: string }[] = [
 const COMING_SOON: { name: string; detail: string; icon: ReactNode }[] = [
   { name: 'WhatsApp Business API', detail: 'Official WhatsApp numbers through Meta Cloud API.', icon: <WhatsAppAppIcon /> },
   { name: 'Instagram (Personal)', detail: 'Sign in with Instagram directly, for personal accounts.', icon: <InstagramAppIcon /> },
-  { name: 'Telegram', detail: 'Reply to Telegram DMs from your own account.', icon: <TelegramAppIcon /> },
   { name: 'SMS via Twilio', detail: 'Send and receive SMS from your own Twilio number.', icon: <TwilioAppIcon /> },
   { name: 'Android SMS Gateway', detail: 'SMS through an Android phone running the gateway app.', icon: <AndroidSmsAppIcon /> },
   {
@@ -100,6 +99,7 @@ export function ChannelsPage({
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waLinked, setWaLinked] = useState(false);
+  const [tgLinked, setTgLinked] = useState(false);
   const [range, setRange] = useState<StatRange>('24h');
   const [focus, setFocus] = useState<ChannelKey | 'all'>('all');
   const { stats, pulse } = useChannelStats(projectId, range);
@@ -135,6 +135,7 @@ export function ChannelsPage({
   const live: Record<ChannelKey, boolean> = {
     instagram: !!project?.ig_connected,
     whatsapp: waLinked,
+    telegram: tgLinked,
     web: origins.length > 0,
     email: !!email?.connected,
   };
@@ -185,7 +186,7 @@ export function ChannelsPage({
           </h2>
           <p className="text-[13px] text-zinc-400 mt-1">
             {project && email
-              ? `${connectedCount} of 4 channels connected · every chat lands in the Live Inbox`
+              ? `${connectedCount} of 5 channels connected · every chat lands in the Live Inbox`
               : 'Where your customers can message you'}
           </p>
         </div>
@@ -358,6 +359,11 @@ export function ChannelsPage({
           <WhatsAppWebCard
             onLinkedChange={setWaLinked}
             activity={<ChannelActivity channel="whatsapp" stats={stats} pulse={pulse} />}
+          />
+
+          <TelegramCard
+            onLinkedChange={setTgLinked}
+            activity={<ChannelActivity channel="telegram" stats={stats} pulse={pulse} />}
           />
 
           {/* Website chat widget */}

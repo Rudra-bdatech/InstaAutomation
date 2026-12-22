@@ -123,6 +123,24 @@ async def deliver_bot_message(
             lead.needs_human = True  # couldn't answer: a person should
             await db.commit()
             return False
+    elif lead.channel == "telegram":
+        from app.services import telegram as tg
+
+        try:
+            mid = await tg.send_text(project, lead, text)
+        except tg.TelegramError as exc:
+            db.add(
+                ErrorLog(
+                    project_id=project.id,
+                    kind="telegram_send",
+                    ref=lead.subscriber_id,
+                    detail=str(exc)[:500],
+                    created_at_ms=now_ms,
+                )
+            )
+            lead.needs_human = True
+            await db.commit()
+            return False
 
     db.add(
         Message(
@@ -183,6 +201,12 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         from app.services import whatsapp as wa
 
         if not wa.bot_enabled(project):
+            await _person_owes_reply(db, project, lead)
+            return
+    if lead.channel == "telegram":
+        from app.services import telegram as tg
+
+        if not tg.bot_enabled(project):
             await _person_owes_reply(db, project, lead)
             return
 

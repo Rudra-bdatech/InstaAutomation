@@ -28,7 +28,7 @@ MAX_CONTACTS = 50_000
 MAX_REPORT_MESSAGES = 200_000
 MAX_TRANSCRIPT_MESSAGES = 5_000
 WHO = {"lead": "Customer", "bot": "Bot", "agent": "Team"}
-CHANNEL = {"web": "Chatbot", "instagram": "Instagram", "email": "Email", "whatsapp": "WhatsApp"}
+CHANNEL = {"web": "Chatbot", "instagram": "Instagram", "email": "Email", "whatsapp": "WhatsApp", "telegram": "Telegram"}
 
 
 def _cell(value: Any) -> str:

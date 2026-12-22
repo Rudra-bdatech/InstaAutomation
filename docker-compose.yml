@@ -54,6 +54,26 @@ services:
       api:
         condition: service_healthy
 
+  # Links Telegram accounts (login code or QR) and relays their private chats to the api.
+  # Private: only the api calls it, with TELEGRAM_SERVICE_SECRET. Needs a free app key pair
+  # from my.telegram.org (TELEGRAM_API_ID, TELEGRAM_API_HASH).
+  telegram:
+    build:
+      context: ./telegram
+    restart: unless-stopped
+    expose:
+      - "4200"
+    environment:
+      API_URL: http://api:8000
+      TELEGRAM_SERVICE_SECRET: ${TELEGRAM_SERVICE_SECRET:-}
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    volumes:
+      - telegram_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -85,3 +105,4 @@ volumes:
   pg_data:
   redis_data:
   whatsapp_data:
+  telegram_data:

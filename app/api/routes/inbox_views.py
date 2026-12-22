@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/inbox/views", tags=["inbox-views"])
 
 MAX_VIEWS_PER_PERSON = 30
 
-Channel = Literal["web", "instagram", "email", "whatsapp"]
+Channel = Literal["web", "instagram", "email", "whatsapp", "telegram"]
 
 
 class ViewFilters(BaseModel):

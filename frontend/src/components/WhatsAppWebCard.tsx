@@ -248,7 +248,7 @@ export function WhatsAppWebCard({
 }
 
 /** Countries offered in the number picker (dial code without "+"). */
-const COUNTRIES: { iso: string; dial: string }[] = [
+export const COUNTRIES: { iso: string; dial: string }[] = [
   { iso: 'IN', dial: '91' },
   { iso: 'US', dial: '1' },
   { iso: 'GB', dial: '44' },

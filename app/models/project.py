@@ -89,6 +89,10 @@ class Project(Base):
     whatsapp_settings: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )
+    # Telegram linked like Telegram Desktop: status, account, bot switch, known chats.
+    telegram_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONVariant, default=dict, nullable=False
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -5,7 +5,7 @@ import { INBOX_MESSAGE_EVENT } from '../inboxNotify';
 /** Building blocks of Settings → Channels: iOS-style tiles, pills, a segmented switch and live graphs. */
 
 export type StatRange = '24h' | '7d' | '30d';
-export type ChannelKey = 'instagram' | 'whatsapp' | 'web' | 'email';
+export type ChannelKey = 'instagram' | 'whatsapp' | 'telegram' | 'web' | 'email';
 
 export interface ChannelSeries {
   received: number[];
@@ -28,6 +28,7 @@ export interface ChannelStats {
 export const CHANNEL_COLORS: Record<ChannelKey, string> = {
   instagram: '#ff375f',
   whatsapp: '#30d158',
+  telegram: '#2aabee',
   web: '#0a84ff',
   email: '#ff9f0a',
 };
@@ -35,6 +36,7 @@ export const CHANNEL_COLORS: Record<ChannelKey, string> = {
 export const CHANNEL_NAMES: Record<ChannelKey, string> = {
   instagram: 'Instagram',
   whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
   web: 'Website',
   email: 'Email',
 };

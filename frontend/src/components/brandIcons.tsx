@@ -16,6 +16,19 @@ export function WhatsAppGlyph({ className = 'w-4 h-4' }: { className?: string })
 }
 
 /** Official Instagram outline-gradient icon. */
+/** Telegram's round blue mark with the paper plane, for small channel badges. */
+export function TelegramGlyph({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} aria-hidden="true">
+      <circle cx="12" cy="12" r="11" fill="#2AABEE" />
+      <path
+        fill="#FFFFFF"
+        d="M17.6 7.3 5.9 11.8c-.6.2-.6.9 0 1.1l2.9.9 1.1 3.5c.2.4.7.5 1 .2l1.7-1.6 3.1 2.2c.4.3 1 .1 1.1-.4l1.7-9.4c.1-.7-.4-1.2-.9-1Zm-7.6 6 5.3-3.4c.2-.1.4.1.2.3l-4.4 4-.2 2.1-.9-3Z"
+      />
+    </svg>
+  );
+}
+
 export function InstagramGlyph({ className = 'w-4 h-4' }: { className?: string }) {
   const id = `ig-grad-${useId().replace(/:/g, '')}`;
   return (

@@ -7,6 +7,7 @@ import {
   Instagram,
   Mail,
   MessageCircle,
+  Send,
   MessageSquare,
   MousePointerClick,
   Ticket as TicketIcon,
@@ -323,6 +324,8 @@ export function OverviewDashboard({
                             <Mail className="w-3 h-3 text-indigo-400/80 shrink-0" />
                           ) : t.channel === 'whatsapp' ? (
                             <MessageCircle className="w-3 h-3 text-emerald-400/80 shrink-0" />
+                          ) : t.channel === 'telegram' ? (
+                            <Send className="w-3 h-3 text-sky-400/80 shrink-0" />
                           ) : (
                             <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
                           )}

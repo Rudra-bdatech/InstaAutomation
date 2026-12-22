@@ -85,7 +85,7 @@ async def handoff_reply(
     db: AsyncSession, project: Project, lead: Lead, at_ms: int, already_handed_off: bool
 ) -> tuple[str | None, list[dict[str, Any]]]:
     """What the bot says when it can't help. None means say nothing (an email already answered)."""
-    if lead.channel in ("email", "whatsapp"):
+    if lead.channel in ("email", "whatsapp", "telegram"):
         # The message itself is the request: no ticket buttons, just say who will answer, once
         # (on WhatsApp, repeating it would look like spam and use up the daily limit).
         if already_handed_off:

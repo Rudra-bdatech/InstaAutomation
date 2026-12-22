@@ -38,6 +38,7 @@ from app.api.routes import (
     push,
     saved_replies,
     team,
+    telegram,
     tickets,
     whatsapp,
     widget,
@@ -148,6 +149,7 @@ def create_app() -> FastAPI:
     app.include_router(widget.router)
     app.include_router(widget_help.router)
     app.include_router(whatsapp.router)
+    app.include_router(telegram.router)
     app.include_router(legal.router)
 
     # Serve compiled React SPA in production

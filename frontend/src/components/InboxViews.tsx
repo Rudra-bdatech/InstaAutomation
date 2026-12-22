@@ -8,7 +8,7 @@ import { TeamIcon } from './teamIcons';
 
 /* Inbox views: a named, saved set of Inbox filters (personal or shared with the team). */
 
-export type ViewChannel = 'web' | 'instagram' | 'email' | 'whatsapp';
+export type ViewChannel = 'web' | 'instagram' | 'email' | 'whatsapp' | 'telegram';
 
 export interface ViewFilters {
   status: 'open' | 'snoozed' | 'closed' | 'any';
@@ -146,6 +146,7 @@ const CHANNEL_LABEL: Record<ViewChannel, string> = {
   instagram: 'Instagram',
   email: 'Email',
   whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
 };
 
 /* ------------------------------------------------------------------------------------------- */

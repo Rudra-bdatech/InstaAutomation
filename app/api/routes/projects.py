@@ -645,7 +645,7 @@ async def disconnect_instagram(
     return _detail(project)
 
 
-CHANNEL_STAT_KEYS = ("instagram", "whatsapp", "web", "email")
+CHANNEL_STAT_KEYS = ("instagram", "whatsapp", "telegram", "web", "email")
 _STAT_RANGES = {"24h": (24, 3_600_000), "7d": (7, 86_400_000), "30d": (30, 86_400_000)}
 
 

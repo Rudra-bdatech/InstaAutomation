@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Ticket, UserCheck, X } from 'lucide-react';
+import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
@@ -24,6 +24,7 @@ const CHANNEL_BADGE = {
   instagram: { Icon: Instagram, badge: 'bg-gradient-to-tr from-[#f58529] via-[#dd2a7b] to-[#8134af] text-white', label: 'Instagram' },
   email: { Icon: Mail, badge: 'bg-sky-500 text-white', label: 'Email' },
   whatsapp: { Icon: MessageCircle, badge: 'bg-[#25D366] text-white', label: 'WhatsApp' },
+  telegram: { Icon: Send, badge: 'bg-[#2AABEE] text-white', label: 'Telegram' },
 } as const;
 
 const KIND_ICON = {

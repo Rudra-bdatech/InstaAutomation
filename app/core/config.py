@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     # WhatsApp (linked like WhatsApp Web): the private `whatsapp` container and its shared secret.
     WHATSAPP_SERVICE_URL: str = "http://whatsapp:4100"
     WHATSAPP_SERVICE_SECRET: str = ""
+    # Telegram (linked like Telegram Desktop): the private `telegram` container and its secret.
+    TELEGRAM_SERVICE_URL: str = "http://telegram:4200"
+    TELEGRAM_SERVICE_SECRET: str = ""
 
     # Free phone alerts via ntfy.sh: install the ntfy app and subscribe to this topic.
     # Anyone who knows the topic name can read it, so use a long random one. Empty = off.
