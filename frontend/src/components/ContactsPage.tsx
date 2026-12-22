@@ -618,7 +618,8 @@ export function ContactsPage({
             </span>
           </button>
           <span className="pick-reveal" data-open={selecting}>
-            <span className="flex items-center gap-1 pr-1">
+            <span>
+            <span className="flex items-center gap-1 pr-[3px]">
               <button
                 type="button"
                 disabled={chosen.length === 0 || progress !== null}
@@ -639,6 +640,7 @@ export function ContactsPage({
               >
                 <X className="w-3.5 h-3.5" />
               </button>
+            </span>
             </span>
           </span>
         </div>
