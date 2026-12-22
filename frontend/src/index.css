@@ -1102,7 +1102,7 @@ button:active > .pick-slot > .pick-mark {
 
 /* Zoom: a contact's or ticket's row grows into the chat, and back (see zoomTransition.ts). */
 html {
-  /* An iOS spring (response 0.26, damping 0.97): quick to answer, soft to settle. */
+  /* An iOS spring (response 0.19, damping 0.97): quick to answer, soft to settle. */
   --spring: linear(0, 0.0351, 0.1169, 0.2201, 0.3288, 0.4338, 0.5299, 0.6148, 0.6878, 0.7495, 0.8007, 0.8427, 0.8768, 0.9041, 0.9259, 0.9431, 0.9567, 0.9672, 0.9754, 0.9817, 0.9866, 0.9903, 0.9931, 0.9952, 0.9968, 0.998, 0.9989, 0.9995, 1);
   --zoom-row: #1d1d1f; /* a row as it looks on its list */
   --zoom-chat: #0f1012;
@@ -1131,7 +1131,7 @@ html[data-zoom] [data-vt='chat'][data-loaded] { border-color: transparent !impor
 
 ::view-transition { pointer-events: none; }
 html[data-zoom]::view-transition-group(*) {
-  animation-duration: 340ms;
+  animation-duration: 250ms;
   animation-timing-function: var(--spring);
 }
 html[data-zoom]::view-transition-old(root) { display: none; }
@@ -1142,7 +1142,7 @@ html[data-zoom]::view-transition-new(root) { animation: none; }
 html[data-zoom]::view-transition-group(zoom-chat) { z-index: 2; }
 html[data-zoom]::view-transition-image-pair(zoom-chat) {
   overflow: clip;
-  animation: zoom-card 340ms linear both;
+  animation: zoom-card 250ms linear both;
 }
 html[data-zoom='back']::view-transition-image-pair(zoom-chat) { animation-name: zoom-card-back; }
 html[data-zoom]::view-transition-old(zoom-chat),
@@ -1153,10 +1153,10 @@ html[data-zoom]::view-transition-new(zoom-chat) {
   object-position: left top;
   mix-blend-mode: normal;
 }
-html[data-zoom]::view-transition-old(zoom-chat) { animation: zoom-fade-out 95ms ease both; }
-html[data-zoom]::view-transition-new(zoom-chat) { animation: zoom-fade-in 170ms ease 30ms both; }
-html[data-zoom='back']::view-transition-old(zoom-chat) { animation-duration: 155ms; }
-html[data-zoom='back']::view-transition-new(zoom-chat) { animation-delay: 100ms; }
+html[data-zoom]::view-transition-old(zoom-chat) { animation: zoom-fade-out 70ms ease both; }
+html[data-zoom]::view-transition-new(zoom-chat) { animation: zoom-fade-in 120ms ease 20ms both; }
+html[data-zoom='back']::view-transition-old(zoom-chat) { animation-duration: 115ms; }
+html[data-zoom='back']::view-transition-new(zoom-chat) { animation-delay: 75ms; }
 
 html[data-zoom]::view-transition-group(zoom-face),
 html[data-zoom]::view-transition-group(zoom-name) { z-index: 3; }
@@ -1164,24 +1164,24 @@ html[data-zoom]::view-transition-old(zoom-name),
 html[data-zoom]::view-transition-new(zoom-name) {
   width: auto;
   height: 100%;
-  animation-duration: 125ms;
+  animation-duration: 95ms;
 }
 
 /* What's behind steps back, and the Inbox's columns glide in from the side once it's gone. */
-html[data-zoom]::view-transition-old(zoom-page) { animation: zoom-away 115ms ease-out both; }
+html[data-zoom]::view-transition-old(zoom-page) { animation: zoom-away 90ms ease-out both; }
 html[data-zoom]::view-transition-new(zoom-page) {
-  animation: zoom-return 340ms var(--spring) both, zoom-fade-in 185ms ease 70ms both;
+  animation: zoom-return 250ms var(--spring) both, zoom-fade-in 140ms ease 50ms both;
 }
 html[data-zoom]::view-transition-new(zoom-side),
 html[data-zoom]::view-transition-new(zoom-folders),
 html[data-zoom]::view-transition-new(zoom-list),
 html[data-zoom]::view-transition-new(zoom-details) {
-  animation: zoom-slide 310ms var(--spring) 30ms both, zoom-fade-in 155ms ease 70ms both;
+  animation: zoom-slide 240ms var(--spring) 20ms both, zoom-fade-in 115ms ease 50ms both;
 }
 html[data-zoom]::view-transition-old(zoom-side),
 html[data-zoom]::view-transition-old(zoom-folders),
 html[data-zoom]::view-transition-old(zoom-list),
-html[data-zoom]::view-transition-old(zoom-details) { animation: zoom-slide-out 95ms ease-out both; }
+html[data-zoom]::view-transition-old(zoom-details) { animation: zoom-slide-out 70ms ease-out both; }
 html[data-zoom]::view-transition-new(zoom-details),
 html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
 
