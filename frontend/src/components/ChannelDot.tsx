@@ -5,11 +5,27 @@ import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 export type ChannelId = 'all' | 'web' | 'instagram' | 'email' | 'whatsapp' | 'telegram';
 
 const NAMES: Partial<Record<ChannelId, string>> = {
+  web: 'Chatbot',
   instagram: 'Instagram',
   email: 'Email',
   whatsapp: 'WhatsApp',
   telegram: 'Telegram',
 };
+
+const KNOWN = new Set<string>(['web', 'instagram', 'email', 'whatsapp', 'telegram']);
+/** The channel a chat, contact or ticket came from; anything unknown is a website chat. */
+export const channelId = (channel?: string | null): Exclude<ChannelId, 'all'> =>
+  channel && KNOWN.has(channel) ? (channel as Exclude<ChannelId, 'all'>) : 'web';
+export const channelName = (channel: ChannelId) => NAMES[channel] ?? 'Chatbot';
+
+/** The channel's own coloured logo, on its own in a line of text or a row. */
+export function ChannelLogo({ channel, className = '' }: { channel: ChannelId; className?: string }) {
+  return (
+    <span role="img" aria-label={channelName(channel)} title={channelName(channel)} className={`inline-flex shrink-0 ${className}`}>
+      <ChannelIcon channel={channel} />
+    </span>
+  );
+}
 
 function ChannelIcon({ channel }: { channel: ChannelId }) {
   if (channel === 'instagram') return <InstagramGlyph className="w-3.5 h-3.5" />;
@@ -41,7 +57,7 @@ export function ChannelDot({ channel }: { channel: ChannelId }) {
 
   return (
     <span
-      title={NAMES[channel] ?? 'Website chatbot'}
+      title={channel === 'web' ? 'Website chatbot' : channelName(channel)}
       className={`channel-cutout absolute -bottom-0.5 -right-0.5 w-[14px] h-[14px] rounded-full bg-[#141416] ring-[1px] ring-[#141416] flex items-center justify-center pointer-events-none ${
         flipping ? 'channel-flip' : ''
       }`}

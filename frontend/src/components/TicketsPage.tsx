@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CircleDashed,
-  Globe,
   Inbox,
-  Instagram,
   Search,
   ChevronDown,
   Ticket as TicketIcon,
@@ -23,6 +21,8 @@ import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './Ticke
 import { TicketReportCard } from './TicketReportCard';
 import { CATEGORIES, STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
 import { SlidingPill } from './SlidingPill';
+import { ChannelLogo, channelId } from './ChannelDot';
+import { usePhone } from './SwipeChatRow';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import OverlayScrollbar from './OverlayScrollbar';
 
@@ -36,7 +36,7 @@ const FILTERS = [
 ] as const;
 
 const toggle = (active: boolean) =>
-  `apple-press text-[13px] px-3.5 h-9 rounded-full border whitespace-nowrap transition-colors ${
+  `apple-press text-[13px] px-3.5 h-9 max-md:h-8 max-md:px-3 rounded-full border whitespace-nowrap transition-colors ${
     active
       ? 'bg-white/[0.13] text-white border-white/[0.12] font-medium shadow-sm'
       : 'bg-white/[0.05] text-zinc-400 border-white/[0.06] hover:text-zinc-200'
@@ -176,6 +176,7 @@ export function TicketsPage({
     }
   };
   const [now, setNow] = useState(Date.now());
+  const phone = usePhone();
 
   // Only the newest request may fill the list: a slow older one (other filters) is dropped.
   const loadSeq = useRef(0);
@@ -425,7 +426,7 @@ export function TicketsPage({
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
         <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="lg:hidden text-[15px] font-semibold tracking-tight text-white">Tickets</h2>
+            <h2 className="lg:hidden text-[19px] font-semibold tracking-tight text-white">Tickets</h2>
             <div className="flex items-center gap-2 ml-auto">
               {teamLive !== null && (
                 <span
@@ -514,6 +515,7 @@ export function TicketsPage({
               {/* Narrow screens: the side list folds into one picker. */}
               <div className="lg:hidden max-md:order-1">
                 <DarkSelect
+                  className="filter-round"
                   ariaLabel="Show tickets"
                   value={folder}
                   onChange={setFolder}
@@ -548,11 +550,11 @@ export function TicketsPage({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`max-md:order-2 max-md:h-8 ${toggle(overdue)}`}>
+              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`max-md:order-2 ${toggle(overdue)}`}>
                 Overdue
               </button>
               <DarkSelect
-                className="max-md:order-1"
+                className="max-md:order-1 filter-round"
                 ariaLabel="Filter by category"
                 value={category}
                 onChange={setCategory}
@@ -568,7 +570,7 @@ export function TicketsPage({
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Search #TKT, name, email…"
                   aria-label="Search tickets"
-                  className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
+                  className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base max-md:placeholder:text-[14px] md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
                 />
               </label>
             </div>
@@ -607,64 +609,90 @@ export function TicketsPage({
                   {tickets.map((t) => {
                     const due = dueLabel(t, now);
                     const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
+                    const team = teamOf(t.team_id);
+                    const look = team && teamLook(team);
+                    const TeamMark = look?.icon.Icon;
+                    // A pill of its own: inside a clipped text line its border lost its bottom edge.
+                    const teamPill = team && look && TeamMark && (
+                      <span
+                        className="shrink-0 inline-flex items-center gap-1 h-[18px] pl-1.5 pr-2 rounded-full border text-[9px] font-medium leading-none whitespace-nowrap"
+                        style={{ color: look.fg, backgroundColor: `${look.fg}1a`, borderColor: `${look.fg}4d` }}
+                      >
+                        <TeamMark className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden />
+                        {team.name}
+                      </span>
+                    );
+                    const status = (
+                      <span className={`shrink-0 whitespace-nowrap text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
+                        {STATUS_LABEL[t.status]}
+                      </span>
+                    );
+                    const rating = t.rating != null && (
+                      <span className="shrink-0 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
+                        ★ {t.rating}/5
+                      </span>
+                    );
+                    const from = (
+                      <span className="flex items-center gap-1.5 text-[11.5px] text-zinc-500 min-w-0">
+                        <ChannelLogo channel={channelId(t.channel)} />
+                        <span className="truncate">
+                          {who} · {capital(t.category)}
+                        </span>
+                      </span>
+                    );
+                    const when = (
+                      <span className={`shrink-0 text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
+                        {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
+                      </span>
+                    );
                     return (
                       <button
                         key={t.id}
                         data-zoom-id={`t:${t.id}`}
                         onPointerDown={(e) => e.button === 0 && preloadChat(t.subscriber_id)}
                         onClick={() => openChat(t, `t:${t.id}`)}
-                        className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-x-3 gap-y-1 grid-cols-[minmax(0,1fr)_auto] items-center md:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem] md:items-center md:gap-4"
+                        className={`w-full text-left px-4 hover:bg-white/[0.02] ${
+                          phone
+                            ? 'block py-2.5 active:bg-white/[0.04]'
+                            : 'py-3 grid items-center gap-4 grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
+                        }`}
                       >
-                        <span className="text-xs font-semibold text-white">#{t.number}</span>
-                        {/* Phones: number and due time, then the subject, then status and who has it. */}
-                        <span className="min-w-0 max-md:order-2 max-md:col-span-2">
-                          <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
-                          <span className="max-md:mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
-                            {t.channel === 'web' ? (
-                              <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
-                                <Globe className="w-2.5 h-2.5" /> Chatbot
+                        {phone ? (
+                          <>
+                            <span className="flex items-center justify-between gap-3">
+                              <span className="min-w-0 truncate text-[11px] text-zinc-500">
+                                <span className="text-xs font-semibold text-white">#{t.number}</span> · {t.assignee || 'Unassigned'}
                               </span>
-                            ) : (
-                              <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-pink-950 border border-pink-900 text-[9px] font-medium text-pink-300">
-                                <Instagram className="w-2.5 h-2.5" /> Instagram
-                              </span>
-                            )}
-                            <span className="truncate">{who}</span>
-                            <span>· {t.category}</span>
-                          </span>
-                        </span>
-                        <span className="max-md:order-3">
-                          <span className={`text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
-                            {STATUS_LABEL[t.status]}
-                          </span>
-                          {t.rating != null && (
-                            <span className="ml-2 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
-                              ★ {t.rating}/5
+                              {when}
                             </span>
-                          )}
-                        </span>
-                        <span className={`max-md:order-1 max-md:text-right text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
-                          {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
-                        </span>
-                        <span className="max-md:order-4 max-md:justify-end min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
-                          {(() => {
-                            const team = teamOf(t.team_id);
-                            if (!team) return null;
-                            const look = teamLook(team);
-                            const Icon = look.icon.Icon;
-                            return (
-                              // A pill of its own: inside a clipped text line its border lost its bottom edge.
-                              <span
-                                className="shrink-0 inline-flex items-center gap-1 h-[18px] pl-1.5 pr-2 rounded-full border text-[9px] font-medium leading-none whitespace-nowrap"
-                                style={{ color: look.fg, backgroundColor: `${look.fg}1a`, borderColor: `${look.fg}4d` }}
-                              >
-                                <Icon className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden />
-                                {team.name}
+                            <span className="block mt-0.5 text-sm text-zinc-200 truncate">{t.subject}</span>
+                            <span className="mt-1 flex items-center justify-between gap-2">
+                              {from}
+                              <span className="shrink-0 flex items-center gap-1.5">
+                                {rating}
+                                {teamPill}
+                                {status}
                               </span>
-                            );
-                          })()}
-                          <span className="min-w-0 truncate">{t.assignee || 'Unassigned'}</span>
-                        </span>
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-xs font-semibold text-white">#{t.number}</span>
+                            <span className="min-w-0">
+                              <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
+                              <span className="block mt-0.5">{from}</span>
+                            </span>
+                            <span className="flex items-center gap-2">
+                              {status}
+                              {rating}
+                            </span>
+                            {when}
+                            <span className="min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                              {teamPill}
+                              <span className="min-w-0 truncate">{t.assignee || 'Unassigned'}</span>
+                            </span>
+                          </>
+                        )}
                       </button>
                     );
                   })}

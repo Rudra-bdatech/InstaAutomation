@@ -56,10 +56,12 @@ function span(ms: number): string {
   if (mins < 60) return `${mins}m`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
+  const days = Math.floor(h / 24);
+  if (days) return days === 1 ? '1 day' : `${days} days`;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-/** "Reply due in 5h 20m", "Overdue by 2h", or "Replied" for the 24-hour promise. */
+/** "Reply due in 5h 20m", "Overdue by 2h", "Overdue by 3 days", or "Replied" for the 24-hour promise. */
 export function dueLabel(t: Ticket, now: number): { text: string; overdue: boolean } | null {
   if (t.status !== 'open' && t.status !== 'pending') return null;
   if (t.first_response_at_ms) return { text: 'Team replied', overdue: false };

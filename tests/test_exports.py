@@ -49,6 +49,10 @@ async def test_exports(api_client: AsyncClient, db_session: AsyncSession) -> Non
                 project_id=shop.id, subscriber_id="ig:2", channel="instagram",
                 first_name="=SUM(A1)",
             ),
+            Lead(
+                project_id=shop.id, subscriber_id="wa:3", channel="whatsapp",
+                first_name="Udo", metadata_json={"phone": "+910000000003"},
+            ),
             LeadTag(project_id=shop.id, subscriber_id="web:1", tag="refund"),
         ]
     )
@@ -73,6 +77,11 @@ async def test_exports(api_client: AsyncClient, db_session: AsyncSession) -> Non
     assert "'=SUM(A1)" in by_name  # a formula can't run when opened in Excel
     only_ig = _rows((await api_client.get("/api/exports/contacts.csv?channel=instagram")).text)
     assert len(only_ig) == 2
+    for channel, name in (("whatsapp", "Udo"), ("web", "रिया")):
+        only = _rows((await api_client.get(f"/api/exports/contacts.csv?channel={channel}")).text)
+        assert [r[0] for r in only[1:]] == [name]
+    listed = (await api_client.get("/api/contacts", headers={"X-Project-Id": str(shop.id)})).json()
+    assert {c["channel"]: c["phone"] for c in listed}["whatsapp"] == "+910000000003"
 
     chats = _rows((await api_client.get("/api/exports/chats.csv?days=7")).text)
     row = dict(zip(chats[0], chats[1], strict=True))

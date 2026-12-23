@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Gauge, Globe, Inbox, Instagram, Star, TrendingDown, TrendingUp } from 'lucide-react';
+import { Gauge, Inbox, Star, TrendingDown, TrendingUp } from 'lucide-react';
+import { ChannelLogo, channelName } from './ChannelDot';
 import { BonePage } from './Skeleton';
 import { api } from '../api';
 import { Meter, Rolling } from '../reportMotion';
 import { duration, type TicketReport } from './tickets';
 import { SlidingPill } from './SlidingPill';
+
+const CHANNELS = ['web', 'instagram', 'email', 'whatsapp', 'telegram'] as const;
 
 const PERIODS = [7, 30] as const;
 
@@ -228,16 +231,14 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
               </div>
               <div className={card}>
                 <CardTitle icon={null}>Where they came from</CardTitle>
-                <Row
-                  label="Chatbot"
-                  value={<Rolling value={report.by_channel.web ?? 0} />}
-                  change={<Globe className="w-3.5 h-3.5 text-sky-300/80 self-center" />}
-                />
-                <Row
-                  label="Instagram"
-                  value={<Rolling value={report.by_channel.instagram ?? 0} />}
-                  change={<Instagram className="w-3.5 h-3.5 text-pink-300/80 self-center" />}
-                />
+                {CHANNELS.filter((c) => c === 'web' || report.by_channel[c]).map((c) => (
+                  <Row
+                    key={c}
+                    label={channelName(c)}
+                    value={<Rolling value={report.by_channel[c] ?? 0} />}
+                    change={<ChannelLogo channel={c} className="self-center" />}
+                  />
+                ))}
               </div>
             </div>
           )}

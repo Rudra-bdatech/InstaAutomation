@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Trash2, Users, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Search, Trash2, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { useKeptState } from '../reloadMemory';
@@ -7,12 +7,16 @@ import { preloadChat } from '../zoomTransition';
 import { BoneRows } from './Skeleton';
 import { avatarTint } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
+import { ChannelLogo, channelId, channelName, type ChannelId } from './ChannelDot';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { usePhone } from './SwipeChatRow';
 
 export interface ContactItem {
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
   email?: string | null;
+  phone?: string | null;
   channel?: string;
   profile_pic_url?: string | null;
   status: string;
@@ -20,7 +24,6 @@ export interface ContactItem {
   created_at: string;
 }
 
-type ChannelFilter = 'all' | 'web' | 'instagram' | 'email';
 type DateMode = 'all' | 'today' | 'last7' | 'this_month' | 'this_year' | 'day' | 'month' | 'year';
 type PickerTab = 'day' | 'month' | 'year';
 
@@ -85,20 +88,21 @@ function dateFilterLabel(f: DateFilterState): string {
   return String(f.year);
 }
 
-const channelOf = (c: { channel?: string }): 'web' | 'instagram' | 'email' =>
-  c.channel === 'instagram' ? 'instagram' : c.channel === 'email' ? 'email' : 'web';
+const channelOf = (c: { channel?: string }) => channelId(c.channel);
 
 function displayName(c: ContactItem): string {
   if (c.first_name) return c.first_name;
   if (c.username) return `@${c.username}`;
-  return c.channel === 'instagram' ? 'Instagram user' : c.channel === 'email' ? 'Email contact' : 'Website visitor';
+  const from = channelOf(c);
+  return from === 'web' ? 'Website visitor' : from === 'email' ? 'Email contact' : `${channelName(from)} user`;
 }
 
 /** The second line: something a person recognises, never an internal ID. */
 function detail(c: ContactItem): string {
   if (c.email) return c.email;
   if (c.username && c.first_name) return `@${c.username}`;
-  return c.channel === 'instagram' ? 'No email yet' : 'Anonymous visitor';
+  if (c.phone) return c.phone;
+  return channelOf(c) === 'web' ? 'Anonymous visitor' : 'No email yet';
 }
 
 function ContactPic({ url }: { url?: string | null }) {
@@ -158,7 +162,7 @@ export function ContactsPage({
   onOpen: (subscriberId: string) => void;
 }) {
   const now = useMemo(() => new Date(), []);
-  const [channel, setChannel] = useKeptState<ChannelFilter>('contacts.channel', 'all');
+  const [channel, setChannel] = useKeptState<ChannelId>('contacts.channel', 'all');
   const [exporting, setExporting] = useState(false);
   const [dateFilter, setDateFilter] = useKeptState<DateFilterState>('contacts.date', {
     mode: 'all',
@@ -179,6 +183,7 @@ export function ContactsPage({
   const [deleteError, setDeleteError] = useState('');
   const [rows, setRows] = useState(PAGE);
   const mounted = useRef(true);
+  const phone = usePhone();
 
   useEffect(() => {
     mounted.current = true;
@@ -202,7 +207,7 @@ export function ContactsPage({
   }, [selecting, confirming, progress, dateOpen]);
 
   useEffect(() => {
-    if (!dateOpen) return;
+    if (!dateOpen || phone) return; // on phones it's a sheet, which closes itself
     const onDown = (e: MouseEvent) => {
       if (dateRef.current && !dateRef.current.contains(e.target as Node)) setDateOpen(false);
     };
@@ -215,7 +220,7 @@ export function ContactsPage({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [dateOpen]);
+  }, [dateOpen, phone]);
 
   const availableYears = useMemo(() => {
     const yrs = new Set<number>([now.getFullYear()]);
@@ -247,10 +252,13 @@ export function ContactsPage({
   );
   const counts = {
     all: dateMatched.length,
-    web: dateMatched.filter((c) => channelOf(c) === 'web').length,
-    instagram: dateMatched.filter((c) => channelOf(c) === 'instagram').length,
-    email: dateMatched.filter((c) => channelOf(c) === 'email').length,
+    web: 0,
+    instagram: 0,
+    email: 0,
+    whatsapp: 0,
+    telegram: 0,
   };
+  for (const c of dateMatched) counts[channelOf(c)] += 1;
   const shown = dateMatched.filter((c) => channel === 'all' || channelOf(c) === channel);
   // Only what the search and filters show right now can be deleted, never a hidden pick.
   const chosen = shown.filter((c) => picked.has(c.subscriber_id));
@@ -307,21 +315,19 @@ export function ContactsPage({
     setViewYear(next.getFullYear());
     setViewMonth(next.getMonth());
   };
-  const filters: { id: ChannelFilter; label: string }[] = [
+  const filters: { id: ChannelId; label: string }[] = [
     { id: 'all', label: 'All' },
     { id: 'web', label: 'Chatbot' },
     { id: 'instagram', label: 'Instagram' },
-    ...(counts.email > 0 || channel === 'email' ? [{ id: 'email' as const, label: 'Email' }] : []),
+    ...(['email', 'whatsapp', 'telegram'] as const)
+      .filter((id) => counts[id] > 0 || channel === id)
+      .map((id) => ({ id, label: channelName(id) })),
   ];
 
-  return (
-    <div className="space-y-5">
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-        <label className="relative w-full sm:w-72">
+  // Phones: a round calendar button, with the period beside it only when one is chosen.
+  const showDate = !phone || isDateActive;
+  const searchBox = (
+        <label className="relative block w-full md:w-72">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             id="contacts-search"
@@ -330,24 +336,24 @@ export function ContactsPage({
             onChange={(e) => onSearch(e.target.value)}
             placeholder="Search"
             aria-label="Search name, @username or email"
-            className="w-full h-9 rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
+            className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base max-md:placeholder:text-[14px] md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
           />
         </label>
+  );
+  const exportButton = (
         <button
           type="button"
           onClick={() => void exportCsv()}
           disabled={exporting}
           title="Download the contacts shown (search and channel apply) as a CSV file for Excel"
-          className="apple-press inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
+          className="apple-press inline-flex items-center gap-1.5 h-9 md:px-3.5 max-md:w-[34px] max-md:h-[34px] max-md:justify-center rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
         >
-          {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-          Export
+          {exporting ? <Loader2 className="w-3.5 h-3.5 max-md:w-4 max-md:h-4 animate-spin" /> : <Download className="w-3.5 h-3.5 max-md:w-4 max-md:h-4" />}
+          <span className="max-md:sr-only">Export</span>
         </button>
-        </div>
-      </header>
-
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative flex w-full sm:inline-flex sm:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
+  );
+  const channelTabs = (
+        <div className="relative flex w-full md:inline-flex md:w-auto rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5" role="tablist">
           <SlidingPill activeKey={channel} className="bg-white/[0.13] shadow-sm" />
           {filters.map((f) => (
             <button
@@ -356,63 +362,20 @@ export function ContactsPage({
               aria-selected={channel === f.id}
               onClick={() => setChannel(f.id)}
               data-active={channel === f.id}
-              className={`apple-press relative z-10 flex-1 sm:flex-none whitespace-nowrap px-1.5 sm:px-3.5 py-1.5 rounded-full text-[12.5px] sm:text-[13px] transition-colors ${
+              className={`apple-press relative z-10 flex-1 md:flex-none whitespace-nowrap px-1.5 md:px-3.5 py-1.5 rounded-full text-[12.5px] md:text-[13px] transition-colors ${
                 channel === f.id ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {f.label}
-              <span className={`ml-1 sm:ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
+              {phone && f.id !== 'all' ? <ChannelLogo channel={f.id} className="align-[-2px]" /> : f.label}
+              <span className={`ml-1 md:ml-1.5 tabular-nums ${channel === f.id ? 'text-zinc-300' : 'text-zinc-500'}`}>
                 {counts[f.id]}
               </span>
             </button>
           ))}
         </div>
-
-        <div className="relative sm:static flex items-center justify-end gap-2 w-full sm:w-auto">
-        <div ref={dateRef} className="sm:relative">
-          <button
-            type="button"
-            onClick={() => setDateOpen((v) => !v)}
-            aria-haspopup="dialog"
-            aria-expanded={dateOpen}
-            className={`apple-press ios-date-trigger inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-[12.5px] font-medium border transition-colors ${
-              isDateActive
-                ? 'ios-date-trigger-active bg-[#0a84ff]/15 border-[#0a84ff]/40 text-[#5ac8fa]'
-                : 'bg-white/[0.05] border-white/[0.07] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span>{dateFilterLabel(dateFilter)}</span>
-            {isDateActive ? (
-              <span
-                role="button"
-                tabIndex={0}
-                aria-label="Clear date filter"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  resetDate();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.stopPropagation();
-                    resetDate();
-                  }
-                }}
-                className="ml-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center hover:bg-white/[0.18]"
-              >
-                <X className="w-3 h-3" />
-              </span>
-            ) : (
-              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${dateOpen ? 'rotate-180' : ''}`} />
-            )}
-          </button>
-
-          {dateOpen && (
-            <div
-              role="dialog"
-              aria-label="Filter contacts by date"
-              className="ios-date-popover absolute right-0 mt-2 z-40 w-[296px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-4"
-            >
+  );
+  const calendar = (
+    <>
               {/* iOS UIDatePicker header */}
               <div className="flex items-center justify-between mb-3">
                 <button
@@ -592,13 +555,68 @@ export function ContactsPage({
                   </button>
                 )}
               </div>
+    </>
+  );
+  const dateButton = (
+        <div ref={dateRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setDateOpen((v) => !v)}
+            aria-haspopup="dialog"
+            aria-expanded={dateOpen}
+            aria-label={showDate ? undefined : `Filter by date: ${dateFilterLabel(dateFilter)}`}
+            className={`apple-press ios-date-trigger inline-flex items-center gap-1.5 h-9 max-md:h-[34px] rounded-full text-[12.5px] font-medium border transition-colors ${showDate ? 'px-3.5 max-md:px-3' : 'w-[34px] justify-center'} ${
+              isDateActive
+                ? 'ios-date-trigger-active bg-[#0a84ff]/15 border-[#0a84ff]/40 text-[#5ac8fa]'
+                : 'bg-white/[0.05] border-white/[0.07] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 max-md:w-4 max-md:h-4 shrink-0" />
+            {showDate && <span className="whitespace-nowrap">{dateFilterLabel(dateFilter)}</span>}
+            {!showDate ? null : isDateActive ? (
+              <span
+                role="button"
+                tabIndex={0}
+                aria-label="Clear date filter"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  resetDate();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.stopPropagation();
+                    resetDate();
+                  }
+                }}
+                className="ml-0.5 w-4 h-4 rounded-full inline-flex items-center justify-center hover:bg-white/[0.18]"
+              >
+                <X className="w-3 h-3" />
+              </span>
+            ) : (
+              <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${dateOpen ? 'rotate-180' : ''}`} />
+            )}
+          </button>
+          {phone ? (
+            <MobileBottomSheet open={dateOpen} onClose={() => setDateOpen(false)} label="Filter contacts by date">
+              <div className="px-3 pb-1">{calendar}</div>
+            </MobileBottomSheet>
+          ) : (
+            dateOpen && (
+            <div
+              role="dialog"
+              aria-label="Filter contacts by date"
+              className="ios-date-popover absolute right-0 mt-2 z-40 w-[296px] rounded-[22px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_22px_54px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] p-4"
+            >
+              {calendar}
             </div>
+            )
           )}
         </div>
-
-        {/* One tap starts selecting; the card then opens up into select all, delete and close. */}
+  );
+  // One tap starts selecting; the card then opens up into select all, delete and close.
+  const pickCard = (
         <div
-          className="pick-card inline-flex items-center h-9 rounded-full border shrink-0"
+          className="pick-card inline-flex items-center h-9 max-md:h-[34px] rounded-full border shrink-0"
           data-open={selecting}
         >
           <button
@@ -649,8 +667,46 @@ export function ContactsPage({
             </span>
           </span>
         </div>
-        </div>
-      </div>
+  );
+
+  return (
+    <div className="space-y-3 md:space-y-5">
+      {phone ? (
+        <>
+          <div className="flex items-center gap-2">
+            <h2 className="flex-1 min-w-0 truncate text-[19px] font-semibold tracking-tight text-white">Contacts</h2>
+            {/* While selecting, these fold away so the title and the count both fit. */}
+            <div className="pick-reveal" data-open={!selecting}>
+              <span>
+                <span className="flex items-center gap-2">
+                  {exportButton}
+                  {dateButton}
+                </span>
+              </span>
+            </div>
+            {pickCard}
+          </div>
+          {searchBox}
+          {channelTabs}
+        </>
+      ) : (
+        <>
+          <header className="flex items-end justify-between gap-3">
+            <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
+            <div className="flex items-center gap-2">
+              {searchBox}
+              {exportButton}
+            </div>
+          </header>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {channelTabs}
+            <div className="flex items-center justify-end gap-2">
+              {dateButton}
+              {pickCard}
+            </div>
+          </div>
+        </>
+      )}
 
       {deleteError && (
         <p role="alert" className="apple-enter text-xs text-rose-300 text-right">{deleteError}</p>
@@ -680,7 +736,7 @@ export function ContactsPage({
               ? `No contacts matched ${dateFilterLabel(dateFilter)}.`
               : search
                 ? 'Try a different name, @username or email.'
-                : 'People appear here once they chat with your bot or DM you on Instagram.'}
+                : 'People appear here once they write to you on any channel.'}
           </div>
           {isDateActive && (
             <button
@@ -696,8 +752,6 @@ export function ContactsPage({
         <ul data-selecting={selecting} className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {shown.slice(0, rows).map((c) => {
             const name = displayName(c);
-            const instagram = c.channel === 'instagram';
-            const isEmail = c.channel === 'email';
             const addedDate = formatContactDate(c.created_at);
             return (
               <li
@@ -748,14 +802,7 @@ export function ContactsPage({
                       {addedDate}
                     </span>
                   )}
-                  <span
-                    title={instagram ? 'Instagram' : isEmail ? 'Email' : 'Chatbot'}
-                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                      instagram ? 'bg-pink-500/10 text-pink-300' : isEmail ? 'bg-indigo-500/10 text-indigo-300' : 'bg-sky-500/10 text-sky-300'
-                    }`}
-                  >
-                    {instagram ? <Instagram className="w-3.5 h-3.5" /> : isEmail ? <Mail className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
-                  </span>
+                  <ChannelLogo channel={channelOf(c)} className="w-6 justify-center" />
                   <ChevronRight
                     className={`w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-opacity ${selecting ? 'opacity-0' : ''}`}
                   />

@@ -201,7 +201,7 @@ function nameOf(t: ThreadLite | undefined): string {
     t.first_name ||
     (t.username ? `@${t.username}` : '') ||
     t.email ||
-    (t.channel === 'instagram' ? 'Instagram user' : 'Website visitor')
+    ({ instagram: 'Instagram user', email: 'Email contact', whatsapp: 'WhatsApp user', telegram: 'Telegram user' }[t.channel ?? ''] ?? 'Website visitor')
   );
 }
 

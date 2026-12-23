@@ -26,6 +26,7 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
 from app.services.conversations import delete_conversation, schedule_media_cleanup
+from app.services.tickets import lead_phone
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -125,6 +126,7 @@ async def list_contacts(
             "username": lead.username,
             "first_name": lead.first_name,
             "email": lead.email,
+            "phone": lead_phone(lead),
             "channel": lead.channel,
             "profile_pic_url": lead.profile_pic_url,
             "status": lead.status,
