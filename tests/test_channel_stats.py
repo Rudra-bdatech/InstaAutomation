@@ -50,7 +50,8 @@ async def test_channel_stats_counts_each_channel_by_hour(
     assert len(d["starts"]) == 24 and d["step_ms"] == 3_600_000
     wa = d["channels"]["whatsapp"]
     assert (wa["total_received"], wa["total_replied"]) == (1, 2)
-    assert wa["received"][-1] == 1 and sum(wa["replied"]) == 2
+    # In the last hour, or the one before when this runs just after the hour.
+    assert sum(wa["received"][-2:]) == 1 and sum(wa["replied"]) == 2
     # The WhatsApp chat got a bot reply after its question; the website chat got none.
     assert (wa["chats"], wa["chats_answered"]) == (1, 1)
     assert (d["channels"]["web"]["chats"], d["channels"]["web"]["chats_answered"]) == (1, 0)

@@ -7,6 +7,9 @@ each reply carries:
   tick), and, when a person's mail app loaded it, that they opened it (blue double tick);
 - its links routed through `/e/c/<token>`: a click is the surest sign they read it.
 
+A website chat reply that is emailed because the visitor left carries only the image: its
+button opens the chat, which already marks the reply as seen.
+
 Machines also load images and follow links: Apple Mail fetches every image as soon as the
 email arrives (Mail Privacy Protection), and company mail filters open links to scan them.
 Those count as "delivered", never as "opened" or "clicked".
@@ -31,6 +34,8 @@ from app.services.conversations import lock_lead, mark_receipt
 
 # A fetch this soon after sending is a mail filter scanning the email, not a person.
 SCANNER_WINDOW_MS = 5_000
+# Instead of an email id: "#12" is website chat message 12. Email ids never start with this.
+CHAT_REF = "#"
 _MACHINE_UA = re.compile(
     r"bot|crawl|spider|scan|python|curl|wget|httpclient|go-http|okhttp|java/|barracuda|"
     r"mimecast|proofpoint|symantec|trendmicro|sophos|fortinet",
@@ -57,6 +62,11 @@ def _base() -> str:
 
 def open_url(project_id: int, message_id: str) -> str:
     return f"{_base()}/e/o/{_serializer().dumps([project_id, message_id])}.gif"
+
+
+def chat_open_url(project_id: int, message: Message) -> str:
+    """The image for an emailed website chat reply, which has no email id of its own."""
+    return open_url(project_id, f"{CHAT_REF}{message.id}")
 
 
 def click_url(project_id: int, message_id: str, url: str) -> str:
@@ -98,9 +108,11 @@ async def record(
 ) -> str:
     """Note an open or a click. Returns "delivered", "opened", "clicked" or "ignored"."""
     now_ms = now_ms or int(time.time() * 1000)
-    msg = await db.scalar(
-        select(Message).where(Message.project_id == project_id, Message.mid == message_id)
-    )
+    in_chat = message_id.startswith(CHAT_REF)
+    if in_chat and not message_id[1:].isdigit():
+        return "ignored"
+    which = Message.id == int(message_id[1:]) if in_chat else Message.mid == message_id
+    msg = await db.scalar(select(Message).where(Message.project_id == project_id, which))
     if msg is None or msg.role == "lead":
         return "ignored"
     lead = await db.scalar(
@@ -109,7 +121,9 @@ async def record(
     if lead is None:
         return "ignored"
     at = int(msg.created_at_ms)
-    if is_machine(user_agent, at, now_ms):
+    # A chat reply is emailed minutes after it was written. No time yet: it's just being sent.
+    sent_at = (msg.emailed_at_ms or now_ms) if in_chat else at
+    if is_machine(user_agent, sent_at, now_ms):
         await mark_receipt(db, project_id, lead, at, seen=False)
         return "delivered"
     if clicked:

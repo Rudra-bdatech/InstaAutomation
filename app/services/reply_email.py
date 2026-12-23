@@ -22,6 +22,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import TeamUser
+from app.services import email_tracking
 from app.services import tickets as ticket_svc
 from app.services.bot.citations import strip_citations
 from app.services.conversations import lock_lead
@@ -166,6 +167,7 @@ def _render(
     reply_time: str | None,
     follow_up: bool = False,
     replies_read: bool = False,
+    pixel: str = "",
 ) -> tuple[str, str, str]:
     """Subject, plain text and HTML. It looks like the chat they left: bubbles and a button."""
     name = project.name or "Support"
@@ -229,6 +231,11 @@ def _render(
         f"{e(line)}</div></div>"
         for n, line in enumerate(lines)
     )
+    seen_image = (
+        f'<img src="{e(pixel, quote=True)}" width="1" height="1" alt="" style="border:0">'
+        if pixel
+        else ""
+    )
     table = '<table role="presentation" cellpadding="0" cellspacing="0"'
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -261,7 +268,7 @@ padding:14px 24px;border-radius:12px">Reply in chat</a></td></tr>
 <div style="max-width:520px;padding:18px 10px 0;font-size:12px;line-height:20px;color:#9a9aa3;
 text-align:center">{not_read}You got this because you chatted with {e(name)}.
 <a href="{e(stop, quote=True)}" style="color:#7c7c86">Stop these emails</a>{powered}</div>
-</td></tr></table>
+</td></tr></table>{seen_image}
 </body></html>"""
     return subject, text, body
 
@@ -329,7 +336,8 @@ async def email_missed_replies(
                 )
             ).all()
         )
-        lines = [line for line in (_line(m) for m in unread) if line]
+        emailed = [m for m in unread if _line(m)]
+        lines = [_line(m) for m in emailed]
         if not lines:
             return False
         if not await domain_accepts_mail(lead.email):
@@ -362,9 +370,11 @@ async def email_missed_replies(
         sent_at = now_ms or int(time.time() * 1000)
         reply_time = await ticket_svc.reply_time(db, project.id, sent_at)
         reply, stop = continue_url(project, lead), stop_url(project, lead)
+        tracked = mailbox_connected(project) and email_tracking.tracking_on(project)
         subject, text, body = _render(
             project, sender, asked, lines, reply, stop, reply_time,
             follow_up=automatic and not answering, replies_read=mailbox_connected(project),
+            pixel=email_tracking.chat_open_url(project.id, emailed[-1]) if tracked else "",
         )
         headers = {
             "List-Unsubscribe": f"<{stop}>",
@@ -393,9 +403,8 @@ async def email_missed_replies(
         # An ordinary reply to this email finds its way back to this chat by these.
         meta[SENT_IDS_KEY] = [*(meta.get(SENT_IDS_KEY) or []), *(sent_ids or [])][-40:]
         lead.metadata_json = meta
-        for m in unread:
-            if _line(m):
-                m.emailed_at_ms = sent_at
+        for m in emailed:
+            m.emailed_at_ms = sent_at
         await db.commit()
         # The Inbox marks these replies "Emailed".
         await publish_inbox_event(

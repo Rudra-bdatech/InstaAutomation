@@ -356,7 +356,7 @@ export function EmailSettingsCard({
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <span className={`text-[13px] ${s.connected ? 'text-zinc-100' : 'text-zinc-500'}`}>Track opens and clicks</span>
-          <InfoTip text="Adds an invisible image and tracked links to email replies. The Inbox then shows two grey ticks when the email reaches their mailbox, and blue ticks when they open it or click a link. Apple Mail and company mail filters load images by themselves, so those count as delivered, not opened." />
+          <InfoTip text="Adds an invisible image and tracked links to email replies, and the image to website chat replies we email to people who left. The Inbox then shows two grey ticks when the email reaches their mailbox, and blue ticks when they open it or click a link. Apple Mail and company mail filters load images by themselves, so those count as delivered, not opened." />
         </div>
         <div className="text-[11px] text-zinc-500">
           {s.connected

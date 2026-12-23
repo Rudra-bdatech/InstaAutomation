@@ -1,5 +1,6 @@
 """A teammate reply the visitor didn't read reaches them by email, with a link back to the chat."""
 
+import re
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -16,7 +17,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.team import TeamUser
 from app.services import email as email_svc
-from app.services import email_channel, email_inbox, reply_email
+from app.services import email_channel, email_inbox, email_tracking, reply_email
 from app.services.bot.respond import deliver_bot_message
 from app.workers import tasks
 from tests.test_chat_flows import NOW, _graph, _msg, _say, _setup
@@ -326,7 +327,7 @@ async def _emailed_chats(
     sent: list[dict[str, Any]] = []
 
     async def fake_send(to: str, subject: str, text: str, html: str, **kw: Any) -> list[str]:
-        sent.append({"to": to, "subject": subject, "text": text})
+        sent.append({"to": to, "subject": subject, "text": text, "html": html})
         return [f"own-{len(sent)}@mail.example.com", f"{SES_ID}-{len(sent)}"]
 
     monkeypatch.setattr(reply_email, "send_email", fake_send)
@@ -488,3 +489,48 @@ async def test_the_inbox_shows_what_went_by_email(
     asha.metadata_json = {**(asha.metadata_json or {}), reply_email.OPTOUT_KEY: True}
     await db_session.commit()
     assert (await shown())[1] is False
+
+
+async def test_opening_the_email_turns_the_ticks_blue(
+    api_client: AsyncClient, db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, chats, sent = await _emailed_chats(db_session, monkeypatch)
+    assert "/e/o/" not in sent[0]["html"]  # the switch is off: no tracking image
+    asha, ravi = chats["asha"], chats["ravi"]
+    p.email_settings = {**(p.email_settings or {}), "track_opens": True}
+    for at, text in ((3_000, "First"), (4_000, "Second")):
+        db_session.add(Message(project_id=p.id, subscriber_id="web:asha", role="agent",
+                               text=text, author="rudra", created_at_ms=at))
+    await db_session.commit()
+    assert await reply_email.email_missed_replies(db_session, p, asha)
+    found = re.search(r'/e/o/([^"]+)\.gif', sent[-1]["html"])
+    assert found is not None
+    data = email_tracking.read_token(found.group(1))
+    assert data is not None
+    emailed_at = await db_session.scalar(
+        select(Message.emailed_at_ms).where(Message.text == "Second"))
+    assert emailed_at is not None
+    browser = "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Firefox/11.0 (via ggpht.com GoogleImageProxy)"
+
+    async def load(agent: str, after_ms: int) -> tuple[str, Any, Any]:
+        result = await email_tracking.record(db_session, data[0], data[1], clicked=False,
+                                             user_agent=agent, now_ms=emailed_at + after_ms)
+        await db_session.refresh(asha)
+        meta = asha.metadata_json or {}
+        return result, meta.get("visitor_delivered_at_ms"), meta.get("visitor_seen_at_ms")
+
+    # A filter scanning it on arrival, or Apple Mail fetching it: it arrived, nothing more.
+    assert await load(browser, 1_000) == ("delivered", 4_000, None)
+    assert await load("Mozilla/5.0", 60_000) == ("delivered", 4_000, None)
+    # They open it: both replies in that email are read.
+    assert await load(browser, 60_000) == ("opened", 4_000, 4_000)
+    await db_session.refresh(ravi)
+    assert "visitor_seen_at_ms" not in (ravi.metadata_json or {})  # only their own chat
+    # A made-up reference, or another project's, does nothing.
+    for project_id, ref in ((p.id, "#x"), (p.id, "#999"), (p.id + 1, data[1])):
+        assert await email_tracking.record(
+            db_session, project_id, ref, clicked=False, user_agent=browser) == "ignored"
+    # The image itself is served.
+    r = await api_client.get(f"/e/o/{found.group(1)}.gif", headers={"user-agent": browser})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/gif"
