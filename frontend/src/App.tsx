@@ -643,7 +643,7 @@ export default function App() {
     }
   };
 
-  const handleCreateFlow = async () => {
+  const handleCreateFlow = async (channels: string[]) => {
     const res = await api('/api/flows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -651,6 +651,7 @@ export default function App() {
         name: 'New automation',
         trigger_type: 'message_contains',
         keyword: '',
+        channels,
       }),
     });
     if (res.ok) {

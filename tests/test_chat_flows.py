@@ -137,6 +137,30 @@ async def test_channel_filter(db_session: AsyncSession, fake_redis: Any) -> None
     assert await _bot(db_session) == []
 
 
+@pytest.mark.parametrize(
+    ("channel", "picked", "runs"),
+    [("web", [], True), ("whatsapp", [], True), ("instagram", [], True), ("email", [], False),
+     ("telegram", [], False), ("email", ["email"], True), ("web", ["email"], False)],
+)
+async def test_email_runs_only_when_picked(
+    db_session: AsyncSession, fake_redis: Any, monkeypatch: pytest.MonkeyPatch,
+    channel: str, picked: list[str], runs: bool,
+) -> None:
+    started: list[int] = []
+
+    async def _begin(db: Any, flow: Flow, *a: Any, **k: Any) -> bool:
+        started.append(flow.id)
+        return True
+
+    monkeypatch.setattr("app.services.flow.chat.begin_flow", _begin)
+    p, lead, _ = await _setup(
+        db_session, _graph([_msg("m", "Hi")], [("t", "next", "m")], channels=picked),
+        channel=channel,
+    )
+    assert await _say(db_session, p, lead, "price") is runs
+    assert bool(started) is runs
+
+
 async def test_first_message_runs_one_automation_only(
     db_session: AsyncSession, fake_redis: Any
 ) -> None:
@@ -386,3 +410,35 @@ async def test_options_endpoint(
     assert data["tags"] == ["vip"]
     assert data["people"] == [{"username": ADMIN, "name": "Admin"}]
     assert "refund" in data["categories"]
+
+
+async def test_new_automation_keeps_its_channel_tab(
+    api_client: AsyncClient, project: Project
+) -> None:
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(project.id)
+    for body in (
+        {"name": "A", "trigger_type": "message_contains", "channels": ["email", "nope"]},
+        {"name": "B", "trigger_type": "message_contains"},
+        {"name": "C", "trigger_type": "comment"},
+    ):
+        assert (await api_client.post("/api/flows", json=body)).status_code == 201
+    listed = {f["name"]: f["channels"] for f in (await api_client.get("/api/flows")).json()}
+    assert listed == {
+        "A": ["email"], "B": [], "C": ["instagram"],
+    }
+
+
+async def test_publishing_needs_a_channel(api_client: AsyncClient, project: Project) -> None:
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(project.id)
+    for channels, code in (([], 400), (["whatsapp"], 200)):
+        body = {"name": "A", "trigger_type": "message_contains", "channels": channels}
+        flow = (await api_client.post("/api/flows", json=body)).json()
+        assert (await api_client.post(f"/api/flows/{flow['id']}/publish")).status_code == code

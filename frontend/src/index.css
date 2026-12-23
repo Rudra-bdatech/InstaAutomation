@@ -197,6 +197,11 @@
   background-color: #f3f4f6;
   color: #18181b;
 }
+/* Frosted dropdown lists. */
+:root[data-theme="light"] .bg-\[\#1c1c1f\]\/80 {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+}
 :root[data-theme="light"] .bg-\[\#0a0a0a\],
 :root[data-theme="light"] .bg-\[\#0b0c0e\] {
   background-color: #f3f4f6 !important;

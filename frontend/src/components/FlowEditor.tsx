@@ -15,7 +15,9 @@ import {
 import { ChevronLeft, Plus, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import {
+  CHAT_TRIGGERS,
   STEPS,
   STEP_GROUPS,
   StepFields,
@@ -32,6 +34,52 @@ import {
   type StepType,
 } from './FlowSteps';
 
+const EDITOR_TOUR: TourStep[] = [
+  {
+    title: 'Build it like a chain of cards',
+    body: 'An automation starts from one event, then runs the cards from left to right. Nothing runs for real people until you press Publish, so feel free to try things.',
+  },
+  {
+    target: 'flow-trigger',
+    title: '1. What starts it',
+    body: 'Open this Trigger card to choose the start: a message with certain words, a first message, a new ticket, or an Instagram comment. For messages and tickets you also pick at least one channel.',
+  },
+  {
+    target: 'flow-message',
+    title: '2. What the customer gets',
+    body: 'Open a card to change it. In a message you can write text, use the person’s name, and add buttons or quick replies. Each reply can lead to its own path.',
+  },
+  {
+    target: 'flow-add',
+    title: '3. Add more steps',
+    body: 'Talk: ask a question, answer from Knowledge, wait, or check something. Contact: add a tag or save a detail. Team: assign the chat, create a ticket, add a note, notify the team or hand over to a person.',
+  },
+  {
+    target: 'flow-dot',
+    title: '4. Follow the dots',
+    body: 'A new step joins the last one by itself. To join two cards yourself, go from the dot on the right of one card to the dot on the left of the next: drag on a computer, tap one then the other on a phone. A card with two dots has two paths, like Yes and No.',
+  },
+  {
+    target: 'flow-name',
+    title: '5. Name it',
+    body: 'Use a name your team will understand, like “Price questions”. Customers never see it. The name saves by itself.',
+  },
+  {
+    target: 'flow-save',
+    title: '6. Save while you work',
+    body: 'Save draft keeps your changes without making them live. Save before you leave this page.',
+  },
+  {
+    target: 'flow-publish',
+    title: '7. Publish to make it live',
+    body: 'From then on it runs by itself. If you change it later, press Publish again. Until then people keep getting the last published version.',
+  },
+  {
+    title: 'Try it safely first',
+    body: 'Start with a word nobody would type, like “flowtest1”. Publish, then send that word to yourself. Switch on “Run again for the same person” in the Trigger card, or it answers you only once. When it works, change the word to your real ones and publish again.',
+  },
+];
+
 /** True while the app is in light mode (App sets <html data-theme="light|dark">). */
 function useLightMode(): boolean {
   const read = () => document.documentElement.dataset.theme === 'light';
@@ -43,6 +91,14 @@ function useLightMode(): boolean {
   }, []);
   return light;
 }
+
+/** Automations published before a channel was required run on these three: show them as picked. */
+const withChannels = (nodes: Node[], triggerType: string): Node[] =>
+  nodes.map((n) =>
+    n.type === 'trigger' && CHAT_TRIGGERS.includes(triggerType) && !((n.data.channels as string[]) || []).length
+      ? { ...n, data: { ...n.data, channels: ['web', 'whatsapp', 'instagram'] } }
+      : n,
+  );
 
 interface FlowEditorProps {
   flowId: number;
@@ -124,7 +180,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         const loadedMedia = d.media_id || '';
         const loadedReplies = ((d.public_replies as string[]) || []).join('\n');
         const g = d.draft_graph || {};
-        const loadedNodes: Node[] = g.nodes || [];
+        const loadedNodes: Node[] = d.status === 'draft' ? g.nodes || [] : withChannels(g.nodes || [], loadedTrigger);
         const loadedEdges: Edge[] = g.edges || [];
 
         setName(loadedName);
@@ -147,7 +203,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
               loadedKw,
               loadedMedia,
               loadedReplies,
-              pg.nodes || [],
+              withChannels(pg.nodes || [], loadedTrigger),
               pg.edges || []
             )
           );
@@ -169,6 +225,8 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
     raf = requestAnimationFrame(fit);
     return () => cancelAnimationFrame(raf);
   }, [rfInstance, graphLoaded]);
+
+  const tour = useTour('flow-editor', graphLoaded);
 
   const currentSnapshot = buildSnapshot(
     name,
@@ -313,8 +371,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
   const handlePublish = async () => {
     if (!hasUnpublishedChanges) return;
+    const trigger = nodes.find((n) => n.type === 'trigger');
+    if (trigger && CHAT_TRIGGERS.includes(triggerType) && !((trigger.data.channels as string[]) || []).length) {
+      setSelectedNodeId(trigger.id); // its panel says what is missing
+      return;
+    }
     await handleSave();
-    await api(`/api/flows/${flowId}/publish`, { method: 'POST' });
+    const res = await api(`/api/flows/${flowId}/publish`, { method: 'POST' });
+    if (!res.ok) return;
     setStatus('published');
     setPublishedSnapshot(currentSnapshot);
   };
@@ -334,6 +398,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
   return (
     <div className="flex flex-col h-dvh bg-[#0a0a0a] p-1.5 gap-1.5 overflow-hidden">
+      <PageTour steps={EDITOR_TOUR} open={tour.open} onClose={tour.close} />
       <div className="flex flex-row items-center justify-between gap-2 px-3 py-2.5 md:px-4 md:py-3 bg-[#141416] border border-[#262629] rounded-xl shrink-0">
         <div className="flex items-center gap-2 md:gap-3 min-w-0 max-md:flex-1">
           <button
@@ -362,6 +427,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             }}
             maxLength={256}
             aria-label="Automation name"
+            data-tour="flow-name"
             className="min-w-0 flex-1 md:flex-initial bg-transparent font-semibold text-base md:text-sm text-white border-b border-transparent focus:border-zinc-500 outline-none"
           />
           {nameState !== 'idle' && (
@@ -375,11 +441,19 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           <span className="max-md:hidden shrink-0 text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
             {status}
           </span>
+          <TourButton
+            compact
+            onClick={() => {
+              setSelectedNodeId(null); // on phones the open panel would cover the cards
+              tour.start();
+            }}
+          />
         </div>
         <div className="shrink-0 flex items-center gap-1.5 md:gap-2">
           <div ref={menuRef} className="relative max-md:hidden">
             <button
               type="button"
+              data-tour="flow-add"
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
@@ -419,6 +493,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             )}
           </div>
           <button
+            data-tour="flow-save"
             onClick={handleSave}
             disabled={saving}
             className="max-md:hidden shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white apple-press"
@@ -426,6 +501,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save draft'}
           </button>
           <button
+            data-tour="flow-publish"
             onClick={handlePublish}
             disabled={!hasUnpublishedChanges}
             className={`shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-full md:rounded-lg apple-press ${
@@ -478,6 +554,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           <div className="md:hidden absolute right-3 bottom-9 z-10 flex items-center gap-2">
             <button
               type="button"
+              data-tour="flow-save"
               onClick={() => void handleSave()}
               disabled={saving}
               className="apple-press h-11 px-4 inline-flex items-center gap-1.5 rounded-full text-sm bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
@@ -486,6 +563,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             </button>
             <button
               type="button"
+              data-tour="flow-add"
               onClick={() => setAddOpen(true)}
               aria-haspopup="dialog"
               className="apple-press h-11 pl-3.5 pr-4 inline-flex items-center gap-1.5 rounded-full text-sm font-semibold bg-white text-[#0a0a0a] shadow-lg"

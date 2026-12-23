@@ -1,65 +1,81 @@
 import { useState, type ReactNode } from 'react';
-import { AtSign, ChevronRight, CircleDot, Hand, MessageCircle, MessageSquareText, Plus, Send, Ticket, Trash2, Workflow } from 'lucide-react';
+import { ChevronRight, Globe, Mail, Plus, Trash2, Workflow } from 'lucide-react';
+import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
+
+const FLOWS_TOUR: TourStep[] = [
+  {
+    title: 'Let the app do the repeat work',
+    body: 'An automation is a list of steps that runs by itself. For example: someone asks about price, you ask for their email, send the answer, and open a ticket if there is none. You build it once by joining cards, no coding.',
+  },
+  {
+    target: 'flow-channels',
+    title: 'Pick a channel',
+    body: 'Show only the automations for Instagram, WhatsApp, your website or email. A new automation made while a channel is open is set to that channel. One without a channel yet shows only under All.',
+  },
+  {
+    target: 'flow-new',
+    title: 'Create one here',
+    body: 'New automation opens the editor with a starting card and a first message. A second short tour there shows you how to build it.',
+  },
+  {
+    target: 'flow-list',
+    title: 'Your automations',
+    body: 'A colour logo means it is published and running. A grey logo means it is still a draft or paused, so it does nothing. Runs counts how many people went through it. Click one to open it.',
+  },
+];
 
 export interface FlowItem {
   id: number;
   name: string;
   trigger_type: string;
   keyword: string | null;
+  channels: string[];
   status: string;
   runs: number;
   sends: number;
 }
 
-const TRIGGERS: Record<string, { label: string; icon: ReactNode; tint: string }> = {
-  message_contains: {
-    label: 'When a message contains certain words',
-    icon: <MessageSquareText className="w-4 h-4" />,
-    tint: 'bg-emerald-500/15 text-emerald-300',
-  },
-  first_message: {
-    label: 'When someone writes for the first time',
-    icon: <Hand className="w-4 h-4" />,
-    tint: 'bg-emerald-500/15 text-emerald-300',
-  },
-  ticket_raised: {
-    label: 'When a ticket is raised',
-    icon: <Ticket className="w-4 h-4" />,
-    tint: 'bg-sky-500/15 text-sky-300',
-  },
-  comment: {
-    label: 'Instagram: when someone comments',
-    icon: <MessageCircle className="w-4 h-4" />,
-    tint: 'bg-sky-500/15 text-sky-300',
-  },
-  dm_keyword: {
-    label: 'Instagram: when someone DMs a keyword',
-    icon: <Send className="w-4 h-4" />,
-    tint: 'bg-violet-500/15 text-violet-300',
-  },
-  story_reply: {
-    label: 'Instagram: when someone replies to your story',
-    icon: <CircleDot className="w-4 h-4" />,
-    tint: 'bg-pink-500/15 text-pink-300',
-  },
-  story_mention: {
-    label: 'Instagram: when someone mentions you in a story',
-    icon: <AtSign className="w-4 h-4" />,
-    tint: 'bg-amber-500/15 text-amber-300',
-  },
-  welcome: {
-    label: 'Instagram: when someone DMs for the first time',
-    icon: <Hand className="w-4 h-4" />,
-    tint: 'bg-emerald-500/15 text-emerald-300',
-  },
+const TRIGGERS: Record<string, string> = {
+  message_contains: 'When a message contains certain words',
+  first_message: 'When someone writes for the first time',
+  ticket_raised: 'When a ticket is raised',
+  comment: 'Instagram: when someone comments',
+  dm_keyword: 'Instagram: when someone DMs a keyword',
+  story_reply: 'Instagram: when someone replies to your story',
+  story_mention: 'Instagram: when someone mentions you in a story',
+  welcome: 'Instagram: when someone DMs for the first time',
 };
 
-const STATUS: Record<string, { label: string; dot: string }> = {
-  published: { label: 'Published', dot: 'bg-emerald-400' },
-  draft: { label: 'Draft', dot: 'bg-zinc-500' },
-  paused: { label: 'Paused', dot: 'bg-amber-400' },
+/** The logo of the channel an automation runs on, or one for "several channels". */
+const LOGOS: Record<string, { icon: ReactNode; tint: string }> = {
+  instagram: { icon: <InstagramGlyph className="w-5 h-5" />, tint: 'bg-pink-500/15' },
+  whatsapp: { icon: <WhatsAppGlyph className="w-5 h-5" />, tint: 'bg-emerald-500/15' },
+  telegram: { icon: <TelegramGlyph className="w-5 h-5" />, tint: 'bg-sky-500/15' },
+  web: { icon: <Globe className="w-5 h-5" />, tint: 'bg-sky-500/15 text-sky-300' },
+  email: { icon: <Mail className="w-5 h-5" />, tint: 'bg-amber-500/15 text-amber-300' },
 };
+const SEVERAL = { icon: <Workflow className="w-5 h-5" />, tint: 'bg-violet-500/15 text-violet-300' };
+const CHANNEL_NAMES: Record<string, string> = {
+  instagram: 'Instagram', whatsapp: 'WhatsApp', telegram: 'Telegram', web: 'Website', email: 'Email',
+};
+
+const NOT_LIVE = 'bg-white/[0.06] text-zinc-500 [&>svg]:grayscale [&>svg]:opacity-60 in-data-[theme=dark]:[&>svg]:brightness-200';
+const STATUS: Record<string, { label: string; pill: string; text: string }> = {
+  published: { label: 'Published', pill: 'bg-emerald-500/15 text-emerald-300', text: 'text-emerald-300' },
+  draft: { label: 'Draft', pill: 'bg-white/[0.06] text-zinc-300', text: 'text-zinc-300' },
+  paused: { label: 'Paused', pill: 'bg-amber-500/15 text-amber-300', text: 'text-amber-300' },
+};
+
+const CHANNEL_TABS: { id: string; label: string; icon?: ReactNode }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'instagram', label: 'Instagram', icon: <InstagramGlyph className="w-3.5 h-3.5" /> },
+  { id: 'whatsapp', label: 'WhatsApp', icon: <WhatsAppGlyph className="w-3.5 h-3.5" /> },
+  { id: 'web', label: 'Website', icon: <Globe className="w-3.5 h-3.5" /> },
+  { id: 'email', label: 'Email', icon: <Mail className="w-3.5 h-3.5" /> },
+];
+const TAB_KEY = 'instaflow.flowChannel'; // still on the same tab after closing the editor
 
 /** Step-by-step automations for every channel: one list, the trigger in plain words. */
 export function AutomationsPage({
@@ -69,11 +85,17 @@ export function AutomationsPage({
   onDelete,
 }: {
   flows: FlowItem[];
-  onCreate: () => void;
+  onCreate: (channels: string[]) => void;
   onOpen: (id: number) => void;
   onDelete: (flow: FlowItem) => void;
 }) {
   const [pendingDelete, setPendingDelete] = useState<FlowItem | null>(null);
+  const [tab, setTab] = useState(() => {
+    const saved = sessionStorage.getItem(TAB_KEY);
+    return CHANNEL_TABS.find((t) => t.id === saved) ?? CHANNEL_TABS[0];
+  });
+  const tour = useTour('flow-builder', true);
+  const shown = tab.id === 'all' ? flows : flows.filter((f) => f.channels.includes(tab.id));
   return (
     <div className="space-y-5">
       <ConfirmDialog
@@ -86,33 +108,60 @@ export function AutomationsPage({
           setPendingDelete(null);
         }}
       />
+      <PageTour steps={FLOWS_TOUR} open={tour.open} onClose={tour.close} />
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Flow builder</h2>
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="text-2xl max-md:text-xl whitespace-nowrap font-semibold tracking-[-0.025em] text-white">Flow builder</h2>
+          <TourButton compact onClick={tour.start} />
+        </div>
         <button
-          onClick={onCreate}
+          data-tour="flow-new"
+          onClick={() => onCreate(tab.id === 'all' ? [] : [tab.id])}
           className="apple-press shrink-0 inline-flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm pl-3 pr-3.5 py-1.5 rounded-full"
         >
           <Plus className="w-4 h-4" /> New automation
         </button>
       </header>
 
-      {flows.length === 0 ? (
-        <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
+      <div role="group" aria-label="Channel" data-tour="flow-channels" className="flex flex-wrap gap-1.5">
+        {CHANNEL_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={t.id === tab.id}
+            onClick={() => {
+              setTab(t);
+              sessionStorage.setItem(TAB_KEY, t.id);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 max-md:min-h-9 rounded-full text-xs font-medium border transition-colors ${
+              t.id === tab.id
+                ? 'bg-white/[0.12] border-white/[0.12] text-white'
+                : 'border-white/[0.08] text-zinc-400 hover:text-white'
+            }`}
+          >
+            {t.icon}
+            {/* Phones: only the logos, and the name of the chosen one, so it all fits one line. */}
+            <span className={t.icon && t.id !== tab.id ? 'max-md:sr-only' : ''}>{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <div data-tour="flow-list" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Workflow className="w-6 h-6 text-zinc-600 mx-auto" />
-          <div className="text-sm text-zinc-200 mt-2">No automations yet</div>
+          <div className="text-sm text-zinc-200 mt-2">
+            {tab.id === 'all' ? 'No automations yet' : `No ${tab.label} automations yet`}
+          </div>
           <div className="text-xs text-zinc-500 mt-1">
-            Reply, ask, tag, assign and follow up step by step, on your website, WhatsApp, email, Instagram and more.
+            Reply, ask, tag, assign and follow up step by step, on your website, WhatsApp, Instagram and email.
           </div>
         </div>
       ) : (
-        <ul className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-          {flows.map((f) => {
-            const trigger = TRIGGERS[f.trigger_type] ?? {
-              label: f.trigger_type,
-              icon: <Workflow className="w-4 h-4" />,
-              tint: 'bg-white/[0.06] text-zinc-300',
-            };
-            const status = STATUS[f.status] ?? { label: f.status, dot: 'bg-zinc-500' };
+        <ul data-tour="flow-list" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+          {shown.map((f) => {
+            const logo = (f.channels.length === 1 && LOGOS[f.channels[0]]) || SEVERAL;
+            const where = f.channels.map((c) => CHANNEL_NAMES[c] ?? c).join(', ');
+            const status = STATUS[f.status] ?? { ...STATUS.draft, label: f.status };
             return (
               <li key={f.id} className="group border-t border-white/[0.05] first:border-t-0">
                 <div
@@ -127,26 +176,24 @@ export function AutomationsPage({
                   }}
                   className="w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors"
                 >
-                  <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${trigger.tint}`}>
-                    {trigger.icon}
+                  <span title={where || undefined} className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${f.status === 'published' ? logo.tint : NOT_LIVE}`}>
+                    {logo.icon}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-white truncate">{f.name}</span>
                     <span className="block text-xs text-zinc-500 truncate">
-                      <span className="md:hidden text-zinc-300">
-                        <span className={`inline-block align-middle w-1.5 h-1.5 mr-1 rounded-full ${status.dot}`} />
-                        {status.label} ·{' '}
-                      </span>
-                      {trigger.label}
+                      <span className={`md:hidden font-medium ${status.text}`}>{status.label}</span>
+                      <span className="md:hidden"> · </span>
+                      {TRIGGERS[f.trigger_type] ?? f.trigger_type}
                       {f.keyword ? ` · keyword “${f.keyword}”` : ''}
+                      {f.channels.length === 0 && ' · no channel yet'}
                     </span>
                   </span>
                   <span className="hidden sm:inline text-xs text-zinc-500 tabular-nums shrink-0">
                     {f.runs} {f.runs === 1 ? 'run' : 'runs'}
                   </span>
-                  <span className="max-md:hidden inline-flex items-center gap-1.5 text-xs text-zinc-300 shrink-0 w-[5.5rem]">
-                    <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
-                    {status.label}
+                  <span className="max-md:hidden shrink-0 w-[5.5rem] flex">
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${status.pill}`}>{status.label}</span>
                   </span>
                   <button
                     type="button"

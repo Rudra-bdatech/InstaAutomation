@@ -28,6 +28,9 @@ logger = logging.getLogger(__name__)
 
 CHAT_TRIGGERS = ("message_contains", "first_message", "ticket_raised")
 CHANNELS = ("web", "whatsapp", "telegram", "email", "instagram")
+# Where an automation published before picking a channel was required runs. Not email: newsletters
+# and automatic replies arrive there too, and an automation would answer them.
+DEFAULT_CHANNELS = ("web", "whatsapp", "instagram")
 # How long "Reply with a number" stays open.
 CHOICE_OPEN_MS = 24 * 60 * 60 * 1000
 
@@ -125,6 +128,14 @@ async def continue_flow(
     return True  # it was an answer to the automation, not a question for the bot
 
 
+def flow_channels(flow: Flow) -> list[str]:
+    """The channels this automation runs on. A draft without a channel runs on none yet."""
+    if flow.trigger_type not in CHAT_TRIGGERS:
+        return ["instagram"]  # comments, stories and Instagram DMs
+    picked = trigger_data(flow).get("channels")
+    return list(picked or (() if flow.status == "draft" else DEFAULT_CHANNELS))
+
+
 async def _start_matching(
     db: AsyncSession,
     project: Project,
@@ -152,8 +163,7 @@ async def _start_matching(
     if await _started_by(db, project, lead, now_ms):
         return False
     for flow in flows:
-        channels = trigger_data(flow).get("channels") or []
-        if channels and lead.channel not in channels:
+        if lead.channel not in flow_channels(flow):
             continue
         if trigger == "message_contains" and not matches_keyword(
             text, flow.keyword, plurals=True

@@ -100,7 +100,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
   story_reply: 'Instagram: reply to a story',
   story_mention: 'Instagram: story mention',
 };
-const CHAT_TRIGGERS = ['message_contains', 'first_message', 'ticket_raised'];
+export const CHAT_TRIGGERS = ['message_contains', 'first_message', 'ticket_raised'];
 const NEEDS_WORDS = ['message_contains', 'comment', 'dm_keyword'];
 const TAKES_WORDS = [...NEEDS_WORDS, 'story_reply'];
 
@@ -111,6 +111,9 @@ const CHANNELS: [string, string][] = [
   ['email', 'Email'],
   ['instagram', 'Instagram'],
 ];
+/** Telegram is not offered for now; an automation that already uses it still shows it. */
+const channelChoices = (picked: unknown) =>
+  CHANNELS.filter(([id]) => id !== 'telegram' || ((picked as string[]) || []).includes(id));
 const channelNames = (ids: unknown) =>
   CHANNELS.filter(([id]) => ((ids as string[]) || []).includes(id)).map(([, label]) => label).join(', ');
 
@@ -243,7 +246,7 @@ function TriggerNode({ data }: { data: Data }) {
   const type = String(data.triggerType || 'comment');
   const channels = channelNames(data.channels);
   return (
-    <div className="bg-[#141416] border-2 border-zinc-500 rounded-xl p-3 min-w-[210px] max-w-[260px] shadow-lg">
+    <div data-tour="flow-trigger" className="bg-[#141416] border-2 border-zinc-500 rounded-xl p-3 min-w-[210px] max-w-[260px] shadow-lg">
       <div className="flex items-center gap-2 text-zinc-300 text-xs font-semibold uppercase">
         <Zap className="w-3.5 h-3.5" /> Trigger
       </div>
@@ -257,9 +260,9 @@ function TriggerNode({ data }: { data: Data }) {
         <div className="text-xs text-amber-400 mt-1">Add the words to look for</div>
       )}
       {CHAT_TRIGGERS.includes(type) && (
-        <div className="text-xs text-zinc-400 mt-1">{channels || 'Every channel'}</div>
+        <div className={`text-xs mt-1 ${channels ? 'text-zinc-400' : 'text-amber-400'}`}>{channels || 'Pick a channel'}</div>
       )}
-      <Handle type="source" position={Position.Right} id="next" className="!bg-zinc-400" />
+      <Handle type="source" position={Position.Right} id="next" className="!bg-zinc-400" data-tour="flow-dot" />
     </div>
   );
 }
@@ -289,7 +292,7 @@ function MessageNode({ id, data }: { id: string; data: Data }) {
   const ids = choices.map((c) => c.id).join();
   useEffect(() => update(id), [id, ids, shared, update]); // the dots moved
   return (
-    <div className="bg-[#141416] border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
+    <div data-tour="flow-message" className="bg-[#141416] border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-emerald-400" />
       <Head type="message" name={STEPS.message.name} />
       <div className="text-xs text-zinc-200 mt-1.5 line-clamp-3 break-words">
@@ -483,10 +486,13 @@ export function TriggerFields({
   onKeyword: (v: string) => void;
   onChange: (patch: Data) => void;
 }) {
+  const picked = (data.channels as string[]) || [];
+  const noInstagram = CHAT_TRIGGERS.includes(type) && picked.length > 0 && !picked.includes('instagram');
+  const triggers = Object.entries(TRIGGER_LABELS).filter(([value]) => !noInstagram || CHAT_TRIGGERS.includes(value));
   return (
     <div className="space-y-3">
       <Labeled label="Start when">
-        <DarkSelect size="md" ariaLabel="Start when" value={type} onChange={onType} options={Object.entries(TRIGGER_LABELS).map(([value, label]) => ({ value, label }))} />
+        <DarkSelect size="md" ariaLabel="Start when" value={type} onChange={onType} options={triggers.map(([value, label]) => ({ value, label }))} />
       </Labeled>
       {TAKES_WORDS.includes(type) && (
         <Labeled label="Words to look for" hint="Separate words with commas. Use * for any message.">
@@ -494,8 +500,9 @@ export function TriggerFields({
         </Labeled>
       )}
       {CHAT_TRIGGERS.includes(type) && (
-        <Labeled label="Channels" hint="Pick none to use every channel.">
-          <Chips value={(data.channels as string[]) || []} options={CHANNELS} onChange={(channels) => onChange({ channels })} />
+        <Labeled label="Channels" hint="It runs only on the channels you pick. On Email, newsletters and automatic replies can start it too, so use exact words there.">
+          <Chips value={picked} options={channelChoices(picked)} onChange={(channels) => onChange({ channels })} />
+          {picked.length === 0 && <p className="mt-1.5 text-xs text-amber-400">Pick at least one channel before you publish.</p>}
         </Labeled>
       )}
       <div className="flex items-center justify-between gap-3 pt-1">
@@ -636,7 +643,7 @@ export function StepFields({ type, data, options, onChange }: { type: StepType; 
         )}
         {check === 'channel' && (
           <Labeled label="Channels">
-            <Chips value={(data.channels as string[]) || []} options={CHANNELS} onChange={(channels) => onChange({ channels })} />
+            <Chips value={(data.channels as string[]) || []} options={channelChoices(data.channels)} onChange={(channels) => onChange({ channels })} />
           </Labeled>
         )}
         {check === 'field' &&

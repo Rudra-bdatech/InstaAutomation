@@ -15,7 +15,7 @@ from app.models.lead import LeadTag
 from app.models.project import Project
 from app.models.team import TeamUser
 from app.services import custom_fields
-from app.services.flow.chat import CHAT_TRIGGERS
+from app.services.flow.chat import CHANNELS, CHAT_TRIGGERS, flow_channels
 from app.services.notifications import project_usernames
 from app.services.tickets import CATEGORIES
 
@@ -31,6 +31,7 @@ class FlowCreate(BaseModel):
     media_id: str | None = None
     public_replies: list[str] = []
     draft_graph: dict[str, Any] = {}
+    channels: list[str] = []  # for chat triggers; needed before publishing
 
 
 class FlowUpdate(BaseModel):
@@ -72,6 +73,7 @@ async def list_flows(
                 "name": f.name,
                 "trigger_type": f.trigger_type,
                 "keyword": f.keyword,
+                "channels": flow_channels(f),
                 "media_id": f.media_id,
                 "public_replies": f.public_replies,
                 "enabled": f.enabled,
@@ -138,7 +140,11 @@ async def create_flow(
                 "id": "trigger",
                 "type": "trigger",
                 "position": {"x": 100, "y": 150},
-                "data": {"triggerType": body.trigger_type, "keyword": body.keyword or ""},
+                "data": {
+                    "triggerType": body.trigger_type,
+                    "keyword": body.keyword or "",
+                    "channels": [c for c in CHANNELS if c in body.channels],
+                },
             },
             {
                 "id": "msg-1",
@@ -240,6 +246,13 @@ async def publish_flow(
     )
     if flow is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+
+    nodes = (flow.draft_graph or {}).get("nodes", [])
+    trigger = next((n for n in nodes if n.get("type") == "trigger"), None) or {}
+    if flow.trigger_type in CHAT_TRIGGERS and not (trigger.get("data") or {}).get("channels"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Pick at least one channel first"
+        )
 
     flow.published_graph = flow.draft_graph
     flow.status = "published"
