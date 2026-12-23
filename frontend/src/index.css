@@ -1388,3 +1388,11 @@ button:hover > .pi-out { transform: translateX(3px); }
 .profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
 :root[data-theme="light"] .profile-thumb { background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
 @media (prefers-reduced-motion: reduce) { .profile-pop, .profile-pop * { animation: none !important; transition: none !important; } }
+/* The same light at the top of the phone's account sheet. */
+.sheet-top { --profile-bg: #16171b; }
+:root[data-theme="light"] .sheet-top { --profile-bg: #f8fafc; }
+.sheet-top > .profile-wash { height: 130px; border-radius: 25px 25px 0 0; }
+button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
+.account-badge { background: #2c2c30; }
+:root[data-theme="light"] .account-badge { background: #e4e7ec; }
+@media (hover: hover) { button.account-out:hover { background-color: rgba(244, 63, 94, 0.15); } }

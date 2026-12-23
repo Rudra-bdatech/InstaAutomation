@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
 import { stopSending } from './outbox';
 import { zoomBackToRow, zoomIntoChat, zoomIntoFlow } from './zoomTransition';
@@ -50,12 +50,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Contrast, Palette } from 'lucide-react';
+import { Contrast, Palette, X } from 'lucide-react';
 import { usePhotoColour } from './photoColour';
 import { ChatThemeNow, ChatThemePickerHost, openChatThemePicker } from './components/chatThemes';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
-import { MobileBottomSheet } from './components/MobileBottomSheet';
+import { MobileBottomSheet, SheetGroup } from './components/MobileBottomSheet';
 import { Switch } from './components/SettingsUi';
 import { FlowEditor } from './components/FlowEditor';
 import { KnowledgePage } from './components/KnowledgePage';
@@ -368,7 +368,7 @@ export default function App() {
   }, [profileOpen]);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const mobileProfileRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => setJustSet(''), [mobileProfileOpen]);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem('instaflow_theme');
@@ -397,20 +397,17 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (!profileOpen && !mobileProfileOpen) return;
+    // Only the desktop card: the phone's sheet closes itself (backdrop, pull, X, Escape).
+    if (!profileOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (profileRef.current && !profileRef.current.contains(target)) {
         setProfileOpen(false);
       }
-      if (mobileProfileRef.current && !mobileProfileRef.current.contains(target)) {
-        setMobileProfileOpen(false);
-      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setProfileOpen(false);
-        setMobileProfileOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -419,7 +416,7 @@ export default function App() {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [profileOpen, mobileProfileOpen]);
+  }, [profileOpen]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -910,34 +907,24 @@ export default function App() {
     window.setTimeout(() => setPushNote(null), 2500);
   };
 
-  // The account card on computers: one flat list. Phones keep the sheet below.
-  const menuRow =
-    'w-full h-[38px] px-2.5 rounded-xl flex items-center gap-3 text-left text-[13px] text-zinc-200 hover:bg-white/[0.06] transition-colors';
-  const menuIcon = 'w-4 h-4 shrink-0 text-zinc-400';
-  const menuIconFor = (on: boolean) =>
-    `w-4 h-4 shrink-0 transition-colors duration-200 ${on ? 'text-emerald-400' : 'text-zinc-500'}`;
+  const closeAccount = () => {
+    setProfileOpen(false);
+    setMobileProfileOpen(false);
+  };
   /** The small one-time movement of the switch that was just used. */
   const moved = (name: string, on: boolean, how: string) =>
     justSet === `${name}-${on}` ? `profile-${how}` : '';
-  const menuLine = <div className="h-px mx-2.5 my-1.5 bg-white/[0.07]" />;
 
-  const renderDesktopProfile = () => (
-    <div
-      role="dialog"
-      aria-label="Your account"
-      className={`profile-pop ${profileOpen ? '' : 'is-closing'} absolute left-full ml-4 bottom-0 z-50 w-[300px] rounded-[20px] border border-white/[0.09] bg-[#1c1c1f] shadow-2xl p-2`}
-    >
-      {avatarInput}
-
-      <div aria-hidden className="profile-wash" style={{ ['--photo' as string]: photoColour }} />
-      <div className="relative flex items-center gap-3 px-2.5 pt-2.5 pb-2.5">
+  // Your account: the same rows in a card on computers and in a bottom sheet on phones.
+  const accountHead = (phone: boolean) => (
+      <div className={`relative flex items-center gap-3 ${phone ? 'px-4 pt-1 pb-3' : 'p-2.5'}`}>
         <button
           type="button"
           disabled={uploadingAvatar}
           onClick={() => avatarInputRef.current?.click()}
           title={avatarUrl ? 'Change photo' : 'Upload photo'}
           aria-label={avatarUrl ? 'Change photo' : 'Upload photo'}
-          className="group relative w-12 h-12 shrink-0 rounded-full bg-emerald-500/15 flex items-center justify-center text-lg font-semibold text-emerald-300 uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:opacity-60"
+          className={`group relative ${phone ? 'w-14 h-14' : 'w-12 h-12'} shrink-0 rounded-full bg-emerald-500/15 flex items-center justify-center text-lg font-semibold text-emerald-300 uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:opacity-60`}
         >
           {avatarUrl ? (
             <img src={avatarUrl} alt="" className="w-full h-full rounded-full object-cover" />
@@ -947,11 +934,18 @@ export default function App() {
           <span className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex items-center justify-center">
             <Camera className="w-4 h-4" style={{ color: '#fff' }} />
           </span>
-          <span key={String(away)} aria-hidden className={`${moved('chats', !away, 'bump')} absolute bottom-0 right-0 w-3 h-3 rounded-full ${statusDot} transition-colors duration-300 shadow-[0_0_0_2.5px_var(--profile-bg)]`} />
+          {phone ? (
+            // No pointing on a phone, so the camera shows all the time; the word says the status.
+            <span aria-hidden className="absolute z-[1] -bottom-0.5 -right-0.5 w-[22px] h-[22px] rounded-full account-badge shadow-[0_0_0_2px_var(--profile-bg)] flex items-center justify-center">
+              <Camera className="w-3 h-3 text-zinc-200" />
+            </span>
+          ) : (
+            <span key={String(away)} aria-hidden className={`${moved('chats', !away, 'bump')} absolute bottom-0 right-0 w-3 h-3 rounded-full ${statusDot} transition-colors duration-300 shadow-[0_0_0_2.5px_var(--profile-bg)]`} />
+          )}
         </button>
         <div className="min-w-0 flex-1">
-          <div className="text-[15px] font-semibold text-white truncate leading-5">{username}</div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-xs text-zinc-400 leading-4">
+          <div className={`${phone ? 'text-[17px] leading-6' : 'text-[15px] leading-5'} font-semibold text-white truncate`}>{username}</div>
+          <div className={`flex items-center gap-1.5 mt-0.5 text-zinc-400 ${phone ? 'text-sm leading-5' : 'text-xs leading-4'}`}>
             {uploadingAvatar ? (
               'Uploading photo…'
             ) : (
@@ -963,52 +957,73 @@ export default function App() {
             )}
           </div>
         </div>
-        {avatarUrl && (
+        {phone ? (
           <button
             type="button"
-            title="Remove photo"
-            aria-label="Remove photo"
-            onClick={() => void removeAvatar()}
-            className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
+            aria-label="Close"
+            onClick={closeAccount}
+            className="w-8 h-8 self-start rounded-full bg-white/[0.08] flex items-center justify-center text-zinc-300 shrink-0"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
+        ) : (
+          avatarUrl && (
+            <button
+              type="button"
+              title="Remove photo"
+              aria-label="Remove photo"
+              onClick={() => void removeAvatar()}
+              className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )
         )}
       </div>
+  );
 
-      {menuLine}
-
+  const accountGroups = (phone: boolean) => {
+    const row = phone
+      ? 'w-full min-h-[46px] px-4 flex items-center gap-3 text-left text-[15px] text-zinc-100 account-row'
+      : 'w-full h-[38px] px-2.5 rounded-xl flex items-center gap-3 text-left text-[13px] text-zinc-200 hover:bg-white/[0.06] transition-colors';
+    const size = phone ? 'w-5 h-5' : 'w-4 h-4';
+    const icon = `${size} shrink-0 text-zinc-400`;
+    const iconFor = (on: boolean) =>
+      `${size} shrink-0 transition-colors duration-200 ${on ? 'text-emerald-400' : 'text-zinc-500'}`;
+    const segment = phone ? 'w-[50px] h-7 text-[13px] font-medium' : 'w-8 h-6';
+    const alerts = (
+    <>
       <label
-        className={`${menuRow} cursor-pointer`}
+        className={`${row} cursor-pointer`}
         title={
           away
             ? 'You get no new chats and show as away on the website.'
             : 'Turn off for lunch or a meeting: new chats go to your teammates.'
         }
       >
-        <MessageCircle key={`c${away}`} className={`${menuIconFor(!away)} ${moved('chats', !away, 'bump')}`} />
+        <MessageCircle key={`c${away}`} className={`${iconFor(!away)} ${moved('chats', !away, 'bump')}`} />
         <span className="flex-1">Take new chats</span>
-        <Switch small checked={!away} label="Take new chats" disabled={awayBusy} onChange={(next) => {
+        <Switch small={!phone} checked={!away} label="Take new chats" disabled={awayBusy} onChange={(next) => {
           setJustSet(`chats-${next}`);
           void toggleAway();
         }} />
       </label>
-      {webPushSupported() && (
-        <label className={`${menuRow} cursor-pointer`}>
-          <Bell key={`p${pushOn}`} className={`${menuIconFor(pushOn)} ${moved('push', pushOn, pushOn ? 'ring' : 'bump')}`} />
+      {webPushSupported() ? (
+        <label className={`${row} cursor-pointer`}>
+          <Bell key={`p${pushOn}`} className={`${iconFor(pushOn)} ${moved('push', pushOn, pushOn ? 'ring' : 'bump')}`} />
           <span className="flex-1">Push alerts</span>
           {pushOn && (
             <button
               type="button"
               disabled={pushBusy}
               onClick={() => void testPush()}
-              className="text-xs text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
+              className={`${phone ? 'text-[13px] py-2' : 'text-xs'} text-zinc-400 hover:text-white transition-colors disabled:opacity-50`}
             >
               Send test
             </button>
           )}
           <Switch
-            small
+            small={!phone}
             checked={pushOn}
             label="Push alerts"
             onChange={(next) => {
@@ -1017,24 +1032,31 @@ export default function App() {
             }}
           />
         </label>
+      ) : (
+        phone && (
+          <div className={`${row} py-2.5 text-[13px] leading-snug text-zinc-400`}>
+            <Bell className={iconFor(false)} />
+            <span className="flex-1">Add HelpAssist to your Home Screen to turn on push alerts.</span>
+          </div>
+        )
       )}
       {pushNote && (
         <div
           role="status"
-          className={`pl-[38px] pr-2.5 pb-1.5 text-xs leading-snug ${pushOn ? 'text-emerald-400' : 'text-amber-400'}`}
+          className={`${phone ? 'px-4 py-2.5 text-[13px]' : 'pl-[38px] pr-2.5 pb-1.5 text-xs'} leading-snug ${pushOn ? 'text-emerald-400' : 'text-amber-400'}`}
         >
           {pushNote}
         </div>
       )}
-      <label className={`${menuRow} cursor-pointer`}>
+      <label className={`${row} cursor-pointer`}>
         {soundOn ? (
-          <Volume2 className={`${menuIconFor(true)} ${moved('sound', true, 'bump')}`} />
+          <Volume2 className={`${iconFor(true)} ${moved('sound', true, 'bump')}`} />
         ) : (
-          <VolumeX className={`${menuIconFor(false)} ${moved('sound', false, 'bump')}`} />
+          <VolumeX className={`${iconFor(false)} ${moved('sound', false, 'bump')}`} />
         )}
         <span className="flex-1">Message sound</span>
         <Switch
-          small
+          small={!phone}
           checked={soundOn}
           label="Message sound"
           onChange={(next) => {
@@ -1044,16 +1066,17 @@ export default function App() {
           }}
         />
       </label>
-
-      {menuLine}
-
-      <div className="h-[38px] px-2.5 flex items-center gap-3 text-[13px] text-zinc-200">
-        <Contrast className={menuIcon} />
+    </>
+    );
+    const looks = (
+    <>
+      <div className={phone ? row : 'h-[38px] px-2.5 flex items-center gap-3 text-[13px] text-zinc-200'}>
+        <Contrast className={icon} />
         <span className="flex-1">Appearance</span>
         <div role="radiogroup" aria-label="Appearance" className="relative flex rounded-lg bg-white/[0.05] p-0.5">
           <span
             aria-hidden
-            className="profile-thumb absolute top-0.5 left-0.5 w-8 h-6 rounded-md"
+            className={`profile-thumb absolute top-0.5 left-0.5 rounded-md ${segment}`}
             style={{ transform: `translateX(${['light', 'dark', 'system'].indexOf(theme) * 100}%)` }}
           />
           {(
@@ -1074,12 +1097,12 @@ export default function App() {
                 aria-label={opt.label}
                 title={opt.id === 'system' ? 'Auto: same as your computer' : opt.label}
                 onClick={() => setTheme(opt.id)}
-                className={`relative w-8 h-6 rounded-md flex items-center justify-center transition-colors ${active
+                className={`relative ${segment} rounded-md flex items-center justify-center transition-colors ${active
                   ? 'text-white'
                   : 'text-zinc-500 hover:text-zinc-200'
                   }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                {phone ? opt.label : <Icon className="w-3.5 h-3.5" />}
               </button>
             );
           })}
@@ -1088,12 +1111,12 @@ export default function App() {
       <button
         type="button"
         onClick={() => {
-          setProfileOpen(false);
+          closeAccount();
           openChatThemePicker();
         }}
-        className={menuRow}
+        className={row}
       >
-        <Palette className={`${menuIcon} pi-palette`} />
+        <Palette className={`${icon} pi-palette`} />
         <span className="flex-1 whitespace-nowrap">Chat theme</span>
         <ChatThemeNow />
       </button>
@@ -1104,287 +1127,74 @@ export default function App() {
             await installPrompt.prompt();
             setInstallPrompt(null);
           }}
-          className={menuRow}
+          className={row}
         >
-          <Download className={menuIcon} />
+          <Download className={icon} />
           <span className="flex-1">Install app</span>
         </button>
       )}
-
-      {menuLine}
+    </>
+    );
+    const account = (
+    <>
+      {phone && avatarUrl && (
+        <button type="button" onClick={() => void removeAvatar()} className={row}>
+          <Trash2 className={icon} />
+          <span className="flex-1">Remove photo</span>
+        </button>
+      )}
 
       <button
         type="button"
         onClick={() => {
-          setProfileOpen(false);
+          closeAccount();
           setChangingPassword(true);
         }}
-        className={menuRow}
+        className={row}
       >
-        <KeyRound className={`${menuIcon} pi-key`} />
+        <KeyRound className={`${icon} pi-key`} />
         <span className="flex-1">Change password</span>
       </button>
       <button
         type="button"
         onClick={() => {
-          setProfileOpen(false);
+          closeAccount();
           void handleLogout();
         }}
-        className="w-full h-[38px] px-2.5 rounded-xl flex items-center gap-3 text-left text-[13px] text-rose-300 hover:bg-rose-500/15 transition-colors"
+        className={`${row.replace(/text-zinc-\d+/, 'text-rose-300')} account-out`}
       >
-        <LogOut className="w-4 h-4 shrink-0 pi-out" />
+        <LogOut className={`${phone ? 'w-5 h-5' : 'w-4 h-4'} shrink-0 pi-out`} />
         <span className="flex-1">Sign out</span>
       </button>
+    </>
+    );
+    return [alerts, looks, account];
+  };
+
+  const renderDesktopProfile = () => (
+    <div
+      role="dialog"
+      aria-label="Your account"
+      className={`profile-pop ${profileOpen ? '' : 'is-closing'} absolute left-full ml-4 bottom-0 z-50 w-[300px] rounded-[20px] border border-white/[0.09] bg-[#1c1c1f] shadow-2xl p-2`}
+    >
+      {avatarInput}
+      <div aria-hidden className="profile-wash" style={{ ['--photo' as string]: photoColour }} />
+      {accountHead(false)}
+      {accountGroups(false).map((group, i) => (
+        <Fragment key={i}>
+          <div className="h-px mx-2.5 my-1.5 bg-white/[0.07]" />
+          {group}
+        </Fragment>
+      ))}
     </div>
   );
 
   const renderProfileSheet = () => (
-    <div
-      role="menu"
-      className="w-full space-y-3 px-1 pb-1"
-    >
+    <div className="space-y-3 px-2">
       {avatarInput}
-
-      {/* Profile Header */}
-      <div className="flex items-center gap-3 px-1">
-        <button
-          type="button"
-          disabled={uploadingAvatar}
-          onClick={() => avatarInputRef.current?.click()}
-          title={avatarUrl ? 'Change photo' : 'Upload photo'}
-          className="group relative w-11 h-11 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-sm font-semibold text-emerald-300 uppercase focus:outline-none focus:ring-2 focus:ring-emerald-400/40 disabled:opacity-60"
-        >
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
-          ) : (
-            username.charAt(0)
-          )}
-          <span className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-            <Camera className="w-4 h-4 text-white" />
-          </span>
-          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#16171b] border border-white/15 flex items-center justify-center shadow">
-            <Camera className="w-2.5 h-2.5 text-zinc-200" />
-          </span>
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold text-white truncate">{username}</div>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-[10px] font-medium text-emerald-300 capitalize">
-              {role}
-            </span>
-            {uploadingAvatar && <span className="text-[10.5px] text-zinc-400">Uploading…</span>}
-          </div>
-        </div>
-
-        {avatarUrl && (
-          <button
-            type="button"
-            title="Remove photo"
-            aria-label="Remove photo"
-            onClick={() => void removeAvatar()}
-            className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-
-      {/* Push Alerts Card */}
-      <div className="rounded-2xl bg-white/[0.04] border border-white/[0.06] p-3 space-y-2.5">
-        {webPushSupported() ? (
-          <>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${pushOn ? 'bg-emerald-500/15 text-emerald-300' : 'bg-white/[0.06] text-zinc-400'}`}>
-                  <Bell className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-white leading-tight">Push alerts</div>
-                  <div className="text-[10.5px] text-zinc-400 leading-tight mt-0.5">
-                    {pushBusy ? 'Updating…' : pushOn ? 'Active on this device' : 'Off'}
-                  </div>
-                </div>
-              </div>
-              <Switch
-                checked={pushOn}
-                label="Push alerts"
-                onChange={(next) => void togglePush(next)}
-              />
-            </div>
-
-            {pushOn && (
-              <button
-                type="button"
-                disabled={pushBusy}
-                onClick={() => void testPush()}
-                className="w-full py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-[11px] font-medium text-zinc-200 transition-colors disabled:opacity-50"
-              >
-                Send test alert
-              </button>
-            )}
-
-            {pushNote && (
-              <div className={`text-[11px] leading-snug px-0.5 ${pushOn ? 'text-emerald-400' : 'text-amber-400'}`}>
-                {pushNote}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="flex items-start gap-2.5">
-            <span className="w-7 h-7 rounded-lg bg-white/[0.06] text-zinc-400 flex items-center justify-center shrink-0">
-              <Bell className="w-3.5 h-3.5" />
-            </span>
-            <div className="text-[11px] text-zinc-400 leading-snug">
-              Add HelpAssist to your Home Screen on iOS/Android to enable push alerts.
-            </div>
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${soundOn ? 'bg-sky-500/15 text-sky-300' : 'bg-white/[0.06] text-zinc-400'}`}>
-              {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            </span>
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-white leading-tight">Notification sound</div>
-              <div className="text-[10.5px] text-zinc-400 leading-tight mt-0.5">
-                {soundOn ? 'Play chime on new messages' : 'Muted'}
-              </div>
-            </div>
-          </div>
-          <Switch
-            checked={soundOn}
-            label="Notification sound"
-            onChange={(next) => {
-              setSoundOn(next);
-              setNotifySoundEnabled(next);
-            }}
-          />
-        </div>
-
-        {installPrompt && (
-          <button
-            type="button"
-            onClick={async () => {
-              await installPrompt.prompt();
-              setInstallPrompt(null);
-            }}
-            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Install HelpAssist app</span>
-          </button>
-        )}
-      </div>
-
-      {/* Available / Away */}
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={away}
-        disabled={awayBusy}
-        onClick={() => void toggleAway()}
-        title={
-          away
-            ? 'You get no new chats and show as away on the website. Click to be available again.'
-            : 'Going for lunch or a meeting? Set yourself away: new chats go to your teammates.'
-        }
-        className="apple-press w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.07] transition-colors text-left"
-      >
-        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDot}`} />
-        <span className="flex-1 min-w-0">
-          <span className="block text-xs font-medium text-zinc-100">{away ? 'Away' : 'Available'}</span>
-          <span className="block text-[10.5px] text-zinc-500 truncate">
-            {away ? 'No new chats come to you' : 'New chats can be given to you'}
-          </span>
-        </span>
-        <span
-          aria-hidden
-          className={`relative w-8 h-[18px] rounded-full transition-colors shrink-0 ${away ? 'bg-amber-500' : 'bg-white/[0.15]'}`}
-        >
-          <span
-            className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${away ? 'left-[16px]' : 'left-[2px]'}`}
-          />
-        </span>
-      </button>
-
-      {/* Appearance */}
-      <div className="space-y-1.5">
-        <div className="px-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-          Appearance
-        </div>
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] border border-white/[0.07] p-1">
-          {(
-            [
-              { id: 'light', label: 'Light', icon: Sun },
-              { id: 'dark', label: 'Dark', icon: Moon },
-              { id: 'system', label: 'Auto', icon: Monitor },
-            ] as const
-          ).map((opt) => {
-            const Icon = opt.icon;
-            const active = theme === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setTheme(opt.id)}
-                className={`apple-press flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors ${active
-                  ? 'bg-white/[0.14] text-white shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setProfileOpen(false);
-            setMobileProfileOpen(false);
-            openChatThemePicker();
-          }}
-          className="apple-press w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[12px] text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors"
-        >
-          <Palette className="w-3.5 h-3.5" />
-          <span className="flex-1 text-left">Chat theme</span>
-          <span className="text-[11px] text-zinc-500">Inbox wallpaper</span>
-        </button>
-      </div>
-
-      {/* Sign Out */}
-      <div className="pt-1 border-t border-white/[0.07] space-y-1.5">
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setProfileOpen(false);
-            setMobileProfileOpen(false);
-            setChangingPassword(true);
-          }}
-          className="apple-press w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 bg-white/[0.05] hover:bg-white/[0.1] transition-colors"
-        >
-          <KeyRound className="w-3.5 h-3.5" />
-          <span>Change password</span>
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setProfileOpen(false);
-            setMobileProfileOpen(false);
-            void handleLogout();
-          }}
-          className="apple-press w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/[0.06] hover:bg-rose-500/15 transition-colors"
-        >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>Sign Out</span>
-        </button>
-      </div>
+      {accountGroups(true).map((group, i) => (
+        <SheetGroup key={i}>{group}</SheetGroup>
+      ))}
     </div>
   );
 
@@ -1503,9 +1313,9 @@ export default function App() {
             options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
           />
         </div>
-        <div ref={mobileProfileRef} className="relative flex items-center gap-4 shrink-0">
+        <div className="relative flex items-center gap-4 shrink-0">
           <NotificationBell
-            panelClass="fixed right-3 top-16"
+            sheet
             buttonClass="apple-press w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.06]"
             showProjectName={projects.length > 1}
             onOpen={openFromBell}
@@ -1531,7 +1341,9 @@ export default function App() {
           <MobileBottomSheet
             open={mobileProfileOpen}
             onClose={() => setMobileProfileOpen(false)}
-            title="Account & Alerts"
+            label="Your account"
+            header={accountHead(true)}
+            behind={<div aria-hidden className="profile-wash" style={{ ['--photo' as string]: photoColour }} />}
           >
             {renderProfileSheet()}
           </MobileBottomSheet>

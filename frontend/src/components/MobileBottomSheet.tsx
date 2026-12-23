@@ -7,6 +7,12 @@ interface MobileBottomSheetProps {
   open: boolean;
   onClose: () => void;
   title?: string;
+  /** The sheet's name for screen readers, when it has no title. */
+  label?: string;
+  /** Shown at the top instead of a title. Like the title, it can be pulled down to close. */
+  header?: ReactNode;
+  /** Decoration behind the top of the sheet. */
+  behind?: ReactNode;
   children: ReactNode;
 }
 
@@ -15,7 +21,7 @@ interface MobileBottomSheetProps {
  * bottom edge with a dimmed backdrop and slides back down on dismiss. Its top can be pulled
  * down to close it, like on an iPhone.
  */
-export function MobileBottomSheet({ open, onClose, title, children }: MobileBottomSheetProps) {
+export function MobileBottomSheet({ open, onClose, title, label, header, behind, children }: MobileBottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
   /** How far the sheet is pulled down right now; null while nobody is pulling. */
@@ -80,19 +86,25 @@ export function MobileBottomSheet({ open, onClose, title, children }: MobileBott
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={title || 'Menu'}
+        aria-label={title || label || 'Menu'}
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
           ...(pulled ? { translate: `0 ${pulled}px`, transitionDuration: '0ms' } : {}),
         }}
-        className={`relative z-10 w-full max-h-[82dvh] flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-[translate] duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
+        className={`relative z-10 w-full max-h-[82dvh] sheet-top flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-[translate] duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
           shown ? 'translate-y-0 opacity-100' : 'translate-y-full motion-reduce:opacity-0'
         }`}
       >
-        <div {...pullable} className="flex flex-col items-center pt-2.5 pb-2 shrink-0 touch-none">
+        {behind}
+        <div {...pullable} className="relative flex flex-col items-center pt-2.5 pb-2 shrink-0 touch-none">
           <span className="w-9 h-[5px] rounded-full bg-zinc-400/50" />
         </div>
+        {header && (
+          <div {...pullable} className="shrink-0 touch-none select-none">
+            {header}
+          </div>
+        )}
         {title && (
           <div {...pullable} className="flex items-center justify-between px-4 pb-2.5 pt-1 border-b border-white/[0.07] shrink-0 touch-none select-none">
             <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
