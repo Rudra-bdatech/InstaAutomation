@@ -74,6 +74,36 @@ async def test_open_chats_never_drop_off_the_list(
     assert first["waiting_since_ms"] == 100  # bot off: the customer waits for a person
 
 
+async def test_only_the_changed_chats_can_be_asked_for(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, _ = await _setup(api_client, db_session)
+    for i in range(3):
+        _chat(db_session, project, f"web:{i}", 100 + i, status="closed" if i == 2 else "open")
+    other = Project(name="Other")
+    db_session.add(other)
+    await db_session.flush()
+    _chat(db_session, other, "web:theirs", 500)
+    await db_session.commit()
+
+    async def asked(*ids: str) -> list[dict]:
+        res = await api_client.get("/api/inbox/threads", params={"ids": list(ids)})
+        assert res.status_code == 200
+        return res.json()
+
+    whole = {t["subscriber_id"]: t for t in (await api_client.get("/api/inbox/threads")).json()}
+    part = await asked("web:2", "web:0", "web:gone", "web:theirs")
+    assert [t["subscriber_id"] for t in part] == ["web:2", "web:0"]
+    clock = {"wait_clock_ms", "wait_paused_ms", "window_remaining_ms"}  # these keep counting
+    for t in part:
+        same = whole[t["subscriber_id"]]
+        assert {k: v for k, v in t.items() if k not in clock} == {
+            k: v for k, v in same.items() if k not in clock
+        }
+    too_many = await api_client.get("/api/inbox/threads", params={"ids": ["x"] * 51})
+    assert too_many.status_code == 422
+
+
 async def test_batched_wait_times_match_the_single_check(db_session: AsyncSession) -> None:
     project = Project(name="Brand", ai_enabled=False)
     db_session.add(project)

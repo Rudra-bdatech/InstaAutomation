@@ -10,6 +10,8 @@ from arq import create_pool
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.routes import (
     analytics,
@@ -53,6 +55,24 @@ from app.workers.arq_settings import get_redis_settings
 
 STATIC_DIR = Path(__file__).parent / "static"
 logger = logging.getLogger(__name__)
+
+
+class CompressBigAnswers:
+    """Zip the chat list and the app's own files, about a tenth of the size to download.
+
+    Only those: media is already compressed, and players ask for it in pieces.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.plain = app
+        self.zipped = GZipMiddleware(app, minimum_size=2000, compresslevel=5)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        path = scope.get("path", "")
+        big = scope["type"] == "http" and (
+            path == "/api/inbox/threads" or path.startswith("/assets/")
+        )
+        await (self.zipped if big else self.plain)(scope, receive, send)
 
 
 @asynccontextmanager
@@ -120,6 +140,8 @@ def create_app() -> FastAPI:
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Widget-Token"
             response.headers["Access-Control-Max-Age"] = "600"
         return response
+
+    app.add_middleware(CompressBigAnswers)
 
     # Register routers
     app.include_router(health.router)

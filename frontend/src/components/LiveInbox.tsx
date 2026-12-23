@@ -780,6 +780,9 @@ function scheduleLabel(ms: number): string {
   });
 }
 
+/** Rows of the chat list drawn at first, and added each time the end comes near. */
+const ROWS = 40;
+
 export function LiveInbox({ projectId, initialSubscriberId = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
@@ -1109,14 +1112,35 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const [detailsWidth, setDetailsWidth] = useState(290);
   const draggingRef = useRef<'list' | 'details' | null>(null);
 
+  /** Answers can arrive out of order: requests are numbered, and an older one never wins. */
+  const listRequests = useRef({ last: 0, full: 0, fullAt: 0, chats: new Map<string, number>() });
+
   const loadThreads = async () => {
+    const asked = listRequests.current;
+    const nr = ++asked.last;
     const show = (data: ThreadItem[]) => {
-      setThreads(data);
+      if (nr < asked.full) return;
+      asked.full = nr;
+      asked.fullAt = Date.now();
+      // Chats that were fetched on their own since this was asked for are newer than this.
+      asked.chats.forEach((n, id) => n < nr && asked.chats.delete(id));
+      const newer = new Set(asked.chats.keys());
+      setThreads((cur) =>
+        newer.size
+          ? [...cur.filter((t) => newer.has(t.subscriber_id)), ...data.filter((t) => !newer.has(t.subscriber_id))]
+          : data,
+      );
       const counts: Record<string, number> = {};
       for (const t of data) {
         if (t.unread_count && t.subscriber_id !== activeSubRef.current) counts[t.subscriber_id] = t.unread_count;
       }
-      setUnreadSubs(counts);
+      setUnreadSubs((cur) => {
+        newer.forEach((id) => {
+          delete counts[id];
+          if (cur[id]) counts[id] = cur[id];
+        });
+        return counts;
+      });
       const cu = data.find((t) => t.current_user)?.current_user;
       if (cu) setCurrentUser(cu);
       setLoadingThreads(false);
@@ -1140,6 +1164,33 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     } finally {
       setLoadingThreads(false);
     }
+  };
+
+  /** Refresh only these chats in the list. One that no longer comes back was deleted or merged. */
+  const loadChats = async (ids: string[]) => {
+    const asked = listRequests.current;
+    const nr = ++asked.last;
+    let data: ThreadItem[];
+    try {
+      const res = await api(`/api/inbox/threads?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join('&')}`);
+      if (!res.ok) return;
+      data = await res.json();
+    } catch {
+      return; // offline: the live connection catches up when it reconnects
+    }
+    if (nr < asked.full) return;
+    const mine = new Set(ids.filter((id) => (asked.chats.get(id) ?? 0) < nr));
+    mine.forEach((id) => asked.chats.set(id, nr));
+    const fresh = data.filter((t) => mine.has(t.subscriber_id));
+    setThreads((cur) => [...fresh, ...cur.filter((t) => !mine.has(t.subscriber_id))]);
+    setUnreadSubs((cur) => {
+      const next = { ...cur };
+      mine.forEach((id) => delete next[id]);
+      for (const t of fresh) {
+        if (t.unread_count && t.subscriber_id !== activeSubRef.current) next[t.subscriber_id] = t.unread_count;
+      }
+      return next;
+    });
   };
 
   const loadTeam = async () => {
@@ -1359,18 +1410,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   // a quarter-second later covers them all. The open chat reloads only when it changed.
   const refreshTimerRef = useRef(0);
   const refreshChatRef = useRef(false);
+  const refreshIdsRef = useRef<Set<string> | null>(new Set());
   const loadThreadsRef = useRef(loadThreads);
   loadThreadsRef.current = loadThreads;
   const openThreadRef = useRef(openThread);
   openThreadRef.current = openThread;
-  const scheduleRefresh = (reloadChat: boolean) => {
+  /** `ids`: the chats that changed. None: something wider did, so the whole list reloads. */
+  const scheduleRefresh = (reloadChat: boolean, ids: string[]) => {
     refreshChatRef.current = refreshChatRef.current || reloadChat;
+    if (!ids.length) refreshIdsRef.current = null;
+    ids.forEach((id) => refreshIdsRef.current?.add(id));
     if (refreshTimerRef.current) return;
     refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = 0;
       const chat = refreshChatRef.current;
       refreshChatRef.current = false;
-      void loadThreadsRef.current();
+      const changed = refreshIdsRef.current;
+      refreshIdsRef.current = new Set();
+      // Now and then the whole list anyway, in case an update never arrived.
+      const recent = Date.now() - listRequests.current.fullAt < 5 * 60_000;
+      if (changed && changed.size <= 50 && recent) void loadChats(Array.from(changed));
+      else void loadThreadsRef.current();
       const sub = activeSubRef.current;
       if (chat && sub) void openThreadRef.current(sub);
     }, 250);
@@ -1568,7 +1628,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
         void loadTeam();
         return;
       }
-      scheduleRefresh(!subId || subId === activeSubRef.current);
+      const merged = (event.data as { merged?: string } | undefined)?.merged;
+      scheduleRefresh(!subId || subId === activeSubRef.current, [subId, merged ?? ''].filter(Boolean));
   };
 
   // One live connection per project. It reconnects on its own (server restart, Wi-Fi drop,
@@ -1859,7 +1920,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     }
     if (reply.macro && here) await executeMacroActions(reply.chat, reply.macro as QuickReplyMacro);
     else if (here && activeSubRef.current === reply.chat) await openThreadRef.current(reply.chat);
-    else if (here) void loadThreadsRef.current();
+    else if (here) void loadChats([reply.chat]);
     // Normally replaced by the saved message by now.
     window.setTimeout(() => discardReply(reply.cid), 1500);
   };
@@ -2910,6 +2971,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       return lastAt(b) - lastAt(a);
     });
   }
+  // Only the first rows are drawn, and more as you scroll towards the end: with thousands of
+  // chats every key press would otherwise redraw them all.
+  const listView = JSON.stringify([filter, channelFilter, tagFilter, activeViewId, listSort, search]);
+  const [drawn, setDrawn] = useState({ view: listView, count: ROWS });
+  const drawnCount = drawn.view === listView ? drawn.count : ROWS;
+  const hasMoreRows = searchResults === null && drawnCount < filteredThreads.length;
+  useEffect(() => {
+    const list = threadListRef.current;
+    if (!list) return;
+    const fit = () => {
+      const left = list.scrollHeight - list.scrollTop - list.clientHeight;
+      if (hasMoreRows && left < 1200) setDrawn({ view: listView, count: drawnCount + ROWS });
+      else if (drawnCount > ROWS && list.scrollTop < 100) setDrawn({ view: listView, count: ROWS });
+    };
+    // Not right away when back at the top: that is only noticed while scrolling.
+    if (hasMoreRows && list.scrollHeight - list.scrollTop - list.clientHeight < 1200) fit();
+    list.addEventListener('scroll', fit, { passive: true });
+    return () => list.removeEventListener('scroll', fit);
+  }, [listView, drawnCount, hasMoreRows]);
   useListMotion(
     threadListRef,
     searchResults === null ? filteredThreads.map((t) => t.subscriber_id) : [],
@@ -3725,7 +3805,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               )}
             </>
           )}
-          {searchResults === null && filteredThreads.map((t) => {
+          {searchResults === null && filteredThreads.slice(0, drawnCount).map((t) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
             const unreadCount = unreadSubs[t.subscriber_id] || 0;

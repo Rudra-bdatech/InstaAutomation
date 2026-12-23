@@ -6,9 +6,9 @@ import json
 import re
 import time
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, cast, delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -385,13 +385,16 @@ MAX_CLOSED_THREADS = 200
 
 @router.get("/api/inbox/threads")
 async def list_threads(
+    ids: Annotated[list[str] | None, Query(max_length=50)] = None,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """List the project's chats ordered by most recent inbound activity: every open or
     snoozed chat (the work queue: none may go missing, the folder counts come from this),
-    plus the most recent closed ones."""
+    plus the most recent closed ones. With `ids`, only those chats: the screen asks for the
+    ones that just changed instead of the whole list."""
+    only = [Lead.subscriber_id.in_(ids)] if ids else []
     order = (desc(Lead.last_inbound_at).nulls_last(), desc(Lead.created_at))
     active = (
         await db.scalars(
@@ -400,6 +403,7 @@ async def list_threads(
                 Lead.project_id == project.id,
                 Lead.conversation_status != "closed",
                 *visible_clause(project),
+                *only,
             )
             .order_by(*order)
             .limit(MAX_ACTIVE_THREADS)
@@ -412,6 +416,7 @@ async def list_threads(
                 Lead.project_id == project.id,
                 Lead.conversation_status == "closed",
                 *visible_clause(project),
+                *only,
             )
             .order_by(*order)
             .limit(MAX_CLOSED_THREADS)
