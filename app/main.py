@@ -71,7 +71,7 @@ class CompressBigAnswers:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
         big = scope["type"] == "http" and (
-            path == "/api/inbox/threads" or path.startswith("/assets/")
+            path == "/api/inbox/threads" or path.startswith(("/assets/", "/widget/doodles/"))
         )
         await (self.zipped if big else self.plain)(scope, receive, send)
 

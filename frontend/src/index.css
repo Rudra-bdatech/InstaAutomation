@@ -496,6 +496,12 @@
    Doubled :root so it beats the light-mode bubble rules above. */
 :root:root .chat-themed .bubble-me { background-color: var(--chat-me); }
 :root:root .chat-themed .bubble-bot { background-color: var(--chat-bot); }
+:root:not([data-theme="light"]) .chat-themed .bubble-them { background-color: var(--chat-them, #26262a); }
+:root[data-theme="light"] .chat-themed .bubble-them { background-color: var(--chat-them, #e9e9eb); }
+/* A pale team bubble (the light Green theme) needs dark text. */
+:root:root[data-theme="light"] .chat-themed .bubble-me,
+:root:root[data-theme="light"] .chat-themed .bubble-me a,
+:root:root[data-theme="light"] .chat-themed .bubble-me [class*="text-"]:not(button) { color: var(--chat-ink, #ffffff) !important; }
 
 /* On a wallpaper, dates and "You · 8:00 PM" lines sit on a small frosted chip so they stay
    readable on bright pictures (like WhatsApp). Without a theme these look as before. */

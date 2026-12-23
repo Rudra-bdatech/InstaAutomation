@@ -627,7 +627,23 @@
           .filter(Boolean)
       : [];
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
-    var chatWallpaper = ['none', 'dots', 'grid', 'waves', 'mesh'].indexOf(config.chat_wallpaper) >= 0 ? config.chat_wallpaper : 'none';
+    // Doodle themes (the same as the Inbox's, in chatThemes.tsx). Dark mode: visitor bubble, line.
+    // Light mode: visitor bubble, wallpaper, line.
+    var DOODLES = {
+      'doodle-green': ['#144d37', '#191919', '#d9fdd3', '#f5f1eb', '#eee6dd'],
+      'doodle-emerald': ['#166f46', '#191919', '#1daa61', '#f5f1eb', '#eee6dd'],
+      'doodle-purple': ['#433597', '#151527', '#5e47de', '#ffebf1', '#efe1f9'],
+      'doodle-magenta': ['#713082', '#1b111e', '#c15add', '#ffebe6', '#f7e0f0'],
+      'doodle-orange': ['#853b23', '#1d1412', '#e56d53', '#fcf4e5', '#fbebe1'],
+      'doodle-teal': ['#045d56', '#081a1b', '#028377', '#f5f1eb', '#e1ebe8'],
+      'doodle-blue': ['#044890', '#081521', '#2d68eb', '#e6effa', '#d2e2fc'],
+      'doodle-ocean': ['#0b4b79', '#071720', '#0b4b79', '#edf3f7', '#dee9f2'],
+      'doodle-olive': ['#3c503a', '#151a15', '#3c503a', '#f4f5f0', '#e8ede6'],
+      'doodle-red': ['#7d112e', '#1d0f15', '#731a2f', '#f1ede7', '#ebe5db'],
+      'doodle-slate': ['#4c4c4c', '#191919', '#333333', '#eaebeb', '#e1e2e2']
+    };
+    var doodle = Object.prototype.hasOwnProperty.call(DOODLES, config.chat_wallpaper) ? DOODLES[config.chat_wallpaper] : null;
+    var chatWallpaper = doodle || ['none', 'dots', 'grid', 'waves', 'mesh'].indexOf(config.chat_wallpaper) >= 0 ? config.chat_wallpaper : 'none';
     var bubbleStyle = ['rounded', 'compact', 'pill'].indexOf(config.bubble_style) >= 0 ? config.bubble_style : 'rounded';
     // Fonts: self-hosted open-source fonts (named 'HA …' so they never clash with the site's),
     // a few built-in stacks, or 'site' to match the website's own font.
@@ -694,6 +710,21 @@
       var b = parseInt(h.slice(4, 6), 16) || 0;
       return (0.299 * r + 0.587 * g + 0.114 * b) < 120;
     };
+    // One rule for dark mode, whether the brand set it or the visitor's device did.
+    var inDark = function (sel, css) {
+      return ':host([data-theme=dark]) ' + sel + '{' + css + '}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) ' + sel + '{' + css + '}}';
+    };
+    var doodleUrl = function (hex) { return 'url("' + base + '/widget/doodles/' + hex.slice(1) + '.svg")'; };
+    // The visitor's bubble, and the text, links and file cards inside it.
+    var meRules = function (hex, wrap) {
+      // Only the pale green needs dark text; the others carry white, as in the Inbox.
+      var ink = hex === '#d9fdd3' ? '#111b21' : '#fff';
+      return wrap('.msg.me', 'background:' + hex + ';color:' + ink) + wrap('.msg.me a', 'color:' + ink) +
+        wrap('.msg.me .msg-file', 'background:' + hex + '!important;color:' + ink + '!important') +
+        wrap('.msg.me .msg-file-sub', 'color:' + ink + '!important;opacity:.8');
+    };
+    var inLight = function (sel, css) { return sel + '{' + css + '}'; };
     var isDarkBrand = isDarkHex(color);
     var darkAccent = isDarkBrand ? '#f4f4f5' : color;
     // Text on the accent colour: dark when dark mode turns a dark brand into near-white.
@@ -1249,6 +1280,14 @@
         '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}}'
       ) : chatWallpaper === 'mesh' ? (
         '.log{background-color:var(--bg);background-image:radial-gradient(90% 55% at 10% 0%,color-mix(in srgb,' + color + ' 16%,transparent),transparent 70%),radial-gradient(80% 55% at 95% 100%,color-mix(in srgb,' + color + ' 14%,transparent),transparent 70%)}'
+      ) : doodle ? (
+        // --bg is what the reply box fades into, so it takes the wallpaper's colour too.
+        '.log-wrap{--bg:' + doodle[3] + '}' + inDark('.log-wrap', '--bg:#0a0a0a') +
+        '.log{background:var(--bg) ' + doodleUrl(doodle[4]) + ' 0 0/540px 540px}' +
+        inDark('.log', 'background-image:' + doodleUrl(doodle[1])) +
+        '.msg.them{background:#fff}' + inDark('.msg.them', 'background:#242626') +
+        // Unless the brand picked its own colour for the visitor's bubbles.
+        (visitorBubbleColor ? '' : meRules(doodle[2], inLight) + meRules(doodle[0], inDark))
       ) : '',
       bubbleStyle === 'compact' ? (
         '.msg{padding:7px 12px;border-radius:12px;font-size:14px}' +

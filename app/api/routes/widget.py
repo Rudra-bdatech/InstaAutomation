@@ -32,7 +32,7 @@ from fastapi import (
     WebSocket,
     status,
 )
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -92,6 +92,18 @@ WIDGET_FONTS = frozenset({
     "playfair-display", "lora", "merriweather", "jetbrains-mono", "noto-sans-devanagari",
 })
 TEXT_SIZES = frozenset({"small", "medium", "large"})
+# The doodle wallpaper drawing: one file, coloured on the way out for the theme that asks.
+WIDGET_DOODLES = Path(__file__).resolve().parents[2] / "widget" / "doodles.svg"
+_HEX6 = re.compile(r"^[0-9a-f]{6}$")
+DOODLE_WALLPAPERS = frozenset(
+    f"doodle-{c}"
+    for c in (
+        "green", "emerald", "purple", "magenta", "orange", "teal",
+        "blue", "ocean", "olive", "red", "slate",
+    )
+)
+# Dots, grid and waves are no longer offered, but websites already using them keep them.
+CHAT_WALLPAPERS = DOODLE_WALLPAPERS | {"none", "mesh", "dots", "grid", "waves"}
 _FONT_FILE = re.compile(r"^[a-z0-9-]+\.(woff2|css)$")
 MAX_MESSAGE_CHARS = 1000
 # Visitors can send photos and documents (no video), smaller than the team's limit.
@@ -397,6 +409,25 @@ async def widget_font(name: str) -> FileResponse:
     )
 
 
+@router.get("/widget/doodles/{colour}.svg", include_in_schema=False)
+async def widget_doodles(colour: str) -> Response:
+    """The doodle chat wallpaper with its lines in this colour (six hex digits)."""
+    if not _HEX6.match(colour):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    svg = WIDGET_DOODLES.read_text(encoding="utf-8")
+    svg = svg.replace('stroke="#191919"', f'stroke="#{colour}"', 1)
+    return Response(
+        svg,
+        media_type="image/svg+xml",
+        headers={
+            "Cache-Control": "public, max-age=2592000",
+            "Access-Control-Allow-Origin": "*",
+            # Shown inside other websites, some of which refuse pictures that don't say so.
+            "Cross-Origin-Resource-Policy": "cross-origin",
+        },
+    )
+
+
 def _clamp_int(raw: Any, default: int, lo: int, hi: int) -> int:
     try:
         val = int(raw)
@@ -576,7 +607,7 @@ async def widget_test_page(
         attrs.append(f"data-home-links='{html.escape(home_links.strip()[:12000], quote=True)}'")
     if response_time_text.strip():
         attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
-    if chat_wallpaper in {"none", "dots", "grid", "waves", "mesh"}:
+    if chat_wallpaper in CHAT_WALLPAPERS:
         attrs.append(f"data-chat-wallpaper='{chat_wallpaper}'")
     if bubble_style in {"rounded", "compact", "pill"}:
         attrs.append(f"data-bubble-style='{bubble_style}'")
@@ -796,7 +827,7 @@ async def widget_config(
         ][:4],
         "home_links": _clean_home_links_for_widget(ws.get("home_links")),
         "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
-        "chat_wallpaper": ws.get("chat_wallpaper") if ws.get("chat_wallpaper") in {"none", "dots", "grid", "waves", "mesh"} else "none",
+        "chat_wallpaper": ws.get("chat_wallpaper") if ws.get("chat_wallpaper") in CHAT_WALLPAPERS else "none",
         "bubble_style": ws.get("bubble_style") if ws.get("bubble_style") in {"rounded", "compact", "pill"} else "rounded",
         "font_family": ws.get("font_family") if ws.get("font_family") in WIDGET_FONTS else "system",
         "heading_font": ws.get("heading_font") if ws.get("heading_font") in WIDGET_FONTS else "",

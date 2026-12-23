@@ -20,7 +20,7 @@ export type HeaderGradientType = 'glow' | 'diagonal' | 'vertical' | 'horizontal'
 export type HomeLogoPosition = 'left' | 'center';
 export type HeaderAlign = 'left' | 'center' | 'right';
 export type HomeLinkIcon = 'book' | 'calendar' | 'sparkles' | 'tag' | 'globe' | 'link';
-export type ChatWallpaper = 'none' | 'dots' | 'grid' | 'waves' | 'mesh';
+export type ChatWallpaper = 'none' | 'dots' | 'grid' | 'waves' | 'mesh' | `doodle-${string}`;
 export type BubbleStyle = 'rounded' | 'compact' | 'pill';
 export type FontFamily =
   | 'system'

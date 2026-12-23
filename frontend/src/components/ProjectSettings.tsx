@@ -60,6 +60,8 @@ import {
   type WidgetPosition,
   type WidgetTheme,
 } from '../api';
+import { CHAT_THEMES, useLightMode } from './chatThemes';
+import WidgetWallpaperPicker from './WidgetWallpaperPicker';
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
@@ -1642,6 +1644,17 @@ function ChatEditorSettings({
     JSON.stringify(linesToList(showOnlyOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.show_only_on_paths))) ||
     csatPrompt !== (ws.csat_prompt ?? '');
 
+  // A doodle wallpaper brings its own visitor bubble colour, unless one is picked below.
+  // "Auto" follows each visitor's device; here it is shown in the dashboard's own mode.
+  const dashboardLight = useLightMode();
+  const wallpaperLight = theme === 'light' || (theme === 'auto' && dashboardLight);
+  const doodleTheme = CHAT_THEMES.find((t) => t.group === 'doodle' && t.id === chatWallpaper);
+  const doodleBubble = (wallpaperLight && doodleTheme?.meLight) || doodleTheme?.me;
+  // Black and grey brands get blue visitor bubbles in the widget, so the small previews do too.
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) || 0);
+  const greyBrand = Math.max(r, g, b) < 70 || (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b) < 0.35;
+  const wallpaperAccent = visitorBubbleColor || (greyBrand ? '#007aff' : color);
+
   const isBrandingDefault =
     chatWallpaper === 'none' &&
     bubbleStyle === 'rounded' &&
@@ -2767,26 +2780,12 @@ function ChatEditorSettings({
         </div>
         <div className="pt-2 border-t border-white/[0.06]">
           <label className="block text-xs text-zinc-400 mb-1.5">Chat wallpaper</label>
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['none', 'None'],
-                ['dots', 'Dots'],
-                ['grid', 'Grid'],
-                ['waves', 'Waves'],
-                ['mesh', 'Mesh'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setChatWallpaper(id)}
-                className={chipBtn(chatWallpaper === id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <WidgetWallpaperPicker
+            value={chatWallpaper}
+            onChange={setChatWallpaper}
+            accent={wallpaperAccent}
+            light={wallpaperLight}
+          />
         </div>
         <div className="pt-2 border-t border-white/[0.06]">
           <div>
@@ -2828,12 +2827,12 @@ function ChatEditorSettings({
             <div className="flex items-center gap-2">
               <input
                 type="color"
-                value={visitorBubbleColor || '#007aff'}
+                value={visitorBubbleColor || doodleBubble || '#007aff'}
                 onChange={(e) => setVisitorBubbleColor(e.target.value)}
                 className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
               />
               <span className="text-[11px] text-zinc-500">
-                {visitorBubbleColor || 'Default (accent)'}
+                {visitorBubbleColor || (doodleBubble ? 'From the wallpaper' : 'Default (accent)')}
               </span>
             </div>
           </div>

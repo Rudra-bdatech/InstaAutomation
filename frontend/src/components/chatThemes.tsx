@@ -25,6 +25,12 @@ interface ChatTheme {
   /** Team reply and bot bubble colours. */
   me: string;
   bot: string;
+  /** The same two in light mode, and dark text for a pale team bubble, when the theme has them. */
+  meLight?: string;
+  botLight?: string;
+  inkLight?: string;
+  /** Customer bubble in dark mode, when the theme has its own. */
+  them?: string;
   /** Wallpaper in dark mode, and in light mode (gradients look the same in both). */
   dark: string;
   light: string;
@@ -36,6 +42,7 @@ interface ChatTheme {
 // Our own line drawings (not WhatsApp's art), packed densely in the same spirit: lots of small
 // everyday icons, each tilted a little, repeating seamlessly. All drawn on a 24×24 grid.
 
+// The website chatbot has the same drawing as a file: app/widget/doodles.svg. Change both together.
 const ICONS: Record<string, string> = {
   bubble: 'M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-7l-5 4v-4H6a3 3 0 0 1-3-3z',
   mail: 'M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3.5 6l8.5 7 8.5-7',
@@ -74,18 +81,37 @@ const ICONS: Record<string, string> = {
   rocket: 'M12 3c4 2 5.5 6 5 10l-2.5 3h-5L7 13c-.5-4 1-8 5-10zM13.5 9.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM9.5 16l-2 4M14.5 16l2 4M12 17v4',
   crown: 'M4 17l-1-10 5 4 4-6 4 6 5-4-1 10zM4 20h16',
   fish: 'M3 12c3-5 10-6 15 0-5 6-12 5-15 0zM18 12l3-3v6zM8 11h.01',
+  pizza: 'M3 6c6-4 12-4 18 0L12 21zM4.6 8.6c5-3 9.8-3 14.8 0M11 12a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0zM15.4 11a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0zM13 16a1 1 0 1 1-2 0 1 1 0 0 1 2 0z',
+  cactus: 'M10 18V6a2 2 0 0 1 4 0v12M10 14H8a2 2 0 0 1-2-2v-2M14 12h2a2 2 0 0 0 2-2V8M7 18h10l-1 3.5H8zM12 7v1M12 11v1',
+  tent: 'M12 4L3 20h18zM12 10l-4 10M12 10l4 10M12 4l1.5-2M2 20h20',
+  beachball: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 3c-5 5-5 13 0 18M12 3c6 4 7 9 6.5 15M12 3c-4 1-7 4-8.6 7.5',
+  paw: 'M12 12c3 0 5.5 3 5.5 5.5 0 3-3 2.5-5.5 2.5s-5.5.5-5.5-2.5C6.5 15 9 12 12 12zM7 10a1.7 2.2 0 1 1-3.4 0A1.7 2.2 0 0 1 7 10zM11 6.5a1.7 2.3 0 1 1-3.4 0 1.7 2.3 0 0 1 3.4 0zM16.4 6.5a1.7 2.3 0 1 1-3.4 0 1.7 2.3 0 0 1 3.4 0zM20.4 10a1.7 2.2 0 1 1-3.4 0 1.7 2.2 0 0 1 3.4 0z',
+  sailboat: 'M3 16h18l-3 4H6zM12 3v13M12 4l7 10h-7M12 6l-6 8h6',
+  icecream: 'M7 10a5 5 0 0 1 10 0c1 0 1 1.5 0 1.5H7C6 11.5 6 10 7 10zM7.7 11.5L12 21l4.3-9.5M9 14.5l3-3M10.5 17.5l5-5',
+  mushroom: 'M3 12a9 8 0 0 1 18 0zM9.5 12v6a2.5 2.5 0 0 0 5 0v-6M9 8.5a1.2 1.2 0 1 1-2.4 0 1.2 1.2 0 0 1 2.4 0zM14 7a1.4 1.4 0 1 1-2.8 0A1.4 1.4 0 0 1 14 7z',
+  cat: 'M5 10V4l4 3h6l4-3v6c1 6-3 9-7 9s-8-3-7-9zM9 11.5h.01M15 11.5h.01M10.5 14.5c.5 1 1.5 1 1.5 0 0 1 1 1 1.5 0M2 12.5l4 .8M2.5 16l3.7-.8M22 12.5l-4 .8M21.5 16l-3.7-.8',
+  dice: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01',
+  snail: 'M2 19h15c2.5 0 4-1.5 4-4v-4M21 11l1-3.5M20 11l-1.5-3.2M17 19a7 7 0 1 0-11.5 0M14.5 14.5a3.3 3.3 0 1 0-3.3 3.3M11.5 14.5h-.5',
+  house: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6M16.5 7.8V4.5h2v5M6.5 13h1.5v2H6.5zM16 13h1.5v2H16z',
+  avocado: 'M12 2.5c3 0 4 3.5 5 7 2 6.5-1 12-5 12s-7-5.5-5-12c1-3.5 2-7 5-7zM12 5c2 0 2.7 2.5 3.4 5.5 1.3 5-.8 8.7-3.4 8.7s-4.7-3.7-3.4-8.7C9.3 7.5 10 5 12 5zM14.5 14.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
+  donut: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM7 7.5l1 1M12.5 5l-.5 1.5M17 8l-1.3.8M18 13l-1.5-.5M14.5 18l-.5-1.5M8.5 17l.8-1.3M5.5 13.5l1.5-.3',
+  robot: 'M6 9h12a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 18 19H6a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 6 9zM12 9V5.5M13 4.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM10 12.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM16 12.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM9.5 16h5M2.5 12v4M21.5 12v4',
+  bicycle: 'M9 16a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM22 16a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM5.5 16l4-7h6l3 7M9.5 9l3 7h-7M12.5 16l3-7M8 7h3M15.5 9l-1-3H17',
+  carrot: 'M14 8c3 2 2 5-1 8s-6 5-9 5c0-3 2-6 5-9s4-5 5-4zM14 9c-.5-3 .5-5 2.5-6M14.5 9c2-2.5 4-3 6-2M8.5 13l2 2M6.5 16.5l1.5 1.5M12 11l1.5 1.5',
   dot: 'M12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
   ring: 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   squiggle: 'M3 13c2-3 4-3 6 0s4 3 6 0 4-3 6 0',
 };
 const ICON_NAMES = Object.keys(ICONS).filter((k) => k !== 'dot' && k !== 'ring' && k !== 'squiggle');
 
-const TILE = 420;
+const TILE = 540;
+export { TILE as DOODLE_TILE };
 
-// Places icons with a seeded random scatter that keeps a minimum gap, so every visit draws the
-// same pattern. Icons near an edge are drawn again on the far side, so the tile repeats seamlessly.
+// Places icons with a seeded random scatter that keeps a small gap, so every visit draws the
+// same pattern: first the big drawings, then medium ones, then little shapes in what is left.
+// Icons near an edge are drawn again on the far side, so the tile repeats seamlessly.
 const DOODLE_LAYOUT: string = (() => {
-  let seed = 20261222;
+  let seed = 20261223;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
@@ -96,36 +122,44 @@ const DOODLE_LAYOUT: string = (() => {
     const d = Math.abs(a - b);
     return Math.min(d, TILE - d);
   };
+  const LITTLE = ['ring', 'ring', 'sparkle', 'dot', 'squiggle', 'star', 'heart', 'ring', 'cloud', 'sparkle'];
   let used = 0;
-  for (let tries = 0; tries < 6000 && placed.length < 150; tries++) {
-    const small = rand() < 0.22;
-    const size = small ? 10 + rand() * 6 : 19 + rand() * 9;
-    const r = size / 2;
-    const x = rand() * TILE;
-    const y = rand() * TILE;
-    if (placed.some((p) => Math.hypot(wrapDist(p.x, x), wrapDist(p.y, y)) < p.r + r + 7)) continue;
-    placed.push({ x, y, r });
-    const name = small
-      ? ['dot', 'ring', 'sparkle', 'squiggle', 'star', 'heart'][Math.floor(rand() * 6)]
-      : ICON_NAMES[used++ % ICON_NAMES.length];
-    const rot = Math.round((rand() - 0.5) * 50);
-    const scale = (size / 24).toFixed(3);
-    for (const dx of [0, -TILE, TILE]) {
-      for (const dy of [0, -TILE, TILE]) {
-        const cx = x + dx;
-        const cy = y + dy;
-        if (cx < -r || cx > TILE + r || cy < -r || cy > TILE + r) continue;
-        parts.push(
-          `<path transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot}) scale(${scale}) translate(-12 -12)" d="${ICONS[name]}"/>`,
-        );
+  const scatter = (names: string[], tries: number, min: number, max: number, gap: number) => {
+    for (let t = 0; t < tries; t++) {
+      const size = min + rand() * (max - min);
+      const r = size * 0.47;
+      const x = rand() * TILE;
+      const y = rand() * TILE;
+      if (placed.some((p) => Math.hypot(wrapDist(p.x, x), wrapDist(p.y, y)) < p.r + r + gap)) continue;
+      placed.push({ x, y, r });
+      // A step that shares no factor with the list's length visits every icon before repeating.
+      const name = names[(used++ * 7) % names.length];
+      const rot = Math.round((rand() - 0.5) * 50);
+      const scale = size / 24;
+      // The same thin line whatever the size.
+      const line = (1.15 / scale).toFixed(2);
+      for (const dx of [0, -TILE, TILE]) {
+        for (const dy of [0, -TILE, TILE]) {
+          const cx = x + dx;
+          const cy = y + dy;
+          const edge = size * 0.75;
+          if (cx < -edge || cx > TILE + edge || cy < -edge || cy > TILE + edge) continue;
+          parts.push(
+            `<use href="#${name}" stroke-width="${line}" transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${rot}) scale(${scale.toFixed(3)}) translate(-12 -12)"/>`,
+          );
+        }
       }
     }
-  }
-  return parts.join('');
+  };
+  scatter(ICON_NAMES, 900, 46, 62, 2);
+  scatter(ICON_NAMES, 1500, 26, 36, 2);
+  scatter(LITTLE, 4000, 9, 16, 2);
+  const defs = Object.entries(ICONS).map(([id, d]) => `<path id="${id}" d="${d}"/>`).join('');
+  return `<defs>${defs}</defs>${parts.join('')}`;
 })();
 
 function doodle(stroke: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE}" height="${TILE}" fill="none" stroke="${stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke">${DOODLE_LAYOUT}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE}" height="${TILE}" fill="none" stroke="${stroke}" stroke-linecap="round" stroke-linejoin="round">${DOODLE_LAYOUT}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
@@ -147,29 +181,31 @@ const ACCENTS = {
 } as const;
 type Accent = keyof typeof ACCENTS;
 
-// Blends a little of `hex` into `base` (amount 0..1) and returns a solid colour.
-const mix = (hex: string, base: string, amount: number) => {
-  const a = parseInt(hex.slice(1), 16);
-  const b = parseInt(base.slice(1), 16);
-  const ch = (shift: number) =>
-    Math.round(((b >> shift) & 255) * (1 - amount) + ((a >> shift) & 255) * amount);
-  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+// The chat themes people know from WhatsApp: thin tinted doodles on a nearly black wallpaper in
+// dark mode and on a pale one in light mode, each mode with its own bubble colour for the team.
+// The bot takes the green, or the indigo in themes that are green themselves.
+const BOTS = {
+  green: { bot: '#144d37', botLight: '#1daa61' },
+  indigo: { bot: '#433597', botLight: '#5e47de' },
 };
-
-const tint = (hex: string, alpha: number) => {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-};
-
-const doodleTheme = (accent: Accent, label: string): ChatTheme => ({
-  id: `doodle-${accent}`,
+type DoodleLook = { me: string; line: string };
+const doodleTheme = (
+  id: string,
+  label: string,
+  dark: DoodleLook,
+  light: DoodleLook & { wall: string; ink?: string },
+  bot: keyof typeof BOTS = 'green',
+): ChatTheme => ({
+  id: `doodle-${id}`,
   label,
   group: 'doodle',
-  me: ACCENTS[accent].me,
-  bot: ACCENTS[accent].bot,
-  // Like WhatsApp: a softly tinted dark base with the doodles a few shades lighter.
-  dark: `${doodle(tint(ACCENTS[accent].hex, 0.1))} 0 0 / ${TILE}px ${TILE}px repeat, ${mix(ACCENTS[accent].hex, '#0c0d10', 0.07)}`,
-  light: `${doodle(tint(ACCENTS[accent].me, 0.13))} 0 0 / ${TILE}px ${TILE}px repeat, ${mix(ACCENTS[accent].hex, '#f2f0ec', 0.1)}`,
+  me: dark.me,
+  meLight: light.me,
+  inkLight: light.ink,
+  ...BOTS[bot],
+  them: '#242626',
+  dark: `${doodle(dark.line)} 0 0 / ${TILE}px ${TILE}px repeat, #0a0a0a`,
+  light: `${doodle(light.line)} 0 0 / ${TILE}px ${TILE}px repeat, ${light.wall}`,
 });
 
 const plainTheme = (id: string, label: string, accent: Accent, top: string, base: string, light: string): ChatTheme => ({
@@ -211,15 +247,18 @@ export const CHAT_THEMES: ChatTheme[] = [
   plainTheme('plain-ember', 'Ember', 'orange', '#21140f', '#150d0a', '#f7ede6'),
   plainTheme('plain-lagoon', 'Lagoon', 'teal', '#0b1f21', '#071416', '#e4f2f1'),
 
-  // Doodles (original line art, tinted).
-  doodleTheme('green', 'Doodle green'),
-  doodleTheme('blue', 'Doodle blue'),
-  doodleTheme('purple', 'Doodle purple'),
-  doodleTheme('magenta', 'Doodle magenta'),
-  doodleTheme('orange', 'Doodle orange'),
-  doodleTheme('teal', 'Doodle teal'),
-  doodleTheme('red', 'Doodle red'),
-  doodleTheme('slate', 'Doodle grey'),
+  // Doodles (original line art, tinted). Older saved choices keep working by their id.
+  doodleTheme('green', 'Green', { me: '#144d37', line: '#191919' }, { me: '#d9fdd3', wall: '#f5f1eb', line: '#eee6dd', ink: '#111b21' }, 'indigo'),
+  doodleTheme('emerald', 'Emerald', { me: '#166f46', line: '#191919' }, { me: '#1daa61', wall: '#f5f1eb', line: '#eee6dd' }, 'indigo'),
+  doodleTheme('purple', 'Indigo', { me: '#433597', line: '#151527' }, { me: '#5e47de', wall: '#ffebf1', line: '#efe1f9' }),
+  doodleTheme('magenta', 'Purple', { me: '#713082', line: '#1b111e' }, { me: '#c15add', wall: '#ffebe6', line: '#f7e0f0' }),
+  doodleTheme('orange', 'Rust', { me: '#853b23', line: '#1d1412' }, { me: '#e56d53', wall: '#fcf4e5', line: '#fbebe1' }),
+  doodleTheme('teal', 'Teal', { me: '#045d56', line: '#081a1b' }, { me: '#028377', wall: '#f5f1eb', line: '#e1ebe8' }, 'indigo'),
+  doodleTheme('blue', 'Blue', { me: '#044890', line: '#081521' }, { me: '#2d68eb', wall: '#e6effa', line: '#d2e2fc' }),
+  doodleTheme('ocean', 'Ocean', { me: '#0b4b79', line: '#071720' }, { me: '#0b4b79', wall: '#edf3f7', line: '#dee9f2' }),
+  doodleTheme('olive', 'Olive', { me: '#3c503a', line: '#151a15' }, { me: '#3c503a', wall: '#f4f5f0', line: '#e8ede6' }, 'indigo'),
+  doodleTheme('red', 'Crimson', { me: '#7d112e', line: '#1d0f15' }, { me: '#731a2f', wall: '#f1ede7', line: '#ebe5db' }),
+  doodleTheme('slate', 'Grey', { me: '#4c4c4c', line: '#191919' }, { me: '#333333', wall: '#eaebeb', line: '#e1e2e2' }),
 
   // Soft "photo-like" colour blends.
   gradientTheme(
@@ -424,7 +463,7 @@ const closePicker = () => {
   emit();
 };
 
-function useLightMode(): boolean {
+export function useLightMode(): boolean {
   const [light, setLight] = useState(() => document.documentElement.dataset.theme === 'light');
   useEffect(() => {
     const el = document.documentElement;
@@ -445,8 +484,10 @@ export function chatThemeStyle(pref: ChatThemePref, light: boolean): CSSProperti
   const dim = Math.min(0.85, Math.max(0, pref.dim));
   return {
     background: dim ? `linear-gradient(rgba(${veil},${dim}), rgba(${veil},${dim})), ${wallpaper}` : wallpaper,
-    ['--chat-me' as string]: t.me,
-    ['--chat-bot' as string]: t.bot,
+    ['--chat-me' as string]: (light && t.meLight) || t.me,
+    ['--chat-bot' as string]: (light && t.botLight) || t.bot,
+    ...(light && t.inkLight ? { ['--chat-ink' as string]: t.inkLight } : {}),
+    ...(t.them ? { ['--chat-them' as string]: light ? '#ffffff' : t.them } : {}),
   };
 }
 
@@ -505,8 +546,9 @@ function Tile({
   // Doodles drawn smaller in the tile, so it shows the pattern rather than three icons.
   const style =
     theme.group === 'doodle' && typeof look.background === 'string'
-      ? { ...look, background: look.background.replace(`${TILE}px ${TILE}px`, '170px 170px') }
+      ? { ...look, background: look.background.replace(`${TILE}px ${TILE}px`, '250px 250px') }
       : look;
+  const { background, ...colours } = style;
   return (
     <button
       type="button"
@@ -514,18 +556,23 @@ function Tile({
       aria-pressed={active}
       title={theme.label}
       className={`group relative aspect-[4/3] rounded-xl overflow-hidden [contain:paint] transition-[box-shadow,scale] duration-200 ease-out hover:scale-[1.03] active:scale-[0.97] motion-reduce:transition-none ${
-        active ? 'ring-2 ring-white ring-offset-2 ring-offset-[#151619]' : 'ring-1 ring-white/[0.08] hover:ring-white/25'
+        active ? 'ring-2 ring-[#0a84ff] ring-offset-2 ring-offset-transparent' : 'ring-1 ring-white/[0.08] hover:ring-white/25'
       }`}
-      style={style}
+      style={colours}
     >
+      {/* The dark doodles are drawn brighter here: their real, faint lines vanish at this size. */}
+      <span
+        className="absolute inset-0"
+        style={{ background, filter: theme.group === 'doodle' && !light ? 'brightness(2)' : undefined }}
+      />
       <span className="absolute left-[12%] top-[12%] h-[15%] w-[34%] rounded-md bubble-them opacity-95" />
       <span
         className="absolute right-[12%] top-[33%] h-[15%] w-[30%] rounded-md"
-        style={{ backgroundColor: theme.bot }}
+        style={{ backgroundColor: `var(--chat-bot, ${theme.bot})` }}
       />
       <span
         className="absolute right-[12%] top-[52%] h-[15%] w-[38%] rounded-md"
-        style={{ backgroundColor: theme.me }}
+        style={{ backgroundColor: `var(--chat-me, ${theme.me})` }}
       />
       {active && (
         <span className="absolute left-1/2 bottom-[12%] -translate-x-1/2 w-5 h-5 rounded-full bg-white text-black flex items-center justify-center shadow">
@@ -537,34 +584,33 @@ function Tile({
   );
 }
 
+/** A sample chat in the picked theme. On phones only the last messages fit above the themes. */
 function Preview({ pref, light }: { pref: ChatThemePref; light: boolean }) {
   const style = chatThemeStyle(pref, light);
+  const said = (who: 'them' | 'bot' | 'me', text: string, time: string, extra = false) => (
+    <div className={`${extra ? 'hidden md:flex' : 'flex'} flex-col ${who === 'them' ? 'items-start' : 'items-end'}`}>
+      <div
+        className={`bubble-${who} rounded-[18px] ${who === 'them' ? 'rounded-bl-[6px]' : 'rounded-br-[6px]'} px-3.5 py-2 text-[13.5px] max-w-[78%]`}
+      >
+        {text}
+      </div>
+      <span className="chat-meta mt-1 px-1 text-[10px] font-medium text-zinc-500">
+        {who === 'bot' && <span className="text-emerald-400/90">Bot </span>}
+        {who === 'me' && <span className="text-sky-400">You </span>}
+        {time}
+      </span>
+    </div>
+  );
   return (
     <div
-      className={`rounded-2xl overflow-hidden border border-white/[0.08] px-4 py-4 space-y-2 ${style ? 'chat-themed' : ''}`}
+      className={`flex-1 min-h-0 overflow-hidden flex flex-col justify-end gap-2 md:gap-3 px-4 py-4 md:px-8 md:py-6 ${style ? 'chat-themed' : ''}`}
       style={style ?? { background: light ? '#ffffff' : '#0f1012' }}
     >
-      <div className="flex">
-        <div className="bubble-them rounded-[18px] rounded-bl-[6px] px-3.5 py-2 text-[13.5px] max-w-[70%]">
-          Hi! Where’s my order? 📦
-        </div>
-      </div>
-      <div className="flex flex-col items-end">
-        <div className="bubble-bot rounded-[18px] rounded-br-[6px] px-3.5 py-2 text-[13.5px] max-w-[70%]">
-          Thanks for waiting, a teammate is on it.
-        </div>
-        <span className="chat-meta mt-1 px-1 text-[10px] font-medium">
-          <span className="text-emerald-400/90">Bot</span>
-        </span>
-      </div>
-      <div className="flex flex-col items-end">
-        <div className="bubble-me rounded-[18px] rounded-br-[6px] px-3.5 py-2 text-[13.5px] max-w-[70%]">
-          It’s on the way and arrives tomorrow.
-        </div>
-        <span className="chat-meta mt-1 px-1 text-[10px] font-medium">
-          <span className="text-sky-400">You</span>
-        </span>
-      </div>
+      {said('them', 'Hi! Do you deliver to Pune?', '11:30 AM', true)}
+      {said('bot', 'Yes, we deliver across India in 3 to 5 days.', '11:30 AM', true)}
+      {said('them', 'Great. Where’s my order? 📦', '11:32 AM')}
+      {said('bot', 'Thanks for waiting, a teammate is on it.', '11:32 AM')}
+      {said('me', 'It’s on the way and arrives tomorrow.', '11:33 AM')}
     </div>
   );
 }
@@ -657,7 +703,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
   const section = (title: string, group: Group) => (
     <div className="space-y-2">
       <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">{title}</div>
-      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-3 md:grid-cols-2 gap-2.5 md:gap-3">
         {CHAT_THEMES.filter((t) => t.group === group).map((t) => (
           <Tile key={t.id} theme={t} pref={pref} light={light} onPick={() => pick(t)} />
         ))}
@@ -679,7 +725,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
         style={{ opacity: shown ? 1 : 0 }}
       />
       <div
-        className="relative w-full sm:max-w-[640px] max-h-[92vh] sm:max-h-[86vh] flex flex-col rounded-t-[22px] sm:rounded-[22px] bg-[#151619] border border-white/[0.09] shadow-[0_24px_80px_rgba(0,0,0,0.6)] transition-[opacity,transform] motion-reduce:transition-none"
+        className="relative w-full sm:max-w-[640px] md:max-w-[1000px] h-[92dvh] sm:h-[86vh] md:max-h-[760px] flex flex-col rounded-t-[22px] sm:rounded-[22px] overflow-hidden bg-[#1c1c1f] border border-white/[0.09] shadow-[0_24px_80px_rgba(0,0,0,0.6)] transition-[opacity,transform] motion-reduce:transition-none"
         style={{
           opacity: shown ? 1 : 0,
           transform: shown ? 'none' : 'translateY(12px) scale(0.97)',
@@ -687,8 +733,8 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
           transitionTimingFunction: shown ? ease : 'ease-in',
         }}
       >
-        <div className="flex items-center justify-between px-5 pt-4 pb-3">
-          <div>
+        <div className="shrink-0 flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-white/[0.06]">
+          <div className="min-w-0">
             <div className="text-[15px] font-semibold text-white">Chat theme</div>
             <div className="text-[12px] text-zinc-500 truncate">
               {forOne ? (
@@ -705,7 +751,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
               type="button"
               onClick={() => void apply({ theme: 'default', dim: 0 })}
               disabled={pref.theme === 'default' && !pref.dim}
-              className="apple-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[12px] font-medium text-zinc-200 border border-white/[0.1] hover:bg-white/[0.06] transition-colors disabled:opacity-40 disabled:pointer-events-none"
+              className="apple-press inline-flex items-center gap-1.5 h-8 px-3 rounded-full whitespace-nowrap text-[12px] font-medium text-zinc-200 border border-white/[0.1] hover:bg-white/[0.06] transition-colors disabled:opacity-40 disabled:pointer-events-none"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Restore default
@@ -721,8 +767,27 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
           </div>
         </div>
 
-        <div ref={scrollRef} data-lenis-prevent className="min-h-0 overflow-y-auto no-scrollbar relative overscroll-contain">
-          <div ref={scrollInnerRef} className="px-5 pb-5 space-y-5">
+        {/* Themes on the left, the live chat beside them; on phones the chat stays on top. */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row-reverse">
+        <div className="shrink-0 h-[272px] md:h-auto md:flex-1 md:min-w-0 flex flex-col" data-testid="theme-preview">
+          <Preview pref={pref} light={light} />
+          <label className="shrink-0 flex items-center gap-3 px-5 py-3 text-[12.5px] text-zinc-300 border-y md:border-b-0 border-white/[0.06]">
+            <span className="shrink-0">Dim wallpaper</span>
+            <input
+              type="range"
+              min={0}
+              max={80}
+              step={5}
+              value={Math.round(pref.dim * 100)}
+              onChange={(e) => void apply({ theme: pref.theme, dim: Number(e.target.value) / 100 })}
+              className="flex-1 accent-[#0a84ff]"
+              aria-label="Dim wallpaper"
+            />
+            <span className="w-9 text-right tabular-nums text-zinc-500">{Math.round(pref.dim * 100)}%</span>
+          </label>
+        </div>
+        <div ref={scrollRef} data-lenis-prevent className="flex-1 md:flex-none md:w-[348px] min-h-0 overflow-y-auto no-scrollbar relative overscroll-contain md:border-r border-white/[0.06]">
+          <div ref={scrollInnerRef} className="p-5 space-y-5">
           {chat && (
             <div className="rounded-2xl bg-white/[0.04] border border-white/[0.07] px-4 py-3 space-y-1.5">
               <label className="flex items-center justify-between gap-3 cursor-pointer">
@@ -761,30 +826,13 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
               )}
             </div>
           )}
-          <Preview pref={pref} light={light} />
-
-          <label className="flex items-center gap-3 text-[12.5px] text-zinc-300">
-            <span className="shrink-0">Dim wallpaper</span>
-            <input
-              type="range"
-              min={0}
-              max={80}
-              step={5}
-              value={Math.round(pref.dim * 100)}
-              onChange={(e) => void apply({ theme: pref.theme, dim: Number(e.target.value) / 100 })}
-              className="flex-1 accent-white"
-              aria-label="Dim wallpaper"
-            />
-            <span className="w-9 text-right tabular-nums text-zinc-500">{Math.round(pref.dim * 100)}%</span>
-          </label>
-
-          {section('Plain colours', 'plain')}
           {section('Doodles', 'doodle')}
+          {section('Plain colours', 'plain')}
           {section('Soft blends', 'gradient')}
 
           <div className="space-y-2">
             <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Your picture</div>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-3 md:grid-cols-2 gap-2.5 md:gap-3">
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -831,6 +879,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
           </div>
           </div>
         <OverlayScrollbar topInset={0} />
+        </div>
         </div>
       </div>
     </div>,

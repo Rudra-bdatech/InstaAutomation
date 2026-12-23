@@ -1,5 +1,7 @@
 """Website chat widget: origin checks, visitor sessions, messages, and agent replies."""
 
+import re
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -9,6 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes.widget import DOODLE_WALLPAPERS
 from app.core.config import get_settings
 from app.core.security import WidgetVisitor, create_widget_token, widget_identity_hash
 from app.models.lead import Lead
@@ -939,3 +942,50 @@ async def test_retried_message_with_same_client_id_is_stored_once(
         "/api/widget/messages", json={**body, "client_id": "no spaces!"}, headers={"Origin": SITE}
     )
     assert bad.status_code == 422
+
+
+async def test_doodle_wallpaper_picture_and_setting(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    pic = await api_client.get("/widget/doodles/1d0f15.svg")
+    assert pic.status_code == 200
+    assert pic.headers["content-type"].startswith("image/svg+xml")
+    assert 'stroke="#1d0f15"' in pic.text and "#191919" not in pic.text
+    for bad in ("red", "1d0f1", "1d0f15aa", "%22onload"):
+        assert (await api_client.get(f"/widget/doodles/{bad}.svg")).status_code == 404
+
+    page = await api_client.get(
+        "/widget/test", params={"key": "key123", "chat_wallpaper": "doodle-red"}
+    )
+    assert "data-chat-wallpaper='doodle-red'" in page.text
+
+    # Websites already using an older style keep it; anything unknown is plain.
+    for saved, shown in (
+        ("doodle-ocean", "doodle-ocean"),
+        ("dots", "dots"),
+        ("doodle-x'>", "none"),
+    ):
+        site_project.widget_settings = {**site_project.widget_settings, "chat_wallpaper": saved}
+        await db_session.commit()
+        cfg = (await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})).json()
+        assert cfg["chat_wallpaper"] == shown
+
+
+def test_doodle_themes_match_everywhere() -> None:
+    """The widget, its settings and the Inbox list the same themes in the same colours."""
+    root = Path(__file__).resolve().parents[1]
+    widget = (root / "app/widget/widget.js").read_text(encoding="utf-8")
+    inbox = (root / "frontend/src/components/chatThemes.tsx").read_text(encoding="utf-8")
+    in_widget = {
+        m[1]: re.findall(r"#[0-9a-f]{6}", m[2])
+        for m in re.finditer(r"'(doodle-[a-z]+)': \[(.+?)\]", widget)
+    }
+    in_inbox = {
+        f"doodle-{m[1]}": re.findall(r"(?:me|line|wall): '(#[0-9a-f]{6})'", m[2])
+        for m in re.finditer(r"^  doodleTheme\('([a-z]+)', (.+)\),$", inbox, re.M)
+    }
+    assert in_widget == in_inbox
+    assert set(in_widget) == DOODLE_WALLPAPERS
