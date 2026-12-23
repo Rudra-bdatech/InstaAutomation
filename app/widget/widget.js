@@ -969,6 +969,14 @@
       '.typing{align-self:flex-start;background:var(--them);border:1px solid var(--them-border);border-radius:16px;border-bottom-left-radius:4px;padding:12px 15px;display:inline-flex;align-items:center;gap:4px;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       '.typing-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.45;animation:ifBounce 1.2s infinite ease-in-out}',
       '.typing-dot:nth-child(2){animation-delay:.16s}',
+      // Motion: the button's colour over the growing window, a sent text on its way, fading dots
+      '.morph-tint{position:absolute;inset:0;z-index:60;pointer-events:none;color:#fff}',
+      '.morph-shade{position:fixed;pointer-events:none;transform-origin:0 0}',
+      '.morph-icon{position:absolute;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}',
+      '.fly{position:absolute;z-index:40;pointer-events:none;margin:0!important}',
+      '.fly .msg{max-width:none!important;width:100%;animation:none!important}',
+      '.msg.from-dots{position:relative;animation:none}',
+      '.dots-out{position:absolute;left:15px;top:0;display:flex;align-items:center;gap:4px;pointer-events:none}',
       '.typing-dot:nth-child(3){animation-delay:.32s}',
       '.form{padding:8px 10px 10px;background:var(--bg);position:relative}',
       '.composer{display:flex;flex-direction:column;gap:6px;border:1.5px solid var(--field-border);border-radius:24px;padding:12px 9px 9px 16px;background:var(--bg);transition:border-color .18s ease,box-shadow .18s ease}',
@@ -2888,6 +2896,184 @@
       }
     }
 
+    // --- Motion ----------------------------------------------------------------------------------
+    // Only decoration: every element is in its final place first, then drawn on its way there.
+    var SOFT = 'cubic-bezier(.32,.72,0,1)';
+    function canMove() {
+      return !!panel.animate && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+    function px(n) { return Math.round(n * 10) / 10 + 'px'; }
+
+    // The window grows out of the button, or shrinks back into it.
+    // from: where the button is (or will be). Pressed again halfway: it turns around.
+    var morph = null;
+    function morphPanel(open, from, look) {
+      if (!from || !from.width || !canMove()) return;
+      panel.style.transition = 'none';
+      var isOpen = panel.classList.contains('open');
+      panel.classList.add('open');
+      var to = panel.getBoundingClientRect();
+      var corner = getComputedStyle(panel).borderTopLeftRadius || '0px';
+      var style = getComputedStyle(panel);
+      var shadow = style.boxShadow;
+      var layer = style.zIndex;
+      if (!isOpen) panel.classList.remove('open');
+      // On computers the button sits below the window: start with the window moved over it.
+      var dx = from.right > to.right ? from.right - to.right : from.left < to.left ? from.left - to.left : 0;
+      var dy = from.bottom > to.bottom ? from.bottom - to.bottom : 0;
+      var cut = [from.top - to.top - dy, to.right + dx - from.right, to.bottom + dy - from.bottom, from.left - to.left - dx];
+      var button = {
+        transform: 'translate(' + px(dx) + ',' + px(dy) + ')',
+        clipPath: 'inset(' + cut.map(px).join(' ') + ' round ' + px(from.height / 2) + ')',
+      };
+      var whole = { transform: 'translate(0px,0px)', clipPath: 'inset(0px 0px 0px 0px round ' + corner + ')' };
+      [button, whole].forEach(function (k) { k.opacity = 1; k.visibility = 'visible'; k.boxShadow = '0 0 0 transparent'; });
+
+      var tint = el('div', 'morph-tint');
+      tint.style.background = look.background;
+      var icon = el('div', 'morph-icon');
+      icon.style.cssText = 'top:' + px(cut[0]) + ';right:' + px(cut[1]) + ';bottom:' + px(cut[2]) + ';left:' + px(cut[3]);
+      icon.innerHTML = look.html;
+      tint.appendChild(icon);
+      panel.appendChild(tint);
+
+      // The growing shape cuts off the window's own shadow, so a separate one travels behind it
+      // at the same pace. At full size both look the same, and the real one takes over unseen.
+      var shade = null;
+      if (shadow && shadow !== 'none') {
+        shade = el('div', 'morph-shade');
+        shade.style.cssText = 'left:' + to.left + 'px;top:' + to.top + 'px;width:' + to.width + 'px;height:' + to.height +
+          'px;border-radius:' + corner + ';box-shadow:' + shadow + ';z-index:' + layer;
+        root.insertBefore(shade, panel);
+      }
+      // Its corners are drawn stretched along the way, so they still look as round as the window's.
+      var steps = [0, 0.06, 0.14, 0.25, 0.4, 0.65, 1].map(function (t) {
+        var sx = from.width / to.width * (1 - t) + t;
+        var sy = from.height / to.height * (1 - t) + t;
+        var r = from.height / 2 * (1 - t) + (parseFloat(corner) || 0) * t;
+        return {
+          offset: open ? t : 1 - t,
+          transform: 'translate(' + (from.left - to.left) * (1 - t) + 'px,' + (from.top - to.top) * (1 - t) + 'px) scale(' + sx + ',' + sy + ')',
+          borderRadius: r / sx + 'px / ' + r / sy + 'px',
+        };
+      });
+      if (!open) steps.reverse();
+
+      var time = open ? 460 : 320;
+      var pace = open ? 'cubic-bezier(.3,.9,.25,1)' : SOFT;
+      var parts = open
+        ? [
+            panel.animate([button, whole], { duration: time, easing: pace }),
+            tint.animate({ opacity: [1, 0] }, { duration: time * 0.55, easing: 'ease-out', fill: 'both' }),
+            icon.animate({ opacity: [1, 0] }, { duration: time * 0.25, fill: 'both' }),
+          ]
+        : [
+            panel.animate([whole, button], { duration: time, easing: pace }),
+            tint.animate({ opacity: [0, 1] }, { duration: time * 0.6, easing: 'ease-in', fill: 'both' }),
+            icon.animate({ opacity: [0, 0, 1] }, { duration: time * 0.8, fill: 'both' }),
+          ];
+      if (shade) parts.push(shade.animate(steps, { duration: time, easing: pace, fill: 'both' }));
+      var mine = { parts: parts };
+      morph = mine;
+      parts[0].onfinish = function () {
+        tint.remove();
+        if (shade) shade.remove();
+        if (morph !== mine) return;
+        morph = null;
+        void panel.offsetWidth;  // settle in place before the usual transitions are back
+        panel.style.transition = '';
+      };
+      if (open) riseIn();
+    }
+    // The first screen comes up in order while the window grows.
+    function riseIn() {
+      var body = panel.querySelector('.home-body');
+      if (activeView !== 'home' || !body) return;
+      Array.prototype.slice.call(body.children, 0, 8).forEach(function (child, i) {
+        child.animate(
+          { opacity: [0, 1], transform: ['translateY(18px)', 'none'] },
+          { duration: 380, delay: 70 + i * 45, easing: SOFT, fill: 'backwards' }
+        );
+      });
+    }
+
+    // Run a change to the conversation; what was already there glides to its new place.
+    var gliding = [];
+    function glide(change) {
+      if (state.replaying || !isOnScreen() || !canMove()) { change(); return; }
+      var kids = Array.prototype.slice.call(log.children, -14).filter(function (k) { return k !== typing; });
+      var before = kids.map(function (k) { return k.getBoundingClientRect().top; });
+      change();
+      gliding.forEach(function (a) { a.cancel(); });  // still on its way: go on from where it is
+      var after = kids.map(function (k) { return k.isConnected ? k.getBoundingClientRect().top : null; });
+      gliding = [];
+      kids.forEach(function (k, i) {
+        var by = after[i] === null ? 0 : before[i] - after[i];
+        if (Math.abs(by) < 1) return;
+        gliding.push(k.animate({ transform: ['translateY(' + px(by) + ')', 'none'] }, { duration: 380, easing: SOFT }));
+      });
+    }
+    function isOnScreen() { return panel.classList.contains('open') && activeView === 'chat' && !document.hidden; }
+
+    // A sent text lifts off from the typing box and lands in its bubble.
+    function flyUp(from) {
+      var bubbles = log.querySelectorAll('.msg-group.me .msg');
+      var msg = bubbles[bubbles.length - 1];
+      if (!from || !msg || !isOnScreen() || !canMove()) return;
+      msg.style.animation = 'none';  // its own small pop would be measured too
+      var home = panel.getBoundingClientRect();
+      var to = msg.getBoundingClientRect();
+      var ghost = el('div', msg.closest('.msg-group').className + ' fly');
+      ghost.appendChild(msg.cloneNode(true));
+      ghost.style.left = px(to.left - home.left - panel.clientLeft);
+      ghost.style.top = px(to.top - home.top - panel.clientTop);
+      ghost.style.width = to.width + 0.05 + 'px';  // not rounded: a hair less would wrap the text
+      var hidden = msg.animate({ opacity: [0, 0] }, { duration: 1000, fill: 'both' });
+      panel.appendChild(ghost);
+      var time = msg.parentNode.querySelector('.msg-time');
+      if (time) time.animate({ opacity: [0, 1] }, { duration: 200, delay: 340, fill: 'backwards' });
+      // Up first, then across: a small arc, like throwing it.
+      var x = from.left - 14 - to.left;
+      var y = from.top - 9 - to.top;
+      ghost.animate({ opacity: [0.35, 1] }, { duration: 110, easing: 'ease-out' });
+      ghost.firstChild.animate({ transform: ['translateX(' + px(x) + ')', 'none'] }, { duration: 400, easing: 'cubic-bezier(.5,0,.15,1)' });
+      ghost.animate({ transform: ['translateY(' + px(y) + ')', 'none'] }, { duration: 400, easing: 'cubic-bezier(.25,.9,.3,1)' })
+        .onfinish = function () { hidden.cancel(); ghost.remove(); };
+    }
+
+    // The typing bubble stretches into the answer, from right where the dots are. The text only
+    // fades in: it is in its final place from the start.
+    function fromDots(msg, dots) {
+      if (!canMove()) return;
+      msg.classList.add('from-dots');  // without its own small pop, which would be measured too
+      var to = msg.getBoundingClientRect();
+      if (!to.width) return;
+      var corners = getComputedStyle(msg);
+      var round = [corners.borderTopLeftRadius, corners.borderTopRightRadius, corners.borderBottomRightRadius, corners.borderBottomLeftRadius].join(' ');
+      var time = msg.closest('.msg-group').querySelector('.msg-time');
+      if (time) time.animate({ opacity: [0, 1] }, { duration: 200, delay: 260, fill: 'backwards' });
+      var down = Math.max(0, Math.min(dots.top - to.top, to.height - dots.height));
+      var ghost = el('span', 'dots-out');
+      ghost.style.top = px(down);
+      ghost.style.height = px(dots.height);
+      for (var i = 0; i < 3; i += 1) ghost.appendChild(el('span', 'typing-dot'));
+      Array.prototype.forEach.call(msg.children, function (child) {
+        child.animate({ opacity: [0, 1] }, { duration: 220, delay: 90, easing: 'ease-out', fill: 'backwards' });
+      });
+      msg.insertBefore(ghost, msg.firstChild);  // last would give the last paragraph its gap back
+      ghost.animate({ opacity: [1, 0] }, { duration: 130, fill: 'forwards' });
+      msg.animate(
+        {
+          transform: ['translateX(' + px(dots.left - to.left) + ')', 'none'],
+          clipPath: [
+            'inset(' + px(down) + ' ' + px(Math.max(0, to.width - dots.width)) + ' ' + px(Math.max(0, to.height - dots.height - down)) + ' 0px round ' + round + ')',
+            'inset(0px 0px 0px 0px round ' + round + ')',
+          ],
+        },
+        { duration: 380, easing: SOFT }
+      ).onfinish = function () { ghost.remove(); };
+    }
+
     var scrollUnread = 0;
     function isNearBottom() { return log.scrollHeight - log.scrollTop - log.clientHeight < 64; }
     function syncJumpBtn() {
@@ -2924,6 +3110,14 @@
 
     // agent: { name, initials, avatar_url } of the teammate who sent an Inbox reply.
     function add(role, text, sources, createdAtMs, agent) {
+      var dots = typing && role !== 'lead' && isOnScreen() && (typing.classList.contains('typing') ? typing : typing.querySelector('.typing'));
+      var dotsAt = dots ? dots.getBoundingClientRect() : null;
+      var made;
+      glide(function () { made = addNow(role, text, sources, createdAtMs, agent); });
+      if (dotsAt && made) fromDots(made, dotsAt);
+    }
+    function addNow(role, text, sources, createdAtMs, agent) {
+      var following = isNearBottom();  // before a long reply makes the bottom far away
       hideTyping();
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
@@ -3066,14 +3260,18 @@
         else renderChoices(lastButtons.kind, lastButtons);
       }
       if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : articles.length ? '📖 ' + (articles[0].title || 'Help article') : ''), state.visitorId, null, createdAtMs);
-      if (!state.replaying && role !== 'lead' && !isNearBottom()) {
+      if (!state.replaying && role !== 'lead' && !following) {
         scrollUnread += 1;
         jumpBadge.textContent = scrollUnread > 9 ? '9+' : String(scrollUnread);
         jumpBadge.classList.add('show');
         syncJumpBtn();
       } else {
         scroll();
+        // A reply taller than the window: start at its first line, not at its end.
+        var above = log.getBoundingClientRect().top + 14 - group.getBoundingClientRect().top;
+        if (!state.replaying && role !== 'lead' && above > 0) { log.scrollTop -= above; syncJumpBtn(); }
       }
+      return mediaOnly ? null : bubbleEl;
     }
 
     // --- Tickets: "Did this solve your issue?", raise-a-ticket form, ticket banner -------
@@ -3414,6 +3612,17 @@
       return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     }
     function showTyping(info) {
+      var who = info && info.name ? String(info.name) : '';
+      if (typing && typing === log.lastElementChild && typing.getAttribute('data-who') === who) {
+        // Still typing: keep the same dots, or they would jump at every key press.
+        clearTimeout(state.typingTimer);
+        state.typingTimer = setTimeout(hideTyping, who ? 4000 : 25000);
+        return;
+      }
+      glide(function () { showTypingNow(info); });
+      if (typing) typing.setAttribute('data-who', who);
+    }
+    function showTypingNow(info) {
       hideTyping();
       var bubble = el('div', 'typing');
       bubble.setAttribute('aria-label', 'Typing');
@@ -3759,7 +3968,13 @@
         savedOverflow = null;
       }
     }
+    function launcherLook() {
+      return { background: getComputedStyle(bubble).background, html: bubble.innerHTML };
+    }
     function toggle(open) {
+      var was = panel.classList.contains('open');
+      var from = open && !was ? bubble.getBoundingClientRect() : null;
+      var look = open && !was ? launcherLook() : null;
       panel.classList.toggle('open', open);
       if (open) host.setAttribute('data-open', '');
       else host.removeAttribute('data-open');
@@ -3768,6 +3983,10 @@
       if (open) proactiveBubble.classList.remove('show');
       renderBubbleContent(open);
       bubble.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
+      if (open !== was) {
+        if (morph) morph.parts.forEach(function (a) { a.reverse(); });
+        else morphPanel(open, from || bubble.getBoundingClientRect(), look || launcherLook());
+      }
       renderUnread();
       if (open && activeView === 'chat') markSeen();
       if (open) {
@@ -4238,9 +4457,11 @@
       e.preventDefault();
       var text = input.value.trim();
       if (!text || !state.token) return;
+      var from = input.getBoundingClientRect();
       input.value = '';
       input.style.height = 'auto';
       sendChatText(text, true);
+      flyUp(from);
     });
 
     // refocus: put the cursor back in the box (not after tapping a button: phones open the keyboard).
@@ -4249,6 +4470,7 @@
       send.disabled = true;
       add('lead', text, null, Date.now());
       var repliesBefore = state.replyCount || 0;
+      var sentAt = Date.now();
       var payload = JSON.stringify({
         token: state.token,
         text: text,
@@ -4281,7 +4503,12 @@
             r.json().then(function (d) {
               note(d && typeof d.detail === 'string' && r.status < 500 ? d.detail : 'Message not sent. Please try again.');
             }, function () { note('Message not sent. Please try again.'); });
-          } else if ((state.replyCount || 0) === repliesBefore) showTyping(); // else already answered
+          } else {
+            // The dots come once the message has landed, unless it is answered by then.
+            setTimeout(function () {
+              if ((state.replyCount || 0) === repliesBefore && !state.closed) showTyping();
+            }, Math.max(0, sentAt + 420 - Date.now()));
+          }
         })
         .catch(function () { note('Message not sent. Check your connection.'); })
         .finally(function () { send.disabled = false; if (refocus) input.focus(); });
