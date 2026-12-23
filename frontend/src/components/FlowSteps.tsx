@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Handle, Position, useNodeConnections, useUpdateNodeInternals } from '@xyflow/react';
 import {
   Bell,
+  BookOpen,
   Clock,
   GitBranch,
   Hand,
+  MessageCircleQuestion,
   MessageSquare,
   StickyNote,
   Tag,
@@ -19,7 +21,7 @@ import { Switch } from './SettingsUi';
 
 /** Every step an automation can have: its name, colour and icon, wherever it shows. */
 export type StepType =
-  | 'message' | 'delay' | 'condition' | 'action' | 'contact'
+  | 'message' | 'ask' | 'answer' | 'delay' | 'condition' | 'action' | 'contact'
   | 'assign' | 'ticket' | 'note' | 'notify' | 'handoff';
 
 type Data = Record<string, unknown>;
@@ -45,12 +47,14 @@ const tone = {
 
 export const STEPS: Record<StepType, StepInfo> = {
   message: { name: 'Send message', hint: 'Text, buttons and quick replies', Icon: MessageSquare, ...tone.emerald, defaults: { text: 'Hi {{first_name}}!', buttons: [], quickReplies: [] } },
+  ask: { name: 'Ask a question', hint: 'Wait for the answer and save it', Icon: MessageCircleQuestion, ...tone.emerald, defaults: { text: 'What is your email address?', save: 'email', timeout: 3600 } },
+  answer: { name: 'Answer from Knowledge', hint: 'Reply with your saved answers', Icon: BookOpen, ...tone.emerald, defaults: { about: 'start', use_ai: false } },
   delay: { name: 'Wait', hint: 'Minutes, hours or days', Icon: Clock, ...tone.amber, defaults: { seconds: 60 } },
   condition: { name: 'Check', hint: 'Yes or no, then two paths', Icon: GitBranch, ...tone.cyan, defaults: { check: 'tag', tag: '' } },
   action: { name: 'Tag', hint: 'Add or remove a tag', Icon: Tag, ...tone.purple, defaults: { action: 'add_tag', value: '' } },
   contact: { name: 'Update contact', hint: 'Save an email, phone or field', Icon: UserPen, ...tone.purple, defaults: { field: 'email', value: '{{message}}' } },
   assign: { name: 'Assign', hint: 'Give the chat to a person or team', Icon: UserPlus, ...tone.sky, defaults: { assign_to: '', team_id: null } },
-  ticket: { name: 'Create ticket', hint: 'Open a support ticket', Icon: Ticket, ...tone.sky, defaults: { subject: '{{message}}', category: 'other' } },
+  ticket: { name: 'Create ticket', hint: 'Open a support ticket', Icon: Ticket, ...tone.sky, defaults: { subject: '{{question}}', category: 'other' } },
   note: { name: 'Add note', hint: 'Only your team sees it', Icon: StickyNote, ...tone.sky, defaults: { text: '' } },
   notify: { name: 'Notify team', hint: 'Ring the bell for your team', Icon: Bell, ...tone.sky, defaults: { to: 'everyone', text: '' } },
   handoff: { name: 'Hand to human', hint: 'The bot stops, a person replies', Icon: Hand, ...tone.rose, defaults: {} },
@@ -58,7 +62,7 @@ export const STEPS: Record<StepType, StepInfo> = {
 
 /** The order and groups in "Add step", the same on computer and phone. */
 export const STEP_GROUPS: { title: string; steps: StepType[] }[] = [
-  { title: 'Talk', steps: ['message', 'delay', 'condition'] },
+  { title: 'Talk', steps: ['message', 'ask', 'answer', 'delay', 'condition'] },
   { title: 'Contact', steps: ['action', 'contact'] },
   { title: 'Team', steps: ['assign', 'ticket', 'note', 'notify', 'handoff'] },
 ];
@@ -67,6 +71,13 @@ export function StepIcon({ type }: { type: StepType }) {
   const { Icon, text } = STEPS[type];
   return <Icon className={`w-[18px] h-[18px] ${text}`} />;
 }
+
+/** The dots of a step with two paths, first the one to join a new step to. */
+export const TWO_WAYS: Partial<Record<string, { id: string; label: string; good: boolean }[]>> = {
+  condition: [{ id: 'yes', label: 'Yes', good: true }, { id: 'no', label: 'No', good: false }],
+  ask: [{ id: 'next', label: 'Answered', good: true }, { id: 'no', label: 'No answer', good: false }],
+  answer: [{ id: 'next', label: 'Answered', good: true }, { id: 'no', label: 'Not found', good: false }],
+};
 
 /** The name of a step already in the flow: what it does, not only its kind. */
 export function stepName(type: string | undefined, data: Data): string {
@@ -182,6 +193,10 @@ function summary(type: StepType, d: Data): string {
       }
       return CHECKS.find(([id]) => id === check)?.[1] ?? '';
     }
+    case 'ask':
+      return s('text');
+    case 'answer':
+      return d.use_ai ? 'Saved answers, then Gemini' : 'Saved answers only';
     case 'contact':
       return s('value') && `${fieldLabel(s('field'))}: ${s('value')}`;
     case 'assign': {
@@ -315,24 +330,24 @@ function MessageNode({ id, data }: { id: string; data: Data }) {
   );
 }
 
-function ConditionNode({ data }: { data: Data }) {
-  const line = summary('condition', data);
+/** A step that ends in one of two ways, each with its own dot. */
+function TwoWayCard({ type, data }: { type: StepType; data: Data }) {
+  const { border, dot } = STEPS[type];
+  const line = summary(type, data);
   return (
-    <div className="bg-[#141416] border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] max-w-[260px] shadow-lg">
-      <Handle type="target" position={Position.Left} className="!bg-cyan-400" />
-      <Head type="condition" name={STEPS.condition.name} />
+    <div className={`bg-[#141416] border-2 ${border} rounded-xl p-3 min-w-[190px] max-w-[260px] shadow-lg`}>
+      <Handle type="target" position={Position.Left} className={dot} />
+      <Head type={type} name={STEPS[type].name} />
       <div className={`text-xs mt-1 line-clamp-2 break-words ${line ? 'text-zinc-200' : 'text-amber-400'}`}>
         {line || 'Not filled in yet'}
       </div>
       <div className="mt-2 -mr-3 space-y-1 max-md:space-y-4 text-xs text-right">
-        <div className="relative pr-4 text-emerald-400">
-          Yes
-          <Handle type="source" position={Position.Right} id="yes" className="!bg-emerald-400" />
-        </div>
-        <div className="relative pr-4 text-rose-400">
-          No
-          <Handle type="source" position={Position.Right} id="no" className="!bg-rose-400" />
-        </div>
+        {TWO_WAYS[type]?.map((way) => (
+          <div key={way.id} className={`relative pr-4 ${way.good ? 'text-emerald-400' : 'text-rose-400'}`}>
+            {way.label}
+            <Handle type="source" position={Position.Right} id={way.id} className={way.good ? '!bg-emerald-400' : '!bg-rose-400'} />
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -340,13 +355,15 @@ function ConditionNode({ data }: { data: Data }) {
 
 const card = (type: StepType) =>
   function Card({ data }: { data: Data }) {
-    return <StepCard type={type} data={data} />;
+    return TWO_WAYS[type] ? <TwoWayCard type={type} data={data} /> : <StepCard type={type} data={data} />;
   };
 
 export const nodeTypes = {
   trigger: TriggerNode,
   message: MessageNode,
-  condition: ConditionNode,
+  ask: card('ask'),
+  answer: card('answer'),
+  condition: card('condition'),
   delay: card('delay'),
   action: card('action'),
   contact: card('contact'),
@@ -372,7 +389,7 @@ export function Labeled({ label, hint, children }: { label: string; hint?: React
   );
 }
 
-const VARIABLES_HINT = 'You can use {{first_name}}, {{email}}, {{phone}}, {{message}}, {{ticket}} or a contact field like {{Order ID}}.';
+const VARIABLES_HINT = 'You can use {{first_name}}, {{email}}, {{phone}}, {{question}} (what they first asked), {{message}} (their last message), {{ticket}} or a contact field like {{Order ID}}.';
 
 export function VariablesHint() {
   return <p className="text-[11px] text-zinc-500 mt-1">{VARIABLES_HINT}</p>;
@@ -421,21 +438,35 @@ function TagInput({ value, tags, onChange }: { value: string; tags: string[]; on
 }
 
 const WAIT_UNITS: [number, string][] = [[1, 'seconds'], [60, 'minutes'], [3600, 'hours'], [86400, 'days']];
-const MAX_WAIT = 30 * 86400;
 
-function WaitFields({ seconds, onChange }: { seconds: number; onChange: (s: number) => void }) {
-  const [unit, setUnit] = useState(() => [...WAIT_UNITS].reverse().find(([n]) => seconds >= n && seconds % n === 0)?.[0] ?? 1);
+function WaitFields({
+  label = 'How long',
+  hint,
+  seconds,
+  minSeconds = 1,
+  maxDays,
+  onChange,
+}: {
+  label?: string;
+  hint: string;
+  seconds: number;
+  minSeconds?: number;
+  maxDays: number;
+  onChange: (s: number) => void;
+}) {
+  const units = WAIT_UNITS.filter(([n]) => n >= minSeconds);
+  const [unit, setUnit] = useState(() => [...units].reverse().find(([n]) => seconds >= n && seconds % n === 0)?.[0] ?? units[0][0]);
   const [amount, setAmount] = useState(String(seconds / unit));
   const save = (a: string, u: number) => {
     setAmount(a);
     setUnit(u);
-    if (Number(a) > 0) onChange(Math.min(MAX_WAIT, Math.max(1, Math.round(Number(a) * u))));
+    if (Number(a) > 0) onChange(Math.min(maxDays * 86400, Math.max(minSeconds, Math.round(Number(a) * u))));
   };
   return (
-    <Labeled label="How long" hint="Up to 30 days. If a teammate takes over the chat meanwhile, the next message isn't sent.">
+    <Labeled label={label} hint={hint}>
       <div className="flex gap-2">
-        <input type="number" min={1} inputMode="numeric" value={amount} aria-label="How long" onChange={(e) => save(e.target.value, unit)} className={`${fieldCls} !w-24`} />
-        <DarkSelect size="md" className="flex-1" ariaLabel="Unit" value={String(unit)} onChange={(v) => save(amount, Number(v))} options={WAIT_UNITS.map(([n, l]) => ({ value: String(n), label: l }))} />
+        <input type="number" min={1} inputMode="numeric" value={amount} aria-label={label} onChange={(e) => save(e.target.value, unit)} className={`${fieldCls} !w-24`} />
+        <DarkSelect size="md" className="flex-1" ariaLabel="Unit" value={String(unit)} onChange={(v) => save(amount, Number(v))} options={units.map(([n, l]) => ({ value: String(n), label: l }))} />
       </div>
     </Labeled>
   );
@@ -485,7 +516,81 @@ export function StepFields({ type, data, options, onChange }: { type: StepType; 
   firstId.current = options?.fields[0]?.id;
   const tags = options?.tags ?? [];
 
-  if (type === 'delay') return <WaitFields seconds={Number(data.seconds) || 60} onChange={(seconds) => onChange({ seconds })} />;
+  if (type === 'delay')
+    return (
+      <WaitFields
+        seconds={Number(data.seconds) || 60}
+        maxDays={30}
+        hint="Up to 30 days. If a teammate takes over the chat meanwhile, the next message isn't sent."
+        onChange={(seconds) => onChange({ seconds })}
+      />
+    );
+
+  if (type === 'ask')
+    return (
+      <div className="space-y-3">
+        <Labeled label="Question">
+          <textarea rows={3} value={s('text')} maxLength={1000} onChange={(e) => onChange({ text: e.target.value })} aria-label="Question" className={fieldCls} />
+        </Labeled>
+        <Labeled label="Save the answer to" hint="Emails, phone numbers and field types are checked. If the answer doesn't fit, they are asked again, 3 tries in all.">
+          <DarkSelect
+            size="md"
+            ariaLabel="Save the answer to"
+            value={s('save')}
+            onChange={(save) => onChange({ save })}
+            options={[
+              ...CONTACT_FIELDS.map(([value, label]) => ({ value, label })),
+              ...(options?.fields ?? []).map((f) => ({ value: `field:${f.id}`, label: f.label })),
+              { value: '', label: "Don't save, any answer is fine" },
+            ]}
+          />
+        </Labeled>
+        {s('save') && (
+          <Labeled label="If it doesn't fit, say">
+            <input value={s('retry')} maxLength={500} onChange={(e) => onChange({ retry: e.target.value })} placeholder="Leave empty for our own wording" aria-label="If it doesn't fit, say" className={fieldCls} />
+          </Labeled>
+        )}
+        <WaitFields
+          label="Stop waiting after"
+          hint="Then it goes on from the “No answer” dot. Up to 7 days."
+          seconds={Number(data.timeout) || 3600}
+          minSeconds={60}
+          maxDays={7}
+          onChange={(timeout) => onChange({ timeout })}
+        />
+      </div>
+    );
+
+  if (type === 'answer')
+    return (
+      <div className="space-y-3">
+        <Labeled label="What to answer">
+          <DarkSelect
+            size="md"
+            ariaLabel="What to answer"
+            value={s('about') || 'start'}
+            onChange={(about) => onChange({ about })}
+            options={[
+              { value: 'start', label: 'The message that started this' },
+              { value: 'last', label: 'Their last message' },
+            ]}
+          />
+        </Labeled>
+        <p className="text-[11px] text-zinc-500">
+          Sends the answer you saved in Knowledge when the question clearly matches. If it isn't sure, it shows up to 3 close questions to choose from. This is free and has no limit.
+        </p>
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div>
+            <div className="text-sm text-zinc-200">Use Gemini if no saved answer fits</div>
+            <p className="text-[11px] text-zinc-500 mt-0.5">Uses your free Gemini limit, which is small. When it runs out, this step carries on without it.</p>
+          </div>
+          <Switch checked={Boolean(data.use_ai)} onChange={(use_ai) => onChange({ use_ai })} label="Use Gemini if no saved answer fits" />
+        </div>
+        <p className="text-[11px] text-zinc-500">
+          Join the “Not found” dot to Create ticket or Hand to human. With nothing joined, the chat is marked “Needs reply”.
+        </p>
+      </div>
+    );
 
   if (type === 'action') {
     if (data.action === 'set_stage')

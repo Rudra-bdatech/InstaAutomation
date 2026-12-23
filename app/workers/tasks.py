@@ -37,7 +37,7 @@ from app.services.conversations import (
     reopen_on_message,
     wake_snoozed,
 )
-from app.services.flow.chat import run_chat_flows
+from app.services.flow.chat import continue_flow, run_chat_flows
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
@@ -45,6 +45,7 @@ from app.services.flow.engine import (
     start_flow_for_lead,
 )
 from app.services.flow.matcher import match_dm_flow
+from app.services.flow.talk import set_waiting
 from app.services.help_center import help_doc_ids, sync_article_to_bot
 from app.services.media import contact_photo
 from app.services.media.cleanup import delete_unused_media
@@ -247,6 +248,8 @@ async def _process_entry(
             db, project, lead, qr_payload, schedule_delay
         ):
             continue
+        if await continue_flow(db, project, lead, ev.text, now_ms, schedule_delay):
+            continue  # it answered a question an automation asked
 
         matched_dm = match_dm_flow(
             flows,
@@ -434,6 +437,9 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
             await db.commit()
             return
 
+        waiting = (lead.metadata_json or {}).get("flow_wait")
+        if isinstance(waiting, dict) and waiting.get("run_id") == run.id:
+            await set_waiting(db, lead, None)  # no answer came in time
         await execute_from_node(
             db=db,
             flow=flow,
@@ -442,6 +448,7 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
             token=project.ig_token,
             ig_user_id=project.ig_user_id,
             schedule_delay=_scheduler(ctx),
+            in_worker=True,
         )
 
 

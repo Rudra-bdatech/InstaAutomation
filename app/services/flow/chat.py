@@ -13,9 +13,10 @@ from app.models.flow import Flow, FlowStart
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.setting import ErrorLog
+from app.services.flow import steps, talk
 from app.services.flow.engine import (
     ScheduleDelayFn,
-    _set_waiting,
+    _find_next_node_id,
     begin_flow,
     execute_from_node,
     find_choice_target,
@@ -43,37 +44,85 @@ def picked_option(options: list[dict[str, Any]], text: str) -> str | None:
     return None
 
 
-async def _continue_choice(
+async def _started_by(db: AsyncSession, project: Project, lead: Lead, now_ms: int) -> bool:
+    """An automation already started from the message of this moment."""
+    started = await db.scalar(
+        select(FlowStart.flow_id)
+        .join(Flow, Flow.id == FlowStart.flow_id)
+        .where(
+            Flow.project_id == project.id,
+            FlowStart.subscriber_id == lead.subscriber_id,
+            FlowStart.created_at_ms == now_ms,
+        )
+        .limit(1)
+    )
+    return started is not None
+
+
+async def continue_flow(
     db: AsyncSession,
     project: Project,
     lead: Lead,
     text: str,
     now_ms: int,
-    schedule_delay: ScheduleDelayFn | None,
-) -> bool | None:
-    """They answered an automation's question: go on from that choice. None: they didn't."""
+    schedule_delay: ScheduleDelayFn | None = None,
+) -> bool:
+    """An automation asked them something: go on with this message as the answer. False: nothing
+    was asked, or this isn't an answer, so the message is handled normally."""
     waiting = (lead.metadata_json or {}).get("flow_wait")
     if not isinstance(waiting, dict):
-        return None
-    if now_ms - int(waiting.get("at_ms") or 0) > CHOICE_OPEN_MS:
-        await _set_waiting(db, lead, None)
-        return None
-    picked = picked_option(waiting.get("options") or [], text)
-    if picked is None:
-        return None  # something else: answer it normally, they can still choose later
-    await _set_waiting(db, lead, None)
+        return False
+    kind = str(waiting.get("kind") or "choice")
+    open_until = int(waiting.get("until_ms") or int(waiting.get("at_ms") or 0) + CHOICE_OPEN_MS)
+    if now_ms > open_until:
+        if not waiting.get("run_id"):  # else its own "no answer" timer clears it
+            await talk.set_waiting(db, lead, None)
+        return False
+    if await _started_by(db, project, lead, now_ms):
+        return False  # the message that made the automation ask is not the answer
+    picked: str | None = None
+    if kind in ("ask", "suggest") and steps.teammate_is_chatting(lead, now_ms):
+        await talk.set_waiting(db, lead, None)  # they are talking to a person now
+        return False
+    if kind != "ask":
+        picked = picked_option(waiting.get("options") or [], text)
+        if picked is None:
+            return False  # something else: answer it normally, they can still choose later
     flow = await db.scalar(
         select(Flow).where(Flow.id == waiting.get("flow_id"), Flow.project_id == project.id)
     )
     if flow is None or not flow.enabled or flow.status != "published":
-        return None
-    target = find_choice_target(flow, str(waiting.get("node_id")), picked)
-    if target is None:
-        return None
-    return await execute_from_node(
+        await talk.set_waiting(db, lead, None)
+        return False
+
+    node_id = str(waiting.get("node_id"))
+    edges = (flow.published_graph or {}).get("edges", [])
+    if kind == "ask":
+        result = await talk.take_answer(db, project, lead, flow, waiting, text)
+        if result == "again":
+            return True
+        target = _find_next_node_id(edges, node_id, result)
+        if target is None:
+            return result == "next"  # never got an answer: let the bot take the message
+    elif kind == "suggest":
+        await talk.set_waiting(db, lead, None)
+        outcome = await talk.send_suggestion(db, project, lead, flow, waiting, picked or "")
+        target = _find_next_node_id(edges, node_id, "next" if outcome == "answered" else "no")
+        if outcome == "failed" or (outcome == "missing" and target is None):
+            await talk.needs_person(db, lead)
+            return True
+        if target is None:
+            return True
+    else:
+        await talk.set_waiting(db, lead, None)
+        target = find_choice_target(flow, node_id, picked or "")
+        if target is None:
+            return False
+    await execute_from_node(
         db, flow, lead, target, project.ig_token, project.ig_user_id,
         schedule_delay=schedule_delay,
     )
+    return True  # it was an answer to the automation, not a question for the bot
 
 
 async def _start_matching(
@@ -100,17 +149,7 @@ async def _start_matching(
     if not flows:
         return False
     # A first message is checked twice (first message, then its words): one automation at most.
-    already = await db.scalar(
-        select(FlowStart.flow_id)
-        .join(Flow, Flow.id == FlowStart.flow_id)
-        .where(
-            Flow.project_id == project.id,
-            FlowStart.subscriber_id == lead.subscriber_id,
-            FlowStart.created_at_ms == now_ms,
-        )
-        .limit(1)
-    )
-    if already is not None:
+    if await _started_by(db, project, lead, now_ms):
         return False
     for flow in flows:
         channels = trigger_data(flow).get("channels") or []
@@ -145,10 +184,10 @@ async def run_chat_flows(
         return False
     project_id, subscriber_id = project.id, lead.subscriber_id
     try:
-        if trigger == "message_contains":
-            done = await _continue_choice(db, project, lead, text, now_ms, schedule_delay)
-            if done is not None:
-                return True  # it was an answer to the automation, not a question for the bot
+        if trigger == "message_contains" and await continue_flow(
+            db, project, lead, text, now_ms, schedule_delay
+        ):
+            return True
         return await _start_matching(db, project, lead, trigger, text, now_ms, schedule_delay)
     except Exception as exc:  # noqa: BLE001
         logger.exception("Automation failed (project %s)", project_id)

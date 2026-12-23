@@ -52,8 +52,11 @@ def render(text: str, lead: Lead, extra: dict[str, str] | None = None) -> str:
     )
 
 
-async def variables(db: AsyncSession, project: Project | None, lead: Lead) -> dict[str, str]:
-    """The values that need a lookup: the last message, the ticket number and custom fields."""
+async def variables(
+    db: AsyncSession, project: Project | None, lead: Lead, flow: Flow | None = None
+) -> dict[str, str]:
+    """The values that need a lookup: the last message, the message that started this
+    automation, the ticket number and custom fields."""
     from app.services.tickets import active_ticket, display_id
 
     last = await db.scalar(
@@ -66,8 +69,28 @@ async def variables(db: AsyncSession, project: Project | None, lead: Lead) -> di
         .order_by(Message.id.desc())
         .limit(1)
     )
+    first = None
+    if flow is not None:
+        started = select(FlowStart.created_at_ms).where(
+            FlowStart.flow_id == flow.id, FlowStart.subscriber_id == lead.subscriber_id
+        )
+        first = await db.scalar(
+            select(Message.text)
+            .where(
+                Message.project_id == lead.project_id,
+                Message.subscriber_id == lead.subscriber_id,
+                Message.role == "lead",
+                Message.created_at_ms <= started.scalar_subquery(),
+            )
+            .order_by(Message.id.desc())
+            .limit(1)
+        )
     ticket = await active_ticket(db, lead.project_id, lead.subscriber_id)
-    out = {"message": last or "", "ticket": f"#{display_id(ticket)}" if ticket else ""}
+    out = {
+        "message": last or "",
+        "question": first or last or "",
+        "ticket": f"#{display_id(ticket)}" if ticket else "",
+    }
     if project is not None:
         stored = (lead.metadata_json or {}).get("fields") or {}
         for field in cf.definitions(project.custom_fields, "chat"):
@@ -238,13 +261,12 @@ async def _notify(
     await db.commit()
 
 
-async def _contact(
-    db: AsyncSession, project: Project, lead: Lead, data: dict[str, Any], value: str
+async def save_contact(
+    db: AsyncSession, project: Project, lead: Lead, field: str, value: str
 ) -> None:
     """Save one detail on the contact. Raises ValueError when the value doesn't fit."""
     from app.services.tickets import clean_email, clean_phone
 
-    field = str(data.get("field") or "")
     await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     if field == "first_name" and value:
@@ -288,7 +310,7 @@ async def run_step(
     text = ""
     if kind in ("ticket", "note", "notify", "contact"):
         raw = str(data.get({"ticket": "subject", "contact": "value"}.get(kind, "text")) or "")
-        text = render(raw, lead, await variables(db, project, lead)).strip()
+        text = render(raw, lead, await variables(db, project, lead, flow)).strip()
     if kind == "assign":
         await _assign(db, project, lead, flow, data, now_ms)
     elif kind == "ticket":
@@ -301,7 +323,7 @@ async def run_step(
         await _handoff(db, lead, now_ms)
     elif kind == "contact":
         try:
-            await _contact(db, project, lead, data, text)
+            await save_contact(db, project, lead, str(data.get("field") or ""), text)
         except (ValueError, cf.FieldError) as exc:
             db.add(
                 ErrorLog(

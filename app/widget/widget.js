@@ -2927,6 +2927,7 @@
       hideTyping();
       clearChoices();
       if (role === 'lead') state.hasMessages = true;
+      else state.replyCount = (state.replyCount || 0) + 1;
       var side = role === 'lead' ? 'me' : 'them';
       var who = role === 'agent' && agent && agent.name ? agent : null;
       // The bot and each teammate are separate senders: their messages never merge.
@@ -4247,6 +4248,7 @@
       if (!text || !state.token) return;
       send.disabled = true;
       add('lead', text, null, Date.now());
+      var repliesBefore = state.replyCount || 0;
       var payload = JSON.stringify({
         token: state.token,
         text: text,
@@ -4279,7 +4281,7 @@
             r.json().then(function (d) {
               note(d && typeof d.detail === 'string' && r.status < 500 ? d.detail : 'Message not sent. Please try again.');
             }, function () { note('Message not sent. Please try again.'); });
-          } else showTyping();
+          } else if ((state.replyCount || 0) === repliesBefore) showTyping(); // else already answered
         })
         .catch(function () { note('Message not sent. Check your connection.'); })
         .finally(function () { send.disabled = false; if (refocus) input.focus(); });

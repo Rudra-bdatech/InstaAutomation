@@ -285,11 +285,13 @@ async def answer(
     history: list[dict[str, str]],
     text: str,
     signed_in: bool = False,
+    use_ai: bool = True,
 ) -> BotReply | None:
     """Pick a reply for `text`. None means stay silent (nothing useful to say, no knowledge).
 
     `signed_in`: a customer the website verified, who may also be answered from
-    signed-in-only Help Center articles."""
+    signed-in-only Help Center articles.
+    `use_ai=False`: only answers the team wrote, without spending any of Gemini's free limit."""
     if not text.strip():
         return None
     if is_greeting(text):
@@ -298,7 +300,7 @@ async def answer(
     if is_gibberish(text):
         return BotReply(kind="greeting", text=_CLARIFY_MESSAGE, score=0.0, source="greeting")
 
-    has_gemini = bool(get_settings().GEMINI_API_KEY)
+    has_gemini = use_ai and bool(get_settings().GEMINI_API_KEY)
     index = await get_index(db, project)
     if index.empty:
         # No knowledge yet: behave like the plain AI setter.

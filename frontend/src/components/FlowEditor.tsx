@@ -20,6 +20,7 @@ import {
   STEP_GROUPS,
   StepFields,
   StepIcon,
+  TWO_WAYS,
   TriggerFields,
   VariablesHint,
   messageChoices,
@@ -221,7 +222,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
     // that already works never changes by accident.
     const choices = last?.type === 'message' ? messageChoices(last.data) : [];
     const waysOut =
-      last?.type === 'condition' ? ['yes', 'no'] : choices.length > 0 ? choices.map((c) => c.id) : ['next'];
+      TWO_WAYS[last?.type ?? '']?.map((w) => w.id) ?? (choices.length > 0 ? choices.map((c) => c.id) : ['next']);
     const freeWay = waysOut.find(
       (way) => !edges.some((e) => e.source === last?.id && (e.sourceHandle || 'next') === way)
     );

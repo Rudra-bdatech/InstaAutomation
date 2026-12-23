@@ -51,6 +51,7 @@ from app.api.routes import (
 from app.core.config import get_settings
 from app.core.database import engine
 from app.core.redis import close_redis
+from app.services.flow.engine import set_default_schedule
 from app.workers.arq_settings import get_redis_settings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -79,7 +80,13 @@ class CompressBigAnswers:
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage ARQ Redis pool, DB engine, and Redis cleanup."""
     try:
-        app.state.arq = await create_pool(get_redis_settings())
+        pool = await create_pool(get_redis_settings())
+        app.state.arq = pool
+
+        async def _run_later(run_id: int, seconds: int) -> None:
+            await pool.enqueue_job("run_delayed_flow", run_id, _defer_by=seconds)
+
+        set_default_schedule(_run_later)
     except Exception:
         app.state.arq = None
     try:

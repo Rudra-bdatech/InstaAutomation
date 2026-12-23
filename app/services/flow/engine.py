@@ -18,8 +18,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
-from app.services.conversations import lock_lead
-from app.services.flow import steps
+from app.services.flow import steps, talk
 from app.services.meta.client import (
     MetaAPIError,
     MetaButton,
@@ -33,6 +32,15 @@ MAX_HOPS_PER_EXECUTION = 25
 RATE_LIMIT_RETRY_SECONDS = 60
 
 ScheduleDelayFn = Callable[[int, int], Awaitable[None]]
+
+# Set by the API at start-up, so automations started there also reach the worker at once.
+# Without it (or if a job is lost) the worker's check every 15 seconds picks them up.
+_default_schedule: ScheduleDelayFn | None = None
+
+
+def set_default_schedule(schedule: ScheduleDelayFn | None) -> None:
+    global _default_schedule
+    _default_schedule = schedule
 
 
 def render_variables(text: str, lead: Lead) -> str:
@@ -213,7 +221,7 @@ async def _send_chat_message(
     from app.services.bot.respond import deliver_bot_message
 
     text = steps.render(
-        str(data.get("text") or ""), lead, await steps.variables(db, project, lead)
+        str(data.get("text") or ""), lead, await steps.variables(db, project, lead, flow)
     ).strip()
     links: list[dict[str, str]] = []
     options: list[dict[str, str]] = []
@@ -251,23 +259,22 @@ async def _send_chat_message(
     else:
         # WhatsApp, Telegram and email get the same choices as text.
         parts = [text, media, *(f"{link['title']}: {link['url']}" for link in links)]
-        if options:
-            numbered = "\n".join(f"{n}. {o['title']}" for n, o in enumerate(options, 1))
-            parts.append(f"Reply with a number:\n{numbered}")
         text = "\n\n".join(p for p in parts if p)
+        if options:
+            text, _ = talk.with_choices(text, options, lead.channel)
     if not text and not sources:
         return True, False  # an empty message: nothing to send, carry on
 
     if options:
         # Remember the question first: the answer can arrive before we are done sending.
-        await _set_waiting(
+        await talk.set_waiting(
             db,
             lead,
             {"flow_id": flow.id, "node_id": node_id, "options": options, "at_ms": now_ms},
         )
     sent = await deliver_bot_message(db, project, lead, text, now_ms, sources=sources)
     if options and not sent:
-        await _set_waiting(db, lead, None)
+        await talk.set_waiting(db, lead, None)
     db.add(
         FlowSend(
             flow_id=flow.id,
@@ -283,15 +290,6 @@ async def _send_chat_message(
     return sent, bool(options)
 
 
-async def _set_waiting(db: AsyncSession, lead: Lead, waiting: dict[str, Any] | None) -> None:
-    await lock_lead(db, lead)
-    meta = {k: v for k, v in (lead.metadata_json or {}).items() if k != "flow_wait"}
-    if waiting is not None:
-        meta["flow_wait"] = waiting
-    lead.metadata_json = meta
-    await db.commit()
-
-
 async def execute_from_node(
     db: AsyncSession,
     flow: Flow,
@@ -302,13 +300,16 @@ async def execute_from_node(
     *,
     comment_id: str | None = None,
     schedule_delay: ScheduleDelayFn | None = None,
+    in_worker: bool = False,
 ) -> bool:
     """Traverse and execute nodes sequentially until a delay, terminal node, or button wait.
 
+    `in_worker`: this runs as the worker's own job, where the knowledge model is available.
     Returns True if the person got an answer: a message, or being handed to a teammate."""
     project = await db.get(Project, lead.project_id)
     if project is None:
         return False
+    schedule_delay = schedule_delay or _default_schedule
     answered = False
     handed_over = False
     graph = flow.published_graph or flow.draft_graph or {}
@@ -329,7 +330,15 @@ async def execute_from_node(
         data: dict[str, Any] = node.get("data") or {}
         now_ms = int(time.time() * 1000)
 
-        if node_type == "message" and lead.channel != "instagram":
+        asking = node_type == "ask"
+        if asking:
+            question = talk.ask_text(project, data)
+            if not question:  # not filled in: nothing to ask
+                current_id = _find_next_node_id(edges, current_id, "next")
+                continue
+            data = {**data, "text": question}
+
+        if node_type in ("message", "ask") and lead.channel != "instagram":
             # Never talk over a teammate, or to someone who was blocked or paused.
             if lead.status != "active" or (
                 not handed_over and steps.teammate_is_chatting(lead, now_ms)
@@ -346,11 +355,16 @@ async def execute_from_node(
             if not sent:
                 break
             answered = True
-            if waiting:
+            if asking:
+                await talk.start_waiting(
+                    db, lead, flow, current_id, data,
+                    _find_next_node_id(edges, current_id, "no"), schedule_delay,
+                )
+            if waiting or asking:
                 break
             current_id = _find_next_node_id(edges, current_id, "next")
 
-        elif node_type == "message":
+        elif node_type in ("message", "ask"):
             if not token or not ig_user_id:
                 break
             # Enforce 24h window unless replying to a comment (7-day comment private reply rule)
@@ -379,7 +393,7 @@ async def execute_from_node(
                 break
 
             raw_text = str(data.get("text") or "")
-            text = steps.render(raw_text, lead, await steps.variables(db, project, lead))
+            text = steps.render(raw_text, lead, await steps.variables(db, project, lead, flow))
 
             raw_buttons: list[dict[str, Any]] = data.get("buttons") or []
             meta_buttons: list[MetaButton] = []
@@ -490,10 +504,59 @@ async def execute_from_node(
                 {"role": "bot", "text": text, "mid": mid, "created_at_ms": now_ms},
             )
 
+            if asking:
+                await talk.start_waiting(
+                    db, lead, flow, current_id, data,
+                    _find_next_node_id(edges, current_id, "no"), schedule_delay,
+                )
+                break
+
             # If message has interactive postback buttons or quick replies, wait for tap
             if meta_qrs or any(b.payload for b in meta_buttons):
                 break
 
+            current_id = _find_next_node_id(edges, current_id, "next")
+
+        elif node_type == "answer":
+            if used_comment_id is not None:
+                # A comment can only be answered with one private reply: send a message first.
+                current_id = _find_next_node_id(edges, current_id, "no")
+                continue
+            if (
+                lead.status != "active"
+                or (not handed_over and steps.teammate_is_chatting(lead, now_ms))
+                or (lead.channel == "instagram" and not is_within_24h_window(lead, now_ms))
+            ):
+                break
+            if not in_worker:
+                # Only the worker has the knowledge model: it carries on from this same step.
+                run = FlowRun(
+                    flow_id=flow.id,
+                    subscriber_id=lead.subscriber_id,
+                    next_node_id=current_id,
+                    after_msg_id=0,
+                    run_at_ms=now_ms,
+                    status="scheduled",
+                    created_at_ms=now_ms,
+                )
+                db.add(run)
+                await db.commit()
+                if schedule_delay is not None:
+                    await schedule_delay(run.id, 0)
+                answered = True
+                break
+            outcome = await talk.answer_from_knowledge(db, project, lead, flow, current_id, data)
+            if outcome == "missing":
+                current_id = _find_next_node_id(edges, current_id, "no")
+                if current_id is None:
+                    await talk.needs_person(db, lead)  # nobody answered: a person should
+                continue
+            if outcome == "failed":
+                await talk.needs_person(db, lead)
+                break
+            answered = True
+            if outcome == "suggested":
+                break  # waiting for them to pick a question
             current_id = _find_next_node_id(edges, current_id, "next")
 
         elif node_type == "delay":
