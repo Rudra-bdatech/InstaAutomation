@@ -3,11 +3,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   Clock,
-  Globe,
-  Instagram,
-  Mail,
   MessageCircle,
-  Send,
   MessageSquare,
   MousePointerClick,
   Ticket as TicketIcon,
@@ -17,6 +13,8 @@ import {
 } from 'lucide-react';
 import { BoneRows } from './Skeleton';
 import { api } from '../api';
+import { ChannelDot, channelId } from './ChannelDot';
+import { avatarTint, type InboxFilter } from './LiveInbox';
 import { plainPreview } from './FormattedText';
 import { STATUS_LABEL, dueLabel, statusPill, type Ticket } from './tickets';
 
@@ -32,6 +30,8 @@ interface OverviewThread {
   username: string | null;
   first_name: string | null;
   channel?: string;
+  /** A website chat that now goes on by email. */
+  on_email?: boolean;
   needs_human?: boolean;
   conversation_status?: 'open' | 'snoozed' | 'closed';
   status: string;
@@ -44,7 +44,7 @@ interface OverviewDashboardProps {
   projectId: number;
   summary: DashboardSummary;
   onOpenThread: (subscriberId: string) => void;
-  onNavigate: (tab: 'inbox' | 'tickets') => void;
+  onOpenList: (list: InboxFilter | 'tickets') => void;
 }
 
 function initialsOf(name: string | null | undefined): string {
@@ -64,26 +64,11 @@ function formatShortTime(ms: number | null | undefined): string {
   return `${Math.floor(hrs / 24)}d`;
 }
 
-const AVATAR_TINTS = [
-  'bg-violet-500/20 text-violet-200',
-  'bg-sky-500/20 text-sky-200',
-  'bg-emerald-500/20 text-emerald-200',
-  'bg-amber-500/20 text-amber-200',
-  'bg-pink-500/20 text-pink-200',
-  'bg-teal-500/20 text-teal-200',
-];
-
-function avatarTint(id: string): string {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return AVATAR_TINTS[h % AVATAR_TINTS.length];
-}
-
 export function OverviewDashboard({
   projectId,
   summary,
   onOpenThread,
-  onNavigate,
+  onOpenList,
 }: OverviewDashboardProps) {
   const [threads, setThreads] = useState<OverviewThread[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -170,9 +155,9 @@ export function OverviewDashboard({
   ];
 
   return (
-    <div className="arrive space-y-5">
+    <div className="arrive flex flex-col gap-4 md:gap-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Overview</h2>
+        <h2 className="text-[19px] md:text-2xl font-semibold tracking-[-0.025em] text-white">Overview</h2>
       </div>
 
       {error && (
@@ -182,21 +167,21 @@ export function OverviewDashboard({
       )}
 
       {/* Top KPI Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 md:gap-3">
         {kpis.map((stat) => {
           const Icon = stat.icon;
           return (
             <div
               key={stat.label}
-              className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 flex items-start justify-between gap-3"
+              className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-4 py-3.5 md:p-5 flex items-center md:items-start justify-between gap-3"
             >
               <div className="min-w-0">
-                <div className="text-xs text-zinc-400">{stat.label}</div>
-                <div className="text-3xl font-semibold tracking-[-0.035em] tabular-nums leading-none text-white mt-2.5">
+                <div className="text-xs text-zinc-400 whitespace-nowrap">{stat.label}</div>
+                <div className="text-[22px] md:text-3xl font-semibold tracking-[-0.035em] tabular-nums leading-none text-white mt-1.5 md:mt-2.5">
                   {stat.value}
                 </div>
               </div>
-              <span className={`w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)] ${stat.tint}`}>
+              <span className={`max-md:hidden w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)] ${stat.tint}`}>
                 <Icon className="w-4 h-4" />
               </span>
             </div>
@@ -209,11 +194,11 @@ export function OverviewDashboard({
         <div className="text-xs font-medium tracking-[-0.01em] text-zinc-400 px-0.5">
           Needs attention
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 md:gap-3">
           <button
             type="button"
-            onClick={() => onNavigate('inbox')}
-            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] p-4 flex items-center justify-between gap-3 transition-colors"
+            onClick={() => onOpenList('needs_reply')}
+            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] px-4 py-3 md:p-4 flex items-center justify-between gap-3 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-[12px] bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)]">
@@ -231,8 +216,8 @@ export function OverviewDashboard({
 
           <button
             type="button"
-            onClick={() => onNavigate('inbox')}
-            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] p-4 flex items-center justify-between gap-3 transition-colors"
+            onClick={() => onOpenList('unassigned')}
+            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] px-4 py-3 md:p-4 flex items-center justify-between gap-3 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-[12px] bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)]">
@@ -250,8 +235,8 @@ export function OverviewDashboard({
 
           <button
             type="button"
-            onClick={() => onNavigate('tickets')}
-            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] p-4 flex items-center justify-between gap-3 transition-colors"
+            onClick={() => onOpenList('tickets')}
+            className="apple-press group text-left bg-white/[0.04] border border-white/[0.03] rounded-[22px] hover:bg-white/[0.06] px-4 py-3 md:p-4 flex items-center justify-between gap-3 transition-colors"
           >
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-10 h-10 rounded-[12px] bg-violet-500/15 text-violet-300 flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)]">
@@ -289,7 +274,7 @@ export function OverviewDashboard({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('inbox')}
+              onClick={() => onOpenList('open')}
               className="apple-press text-xs font-medium text-zinc-300 hover:text-white px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.11] transition-colors"
             >
               View all
@@ -312,24 +297,14 @@ export function OverviewDashboard({
                     onClick={() => onOpenThread(t.subscriber_id)}
                     className="w-full text-left px-5 py-3 hover:bg-white/[0.04] flex items-center gap-3 transition-colors"
                   >
-                    <div className={`w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-semibold shrink-0 ${avatarTint(t.subscriber_id)}`}>
+                    <div className={`relative w-9 h-9 rounded-full border flex items-center justify-center text-[12px] font-semibold shrink-0 ${avatarTint(t.subscriber_id)}`}>
                       {initialsOf(t.username || t.first_name)}
+                      <ChannelDot channel={t.on_email && channelId(t.channel) === 'web' ? 'email' : channelId(t.channel)} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-[13.5px] font-semibold text-white truncate">{name}</span>
-                          {t.channel === 'web' ? (
-                            <Globe className="w-3 h-3 text-sky-400/80 shrink-0" />
-                          ) : t.channel === 'email' ? (
-                            <Mail className="w-3 h-3 text-indigo-400/80 shrink-0" />
-                          ) : t.channel === 'whatsapp' ? (
-                            <MessageCircle className="w-3 h-3 text-emerald-400/80 shrink-0" />
-                          ) : t.channel === 'telegram' ? (
-                            <Send className="w-3 h-3 text-sky-400/80 shrink-0" />
-                          ) : (
-                            <Instagram className="w-3 h-3 text-pink-400/80 shrink-0" />
-                          )}
                           {t.needs_human && (
                             <span className="px-1.5 py-px rounded-full bg-amber-500/15 text-[10px] font-medium text-amber-300 shrink-0">
                               Needs reply
@@ -362,7 +337,7 @@ export function OverviewDashboard({
             </div>
             <button
               type="button"
-              onClick={() => onNavigate('tickets')}
+              onClick={() => onOpenList('tickets')}
               className="apple-press text-xs font-medium text-zinc-300 hover:text-white px-3 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.11] transition-colors"
             >
               View all
@@ -383,7 +358,7 @@ export function OverviewDashboard({
                     key={tk.id}
                     type="button"
                     onClick={() =>
-                      tk.subscriber_id ? onOpenThread(tk.subscriber_id) : onNavigate('tickets')
+                      tk.subscriber_id ? onOpenThread(tk.subscriber_id) : onOpenList('tickets')
                     }
                     className="w-full text-left px-5 py-3 hover:bg-white/[0.04] flex items-center justify-between gap-3 transition-colors"
                   >

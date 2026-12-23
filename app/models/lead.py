@@ -1,5 +1,6 @@
 """Lead / Contact CRM and Tag models."""
 
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,6 +14,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    event,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -44,12 +46,16 @@ class Lead(Base):
     is_test: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     bot_paused_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     needs_human: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # When needs_human last turned on. Kept after the team replies, for the reports.
+    handed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Inbox state: open | snoozed | closed (see app/services/conversations.py).
     conversation_status: Mapped[str] = mapped_column(
         String(16), default="open", nullable=False, index=True
     )
     snoozed_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     closed_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # When a reopened chat had been closed: what it says after this is a new round.
+    last_closed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     metadata_json: Mapped[dict[str, Any]] = mapped_column(
         JSONVariant, default=dict, nullable=False
     )
@@ -58,6 +64,12 @@ class Lead(Base):
         default=lambda: datetime.now(UTC),
         nullable=False,
     )
+
+
+@event.listens_for(Lead.needs_human, "set")
+def _note_handover(lead: Lead, value: bool, old: Any, _initiator: Any) -> None:
+    if value and old is not True:
+        lead.handed_at_ms = int(time.time() * 1000)
 
 
 class LeadTag(Base):

@@ -1772,3 +1772,16 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   padding-inline: 12px;
   border-radius: 999px;
 }
+
+/* Charts: the bar being read stays, the others step back (ChartPicker). */
+.bar-pick {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bar-pick [data-bar] {
+  transition: opacity 160ms ease;
+}
+.bar-picking [data-bar]:not([data-picked]) {
+  opacity: 0.35;
+}

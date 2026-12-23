@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, Loader2, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
-import { StatusPill, TileHeader, tile } from './channelUi';
+import { StatusPill, TileHeader, tile, tileRow } from './channelUi';
 import { Switch } from './SettingsUi';
 import { DarkSelect } from './DarkSelect';
 import OverlayScrollbar from './OverlayScrollbar';
@@ -166,7 +166,7 @@ export function WhatsAppWebCard({
       {state && state.warnings.length > 0 && <RiskWarnings list={state.warnings} />}
 
       {!linked && (
-        <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
+        <div className={`${tileRow} pt-4 border-t border-white/[0.06]`}>
           <p className={`text-[12px] leading-relaxed ${status === 'error' && state?.error ? 'text-rose-300' : 'text-zinc-500'}`}>
             {((status === 'error' || status === 'connecting') && state?.error) ||
               (reconnecting && 'Reconnecting your number. This can take a minute.') ||
@@ -192,28 +192,28 @@ export function WhatsAppWebCard({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] text-zinc-100">Bot answers first</div>
-              <div className="text-[11px] text-zinc-500">Replies from your Knowledge; your team takes over when it can't help.</div>
+              <div className="text-[11px] max-md:text-xs text-zinc-500">Replies from your Knowledge; your team takes over when it can't help.</div>
             </div>
             <Switch checked={state.bot_enabled} onChange={(v) => void patch({ bot_enabled: v })} label="Bot answers WhatsApp messages" />
           </div>
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] text-zinc-100">Pause automatic replies</div>
-              <div className="text-[11px] text-zinc-500">Stops every bot reply on WhatsApp at once. Chats still arrive.</div>
+              <div className="text-[11px] max-md:text-xs text-zinc-500">Stops every bot reply on WhatsApp at once. Chats still arrive.</div>
             </div>
             <Switch checked={state.paused} onChange={(v) => void patch({ paused: v })} label="Pause WhatsApp automatic replies" />
           </div>
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] text-zinc-100">Automatic follow-ups</div>
-              <div className="text-[11px] text-zinc-500">
+              <div className="text-[11px] max-md:text-xs text-zinc-500">
                 Automations may write to someone who has been quiet for a day: once, then not again until they answer.
               </div>
             </div>
             <Switch checked={state.followups} onChange={(v) => void patch({ followups: v })} label="Automatic WhatsApp follow-ups" />
           </div>
           <KeywordOnly key={state.keywords} state={state} onSave={patch} />
-          <p className="flex items-start gap-1.5 text-[11px] text-zinc-500">
+          <p className="flex items-start gap-1.5 text-[11px] max-md:text-xs text-zinc-500">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-400/80" />
             Only people who message you first get replies, and the bot never answers group chats.
             {state.known_contacts > 0 &&
@@ -283,7 +283,7 @@ function KeywordOnly({
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-[13px] text-zinc-100">Only save chats that mention a keyword</div>
-          <div className="text-[11px] text-zinc-500">
+          <div className="text-[11px] max-md:text-xs text-zinc-500">
             For a number you also use privately. New people whose first message has none of your keywords are left out: no
             contact, no chat, no bot answer.
           </div>

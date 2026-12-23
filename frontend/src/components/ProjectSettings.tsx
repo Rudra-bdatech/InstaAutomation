@@ -98,7 +98,7 @@ export function SettingsTabs({
   showBanners: boolean;
 }) {
   const tabs: [SettingsSection, string, typeof MessageSquare][] = [
-    ['general', 'General & Setup', SlidersHorizontal],
+    ['general', 'General', SlidersHorizontal],
     ['channels', 'Channels', Radio],
     ['chat-editor', 'Chat Editor', MessageSquare],
   ];
@@ -112,11 +112,12 @@ export function SettingsTabs({
           type="button"
           onClick={() => onChange(id)}
           data-active={section === id}
-          className={`apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-2 rounded-full transition-colors ${
+          className={`apple-press flex-auto shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-1.5 text-xs font-medium px-2 max-[340px]:px-1.5 py-2 rounded-full transition-colors ${
             section === id ? 'bg-white text-[#0a0a0a]' : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
           }`}
         >
-          <Icon className="w-3.5 h-3.5" />
+          {/* Four tabs only fit a phone without their icons. */}
+          {tabs.length <= 3 && <Icon className="w-3.5 h-3.5" />}
           <span>{label}</span>
         </button>
       ))}

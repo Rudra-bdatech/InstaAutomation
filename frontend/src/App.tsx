@@ -115,7 +115,7 @@ import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { BannersPage } from './components/BannersPage';
-import { LiveInbox, type OpenedContact } from './components/LiveInbox';
+import { LiveInbox, type InboxFilter, type OpenedContact } from './components/LiveInbox';
 import { QuickSearch, type QuickPage } from './components/QuickSearch';
 import OverlayScrollbar from './components/OverlayScrollbar';
 import { OverviewDashboard } from './components/OverviewDashboard';
@@ -330,8 +330,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('sub');
   });
+  // A Dashboard card was clicked: the list it counts, until that page is left.
+  const [startList, setStartList] = useState<InboxFilter | 'tickets' | null>(null);
   useEffect(() => {
     if (tab !== 'inbox') setInboxBackTo(null);
+    setStartList((list) => (list && tab === (list === 'tickets' ? 'tickets' : 'inbox') ? list : null));
   }, [tab]);
   useEffect(() => {
     openedFromRef.current =
@@ -846,7 +849,6 @@ export default function App() {
   const moreTabs = navItems.filter((n) => !phoneTabs.includes(n));
   const moreActiveItem = moreTabs.find((n) => n.id === tab);
   const moreActive = Boolean(moreActiveItem);
-  const MoreActiveIcon = moreActiveItem?.icon;
 
   const avatarInput = (
     <input
@@ -1752,6 +1754,7 @@ export default function App() {
           key={projectId}
           projectId={projectId}
           initialSubscriberId={selectedContactId ?? keptValue<string>('inbox.chat') ?? null}
+          startList={startList === 'tickets' ? null : startList}
           initialContact={openedContact}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
@@ -1769,6 +1772,7 @@ export default function App() {
         <TicketsPage
           key={projectId}
           projectId={projectId}
+          startOnList={startList === 'tickets'}
           onOpenChat={(contact, row) =>
             zoomIntoChat(contact.subscriber_id, row, () => {
               setOpenedContact(contact);
@@ -1814,7 +1818,12 @@ export default function App() {
                   setInboxBackTo({ tab: 'dashboard', label: 'Dashboard' });
                   setTab('inbox');
                 }}
-                onNavigate={(nextTab) => setTab(nextTab)}
+                onOpenList={(list) => {
+                  setSelectedContactId(null);
+                  setOpenedContact(null);
+                  setStartList(list);
+                  setTab(list === 'tickets' ? 'tickets' : 'inbox');
+                }}
               />
             )}
 
@@ -1983,10 +1992,12 @@ export default function App() {
               onClick={() => setMobileMoreOpen(true)}
               aria-haspopup="dialog"
               aria-expanded={mobileMoreOpen}
+              aria-label={moreActiveItem ? `More pages, now on ${moreActiveItem.label}` : 'More pages'}
               className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${moreActive ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
-              {moreActive && MoreActiveIcon ? <MoreActiveIcon className="w-4 h-4 shrink-0" /> : <MoreHorizontal className="w-4 h-4 shrink-0" />}
-              <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">{moreActive && moreActiveItem ? moreActiveItem.label : 'More'}</span>
+              {/* Always "More", only lit on its pages: otherwise nobody finds the list again. */}
+              <MoreHorizontal className="w-4 h-4 shrink-0" />
+              <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">More</span>
             </button>
           )}
         </nav>

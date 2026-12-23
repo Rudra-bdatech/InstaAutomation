@@ -92,12 +92,15 @@ export function TicketsPage({
   projectId,
   onOpenChat,
   onEditTeams,
+  startOnList = false,
 }: {
   projectId: number;
   /** `row` is the data-zoom-id of what was clicked: it grows into the chat. */
   onOpenChat: (contact: OpenedContact, row: string) => void;
   /** Admins: open the team editor (Settings). */
   onEditTeams?: () => void;
+  /** Open on the ticket list, also when Reports was open last. */
+  startOnList?: boolean;
 }) {
   // Side list with many teams: search, your teams first, others foldable, empty ones hideable.
   const [teamSearch, setTeamSearch] = useState('');
@@ -165,7 +168,7 @@ export function TicketsPage({
       row,
     );
   };
-  const [view, setView] = useState<'list' | 'reports'>(savedView);
+  const [view, setView] = useState<'list' | 'reports'>(() => (startOnList ? 'list' : savedView()));
 
   const chooseView = (v: 'list' | 'reports') => {
     setView(v);

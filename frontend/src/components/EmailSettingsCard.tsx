@@ -6,7 +6,7 @@ import { DarkSelect } from './DarkSelect';
 import { EmailConnectGuide, MicrosoftAppSetup } from './EmailConnectHelp';
 import { InfoTip, Switch } from './SettingsUi';
 import { MailAppIcon } from './brandIcons';
-import { StatusPill, TileHeader, pillBtn, pillBtnBlue, tile } from './channelUi';
+import { StatusPill, TileHeader, pillBtn, pillBtnBlue, tile, tileRow } from './channelUi';
 import OverlayScrollbar from './OverlayScrollbar';
 
 type EmailSettings = {
@@ -310,7 +310,7 @@ export function EmailSettingsCard({
       {isOutlook && (
         <MicrosoftAppSetup onChange={(ready) => setS((cur) => (cur ? { ...cur, microsoft_ready: ready } : cur))} />
       )}
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-[11px] max-md:text-xs text-zinc-500">
         {isOutlook
           ? "Only emails that arrive after connecting are imported. You sign in on Microsoft's own page, so HelpAssist never sees your password. You can remove access anytime."
           : 'Only emails that arrive after connecting are imported. The password is stored encrypted and never shown again.'}
@@ -358,7 +358,7 @@ export function EmailSettingsCard({
           <span className={`text-[13px] ${s.connected ? 'text-zinc-100' : 'text-zinc-500'}`}>Track opens and clicks</span>
           <InfoTip text="Adds an invisible image and tracked links to email replies, and the image to website chat replies we email to people who left. The Inbox then shows two grey ticks when the email reaches their mailbox, and blue ticks when they open it or click a link. Apple Mail and company mail filters load images by themselves, so those count as delivered, not opened." />
         </div>
-        <div className="text-[11px] text-zinc-500">
+        <div className="text-[11px] max-md:text-xs text-zinc-500">
           {s.connected
             ? 'On: ticks show when replies are delivered, opened and clicked. Off: replies show one tick.'
             : 'Connect a mailbox to turn this on.'}
@@ -395,7 +395,7 @@ export function EmailSettingsCard({
       )}
 
       {!s.connected && (
-        <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
+        <div className={`${tileRow} pt-4 border-t border-white/[0.06]`}>
           <p className="text-[12px] text-zinc-500 leading-relaxed">
             Customer emails land in the Live Inbox and replies go out from your support address. Takes about two minutes.
           </p>
@@ -418,7 +418,7 @@ export function EmailSettingsCard({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] text-zinc-100">Bot replies to emails</div>
-              <div className="text-[11px] text-zinc-500">
+              <div className="text-[11px] max-md:text-xs text-zinc-500">
                 Off: every email waits for your team. On: the bot answers from your Knowledge and hands over when unsure.
               </div>
             </div>
@@ -493,15 +493,15 @@ export function EmailSettingsCard({
 
       {dialogOpen &&
         createPortal(
-          <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onMouseDown={closeDialog}>
+          <div className="fixed inset-0 z-[80] flex items-end md:items-center justify-center p-1.5 md:p-4 bg-black/60 backdrop-blur-sm" onMouseDown={closeDialog}>
             <div
               role="dialog"
               aria-modal="true"
               aria-label={s.connected ? 'Edit email connection' : 'Connect email'}
               onMouseDown={(e) => e.stopPropagation()}
-              className="w-full max-w-[600px] max-h-[92vh] flex flex-col rounded-[22px] border border-white/[0.08] bg-[#18181b] shadow-2xl apple-enter"
+              className="w-full max-w-[600px] max-h-[92dvh] flex flex-col rounded-[22px] border border-white/[0.08] bg-[#18181b] shadow-2xl apple-enter"
             >
-              <div className="flex items-center justify-between gap-3 px-6 py-5 border-b border-white/[0.06]">
+              <div className="flex items-center justify-between gap-3 px-6 max-md:px-4 py-5 max-md:py-4 border-b border-white/[0.06]">
                 <div className="flex items-center gap-3">
                   <MailAppIcon className="w-10 h-10" />
                   <div>
@@ -513,9 +513,9 @@ export function EmailSettingsCard({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="px-6 py-5 overflow-y-auto no-scrollbar relative">{form}<OverlayScrollbar topInset={0} />
+              <div className="px-6 max-md:px-4 py-5 max-md:py-4 overflow-y-auto no-scrollbar relative">{form}<OverlayScrollbar topInset={0} />
               </div>
-              <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 border-t border-white/[0.06]">
+              <div className="flex flex-wrap items-center justify-end gap-3 px-6 max-md:px-4 py-4 border-t border-white/[0.06]">
                 <button type="button" onClick={closeDialog} className="text-[13px] font-medium px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]">
                   Cancel
                 </button>

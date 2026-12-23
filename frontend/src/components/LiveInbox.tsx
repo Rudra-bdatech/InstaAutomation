@@ -107,6 +107,7 @@ import {
   Keyboard,
   GitMerge,
   Ticket as TicketGlyph,
+  MessageCircleReply,
 } from 'lucide-react';
 import { Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
@@ -388,6 +389,8 @@ export type OpenedContact = Pick<
 interface LiveInboxProps {
   projectId: number;
   initialSubscriberId?: string | null;
+  /** Open on this list, whatever was picked before (a card on the Dashboard was clicked). */
+  startList?: InboxFilter | null;
   /** What the opening page already knows about them, for the chat's header until it loads. */
   initialContact?: OpenedContact | null;
   /** Set when another page (Tickets, Contacts…) opened this chat: phone Back returns there. */
@@ -399,7 +402,7 @@ interface LiveInboxProps {
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
-type InboxFilter = ConversationStatus | 'mine' | 'priority' | 'unassigned' | 'overdue' | 'blocked';
+export type InboxFilter = ConversationStatus | 'needs_reply' | 'mine' | 'priority' | 'unassigned' | 'overdue' | 'blocked';
 
 /** How long the customer has waited for a person, and whether that's past the target. */
 function waitOf(
@@ -787,12 +790,12 @@ const REWRITE_STYLES = [
 const ROWS = 40;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 
-export function LiveInbox({ projectId, initialSubscriberId = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [articleBusy, setArticleBusy] = useState(false);
   const [articleNote, setArticleNote] = useState<string | null>(null);
-  const [filter, setFilter] = useKeptState<InboxFilter>('inbox.filter', 'open');
+  const [filter, setFilter] = useKeptState<InboxFilter>('inbox.filter', startList ?? 'open');
   const [channelFilter, setChannelFilter] = useKeptState<ChannelFilter>('inbox.channel', 'all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeMounted, setSnoozeMounted] = useState(false);
@@ -816,6 +819,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const [views, setViews] = useState<InboxViewItem[]>([]);
   const viewKey = `instaflow:inbox_view:${projectId}`;
   const [activeViewId, setActiveViewId] = useState<number | null>(() => {
+    if (startList) return null;
     const raw = typeof window !== 'undefined' ? window.localStorage.getItem(`instaflow:inbox_view:${projectId}`) : null;
     return raw ? Number(raw) || null : null;
   });
@@ -2848,6 +2852,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
           }
         : null;
 
+  const needsReply = (t: ThreadItem) => t.status !== 'blocked' && statusOf(t) === 'open' && Boolean(t.needs_human);
   const inStatusFilter = (t: ThreadItem) => {
     if (filter === 'mine') {
       const owner = t.current_user || effectiveCurrentUser;
@@ -2859,6 +2864,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     if (filter === 'priority') {
       return t.status !== 'blocked' && statusOf(t) !== 'closed' && Boolean(t.priority);
     }
+    if (filter === 'needs_reply') return needsReply(t);
     if (filter === 'unassigned') {
       return t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to;
     }
@@ -2900,6 +2906,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const currentAsFilters = (): ViewFilters => {
     const f: ViewFilters = { ...EMPTY_FILTERS };
     if (filter === 'mine') Object.assign(f, { status: 'any', assignee: '__me__' });
+    else if (filter === 'needs_reply') Object.assign(f, { status: 'open', needs_human: true });
     else if (filter === 'unassigned') Object.assign(f, { status: 'open', assignee: '__none__' });
     else if (filter === 'overdue') Object.assign(f, { status: 'any', waiting: 'overdue' });
     else if (filter === 'snoozed' || filter === 'closed') f.status = filter;
@@ -3106,6 +3113,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   ];
   const FOLDER_ICONS: Record<string, ReactNode> = {
     open: <Inbox className="w-4 h-4" />,
+    needs_reply: <MessageCircleReply className="w-4 h-4" />,
     mine: <User className="w-4 h-4" />,
     unassigned: <CircleDashed className="w-4 h-4" />,
     overdue: <Clock className="w-4 h-4" />,
@@ -3116,6 +3124,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   };
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
+    { id: 'needs_reply', label: 'Needs reply', shortLabel: 'Needs reply', count: threads.filter((t) => inChannel(t) && needsReply(t)).length },
     { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
     { id: 'priority', label: 'Priority', shortLabel: 'Priority', count: priorityCount },
     { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: unassignedCount },
@@ -3322,7 +3331,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
-                <span className={(f.id === 'overdue' || f.id === 'priority') && f.count > 0 ? 'text-amber-400' : 'text-sky-400'}>
+                <span className={(f.id === 'overdue' || f.id === 'priority' || f.id === 'needs_reply') && f.count > 0 ? 'text-amber-400' : 'text-sky-400'}>
                   {FOLDER_ICONS[f.id]}
                 </span>
                 <span className="truncate">{f.label}</span>

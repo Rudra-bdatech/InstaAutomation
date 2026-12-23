@@ -43,7 +43,11 @@ export const CHANNEL_NAMES: Record<ChannelKey, string> = {
 
 /** Card shell shared by every channel tile. */
 export const tile =
-  'rounded-[22px] border border-white/[0.06] bg-[#141416] p-5 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset]';
+  'rounded-[22px] border border-white/[0.06] bg-[#141416] p-5 max-md:p-4 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset]';
+
+/** Words and their button: side by side, and on phones the button below, as wide as the card. */
+export const tileRow =
+  'flex items-center justify-between gap-4 max-md:flex-col max-md:items-stretch max-md:gap-3 max-md:[&>button]:min-h-[42px] max-md:[&>a]:min-h-[42px]';
 
 export const pillBtn =
   'apple-press inline-flex items-center justify-center gap-1.5 min-h-[34px] text-[13px] font-semibold px-4 py-1.5 rounded-full bg-white/[0.08] text-zinc-100 hover:bg-white/[0.12] disabled:opacity-50 disabled:cursor-not-allowed';
@@ -65,7 +69,7 @@ export function StatusPill({ tone, children }: { tone: PillTone; children: React
   };
   const [box, dot] = styles[tone];
   return (
-    <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-semibold ${box}`}>
+    <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full whitespace-nowrap text-[11px] font-semibold ${box}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
       {children}
     </span>
@@ -85,15 +89,14 @@ export function TileHeader({
   right?: ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-3.5">
-      <span className="shrink-0 [&>svg]:w-11 [&>svg]:h-11 [&>svg]:rounded-[12px]">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-white truncate">{title}</h3>
-          {right && <div className="shrink-0">{right}</div>}
-        </div>
-        <div className="text-[12.5px] text-zinc-400 mt-0.5 leading-relaxed">{subtitle}</div>
+    // On phones the pill stands under the title and the words get the whole width.
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3.5">
+      <span className="md:row-span-2 shrink-0 [&>svg]:w-11 [&>svg]:h-11 [&>svg]:rounded-[12px]">{icon}</span>
+      <div className="min-w-0 flex items-center justify-between gap-3 max-md:flex-col max-md:items-start max-md:gap-1">
+        <h3 className="max-w-full text-[16px] font-semibold tracking-[-0.015em] text-white truncate">{title}</h3>
+        {right && <div className="shrink-0 flex">{right}</div>}
       </div>
+      <div className="max-md:col-span-2 min-w-0 [overflow-wrap:anywhere] text-[12.5px] text-zinc-400 mt-0.5 max-md:mt-3 leading-relaxed">{subtitle}</div>
     </div>
   );
 }
@@ -115,7 +118,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="relative inline-grid p-0.5 rounded-[10px] bg-white/[0.07]"
+      className="relative inline-grid max-md:grid max-md:w-full p-0.5 rounded-[10px] bg-white/[0.07]"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       <span
@@ -130,7 +133,7 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`relative z-10 px-3.5 h-7 text-[12px] font-semibold transition-colors ${
+          className={`relative z-10 px-3.5 h-7 max-md:h-8 text-[12px] font-semibold transition-colors ${
             o.value === value ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
@@ -404,7 +407,7 @@ export function ChannelActivity({
                 {s.chats_answered}
                 <span className="text-zinc-500 text-[14px] font-medium">/{s.chats}</span>
               </div>
-              <div className="text-[10.5px] text-zinc-500 mt-1">chats answered</div>
+              <div className="text-[10.5px] text-zinc-500 mt-1 whitespace-nowrap"><span className="max-md:hidden">chats </span>answered</div>
             </div>
           )}
         </div>
@@ -413,7 +416,7 @@ export function ChannelActivity({
             <span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: CHANNEL_COLORS[channel] }} />
             <span className="relative w-1.5 h-1.5 rounded-full" style={{ background: CHANNEL_COLORS[channel] }} />
           </span>
-          Live · {sinceLabel(stats)}
+          Live<span className="max-md:hidden"> · {sinceLabel(stats)}</span>
         </span>
       </div>
       <LiveGraph

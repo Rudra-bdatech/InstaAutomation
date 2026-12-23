@@ -20,6 +20,7 @@ from app.models.message import Message
 from app.models.project import Project
 from app.services import custom_fields as cf
 from app.services.chat_access import lead_visible
+from app.services.chat_rounds import period_start_ms
 from app.services.tickets import lead_phone
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
@@ -149,7 +150,7 @@ async def export_chats(
     project: Project = Depends(get_project),
 ) -> Response:
     """One row per chat with any message in the last `days` days (for the Reports page)."""
-    since_ms = int(time.time() * 1000) - days * 86_400_000
+    since_ms = period_start_ms(int(time.time() * 1000), days, tz_offset_min)
     msgs = (
         await db.execute(
             select(Message.subscriber_id, Message.role, Message.created_at_ms)

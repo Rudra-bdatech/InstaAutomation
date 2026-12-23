@@ -48,8 +48,11 @@ export default function OverlayScrollbar({
     const el = scrollRef?.current ?? thumb?.parentElement;
     if (!el || !thumb) return;
     const place = () => {
-      const { scrollTop, scrollHeight, clientHeight } = el;
+      const { scrollHeight, clientHeight } = el;
       const scrollable = scrollHeight - clientHeight;
+      // Phones bounce past the end. Following that would put the bar below the content, which
+      // makes the page longer and leaves blank space that grows with every bounce.
+      const scrollTop = Math.min(Math.max(0, el.scrollTop), Math.max(0, scrollable));
       if (scrollable <= 1) {
         thumb.style.display = 'none';
         return;
@@ -97,20 +100,25 @@ export default function OverlayScrollbar({
       mouse = { x: e.clientX, y: e.clientY };
       checkMouse();
     };
+    // After the content changed: the bar must not count, or it keeps shorter content tall.
+    const measure = () => {
+      thumb.style.display = 'none';
+      place();
+    };
     place();
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('mouseenter', enter);
     el.addEventListener('mouseleave', leave);
     el.addEventListener('pointermove', move, { passive: true });
     // Content opening or closing (folded groups) changes the scroll height.
-    const ro = new ResizeObserver(place);
+    const ro = new ResizeObserver(measure);
     // Never the bar itself: placing it would report a change, placing it again, on every frame.
     const watch = () => Array.from(el.children).forEach((c) => c !== thumb && ro.observe(c));
     ro.observe(el);
     watch();
     const mo = new MutationObserver(() => {
       watch();
-      place();
+      measure();
     });
     mo.observe(el, { childList: true });
     return () => {

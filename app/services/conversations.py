@@ -25,6 +25,8 @@ BLOCKED = "blocked"
 
 def apply_status(lead: Lead, status: str, now_ms: int, snoozed_until: int | None = None) -> None:
     """Change a conversation's status in the session (the caller commits)."""
+    if lead.conversation_status == CLOSED and status != CLOSED and lead.closed_at:
+        lead.last_closed_at_ms = lead.closed_at
     lead.conversation_status = status
     lead.snoozed_until = snoozed_until if status == SNOOZED else None
     lead.closed_at = now_ms if status == CLOSED else None

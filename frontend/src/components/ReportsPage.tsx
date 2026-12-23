@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useKeptState } from '../reloadMemory';
-import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
+import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, MessagesSquare, Star, Users, UsersRound } from 'lucide-react';
 import { Bone } from './Skeleton';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { Meter, Rolling, useBars } from '../reportMotion';
 import { BotHealthCard } from './BotHealthCard';
+import { ChannelLogo, channelId, channelName } from './ChannelDot';
+import { ChartPicker } from './ChartPicker';
 import { DarkSelect } from './DarkSelect';
 import { SlidingPill } from './SlidingPill';
+import { usePhone } from './SwipeChatRow';
 import OverlayScrollbar from './OverlayScrollbar';
 
 interface ReportData {
@@ -21,8 +24,13 @@ interface ReportData {
     median_first_reply_ms: number | null;
     median_human_reply_ms: number | null;
     median_close_ms: number | null;
+    /** Closed chats only the bot answered, of the closed chats that got a reply. */
+    bot_solved: number;
+    closed_answered: number;
     bot_solved_pct: number | null;
   };
+  /** How many chats came from each channel. */
+  channels: Record<string, number>;
   daily_volume: {
     date: string;
     label: string;
@@ -78,7 +86,7 @@ interface ReportData {
 }
 
 const RANGES = [7, 30, 90] as const;
-const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5';
+const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 max-md:p-4';
 
 function formatDuration(ms: number | null): string {
   if (ms === null || ms < 0) return '—';
@@ -108,6 +116,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   const [team, setTeam] = useKeptState('reports.team', '');
   const [teamNames, setTeamNames] = useState<{ id: number; name: string }[]>([]);
   const reqIdRef = useRef(0);
+  const phone = usePhone();
   const { box: volumeBox, note: noteVolume } = useBars(data);
   const { box: hoursBox, note: noteHours } = useBars(data);
 
@@ -172,20 +181,44 @@ export function ReportsPage({ projectId }: { projectId: number }) {
     1,
     ...(data?.daily_volume.map((d) => d.inbound + d.bot + d.human) ?? [1]),
   );
+  const channels = Object.entries(
+    Object.entries(data?.channels ?? {}).reduce<Record<string, number>>((all, [c, n]) => {
+      const id = channelId(c);
+      all[id] = (all[id] ?? 0) + n;
+      return all;
+    }, {}),
+  ).sort((a, b) => b[1] - a[1]);
   const maxHourly = Math.max(1, ...(data?.hourly_volume.map((h) => h.count) ?? [1]));
+
+  const exportButton = (
+        <button
+          type="button"
+          onClick={() => void exportChats()}
+          disabled={exporting}
+          title="Download every chat from this period as a CSV file for Excel"
+          className="apple-press inline-flex items-center justify-center gap-1.5 h-8 max-md:w-[34px] max-md:h-[34px] md:px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
+        >
+          {exporting ? <Loader2 className="w-3.5 h-3.5 max-md:w-4 max-md:h-4 animate-spin" /> : <Download className="w-3.5 h-3.5 max-md:w-4 max-md:h-4" />}
+          <span className="max-md:sr-only">Export chats</span>
+        </button>
+  );
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-md:w-full flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
+          <h1 className="text-[19px] md:text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
           <p className="text-xs text-zinc-400">
             Volume, speed, team performance, customer satisfaction, and bot health.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {phone && exportButton}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 max-md:w-full max-md:justify-between">
         {teamNames.length > 0 && (
           <DarkSelect
+            className="filter-round"
             value={team || '__all__'}
             ariaLabel="Show the report for one team"
             icon={<UsersRound className="w-3.5 h-3.5" />}
@@ -198,16 +231,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             onChange={(v) => setTeam(v === '__all__' ? '' : v)}
           />
         )}
-        <button
-          type="button"
-          onClick={() => void exportChats()}
-          disabled={exporting}
-          title="Download every chat from this period as a CSV file for Excel"
-          className="apple-press inline-flex items-center justify-center gap-1.5 h-8 max-md:w-8 md:px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
-        >
-          {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-          <span className="max-md:sr-only">Export chats</span>
-        </button>
+        {!phone && exportButton}
         <div className="relative inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
           <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
           {RANGES.map((r) => (
@@ -216,7 +240,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               type="button"
               onClick={() => setDays(r)}
               data-active={days === r}
-              className={`relative z-10 px-3 py-1 rounded-full text-xs font-medium transition-colors duration-200 ${
+              className={`relative z-10 px-2.5 md:px-3 py-1 rounded-full text-xs font-medium transition-colors duration-200 ${
                 days === r ? 'text-white' : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -265,13 +289,13 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {s ? `${s.bot_replies} bot · ${s.human_replies} team replies` : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
+            {s ? (s.closed_answered ? `${s.bot_solved} of ${s.closed_answered} closed ${s.closed_answered === 1 ? 'chat' : 'chats'}, without your team` : 'No closed chats yet') : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
           </div>
         </div>
 
         <div className={card}>
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Median team reply</span>
+            <span>Usual team reply</span>
             <Clock className="w-4 h-4 text-violet-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white tabular-nums">
@@ -330,7 +354,6 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               return (
                 <div
                   key={d.date}
-                  title={`${d.label}: ${d.inbound} visitor, ${d.bot} bot, ${d.human} team (${d.conversations} chats)`}
                   className="flex-1 min-w-0 h-full flex flex-col justify-end group"
                 >
                   <div
@@ -352,10 +375,16 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               );
             })}
           </div>
-          <div className="flex justify-between text-[10px] text-zinc-500 mt-2">
+          <ChartPicker
+            box={volumeBox}
+            name="Message volume"
+            texts={(data?.daily_volume ?? []).map(
+              (d) => `${d.label} · ${d.inbound} visitor · ${d.bot} bot · ${d.human} team`,
+            )}
+          >
             <span>{data?.daily_volume[0]?.label ?? ''}</span>
             <span>{data?.daily_volume[data.daily_volume.length - 1]?.label ?? ''}</span>
-          </div>
+          </ChartPicker>
         </div>
 
         <div className={card}>
@@ -371,7 +400,6 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               return (
                 <div
                   key={h.hour}
-                  title={`${h.label}:00 — ${h.count} message${h.count === 1 ? '' : 's'}`}
                   className="flex-1 min-w-0 h-full flex flex-col justify-end"
                 >
                   <div
@@ -385,15 +413,44 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               );
             })}
           </div>
-          <div className="flex justify-between text-[10px] text-zinc-500 mt-2">
+          <ChartPicker
+            box={hoursBox}
+            name="Busiest hours"
+            texts={(data?.hourly_volume ?? []).map(
+              (h) => `${h.label}:00 to ${h.label}:59 · ${h.count} ${h.count === 1 ? 'message' : 'messages'}`,
+            )}
+          >
             <span>00:00</span>
             <span>06:00</span>
             <span>12:00</span>
             <span>18:00</span>
             <span>23:00</span>
-          </div>
+          </ChartPicker>
         </div>
       </div>
+
+      {channels.length > 0 && (
+        <div className={card}>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white mb-3">
+            <MessagesSquare className="w-4 h-4 text-sky-400" />
+            <span>Where chats came from</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-x-6 gap-y-3">
+            {channels.map(([id, n], i) => (
+              <div key={id} className="min-w-0 text-xs">
+                <div className="flex items-center gap-2">
+                  <ChannelLogo channel={channelId(id)} />
+                  <span className="flex-1 min-w-0 truncate text-zinc-300">{channelName(channelId(id))}</span>
+                  <span className="tabular-nums font-medium text-white"><Rolling value={n} /></span>
+                </div>
+                <div className="h-1.5 mt-2 rounded-full bg-white/[0.06] overflow-hidden">
+                  <Meter percent={(n / channels[0][1]) * 100} order={i} className="bg-sky-400/80" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* By team: shown when the project has teams and no single team is picked */}
       {!team && data?.teams && data.teams.some((t) => t.team_id !== null) && (
@@ -493,14 +550,14 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             <p className="text-xs text-zinc-500 py-6 text-center">No teammate activity in this period.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs max-md:[&_th+th]:pl-2 max-md:[&_td+td]:pl-2">
+              <table className="w-full max-md:table-fixed text-left text-xs">
                 <thead>
                   <tr className="text-[11px] text-zinc-500 border-b border-white/[0.06]">
                     <th className="pb-2 font-medium">Teammate</th>
-                    <th className="pb-2 font-medium text-right">Replies</th>
-                    <th className="pb-2 font-medium text-right">Chats</th>
-                    <th className="pb-2 font-medium text-right">Closed</th>
-                    <th className="pb-2 font-medium text-right"><span className="max-md:hidden">Reply speed</span><span className="md:hidden">Speed</span></th>
+                    <th className="max-md:w-[46px] pb-2 font-medium text-right">Replies</th>
+                    <th className="max-md:w-[42px] pb-2 font-medium text-right">Chats</th>
+                    <th className="max-md:w-[46px] pb-2 font-medium text-right">Closed</th>
+                    <th className="max-md:w-[48px] pb-2 font-medium text-right"><span className="max-md:hidden">Reply speed</span><span className="md:hidden">Speed</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">
@@ -519,7 +576,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                               {m.name.charAt(0)}
                             </span>
                           )}
-                          <span className="text-zinc-100 font-medium truncate">{m.name}</span>
+                          <span className="text-zinc-100 font-medium md:truncate max-md:leading-tight">{m.name}</span>
                         </div>
                       </td>
                       <td className="py-2.5 text-right tabular-nums text-zinc-200">{m.replies}</td>

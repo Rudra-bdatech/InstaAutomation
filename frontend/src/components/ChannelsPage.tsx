@@ -26,6 +26,7 @@ import {
   pillBtn,
   pillBtnBlue,
   tile,
+  tileRow,
   sinceLabel,
   useChannelStats,
   type ChannelKey,
@@ -224,19 +225,22 @@ export function ChannelsPage({
   );
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-6 max-md:space-y-5">
       <SettingsTabs section="channels" onChange={onSectionChange} showBanners={showBanners} />
 
       <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <h2 className="flex items-center gap-1.5 text-[28px] font-bold tracking-[-0.03em] text-white leading-tight">
+          <h2 className="flex items-center gap-1.5 text-2xl font-semibold tracking-[-0.025em] md:text-[28px] md:font-bold md:tracking-[-0.03em] text-white leading-tight">
             Channels
             <InfoTip text="The places your customers can message you. Every connected channel's chats land in the same Live Inbox, and the chatbot answers on each of them from your Knowledge." />
           </h2>
           <p className="text-[13px] text-zinc-400 mt-1">
             {project && emailConnected !== null
-              ? `${connectedCount} of 4 channels connected · every chat lands in the Live Inbox`
+              ? `${connectedCount} of 4 channels connected`
               : 'Where your customers can message you'}
+            {project && emailConnected !== null && (
+              <span className="max-md:hidden"> · every chat lands in the Live Inbox</span>
+            )}
           </p>
         </div>
       </header>
@@ -296,7 +300,9 @@ export function ChannelsPage({
               </div>
             )}
           </div>
-          <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
+          <div className="max-md:w-full">
+            <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
+          </div>
         </div>
 
         {hero && stats ? (
@@ -314,11 +320,11 @@ export function ChannelsPage({
           <div className="h-[172px] rounded-2xl bg-white/[0.03] animate-pulse" />
         )}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-md:gap-1.5">
           <LegendChip
             active={focus === 'all'}
             color="#0a84ff"
-            label="All channels"
+            label={<span>All<span className="max-md:hidden"> channels</span></span>}
             count={stats ? Object.values(stats.channels).reduce((a, c) => a + c.total_received + c.total_replied, 0) : null}
             onClick={() => setFocus('all')}
           />
@@ -339,7 +345,7 @@ export function ChannelsPage({
       {/* Working channels */}
       <section className="space-y-3">
         <SectionLabel>Your channels</SectionLabel>
-        <div className="grid gap-4 xl:grid-cols-2 items-start">
+        <div className="grid gap-4 max-md:gap-3 grid-cols-1 xl:grid-cols-2 items-start">
           {/* Instagram & Messenger */}
           <div className={`${tile} space-y-4`} data-testid="instagram-card">
             <TileHeader
@@ -360,14 +366,14 @@ export function ChannelsPage({
             {project?.ig_connected ? (
               <>
                 <ChannelActivity channel="instagram" stats={stats} pulse={pulse} />
-                <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
+                <div className={`${tileRow} pt-4 border-t border-white/[0.06]`}>
                   <p className="text-[12px] text-zinc-500 min-w-0">
                     New chats answered by <span className="text-zinc-200 font-medium">{project.name}</span>.{' '}
                     <button type="button" onClick={() => onSectionChange('general')} className="apple-blue-text hover:underline">
                       Change
                     </button>
                   </p>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0">
                     <a href={`/auth/meta/start?project_id=${projectId}`} className={pillBtn}>
                       Reconnect
                     </a>
@@ -385,7 +391,7 @@ export function ChannelsPage({
             ) : (
               project && (
                 <div className="space-y-3 pt-4 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between gap-4">
+                  <div className={tileRow}>
                     <div className="flex items-center gap-2 min-w-0">
                       <MetaAppIcon className="w-7 h-7" />
                       <p className="text-[12px] text-zinc-500">Log in with your Facebook account and pick your Page.</p>
@@ -395,22 +401,22 @@ export function ChannelsPage({
                       Log in with Meta
                     </a>
                   </div>
-                  <div className="flex items-center justify-between gap-4 rounded-2xl bg-white/[0.03] border border-white/[0.05] px-3.5 py-3">
+                  <div className={`${tileRow} rounded-2xl bg-white/[0.03] border border-white/[0.05] px-3.5 py-3`}>
                     <p className="text-[12px] text-zinc-400 leading-relaxed min-w-0">
                       <span className="text-zinc-200 font-medium">No Facebook Page?</span> Connect your Instagram account
-                      directly. If yours is linked to a Page, use Connect above instead, or messages arrive late or not
-                      at all.
+                      directly. If yours is linked to a Page, use Log in with Meta above instead, or messages arrive
+                      late or not at all.
                     </p>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0 max-md:[&>:not(a)]:hidden">
                       <a
                         href={`/auth/meta/start?project_id=${projectId}&via=instagram`}
-                        className={pillBtn}
+                        className={`${pillBtn} max-md:flex-1 max-md:min-h-[42px]`}
                         data-testid="connect-with-instagram"
                       >
                         <InstagramGlyph className="w-3.5 h-3.5" />
                         Connect with Instagram
                       </a>
-                      <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Connect above instead and pick that Page, otherwise its messages arrive late or not at all." />
+                      <InfoTip text="For an Instagram professional account that is not linked to a Facebook Page. If your Instagram account is linked to a Page, use Log in with Meta above instead and pick that Page, otherwise its messages arrive late or not at all." />
                     </div>
                   </div>
                   <details className="group text-[12px] text-zinc-500" data-testid="instagram-by-hand">
@@ -467,11 +473,11 @@ export function ChannelsPage({
             />
             {origins.length > 0 && <ChannelActivity channel="web" stats={stats} pulse={pulse} />}
             <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.06]">
-              <p className="flex items-center gap-1.5 text-[12px] text-zinc-500 min-w-0 truncate">
+              <p className="flex items-center gap-1.5 text-[12px] text-zinc-500 min-w-0 md:truncate">
                 <Globe className="w-3.5 h-3.5 shrink-0" />
-                {origins.length ? 'Domains, look and install code' : 'Add your website and paste one line of code'}
+                {origins.length ? 'Domains, look and code' : 'Add your website and paste one line of code'}
               </p>
-              {manage}
+              <span className="shrink-0">{manage}</span>
             </div>
           </div>
 
@@ -521,7 +527,7 @@ function LegendChip({
 }: {
   active: boolean;
   color: string;
-  label: string;
+  label: ReactNode;
   count: number | null;
   dim?: boolean;
   onClick: () => void;
@@ -531,7 +537,7 @@ function LegendChip({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`apple-press inline-flex items-center gap-2 h-8 pl-2.5 pr-3 rounded-full text-[12px] font-medium border transition-colors ${
+      className={`apple-press inline-flex items-center gap-2 max-md:gap-[5px] h-8 pl-2.5 pr-3 max-md:px-[9px] rounded-full text-[12px] font-medium border transition-colors ${
         active
           ? 'bg-white/[0.1] border-white/[0.14] text-white'
           : 'bg-transparent border-white/[0.07] text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]'

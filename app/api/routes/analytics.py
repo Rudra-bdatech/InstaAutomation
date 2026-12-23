@@ -1,6 +1,7 @@
 """Dashboard analytics and contacts directory routes, scoped to the selected project."""
 
 import time
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
@@ -25,6 +26,7 @@ from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
+from app.services.chat_rounds import load_rounds, period_start_ms
 from app.services.conversations import delete_conversation, schedule_media_cleanup
 from app.services.tickets import lead_phone
 
@@ -185,7 +187,7 @@ async def get_reports(
     """
     pid = project.id
     now_ms = int(time.time() * 1000)
-    since_ms = now_ms - days * 86_400_000
+    since_ms = period_start_ms(now_ms, days, tz_offset_min)
     offset_td = timedelta(minutes=tz_offset_min)
 
     teams = await project_teams(db, pid)
@@ -270,8 +272,8 @@ async def get_reports(
     first_reply_diffs: list[int] = []
     human_reply_diffs: list[int] = []
     close_diffs: list[int] = []
-    bot_only_threads = 0
-    replied_threads = 0
+    bot_solved = 0
+    closed_answered = 0  # closed chats that got any reply: what bot_solved is a share of
 
     # Per-teammate aggregation
     agent_replies: dict[str, int] = {}
@@ -286,24 +288,8 @@ async def get_reports(
     for sub_id, tmsgs in per_sub_msgs.items():
         first_lead = next((m.created_at_ms for m in tmsgs if m.role == "lead"), None)
         first_any_reply = next((m.created_at_ms for m in tmsgs if m.role in ("bot", "agent")), None)
-        first_human = next((m for m in tmsgs if m.role == "agent"), None)
-        has_bot = any(m.role == "bot" for m in tmsgs)
-        has_agent = first_human is not None
-
-        if has_bot or has_agent:
-            replied_threads += 1
-            if has_bot and not has_agent:
-                bot_only_threads += 1
-
         if first_lead is not None and first_any_reply is not None and first_any_reply >= first_lead:
             first_reply_diffs.append(first_any_reply - first_lead)
-        if first_lead is not None and first_human is not None and first_human.created_at_ms >= first_lead:
-            human_reply_diffs.append(first_human.created_at_ms - first_lead)
-            sub_human_diff[sub_id] = first_human.created_at_ms - first_lead
-            author_key = first_human.author or admin_uname
-            agent_diffs.setdefault(author_key, []).append(
-                first_human.created_at_ms - first_lead
-            )
 
         for m in tmsgs:
             if m.role == "agent":
@@ -311,13 +297,27 @@ async def get_reports(
                 agent_replies[author_key] = agent_replies.get(author_key, 0) + 1
                 agent_subs.setdefault(author_key, set()).add(sub_id)
 
+    for sub_id, rnd in (await load_rounds(db, pid, lead_by_sub, since_ms)).items():
         ld = lead_by_sub[sub_id]
+        first_team = rnd.first_team_reply
+        wait = rnd.team_wait_ms
+        if first_team is not None and wait is not None and first_team[0] >= since_ms:
+            human_reply_diffs.append(wait)
+            sub_human_diff[sub_id] = wait
+            agent_diffs.setdefault(first_team[1] or admin_uname, []).append(wait)
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
-            if first_lead is not None and ld.closed_at >= first_lead:
-                close_diffs.append(ld.closed_at - first_lead)
-                sub_close_diff[sub_id] = ld.closed_at - first_lead
+            asked_at = rnd.asked_at
+            if asked_at is not None and ld.closed_at >= asked_at:
+                close_diffs.append(ld.closed_at - asked_at)
+                sub_close_diff[sub_id] = ld.closed_at - asked_at
+            if rnd.has_bot or first_team is not None:
+                closed_answered += 1
+                bot_solved += rnd.solved_by_bot
 
-    open_count = sum(1 for ld in leads if ld.conversation_status == "open")
+    def is_open(ld: Lead) -> bool:  # as the Inbox counts them
+        return ld.conversation_status == "open" and ld.status != "blocked"
+
+    open_count = sum(1 for ld in leads if is_open(ld))
     closed_in_range = 0
     for ld in leads:
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
@@ -452,7 +452,7 @@ async def get_reports(
     for ld in leads:
         b = bucket(team_of(ld))
         sid = ld.subscriber_id
-        if ld.conversation_status == "open":
+        if is_open(ld):
             b["open"] += 1
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
             b["closed"] += 1
@@ -496,10 +496,13 @@ async def get_reports(
             "median_first_reply_ms": int(median(first_reply_diffs)) if first_reply_diffs else None,
             "median_human_reply_ms": int(median(human_reply_diffs)) if human_reply_diffs else None,
             "median_close_ms": int(median(close_diffs)) if close_diffs else None,
-            "bot_solved_pct": round((bot_only_threads / replied_threads) * 100, 1)
-            if replied_threads > 0
+            "bot_solved": bot_solved,
+            "closed_answered": closed_answered,
+            "bot_solved_pct": round((bot_solved / closed_answered) * 100, 1)
+            if closed_answered > 0
             else None,
         },
+        "channels": Counter(lead_by_sub[sid].channel for sid in per_sub_msgs),
         "daily_volume": list(daily_map.values()),
         "hourly_volume": [
             {"hour": h, "label": f"{h:02d}", "count": hourly_counts[h]} for h in range(24)
