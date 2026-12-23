@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, FileText, MessageSquareText, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../api';
+import { Meter, Rolling } from '../reportMotion';
 import { SlidingPill } from './SlidingPill';
 
 interface Health {
@@ -51,7 +52,7 @@ function TopList({
         <div className="flex-1 flex items-center text-[11.5px] text-zinc-500">{empty}</div>
       ) : (
         <ul className="space-y-2.5">
-          {rows.map((r) => (
+          {rows.map((r, i) => (
             <li key={r.id} className="text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-zinc-100 truncate font-medium" title={r.label}>
@@ -62,10 +63,7 @@ function TopList({
                 </span>
               </div>
               <div className="h-1.5 mt-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-violet-400 to-fuchsia-400/80 rounded-full transition-all duration-500"
-                  style={{ width: `${(r.uses / max) * 100}%` }}
-                />
+                <Meter percent={(r.uses / max) * 100} order={i} className="bg-gradient-to-r from-violet-400 to-fuchsia-400/80" />
               </div>
             </li>
           ))}
@@ -81,10 +79,12 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
   const [error, setError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
+  // Another project's numbers never stay; other dates replace the old numbers once they are here.
+  useEffect(() => setHealth(null), [projectId]);
+
   useEffect(() => {
     let live = true;
     setError(false);
-    setHealth(null);
     api(`/api/knowledge/health?days=${days}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Failed'))))
       .then((data) => {
@@ -101,7 +101,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
     };
   }, [days, projectId, reloadKey]);
 
-  const period = days === 7 ? 'this week' : 'in the last 30 days';
+  const period = (health?.days ?? days) === 7 ? 'this week' : 'in the last 30 days';
   const rate = health?.answer_rate;
   const prev = health?.previous_answer_rate;
   const delta = rate != null && prev != null ? rate - prev : null;
@@ -158,7 +158,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
             <div className="space-y-2.5">
               <div className="flex items-baseline gap-2 flex-wrap">
                 <span className={`text-3xl font-semibold tracking-[-0.03em] tabular-nums ${rateColor(rate ?? 0)}`}>
-                  {rate}%
+                  <Rolling value={rate ?? 0} />%
                 </span>
                 <span className="text-xs text-zinc-400">answered {period}</span>
                 {delta != null && delta !== 0 && (
@@ -168,7 +168,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
                         ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/20'
                         : 'bg-rose-500/15 text-rose-300 border border-rose-400/20'
                     }`}
-                    title={`${prev}% the ${days} days before`}
+                    title={`${prev}% the ${health.days} days before`}
                   >
                     {delta > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                     {delta > 0 ? '+' : ''}
@@ -177,10 +177,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
                 )}
               </div>
               <div className="h-2 rounded-full bg-amber-500/35 overflow-hidden" aria-hidden>
-                <div
-                  className="h-full bg-gradient-to-r from-emerald-400 to-emerald-300 rounded-full transition-all duration-500"
-                  style={{ width: `${rate}%` }}
-                />
+                <Meter percent={rate ?? 0} className="bg-gradient-to-r from-emerald-400 to-emerald-300" />
               </div>
               <div className="flex justify-between text-[11px] text-zinc-300">
                 <span className="inline-flex items-center gap-1.5">

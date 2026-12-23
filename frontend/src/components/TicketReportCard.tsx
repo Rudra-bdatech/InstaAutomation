@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Gauge, Globe, Inbox, Instagram, Star, TrendingDown, TrendingUp } from 'lucide-react';
 import { api } from '../api';
+import { Meter, Rolling } from '../reportMotion';
 import { duration, type TicketReport } from './tickets';
 import { SlidingPill } from './SlidingPill';
 
@@ -40,7 +41,7 @@ function Row({
   tone = 'text-white',
 }: {
   label: string;
-  value: string | null;
+  value: React.ReactNode;
   hint?: string;
   change?: React.ReactNode;
   tone?: string;
@@ -130,17 +131,17 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
               <CardTitle icon={<Inbox className="w-3.5 h-3.5 text-sky-300" />}>Volume</CardTitle>
               <Row
                 label="Opened"
-                value={count(report.opened)}
+                value={<Rolling value={report.opened} />}
                 change={<Change now={report.opened} before={prev?.opened ?? null} lowerIsBetter format={count} />}
               />
               <Row
                 label="Resolved"
-                value={count(report.resolved)}
+                value={<Rolling value={report.resolved} />}
                 change={<Change now={report.resolved} before={prev?.resolved ?? null} format={count} />}
               />
               <Row
                 label="Open right now"
-                value={report.overdue_now ? `${report.open_now} · ${report.overdue_now} overdue` : count(report.open_now)}
+                value={report.overdue_now ? `${report.open_now} · ${report.overdue_now} overdue` : <Rolling value={report.open_now} />}
                 tone={report.overdue_now ? 'text-rose-300' : 'text-white'}
               />
             </div>
@@ -163,7 +164,7 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
               <Row
                 label="Replied within 24h"
                 hint="Tickets that got their first reply before the 24-hour promise ran out"
-                value={onTime == null ? null : pct(onTime)}
+                value={onTime == null ? null : <Rolling value={onTime} format={pct} />}
                 tone={onTime == null || onTime >= 0.9 ? 'text-emerald-300' : onTime >= 0.7 ? 'text-amber-300' : 'text-rose-300'}
                 change={<Change now={onTime} before={prev?.on_time_rate ?? null} format={pct} />}
               />
@@ -192,7 +193,7 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
                 <div className="flex-1 flex flex-col justify-center gap-1">
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-semibold tracking-[-0.03em] text-amber-300 tabular-nums">
-                      {report.avg_rating.toFixed(1)}
+                      <Rolling value={report.avg_rating} format={(v) => v.toFixed(1)} />
                     </span>
                     <span className="text-amber-300/80 text-sm">
                       {'★'.repeat(Math.round(report.avg_rating))}
@@ -213,16 +214,13 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
               <div className={card}>
                 <CardTitle icon={null}>What tickets were about</CardTitle>
                 <ul className="space-y-2.5">
-                  {categories.map(([name, n]) => (
+                  {categories.map(([name, n], i) => (
                     <li key={name} className="grid grid-cols-[7rem_minmax(0,1fr)_2rem] items-center gap-3 text-xs">
                       <span className="text-zinc-300 capitalize truncate">{name}</span>
                       <span className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-                        <span
-                          className="block h-full bg-gradient-to-r from-violet-400 to-fuchsia-400/80 rounded-full"
-                          style={{ width: `${(n / maxCategory) * 100}%` }}
-                        />
+                        <Meter percent={(n / maxCategory) * 100} order={i} className="bg-gradient-to-r from-violet-400 to-fuchsia-400/80" />
                       </span>
-                      <span className="text-right tabular-nums text-zinc-400">{n}</span>
+                      <span className="text-right tabular-nums text-zinc-400"><Rolling value={n} /></span>
                     </li>
                   ))}
                 </ul>
@@ -231,12 +229,12 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
                 <CardTitle icon={null}>Where they came from</CardTitle>
                 <Row
                   label="Chatbot"
-                  value={count(report.by_channel.web ?? 0)}
+                  value={<Rolling value={report.by_channel.web ?? 0} />}
                   change={<Globe className="w-3.5 h-3.5 text-sky-300/80 self-center" />}
                 />
                 <Row
                   label="Instagram"
-                  value={count(report.by_channel.instagram ?? 0)}
+                  value={<Rolling value={report.by_channel.instagram ?? 0} />}
                   change={<Instagram className="w-3.5 h-3.5 text-pink-300/80 self-center" />}
                 />
               </div>

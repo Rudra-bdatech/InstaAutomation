@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
+import { Meter, Rolling, useBars } from '../reportMotion';
 import { BotHealthCard } from './BotHealthCard';
 import { DarkSelect } from './DarkSelect';
 import { SlidingPill } from './SlidingPill';
@@ -87,6 +88,14 @@ function formatDuration(ms: number | null): string {
   return `${hr}h`;
 }
 
+/** Counting up to a duration stays in the unit it ends in: 1h, 2h, 3h, not 40s, 12m, 3h. */
+function durationOnTheWay(ms: number, to: number): string {
+  if (ms === to) return formatDuration(to);
+  if (to < 59_500) return `${Math.round(ms / 1000)}s`;
+  if (Math.round(to / 60_000) < 60) return `${Math.round(ms / 60_000)}m`;
+  return `${(ms / 3_600_000).toFixed(1).replace(/\.0$/, '')}h`;
+}
+
 export function ReportsPage({ projectId }: { projectId: number }) {
   const [days, setDays] = useState<number>(7);
   const [exporting, setExporting] = useState(false);
@@ -97,6 +106,13 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   const [team, setTeam] = useState('');
   const [teamNames, setTeamNames] = useState<{ id: number; name: string }[]>([]);
   const reqIdRef = useRef(0);
+  // The page before may have been scrolled down: a report starts with its main numbers.
+  const top = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    for (let el = top.current?.parentElement; el; el = el.parentElement) if (el.scrollTop > 0) el.scrollTop = 0;
+  }, []);
+  const { box: volumeBox, note: noteVolume } = useBars(data);
+  const { box: hoursBox, note: noteHours } = useBars(data);
 
   const exportChats = async () => {
     setExporting(true);
@@ -131,6 +147,8 @@ export function ReportsPage({ projectId }: { projectId: number }) {
       }
       const d: ReportData = await res.json();
       if (reqId !== reqIdRef.current) return;
+      noteVolume();
+      noteHours();
       setData(d);
       setTeamNames(
         (d.teams ?? [])
@@ -146,7 +164,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
         setLoading(false);
       }
     }
-  }, [days, projectId, team]);
+  }, [days, projectId, team, noteVolume, noteHours]);
 
   useEffect(() => {
     void load();
@@ -160,7 +178,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   const maxHourly = Math.max(1, ...(data?.hourly_volume.map((h) => h.count) ?? [1]));
 
   return (
-    <div className="space-y-5">
+    <div ref={top} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
@@ -232,7 +250,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             <MessageSquare className="w-4 h-4 text-sky-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white tabular-nums">
-            {loading && !s ? '—' : s?.conversations ?? 0}
+            {s ? <Rolling value={s.conversations} /> : loading ? '—' : 0}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
             {s ? `${s.open_conversations} open now · ${s.closed_conversations} closed in period` : 'Loading…'}
@@ -246,7 +264,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           </div>
           <div className="mt-2 text-2xl font-bold text-white tabular-nums">
             {s?.bot_solved_pct !== null && s?.bot_solved_pct !== undefined
-              ? `${s.bot_solved_pct}%`
+              ? <Rolling value={s.bot_solved_pct} format={(v) => `${v === s.bot_solved_pct ? v : Math.round(v)}%`} />
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
@@ -260,7 +278,9 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             <Clock className="w-4 h-4 text-violet-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white tabular-nums">
-            {formatDuration(s?.median_human_reply_ms ?? null)}
+            {s?.median_human_reply_ms != null && s.median_human_reply_ms >= 0
+              ? <Rolling value={s.median_human_reply_ms} format={durationOnTheWay} />
+              : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
             {s ? `Time to close: ${formatDuration(s.median_close_ms)}` : 'Loading…'}
@@ -274,7 +294,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           </div>
           <div className="mt-2 text-2xl font-bold text-white tabular-nums">
             {data?.csat.average !== null && data?.csat.average !== undefined
-              ? `${data.csat.average} / 5`
+              ? <Rolling value={data.csat.average} format={(v, to) => `${v === to ? v : v.toFixed(1)} / 5`} />
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
@@ -303,7 +323,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               </span>
             </div>
           </div>
-          <div className={`h-36 flex items-end ${(data?.daily_volume.length ?? 0) > 35 ? 'gap-0.5' : 'gap-1'}`}>
+          <div ref={volumeBox} className={`relative h-36 flex items-end ${(data?.daily_volume.length ?? 0) > 35 ? 'gap-0.5' : 'gap-1'}`}>
             {(data?.daily_volume ?? []).map((d) => {
               const total = d.inbound + d.bot + d.human;
               const hPct = total > 0 ? Math.max(6, Math.round((total / maxDaily) * 100)) : 2;
@@ -317,6 +337,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                   className="flex-1 min-w-0 h-full flex flex-col justify-end group"
                 >
                   <div
+                    data-bar={d.date}
                     style={{ height: `${hPct}%` }}
                     className={`w-full rounded-t overflow-hidden flex flex-col justify-end ${
                       total === 0 ? 'bg-white/[0.05]' : ''
@@ -324,9 +345,9 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                   >
                     {total > 0 && (
                       <>
-                        <div style={{ height: `${humPct}%` }} className="bg-violet-400/90" />
-                        <div style={{ height: `${botPct}%` }} className="bg-emerald-400/90" />
-                        <div style={{ height: `${inPct}%` }} className="bg-sky-400/90" />
+                        <div data-part="team" style={{ height: `${humPct}%` }} className="bg-violet-400/90" />
+                        <div data-part="bot" style={{ height: `${botPct}%` }} className="bg-emerald-400/90" />
+                        <div data-part="visitor" style={{ height: `${inPct}%` }} className="bg-sky-400/90" />
                       </>
                     )}
                   </div>
@@ -347,7 +368,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               <span>Busiest hours (visitor messages)</span>
             </div>
           </div>
-          <div className="h-36 flex items-end gap-1">
+          <div ref={hoursBox} className="relative h-36 flex items-end gap-1">
             {(data?.hourly_volume ?? []).map((h) => {
               const pct = h.count > 0 ? Math.max(8, Math.round((h.count / maxHourly) * 100)) : 3;
               return (
@@ -357,6 +378,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                   className="flex-1 min-w-0 h-full flex flex-col justify-end"
                 >
                   <div
+                    data-bar={h.hour}
                     style={{ height: `${pct}%` }}
                     className={`w-full rounded-t ${
                       h.count > 0 ? 'bg-amber-400/80' : 'bg-white/[0.05]'
@@ -531,12 +553,9 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                 <div key={star} className="flex items-center gap-2.5 text-xs">
                   <span className="w-8 text-zinc-300 tabular-nums">{star} ★</span>
                   <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
-                    <div
-                      style={{ width: `${pct}%` }}
-                      className="h-full bg-amber-400/90 rounded-full"
-                    />
+                    <Meter percent={pct} order={5 - star} className="bg-amber-400/90" />
                   </div>
-                  <span className="w-8 text-right text-zinc-400 tabular-nums">{cnt}</span>
+                  <span className="w-8 text-right text-zinc-400 tabular-nums"><Rolling value={cnt} /></span>
                 </div>
               );
             })}
@@ -583,18 +602,15 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                     </span>
                   </div>
                   <div className="space-y-1.5">
-                    {f.values.map((v) => (
+                    {f.values.map((v, i) => (
                       <div key={v.value} className="flex items-center gap-2.5 text-xs">
                         <span className="w-28 truncate text-zinc-300" title={v.value}>
                           {v.value}
                         </span>
                         <div className="flex-1 h-2 rounded-full bg-white/[0.06] overflow-hidden">
-                          <div
-                            style={{ width: `${Math.round((v.count / top) * 100)}%` }}
-                            className="h-full bg-sky-400/80 rounded-full"
-                          />
+                          <Meter percent={Math.round((v.count / top) * 100)} order={i} className="bg-sky-400/80" />
                         </div>
-                        <span className="w-8 text-right text-zinc-400 tabular-nums">{v.count}</span>
+                        <span className="w-8 text-right text-zinc-400 tabular-nums"><Rolling value={v.count} /></span>
                       </div>
                     ))}
                   </div>
