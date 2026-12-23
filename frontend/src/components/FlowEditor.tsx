@@ -325,15 +325,21 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       action: { action: 'add_tag', value: 'engaged' },
       condition: { tag: 'vip' },
     };
-    setNodes((nds) => [
-      ...nds,
-      {
-        id,
-        type,
-        position: { x: 260 + (nds.length % 5) * 55, y: 120 + (nds.length % 4) * 55 },
-        data: defaults[type] || {},
-      },
-    ]);
+    // Right of the furthest card, level with it: nothing can be there yet.
+    const rightEdge = (n: Node) => n.position.x + (n.measured?.width ?? 260);
+    const last = nodes.reduce<Node | null>((a, n) => (!a || rightEdge(n) > rightEdge(a) ? n : a), null);
+    const position = last ? { x: rightEdge(last) + 80, y: last.position.y } : { x: 0, y: 100 };
+    setNodes((nds) => [...nds, { id, type, position, data: defaults[type] || {} }]);
+    // Once it is drawn, move the view to it. Computers show the whole flow and never zoom in;
+    // a phone would shrink a long flow to dots, so it shows the new step and the one before.
+    window.setTimeout(() => {
+      if (!rfInstance) return;
+      void rfInstance.fitView(
+        window.innerWidth < 768
+          ? { padding: 0.15, duration: 300, maxZoom: 1, nodes: last ? [{ id: last.id }, { id }] : [{ id }] }
+          : { padding: 0.2, duration: 300, maxZoom: rfInstance.getZoom() },
+      );
+    }, 120);
   };
 
   // Renaming saves by itself: shortly after typing stops, or at once on Enter / leaving the box.
@@ -558,8 +564,6 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                     onClick={() => {
                       setAddOpen(false);
                       addNode(type);
-                      // Zoom out until the new step is on the small screen too.
-                      window.setTimeout(() => void rfInstance?.fitView({ padding: 0.2, duration: 300 }), 120);
                     }}
                   />
                 ))}
