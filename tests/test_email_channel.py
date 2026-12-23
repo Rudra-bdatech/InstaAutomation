@@ -530,3 +530,9 @@ async def test_a_new_topic_is_not_the_answer_to_an_automation(
         with patch("app.services.email_inbox.bot_reply_allowed", new=AsyncMock(return_value=False)):
             await _receive(subject="Again", body="refund please", msg_id="<d@x>")
         assert (len(sent), lead.needs_human) == (2, True)
+
+
+def test_powered_by_is_apart_from_the_message_in_a_preview() -> None:
+    page = mail._html_body("Your order number?", powered_by=True)
+    assert "number?&nbsp;<div" in page and "HelpAssist" in page
+    assert "HelpAssist" not in mail._html_body("Your order number?")

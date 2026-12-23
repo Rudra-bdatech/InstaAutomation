@@ -565,8 +565,9 @@ def plain_text(text: str) -> str:
 
 
 POWERED_BY = "Powered by HelpAssist"
+# The space keeps it apart from the message in Gmail's one-line preview, which joins blocks.
 _POWERED_BY_HTML = (
-    '<div style="margin-top:18px;font-size:11px;color:#9ca3af">Powered by '
+    '&nbsp;<div style="margin-top:18px;font-size:11px;color:#9ca3af">Powered by '
     '<b style="font-weight:600;color:#8b909c">HelpAssist</b></div>'
 )
 
