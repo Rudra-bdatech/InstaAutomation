@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, jsonBody } from './api';
-import { NOTIFICATIONS_REFRESH_EVENT } from './components/NotificationBell';
+import { BELL_RING_EVENT, NOTIFICATIONS_REFRESH_EVENT } from './components/NotificationBell';
 
 // Team notifications for new customer messages, on every dashboard page:
 // a soft sound, a desktop notification (click it to open the chat), and an unread count in
@@ -281,6 +281,7 @@ export function useInboxNotifications(opts: {
         document.visibilityState === 'visible' && document.hasFocus() && tabRef.current === 'inbox';
       if (looking) return;
       chime();
+      window.dispatchEvent(new Event(BELL_RING_EVENT));
       if (document.visibilityState !== 'visible' || tabRef.current !== 'inbox') setTitle(unreadRef.current + 1);
       if (!('Notification' in window) || Notification.permission !== 'granted') return;
       if (!names.has(subId)) await loadNames(); // a new chat: fetch its name once
@@ -298,6 +299,7 @@ export function useInboxNotifications(opts: {
 
     const notifyMention = (subId: string, data: { note_id?: string; author?: string; text?: string }) => {
       chime();
+      window.dispatchEvent(new Event(BELL_RING_EVENT));
       if (document.visibilityState !== 'visible' || tabRef.current !== 'inbox') setTitle(unreadRef.current + 1);
       if (!('Notification' in window) || Notification.permission !== 'granted') return;
       const n = new Notification(`${data.author || 'A teammate'} mentioned you`, {
@@ -334,7 +336,10 @@ export function useInboxNotifications(opts: {
           if (event.type === 'message.created') window.dispatchEvent(new Event(INBOX_MESSAGE_EVENT));
           if (event.type === 'message.created' || event.type === 'note.mention') {
             // The bell entry is written just after the event, so give it a moment.
-            window.setTimeout(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)), 1200);
+            // Usually it is there quickly; the later look catches a slow one.
+            for (const wait of [400, 1500]) {
+              window.setTimeout(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)), wait);
+            }
           }
           const me = usernameRef.current.toLowerCase();
           if (

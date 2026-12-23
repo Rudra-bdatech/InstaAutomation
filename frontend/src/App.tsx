@@ -1210,7 +1210,7 @@ export default function App() {
             options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
           />
         </div>
-        <div ref={mobileProfileRef} className="relative flex items-center gap-2 shrink-0">
+        <div ref={mobileProfileRef} className="relative flex items-center gap-4 shrink-0">
           <NotificationBell
             panelClass="fixed right-3 top-16"
             buttonClass="apple-press w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.06]"

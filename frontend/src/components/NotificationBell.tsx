@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
+import { AtSign, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
+import { inboxView } from '../inboxNotify';
 import { ChannelDot, type ChannelId } from './ChannelDot';
-import { RailIcon } from './RailIcon';
+import { BellCount, RingingBell, type BellHandle } from './RingingBell';
 import OverlayScrollbar from './OverlayScrollbar';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
+/** Rings the bell this moment, together with the sound; the new entry is loaded a bit later. */
+export const BELL_RING_EVENT = 'ha:bell-ring';
 
 interface BellItem {
   id: number;
@@ -170,6 +173,35 @@ export function NotificationBell({
     };
   }, []);
 
+  const bellRef = useRef<BellHandle | null>(null);
+  /** The newest unread entry seen so far; null until the first load, which never rings. */
+  const newestRef = useRef<number | null>(null);
+  const rangAtRef = useRef(0);
+  const missedRef = useRef(false);
+
+  const ring = useCallback(() => {
+    // Nobody sees it in a tab at the back: ring once when they return.
+    if (document.hidden) {
+      missedRef.current = true;
+      return;
+    }
+    missedRef.current = false;
+    rangAtRef.current = Date.now();
+    bellRef.current?.ring();
+  }, []);
+
+  useEffect(() => {
+    const back = () => {
+      if (!document.hidden && missedRef.current) ring();
+    };
+    window.addEventListener(BELL_RING_EVENT, ring);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener(BELL_RING_EVENT, ring);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [ring]);
+
   const load = useCallback(async () => {
     const res = await api('/api/notifications');
     if (!res.ok) return;
@@ -177,7 +209,17 @@ export function NotificationBell({
     setItems(data.items);
     setUnread(data.unread);
     onUnreadMessagesRef.current?.(data.unread_messages);
-  }, []);
+    // By time, not by count: another message in the same chat only refreshes its entry.
+    // The chat that is open in front of you is no news.
+    const reading = document.hasFocus() ? inboxView.activeSubId : null;
+    const newest = Math.max(
+      0,
+      ...data.items.filter((n) => !n.is_read && n.subscriber_id !== reading).map((n) => n.created_at_ms),
+    );
+    const isNews = newestRef.current !== null && newest > newestRef.current;
+    newestRef.current = Math.max(newestRef.current ?? 0, newest);
+    if (isNews && Date.now() - rangAtRef.current > 4000) ring();
+  }, [ring]);
 
   useEffect(() => {
     void load();
@@ -264,21 +306,20 @@ export function NotificationBell({
         type="button"
         onClick={() => {
           setOpen((v) => !v);
-          if (!open) void load();
+          if (!open) {
+            bellRef.current?.ring(true);
+            void load();
+          }
         }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={unread ? `Notifications (${unread} unread)` : 'Notifications'}
         title="Notifications"
-        className={`${buttonClass} relative ${open ? 'bg-white/[0.08] text-white' : ''}`}
+        className={`${buttonClass} relative ${open ? 'bg-white/[0.08]' : ''} ${open || unread > 0 ? 'nb-lit' : ''}`}
       >
-        <RailIcon icon={Bell} kind="bell" active={open} />
+        <RingingBell ref={bellRef} count={unread} active={open} hideCount={Boolean(label)} />
         {label && <span className="text-sm whitespace-nowrap">{label}</span>}
-        {unread > 0 && (
-          <span className="absolute top-1 left-5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-semibold leading-4 text-center">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        )}
+        {label && <BellCount count={unread} inRow />}
       </button>
 
       {everOpened && (
