@@ -273,6 +273,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
   const [loginZoomOut, setLoginZoomOut] = useState(false);
+  const [loginHappy, setLoginHappy] = useState(false);
 
   const [tab, showTab] = useState<Tab>(() => parsePath().tab);
   // Every way back from a chat opened in Contacts or Tickets (Back, the menu, the browser)
@@ -482,9 +483,9 @@ export default function App() {
     }
   }, [role, tab]);
 
-  const loadMe = useCallback(async () => {
+  const loadMe = useCallback(async (asked?: Promise<Response>) => {
     try {
-      const r = await fetch('/api/auth/me');
+      const r = await (asked ?? fetch('/api/auth/me'));
       if (!r.ok) {
         setAuthed(false);
         return;
@@ -663,16 +664,24 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
-    });
-    if (res.ok) {
+    }).catch(() => null);
+    if (!res) {
+      setLoginError('Couldn’t reach the server. Check your internet and try again.');
+    } else if (res.ok) {
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      setLoginZoomOut(true);
+      // The account loads while the robot nods and zooms out, so the goodbye costs no extra wait.
+      const me = fetch('/api/auth/me');
+      me.catch(() => undefined);
+      setLoginHappy(true);
       if (!reduced) {
-        await new Promise((r) => window.setTimeout(r, 380));
+        await new Promise((r) => window.setTimeout(r, 420));
+        setLoginZoomOut(true);
+        await new Promise((r) => window.setTimeout(r, 360));
       }
       setAvatarUrl(null);
-      await loadMe();
+      await loadMe(me);
       setLoginZoomOut(false);
+      setLoginHappy(false);
     } else if (res.status === 429) {
       const data = await res.json().catch(() => null);
       setLoginError(typeof data?.detail === 'string' ? data.detail : 'Too many attempts. Try again later.');
@@ -727,6 +736,7 @@ export default function App() {
         password={password}
         setPassword={setPassword}
         error={loginError}
+        happy={loginHappy}
         leaving={loginZoomOut}
         onSubmit={handleLogin}
       />

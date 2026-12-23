@@ -105,7 +105,7 @@ const ICONS: Record<string, string> = {
 const ICON_NAMES = Object.keys(ICONS).filter((k) => k !== 'dot' && k !== 'ring' && k !== 'squiggle');
 
 const TILE = 540;
-export { TILE as DOODLE_TILE };
+export { TILE as DOODLE_TILE, doodle as doodleWallpaper };
 
 // Places icons with a seeded random scatter that keeps a small gap, so every visit draws the
 // same pattern: first the big drawings, then medium ones, then little shapes in what is left.

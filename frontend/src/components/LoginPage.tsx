@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { isFestive, LoginBackdrop, SantaHat } from './LoginScene';
 
 // The sign-in card is the HelpAssist robot's head: antenna, ears, and a visor with two eyes.
-// The eyes follow the pointer, blink now and then, close while you type your password,
-// and turn red (with a little head shake) when the password is wrong.
+// It wakes up when the page opens. The eyes follow the pointer and the letters you type, blink now
+// and then, close while you type your password, scan while it is checked, turn red (with a little
+// head shake) when it is wrong, and smile when it is right.
 
-type Mood = 'open' | 'shy' | 'error';
+type Mood = 'asleep' | 'open' | 'shy' | 'thinking' | 'error' | 'happy';
 
 const GREEN = '#34d399';
 const RED = '#fb7185';
@@ -15,11 +17,13 @@ interface Props {
   password: string;
   setPassword: (v: string) => void;
   error: string;
+  /** The password was right: smile and nod, just before `leaving`. */
+  happy?: boolean;
   leaving?: boolean;
   onSubmit: (e: React.FormEvent) => void | Promise<void>;
 }
 
-export default function LoginPage({ username, setUsername, password, setPassword, error, leaving = false, onSubmit }: Props) {
+export default function LoginPage({ username, setUsername, password, setPassword, error, happy = false, leaving = false, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
@@ -27,6 +31,11 @@ export default function LoginPage({ username, setUsername, password, setPassword
   const [showPassword, setShowPassword] = useState(false);
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [festive] = useState(() => isFestive());
+  // 0 = asleep, 1 = the antenna lights up, 2 = eyes open.
+  const [awake, setAwake] = useState(() =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 2 : 0,
+  );
   const [forgot, setForgot] = useState(false);
   const [forgotMsg, setForgotMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -52,6 +61,22 @@ export default function LoginPage({ username, setUsername, password, setPassword
     };
   }, []);
 
+  // Waking up. The form can be used from the start; this is only the robot's face.
+  useEffect(() => {
+    const light = window.setTimeout(() => setAwake((a) => Math.max(a, 1)), 450);
+    const eyes = window.setTimeout(() => setAwake(2), 850);
+    return () => {
+      window.clearTimeout(light);
+      window.clearTimeout(eyes);
+    };
+  }, []);
+
+  // Reading along: the eyes look down at the letter being typed.
+  const readAlong = (box: HTMLInputElement) => {
+    const at = Math.min(1, (box.selectionStart ?? box.value.length) / 26);
+    setLook({ x: -8 + at * 16, y: 5 });
+  };
+
   // A blink every few seconds.
   useEffect(() => {
     let timer = 0;
@@ -75,11 +100,23 @@ export default function LoginPage({ username, setUsername, password, setPassword
   }, [error]);
 
   const shownError = forgot ? (forgotMsg && !forgotMsg.ok ? forgotMsg.text : '') : error;
-  const mood: Mood = shownError && !passwordFocused ? 'error' : passwordFocused && !showPassword && !leaving ? 'shy' : 'open';
+  const mood: Mood =
+    happy || leaving || (forgot && forgotMsg?.ok)
+      ? 'happy'
+      : busy
+        ? 'thinking'
+        : shownError && !passwordFocused
+          ? 'error'
+          : passwordFocused && !showPassword
+            ? 'shy'
+            : awake < 2
+              ? 'asleep'
+              : 'open';
   const eyeColor = mood === 'error' ? RED : GREEN;
-  const closed = mood === 'shy' || blink;
+  const lit = awake > 0 || mood !== 'asleep';
+  const closed = mood === 'shy' || mood === 'asleep' || (blink && mood !== 'thinking');
   // Showing the password: the robot politely looks away.
-  const gaze = passwordFocused && showPassword ? { x: -7, y: -3 } : look;
+  const gaze = mood === 'thinking' ? { x: 0, y: 0 } : passwordFocused && showPassword ? { x: -7, y: -3 } : look;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,18 +167,22 @@ export default function LoginPage({ username, setUsername, password, setPassword
 
   return (
     <div
-      className="min-h-dvh flex items-center justify-center p-4 overflow-hidden"
-      style={{
-        background:
-          'radial-gradient(60% 50% at 50% 40%, rgba(52,211,153,0.10), transparent 70%), #070708',
-      }}
+      className="relative min-h-dvh flex items-center justify-center p-4 overflow-hidden"
+      style={{ background: '#070708' }}
     >
+      <LoginBackdrop festive={festive} />
       <style>{`
         @keyframes ha-shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-10px)} 40%{transform:translateX(9px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(4px)} }
         @keyframes ha-pulse { 0%,100%{opacity:1; box-shadow:0 0 14px ${GREEN}} 50%{opacity:.55; box-shadow:0 0 6px ${GREEN}} }
         @keyframes ha-fade { from{opacity:0; letter-spacing:.6em; filter:blur(3px)} to{opacity:1; letter-spacing:.42em; filter:none} }
         @keyframes ha-line { from{opacity:0; transform:scaleX(.2)} to{opacity:1; transform:none} }
         @keyframes ha-rise { from{opacity:0; transform:translateY(14px) scale(.98)} to{opacity:1; transform:none} }
+        @keyframes ha-nod { 0%,100%{transform:translateY(0)} 30%{transform:translateY(9px)} 58%{transform:translateY(-3px)} 80%{transform:translateY(3px)} }
+        @keyframes ha-scan { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-15px)} 75%{transform:translateX(15px)} }
+        @keyframes ha-smile { from{opacity:0; transform:translateY(7px) scaleY(.35)} to{opacity:1; transform:none} }
+        @keyframes ha-ring { from{opacity:.7; transform:scale(1)} to{opacity:0; transform:scale(4.2)} }
+        @keyframes ha-tip { 0%,100%{transform:rotate(0)} 25%{transform:rotate(14deg)} 55%{transform:rotate(-10deg)} 80%{transform:rotate(5deg)} }
+        @keyframes ha-tip-idle { 0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(3deg)} }
         .ha-field:focus { border-color: rgba(52,211,153,0.55) !important; box-shadow: 0 0 0 4px rgba(52,211,153,0.12); }
         @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
       `}</style>
@@ -159,9 +200,22 @@ export default function LoginPage({ username, setUsername, password, setPassword
         {/* Antenna */}
         <div className="absolute left-1/2 top-0 -translate-x-1/2 flex flex-col items-center" aria-hidden>
           <div
-            className="h-3.5 w-3.5 rounded-full ha-anim"
-            style={{ background: eyeColor, animation: 'ha-pulse 2.4s ease-in-out infinite', transition: 'background .3s' }}
-          />
+            className="relative h-3.5 w-3.5 rounded-full ha-anim"
+            style={{
+              background: lit ? eyeColor : '#2b2d31',
+              animation: lit ? `ha-pulse ${mood === 'thinking' ? '.6s' : '2.4s'} ease-in-out infinite` : undefined,
+              transition: 'background .3s',
+            }}
+          >
+            {/* A ring of light when it wakes up, and again when the password is right. */}
+            {lit && mood !== 'error' && (
+              <span
+                key={mood === 'happy' ? 'happy' : 'awake'}
+                className="absolute inset-0 rounded-full ha-anim"
+                style={{ border: `1.5px solid ${GREEN}`, opacity: 0, animation: 'ha-ring .8s ease-out' }}
+              />
+            )}
+          </div>
           <div className="h-10 w-[3px] rounded-full" style={{ background: 'rgba(255,255,255,0.14)' }} />
         </div>
 
@@ -172,9 +226,10 @@ export default function LoginPage({ username, setUsername, password, setPassword
             background: 'linear-gradient(180deg, #17181b 0%, #111214 100%)',
             border: '1px solid rgba(255,255,255,0.08)',
             boxShadow: '0 30px 80px -20px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06)',
-            animation: shake ? 'ha-shake .5s ease' : undefined,
+            animation: shake ? 'ha-shake .5s ease' : happy ? 'ha-nod .5s ease' : undefined,
           }}
         >
+          {festive && <SantaHat swing={shake || happy} />}
           {/* Ears */}
           {[-1, 1].map((side) => (
             <div
@@ -193,29 +248,49 @@ export default function LoginPage({ username, setUsername, password, setPassword
           <div
             ref={visorRef}
             aria-hidden
-            className="mx-auto flex h-[92px] items-center justify-center gap-7 rounded-[24px]"
+            data-mood={mood}
+            className="mx-auto h-[92px] overflow-hidden rounded-[24px]"
             style={{
               background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
               border: '1px solid rgba(255,255,255,0.06)',
               boxShadow: 'inset 0 2px 10px rgba(0,0,0,0.6)',
             }}
           >
-            {[0, 1].map((i) => (
+            <div
+              className="ha-anim flex h-full items-center justify-center gap-7"
+              style={{ animation: mood === 'thinking' ? 'ha-scan 1.1s ease-in-out .12s infinite' : undefined }}
+            >
+            {[0, 1].map((i) =>
+              mood === 'happy' ? (
+                <svg
+                  key={`smile-${i}`}
+                  className="ha-anim"
+                  width="38"
+                  height="26"
+                  viewBox="0 0 38 26"
+                  style={{ margin: '0 -4px', overflow: 'visible', filter: `drop-shadow(0 0 7px ${GREEN}99)`, animation: 'ha-smile .2s ease-out' }}
+                >
+                  <path d="M5 21 C8 2 30 2 33 21" fill="none" stroke={GREEN} strokeWidth="8" strokeLinecap="round" />
+                </svg>
+              ) : (
               <div
                 key={i}
                 className="ha-eye"
                 style={{
                   width: 30,
-                  height: closed ? 5 : 36,
+                  height: closed ? 5 : mood === 'thinking' ? 20 : 36,
+                  opacity: lit ? 1 : 0.3,
                   borderRadius: closed ? 999 : 12,
                   background: eyeColor,
                   boxShadow: `0 0 18px ${eyeColor}99, 0 0 4px ${eyeColor}`,
                   transform: `translate(${gaze.x}px, ${closed ? 6 : gaze.y}px)`,
                   transition:
-                    'height .14s ease, border-radius .14s ease, transform .18s ease-out, background .3s, box-shadow .3s',
+                    'height .14s ease, border-radius .14s ease, transform .18s ease-out, opacity .3s, background .3s, box-shadow .3s',
                 }}
               />
-            ))}
+              ),
+            )}
+            </div>
           </div>
 
           <div className="mt-6 text-center">
@@ -261,7 +336,11 @@ export default function LoginPage({ username, setUsername, password, setPassword
           <div className="mt-6 space-y-3">
             <input
               value={username}
-              onChange={(e) => setUsername(e.target.value)}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                readAlong(e.target);
+              }}
+              onSelect={(e) => readAlong(e.currentTarget)}
               placeholder={forgot ? 'Username or email' : 'Username'}
               autoComplete="username"
               aria-label={forgot ? 'Username or email' : 'Username'}
