@@ -4836,11 +4836,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             )}
 
             {/* Chat wallpaper (Chat theme) runs behind the messages and the reply box. */}
-            <div style={chatLook ?? undefined} className={`flex-1 min-h-0 flex flex-col ${chatLook ? 'chat-themed' : ''}`}>
-            {/* Message Stream */}
+            <div style={chatLook ?? undefined} className={`flex-1 min-h-0 flex flex-col ${chatLook ? 'chat-themed' : 'bg-[#0f1012]'}`}>
+            {/* Message Stream: runs on a little behind the reply box, so messages slide under its edge. */}
             <div
               ref={messagesBoxRef}
-              className={`flex-1 px-3 md:px-6 py-4 md:py-5 overflow-y-auto no-scrollbar relative ${chatLook ? '' : 'bg-[#0f1012]'}`}
+              className="flex-1 px-3 md:px-6 pt-4 md:pt-5 -mb-[34px] pb-[50px] md:pb-[54px] overflow-y-auto no-scrollbar relative"
             >
               <div className="chat-late max-w-3xl mx-auto w-full space-y-4">
                 {leadDetails?.merged_into && (
@@ -5486,11 +5486,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 )}
                 <div ref={messagesEndRef} />
               </div>
-              <OverlayScrollbar scrollRef={messagesBoxRef} topInset={0} bottomInset={0} keep="chat" keepFromEnd />
+              <OverlayScrollbar scrollRef={messagesBoxRef} topInset={0} bottomInset={34} keep="chat" keepFromEnd />
             </div>
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
-            <div className={`px-3 md:px-5 pb-3 md:pb-4 pt-1.5 shrink-0 ${chatLook ? '' : 'bg-[#0f1012]'}`}>
+            <div className="relative z-20 px-3 md:px-5 pb-3 md:pb-4 pt-1.5 shrink-0">
               {(() => {
                 const composer = (
               <div
@@ -5500,6 +5500,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     : 'max-w-3xl mx-auto relative'
                 }
               >
+                {/* Solid backing: notes and the teammate notice are see-through, messages pass behind. */}
+                {!emailExpanded && <span aria-hidden className="absolute inset-0 -z-10 rounded-[22px] bg-[#0f1012]" />}
                 {/* Slash Quick-Replies Popover */}
                 {slashOpen && slashMatches.length > 0 && (
                   <div className={`ios-up-enter ${emailExpanded ? 'absolute bottom-28 left-3 right-3' : 'absolute bottom-full left-0 right-0 mb-2'} z-20 bg-[#16171b]/95 backdrop-blur-xl border border-white/[0.09] rounded-[16px] shadow-2xl overflow-hidden`}>
