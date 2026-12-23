@@ -47,6 +47,20 @@ interface QuickReply {
   title: string;
 }
 
+/** One name per step, used by the top bar, the phone menu, the cards and the edit panel. */
+const STEP_NAMES = {
+  message: 'Send message',
+  delay: 'Wait',
+  condition: 'Check tag',
+  action: 'Add tag',
+} as const;
+
+/** The name of a step already in the flow. Older flows can hold an action that sets the stage. */
+function stepName(type: string | undefined, data: Record<string, unknown>): string {
+  if (type === 'action' && data.action === 'set_stage') return 'Set stage';
+  return STEP_NAMES[type as keyof typeof STEP_NAMES] ?? 'Trigger';
+}
+
 function TriggerNode({ data }: { data: Record<string, unknown> }) {
   return (
     <div className="bg-[#141416] border-2 border-zinc-500 rounded-xl p-3 min-w-[210px] shadow-lg">
@@ -73,7 +87,7 @@ function MessageNode({ data }: { data: Record<string, unknown> }) {
     <div className="bg-[#141416] border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-emerald-400" />
       <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase">
-        <MessageSquare className="w-3.5 h-3.5" /> Send DM
+        <MessageSquare className="w-3.5 h-3.5" /> {STEP_NAMES.message}
       </div>
       <div className="text-xs text-zinc-200 mt-1.5 line-clamp-3">
         {String(data.text || 'Write your DM message...')}
@@ -109,9 +123,9 @@ function DelayNode({ data }: { data: Record<string, unknown> }) {
     <div className="bg-[#141416] border-2 border-amber-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-amber-400" />
       <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase">
-        <Clock className="w-3.5 h-3.5" /> Smart Delay
+        <Clock className="w-3.5 h-3.5" /> {STEP_NAMES.delay}
       </div>
-      <div className="text-sm text-zinc-200 mt-1">Wait {Number(data.seconds || 60)}s</div>
+      <div className="text-sm text-zinc-200 mt-1">{Number(data.seconds || 60)} seconds</div>
       <Handle type="source" position={Position.Right} id="next" className="!bg-amber-400" />
     </div>
   );
@@ -122,10 +136,10 @@ function ActionNode({ data }: { data: Record<string, unknown> }) {
     <div className="bg-[#141416] border-2 border-purple-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-purple-400" />
       <div className="flex items-center gap-2 text-purple-400 text-xs font-semibold uppercase">
-        <Tag className="w-3.5 h-3.5" /> Action
+        <Tag className="w-3.5 h-3.5" /> {stepName('action', data)}
       </div>
       <div className="text-xs text-zinc-200 mt-1">
-        {String(data.action || 'add_tag')}: {String(data.value || 'vip')}
+        {data.action === 'set_stage' ? 'Stage' : 'Tag'}: {String(data.value || 'vip')}
       </div>
       <Handle type="source" position={Position.Right} id="next" className="!bg-purple-400" />
     </div>
@@ -137,7 +151,7 @@ function ConditionNode({ data }: { data: Record<string, unknown> }) {
     <div className="bg-[#141416] border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] shadow-lg">
       <Handle type="target" position={Position.Left} className="!bg-cyan-400" />
       <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold uppercase">
-        <GitBranch className="w-3.5 h-3.5" /> Condition
+        <GitBranch className="w-3.5 h-3.5" /> {STEP_NAMES.condition}
       </div>
       <div className="text-xs text-zinc-200 mt-1">Has tag: {String(data.tag || 'vip')}</div>
       <Handle
@@ -441,32 +455,32 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             onClick={() => addNode('message')}
             className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
           >
-            + Message
+            + {STEP_NAMES.message}
           </button>
           <button
             onClick={() => addNode('delay')}
             className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
           >
-            + Delay
+            + {STEP_NAMES.delay}
           </button>
           <button
             onClick={() => addNode('condition')}
             className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
           >
-            + Condition
+            + {STEP_NAMES.condition}
           </button>
           <button
             onClick={() => addNode('action')}
             className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
           >
-            + Action
+            + {STEP_NAMES.action}
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
             className="max-md:hidden shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white apple-press"
           >
-            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Draft'}
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save draft'}
           </button>
           <button
             onClick={handlePublish}
@@ -531,16 +545,16 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
               <SheetGroup title="Add a step">
                 {(
                   [
-                    ['message', 'Send a message', <MessageSquare className="w-[18px] h-[18px] text-emerald-400" />],
-                    ['delay', 'Wait for a while', <Clock className="w-[18px] h-[18px] text-amber-400" />],
-                    ['condition', 'Check a tag', <GitBranch className="w-[18px] h-[18px] text-cyan-400" />],
-                    ['action', 'Add a tag', <Tag className="w-[18px] h-[18px] text-purple-400" />],
+                    ['message', <MessageSquare className="w-[18px] h-[18px] text-emerald-400" />],
+                    ['delay', <Clock className="w-[18px] h-[18px] text-amber-400" />],
+                    ['condition', <GitBranch className="w-[18px] h-[18px] text-cyan-400" />],
+                    ['action', <Tag className="w-[18px] h-[18px] text-purple-400" />],
                   ] as const
-                ).map(([type, label, icon]) => (
+                ).map(([type, icon]) => (
                   <SheetRow
                     key={type}
                     icon={icon}
-                    label={label}
+                    label={STEP_NAMES[type]}
                     onClick={() => {
                       setAddOpen(false);
                       addNode(type);
@@ -566,7 +580,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             <OverlayScrollbar />
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white uppercase tracking-wider">
-                Edit {selectedNode.type}
+                {stepName(selectedNode.type, selectedNode.data)}
               </h3>
               <div className="flex items-center gap-1.5">
                 {selectedNode.type !== 'trigger' && (
@@ -804,7 +818,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
             {selectedNode.type === 'condition' && (
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Check Tag</label>
+                <label className="block text-xs text-zinc-400 mb-1">Tag to check</label>
                 <input
                   value={String(selectedNode.data.tag || '')}
                   onChange={(e) => updateSelectedNodeData({ tag: e.target.value })}
@@ -815,7 +829,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
             {selectedNode.type === 'action' && (
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Tag Value</label>
+                <label className="block text-xs text-zinc-400 mb-1">{selectedNode.data.action === 'set_stage' ? 'Stage' : 'Tag to add'}</label>
                 <input
                   value={String(selectedNode.data.value || '')}
                   onChange={(e) => updateSelectedNodeData({ value: e.target.value })}
