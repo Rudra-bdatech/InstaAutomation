@@ -38,6 +38,8 @@ interface Props {
   id: string;
   /** Phones only: elsewhere this is the plain row. */
   swipe: boolean;
+  /** Chats are being selected: no swiping, but the row stays the same one so it can animate. */
+  locked?: boolean;
   /** Move aside once by itself, so people learn that chats can be swiped. */
   hint?: boolean;
   /** Behind a swipe to the right: done as soon as the finger lets go. */
@@ -59,7 +61,7 @@ export function SwipeChatRow(props: Props) {
 }
 
 /** Moved directly on the page, not through React: the inbox is too big to redraw per frame. */
-function SwipeRow({ id, hint, lead, actions, className, onClick, children }: Props) {
+function SwipeRow({ id, locked, hint, lead, actions, className, onClick, children }: Props) {
   const box = useRef<HTMLDivElement | null>(null);
   const card = useRef<HTMLDivElement | null>(null);
   const leadRef = useRef<HTMLDivElement | null>(null);
@@ -174,7 +176,7 @@ function SwipeRow({ id, hint, lead, actions, className, onClick, children }: Pro
 
   const down = (e: PointerEvent<HTMLElement>) => {
     // The left edge belongs to the phone's own "back" swipe.
-    if (!e.isPrimary || e.button !== 0 || e.clientX < 20) return;
+    if (locked || !e.isPrimary || e.button !== 0 || e.clientX < 20) return;
     start.current = { x: e.clientX, y: e.clientY, from: 0 };
     mode.current = 'maybe';
     swiped.current = false;

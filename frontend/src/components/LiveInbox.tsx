@@ -860,6 +860,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   }, []);
   const [searching, setSearching] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
+  const selectAnim = useAnimatedOpen(selectMode, 240);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
@@ -3019,7 +3020,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   useListMotion(
     threadListRef,
     searchResults === null ? filteredThreads.map((t) => t.subscriber_id) : [],
-    JSON.stringify([filter, channelFilter, tagFilter, activeViewId, listSort, search, selectMode]),
+    JSON.stringify([filter, channelFilter, tagFilter, activeViewId, listSort, search]),
   );
 
   // The reply tools only exist inside a chat, so the tour opens the newest one (not on phones,
@@ -3591,13 +3592,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 </>
               )}
             </span>
-            <span className="flex items-center gap-2 shrink-0">
+            <span className="inbox-tools flex items-center gap-2 shrink-0">
               <TourButton compact className={compactFolders ? '2xl:hidden' : 'lg:hidden'} onClick={startTour} />
               <DarkSelect
                 ariaLabel="Sort chats"
                 align="right"
                 icon={<ArrowDownUp className="w-3 h-3 text-zinc-400" />}
-                className="[&>button]:py-1 [&>button]:px-2 [&>button]:text-[11px] max-md:[&>button]:w-9 max-md:[&>button]:h-9 max-md:[&>button]:p-0 max-md:[&>button]:justify-center max-md:[&>button]:rounded-full max-md:[&>button>span>span]:hidden max-md:[&>button>svg]:hidden max-md:[&>button>span>svg]:w-4 max-md:[&>button>span>svg]:h-4"
+                className="[&>button]:py-1 [&>button]:px-2 [&>button]:text-[11px] max-md:[&>button>span>span]:hidden max-md:[&>button>svg]:hidden"
                 value={listSort}
                 onChange={(v) => changeListSort(v as ListSort)}
                 options={LIST_SORTS}
@@ -3616,7 +3617,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 }
               >
                 {selectMode ? (
-                  'Done'
+                  <span className="pick-done">Done</span>
                 ) : (
                   <>
                     <CheckSquare className="w-3.5 h-3.5" />
@@ -3626,75 +3627,79 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               </button>
             </span>
           </div>
-          {selectMode && (
-            <div className="rounded-[14px] bg-[#1c1c1f] border border-[#262629] p-2 space-y-2 text-[11px]">
-              <div className="flex items-center justify-between px-0.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedSubs(
-                      selectedSubs.length === filteredThreads.length
-                        ? []
-                        : filteredThreads.map((t) => t.subscriber_id),
-                    )
-                  }
-                  className="font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
-                >
-                  {selectedSubs.length === filteredThreads.length && filteredThreads.length > 0
-                    ? 'Clear all'
-                    : 'Select all'}
-                </button>
-                <span className="text-zinc-400 tabular-nums">{selectedSubs.length} selected</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <DarkSelect
-                  ariaLabel="Bulk assign"
-                  placeholder="Assign…"
-                  align="left"
-                  disabled={selectedSubs.length === 0 || bulkBusy}
-                  value=""
-                  className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
-                  onChange={(val) => {
-                    if (val === '__unassign__') void runBulk('unassign');
-                    else void runBulk('assign', val);
-                  }}
-                  options={[
-                    { value: '__unassign__', label: 'Unassign' },
-                    ...(effectiveCurrentUser
-                      ? [{ value: effectiveCurrentUser, label: effectiveCurrentUser }]
-                      : []),
-                    ...teamMembers
-                      .filter((m) => m.username !== effectiveCurrentUser)
-                      .map((m) => ({ value: m.username, label: m.display_name })),
-                  ]}
-                />
-                {teams.length > 0 && (
-                  <DarkSelect
-                    ariaLabel="Bulk send to team"
-                    placeholder="Team…"
-                    align="right"
-                    disabled={selectedSubs.length === 0 || bulkBusy}
-                    value=""
-                    className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
-                    onChange={(val) =>
-                      void runBulk('team', undefined, val === '__none__' ? null : Number(val))
-                    }
-                    options={[
-                      { value: '__none__', label: 'No team' },
-                      ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
-                    ]}
-                  />
-                )}
-                <button
-                  type="button"
-                  disabled={selectedSubs.length === 0 || bulkBusy}
-                  onClick={() => setConfirmAction('bulk_delete')}
-                  aria-label="Delete selected conversations"
-                  className="group relative w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-40 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <ToolTip side="bottom" align="right">Delete selected (admins)</ToolTip>
-                </button>
+          {selectAnim.mounted && (
+            <div className={`pick-panel !mb-0 ${selectAnim.closing ? 'pick-panel-out' : ''}`}>
+              <div className="pick-panel-in">
+                <div className="rounded-[14px] bg-[#1c1c1f] border border-[#262629] p-2 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between px-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedSubs(
+                          selectedSubs.length === filteredThreads.length
+                            ? []
+                            : filteredThreads.map((t) => t.subscriber_id),
+                        )
+                      }
+                      className="font-medium text-[#0a84ff] hover:opacity-80 transition-opacity"
+                    >
+                      {selectedSubs.length === filteredThreads.length && filteredThreads.length > 0
+                        ? 'Clear all'
+                        : 'Select all'}
+                    </button>
+                    <span className="text-zinc-400 tabular-nums">{selectedSubs.length} selected</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <DarkSelect
+                      ariaLabel="Bulk assign"
+                      placeholder="Assign…"
+                      align="left"
+                      disabled={selectedSubs.length === 0 || bulkBusy}
+                      value=""
+                      className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
+                      onChange={(val) => {
+                        if (val === '__unassign__') void runBulk('unassign');
+                        else void runBulk('assign', val);
+                      }}
+                      options={[
+                        { value: '__unassign__', label: 'Unassign' },
+                        ...(effectiveCurrentUser
+                          ? [{ value: effectiveCurrentUser, label: effectiveCurrentUser }]
+                          : []),
+                        ...teamMembers
+                          .filter((m) => m.username !== effectiveCurrentUser)
+                          .map((m) => ({ value: m.username, label: m.display_name })),
+                      ]}
+                    />
+                    {teams.length > 0 && (
+                      <DarkSelect
+                        ariaLabel="Bulk send to team"
+                        placeholder="Team…"
+                        align="right"
+                        disabled={selectedSubs.length === 0 || bulkBusy}
+                        value=""
+                        className="flex-1 min-w-0 [&>button]:w-full [&>button]:justify-between [&>button]:py-1 [&>button]:px-2.5 [&>button]:text-[11px] [&>button]:rounded-[8px]"
+                        onChange={(val) =>
+                          void runBulk('team', undefined, val === '__none__' ? null : Number(val))
+                        }
+                        options={[
+                          { value: '__none__', label: 'No team' },
+                          ...teams.map((t) => ({ value: String(t.id), label: t.name, icon: <TeamIcon team={t} size="xs" /> })),
+                        ]}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      disabled={selectedSubs.length === 0 || bulkBusy}
+                      onClick={() => setConfirmAction('bulk_delete')}
+                      aria-label="Delete selected conversations"
+                      className="group relative w-7 h-7 rounded-[8px] flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-40 transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <ToolTip side="bottom" align="right">Delete selected (admins)</ToolTip>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           )}
@@ -3789,7 +3794,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       setActiveViewId(null);
                       setChannelFilter(c.id);
                     }}
-                    className={`apple-press flex-1 h-10 rounded-xl flex items-center justify-center transition-colors [&>svg]:w-5 [&>svg]:h-5 ${
+                    className={`apple-press flex-1 h-[38px] rounded-[10px] flex items-center justify-center transition-colors [&>svg]:w-5 [&>svg]:h-5 ${
                       on ? 'bg-sky-500/[0.16] ring-1 ring-inset ring-sky-400/40' : 'bg-white/[0.05]'
                     }`}
                   >
@@ -3892,7 +3897,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search messages, notes, names, emails…"
-              className="w-full h-10 md:h-[30px] bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 py-0 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
+              className="w-full h-[34px] md:h-[30px] bg-white/[0.06] border border-transparent rounded-[10px] md:rounded-lg pl-8 pr-2.5 py-0 text-base max-md:placeholder:text-[14px] md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
             />
           </div>
         </div>
@@ -3997,7 +4002,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               <SwipeChatRow
                 key={t.subscriber_id}
                 id={t.subscriber_id}
-                swipe={phone && !selectMode}
+                swipe={phone}
+                locked={selectMode}
                 hint={rowNr === 0 && !tour.open && !activeSubId}
                 lead={{
                   label: isUnread ? 'Read' : 'Unread',
@@ -4015,9 +4021,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               >
                 {/* Like Mail: a hairline from where the text starts, hidden around the picked row. */}
                 {activeSubId !== t.subscriber_id && (
-                  <span aria-hidden className="absolute -bottom-px right-2 left-[52px] h-px bg-white/[0.06] group-hover/row:opacity-0" />
+                  <span aria-hidden className="pick-line absolute -bottom-px right-2 h-px bg-white/[0.06] group-hover/row:opacity-0" data-on={selectMode || undefined} />
                 )}
-                {selectMode && (
+                <span className="pick" data-on={selectMode || undefined}>
                   <button
                     type="button"
                     aria-pressed={selectedSubs.includes(t.subscriber_id)}
@@ -4032,9 +4038,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         : 'border-zinc-500/60 hover:border-zinc-300 bg-transparent'
                     }`}
                   >
-                    {selectedSubs.includes(t.subscriber_id) && <Check className="w-3 h-3" strokeWidth={2.75} />}
+                    {selectedSubs.includes(t.subscriber_id) && <Check className="pick-tick w-3 h-3" strokeWidth={2.75} />}
                   </button>
-                )}
+                </span>
                 <div className="relative w-9 h-9 shrink-0">
                   <ListAvatar key={t.profile_pic_url || ''} url={t.profile_pic_url} initials={initials} tint={tint} />
                   {channelFilter === 'all' && <ChannelDot channel={ch === 'web' && t.on_email ? 'email' : ch} />}
