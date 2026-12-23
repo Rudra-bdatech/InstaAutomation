@@ -15,7 +15,8 @@ import {
   Handle,
   Position,
 } from '@xyflow/react';
-import { MessageSquare, Clock, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import { ChevronLeft, MessageSquare, Clock, Plus, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 
 /** True while the app is in light mode (App sets <html data-theme="light|dark">). */
@@ -60,7 +61,7 @@ function TriggerNode({ data }: { data: Record<string, unknown> }) {
           Keyword: {String(data.keyword)}
         </div>
       )}
-      <Handle type="source" position={Position.Right} id="next" className="!bg-white" />
+      <Handle type="source" position={Position.Right} id="next" className="!bg-white max-md:!bg-zinc-400" />
     </div>
   );
 }
@@ -179,6 +180,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [publishedSnapshot, setPublishedSnapshot] = useState<string | null>(null);
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
   const [graphLoaded, setGraphLoaded] = useState(false);
@@ -392,11 +394,19 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
   return (
     <div className="flex flex-col h-dvh bg-[#0a0a0a] p-1.5 gap-1.5 overflow-hidden">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 px-3 py-2.5 md:px-4 md:py-3 bg-[#141416] border border-[#262629] rounded-xl shrink-0">
-        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+      <div className="flex flex-row items-center justify-between gap-2 px-3 py-2.5 md:px-4 md:py-3 bg-[#141416] border border-[#262629] rounded-xl shrink-0">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0 max-md:flex-1">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to automations"
+            className="md:hidden shrink-0 w-9 h-9 rounded-full inline-flex items-center justify-center bg-white/[0.06] border border-white/[0.08] text-zinc-200 apple-press"
+          >
+            <ChevronLeft className="w-5 h-5 -ml-0.5" />
+          </button>
           <button
             onClick={onBack}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300 apple-press"
+            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-zinc-300 apple-press"
           >
             ← Back
           </button>
@@ -422,46 +432,46 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
               {nameState === 'saving' ? 'Saving…' : nameState === 'saved' ? 'Saved' : "Couldn't save name"}
             </span>
           )}
-          <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
+          <span className="max-md:hidden shrink-0 text-xs px-2 py-0.5 rounded-full bg-[#262629] text-zinc-300 uppercase">
             {status}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 md:gap-2">
+        <div className="shrink-0 flex items-center gap-1.5 md:gap-2">
           <button
             onClick={() => addNode('message')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
+            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
           >
             + Message
           </button>
           <button
             onClick={() => addNode('delay')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
+            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
           >
             + Delay
           </button>
           <button
             onClick={() => addNode('condition')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
+            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
           >
             + Condition
           </button>
           <button
             onClick={() => addNode('action')}
-            className="shrink-0 min-h-[36px] md:min-h-0 text-xs px-2.5 md:px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
+            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
           >
             + Action
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white apple-press"
+            className="max-md:hidden shrink-0 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white apple-press"
           >
             <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Draft'}
           </button>
           <button
             onClick={handlePublish}
             disabled={!hasUnpublishedChanges}
-            className={`shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-lg apple-press ${
+            className={`shrink-0 min-h-[36px] md:min-h-0 flex items-center gap-1.5 text-xs px-4 py-1.5 rounded-full md:rounded-lg apple-press ${
               hasUnpublishedChanges
                 ? 'bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold cursor-pointer'
                 : 'bg-[#1c1c1f] text-zinc-500 border border-[#262629] cursor-not-allowed'
@@ -473,7 +483,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       </div>
 
       <div className="relative flex flex-1 min-h-0 gap-1.5 overflow-hidden">
-        <div className="flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded-xl overflow-hidden">
+        <div className="relative flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded-xl overflow-hidden max-md:[&_.react-flow\_\_handle]:!w-5 max-md:[&_.react-flow\_\_handle]:!h-5">
           <ReactFlow
             nodes={nodes}
             edges={edges}
@@ -481,7 +491,11 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onNodeClick={(e, node) => {
+              // Phones: a tapped dot joins steps. Opening the panel would cover the next dot.
+              if (window.innerWidth < 768 && (e.target as Element).closest('.react-flow__handle')) return;
+              setSelectedNodeId(node.id);
+            }}
             onPaneClick={() => setSelectedNodeId(null)}
             nodeTypes={nodeTypes}
             fitView
@@ -493,6 +507,54 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             <Background color={lightMode ? '#d4d4d8' : '#262629'} gap={20} />
             <Controls />
           </ReactFlow>
+          {/* Phones: the top bar has no room for these, and the thumb reaches here. */}
+          <div className="md:hidden absolute right-3 bottom-9 z-10 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={saving}
+              className="apple-press h-11 px-4 inline-flex items-center gap-1.5 rounded-full text-sm bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
+            >
+              <Save className="w-4 h-4" /> {saving ? 'Saving…' : 'Save draft'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              aria-haspopup="dialog"
+              className="apple-press h-11 pl-3.5 pr-4 inline-flex items-center gap-1.5 rounded-full text-sm font-semibold bg-white text-[#0a0a0a] shadow-lg"
+            >
+              <Plus className="w-4 h-4" /> Add step
+            </button>
+          </div>
+          <MobileBottomSheet open={addOpen} onClose={() => setAddOpen(false)}>
+            <div className="px-2 pt-1 pb-2">
+              <SheetGroup title="Add a step">
+                {(
+                  [
+                    ['message', 'Send a message', <MessageSquare className="w-[18px] h-[18px] text-emerald-400" />],
+                    ['delay', 'Wait for a while', <Clock className="w-[18px] h-[18px] text-amber-400" />],
+                    ['condition', 'Check a tag', <GitBranch className="w-[18px] h-[18px] text-cyan-400" />],
+                    ['action', 'Add a tag', <Tag className="w-[18px] h-[18px] text-purple-400" />],
+                  ] as const
+                ).map(([type, label, icon]) => (
+                  <SheetRow
+                    key={type}
+                    icon={icon}
+                    label={label}
+                    onClick={() => {
+                      setAddOpen(false);
+                      addNode(type);
+                      // Zoom out until the new step is on the small screen too.
+                      window.setTimeout(() => void rfInstance?.fitView({ padding: 0.2, duration: 300 }), 120);
+                    }}
+                  />
+                ))}
+              </SheetGroup>
+              <p className="px-4 pt-3 text-[12px] text-zinc-500">
+                To join two steps, tap the dot on the right of one, then the dot on the left of the next.
+              </p>
+            </div>
+          </MobileBottomSheet>
         </div>
 
         {selectedNode && (
@@ -556,7 +618,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                       updateSelectedNodeData({ keyword: e.target.value });
                     }}
                     placeholder="e.g. GUIDE, PDF, *"
-                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                   />
                 </div>
                 {triggerType === 'comment' && (
@@ -569,7 +631,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                         value={mediaId}
                         onChange={(e) => setMediaId(e.target.value)}
                         placeholder="Leave blank for all posts"
-                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                       />
                     </div>
                     <div>
@@ -581,7 +643,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                         value={publicRepliesText}
                         onChange={(e) => setPublicRepliesText(e.target.value)}
                         placeholder={"Check your DMs!\nSent you the link!"}
-                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                        className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                       />
                     </div>
                   </>
@@ -597,7 +659,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                     rows={4}
                     value={String(selectedNode.data.text || '')}
                     onChange={(e) => updateSelectedNodeData({ text: e.target.value })}
-                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                   />
                   <p className="text-[11px] text-zinc-500 mt-1">
                     Variables: {'{{first_name}}'}, {'{{username}}'}
@@ -634,7 +696,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                             updateSelectedNodeData({ buttons: next });
                           }}
                           placeholder="Button Title"
-                          className="flex-1 bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-xs text-white"
+                          className="flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-white"
                         />
                         <button
                           onClick={() =>
@@ -655,7 +717,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           updateSelectedNodeData({ buttons: next });
                         }}
                         placeholder="URL (leave empty for postback)"
-                        className="w-full bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-xs text-zinc-300"
+                        className="w-full bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-zinc-300"
                       />
                     </div>
                   ))}
@@ -687,7 +749,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           next[idx] = { ...qr, title: e.target.value };
                           updateSelectedNodeData({ quickReplies: next });
                         }}
-                        className="flex-1 bg-[#1c1c1f] border border-[#262629] rounded px-2 py-1 text-xs text-white"
+                        className="flex-1 min-w-0 bg-[#1c1c1f] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-white"
                       />
                       <button
                         onClick={() =>
@@ -735,7 +797,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                   type="number"
                   value={Number(selectedNode.data.seconds || 60)}
                   onChange={(e) => updateSelectedNodeData({ seconds: Number(e.target.value) })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                 />
               </div>
             )}
@@ -746,7 +808,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                 <input
                   value={String(selectedNode.data.tag || '')}
                   onChange={(e) => updateSelectedNodeData({ tag: e.target.value })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                 />
               </div>
             )}
@@ -757,7 +819,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                 <input
                   value={String(selectedNode.data.value || '')}
                   onChange={(e) => updateSelectedNodeData({ value: e.target.value })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                 />
               </div>
             )}

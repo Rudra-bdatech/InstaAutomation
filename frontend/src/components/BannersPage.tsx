@@ -8,6 +8,7 @@ import {
   Loader2,
   Megaphone,
   Monitor,
+  MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, downloadFile, jsonBody } from '../api';
+import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import { InfoTip, Switch } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 
@@ -510,7 +512,7 @@ function BannerEditor({
   return (
     <div className="space-y-4">
       <PageTour steps={EDITOR_TOUR} open={editorTour.open} onClose={editorTour.close} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="max-md:sticky max-md:-top-4 max-md:z-20 max-md:-mx-1 max-md:px-1 max-md:py-2 bg-[#141416] md:bg-transparent flex flex-wrap items-center justify-between gap-3">
         <span className="flex items-center gap-2">
           <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white">
             <ArrowLeft className="w-4 h-4" /> All banners
@@ -528,6 +530,23 @@ function BannerEditor({
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
+        </div>
+        {/* Phones: the full preview is at the bottom, so the banner itself stays in view up here. */}
+        <div
+          className="md:hidden basis-full rounded-xl border border-white/[0.08] px-4 py-2.5 text-[13px] flex items-center gap-3"
+          style={{ background: bgOf(d), color: d.text_color, fontWeight: d.bold ? 600 : 400 }}
+        >
+          <span className={`flex-1 min-w-0 line-clamp-2 ${d.align === 'left' ? 'text-left' : 'text-center'}`}>
+            {d.text.trim() || 'Your message shows here'}
+          </span>
+          {d.action !== 'none' && (
+            <span
+              className="shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold"
+              style={{ background: d.button_color, color: d.button_text_color }}
+            >
+              {d.button_label}
+            </span>
+          )}
         </div>
       </div>
       {error && (
@@ -802,6 +821,14 @@ export function BannersPage({
   const [error, setError] = useState<string | null>(null);
   const [bannerSavedNotice, setBannerSavedNotice] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  /** Phones: the banner whose menu is open. */
+  const [menuFor, setMenuFor] = useState<number | null>(null);
+  const menuIndex = (banners ?? []).findIndex((b) => b.id === menuFor);
+  const menuBanner = menuIndex >= 0 ? banners?.[menuIndex] : undefined;
+  const fromMenu = (run: () => void) => {
+    setMenuFor(null);
+    run();
+  };
 
   const load = useCallback(async () => {
     const res = await api('/api/banners');
@@ -886,9 +913,9 @@ export function BannersPage({
     <div className="w-full space-y-6">
       <PageTour steps={BANNERS_TOUR} open={tour.open} onClose={tour.close} />
       <SettingsTabs section="banners" onChange={onSectionChange} showBanners />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-y-3 gap-x-1.5 md:gap-3">
         <div>
-          <h2 className="flex items-center gap-1.5 text-xl font-semibold tracking-[-0.02em] text-white">
+          <h2 className="flex items-center gap-1.5 text-lg md:text-xl whitespace-nowrap font-semibold tracking-[-0.02em] text-white">
             Website banners
             <TourButton compact={tour.seen} onClick={tour.start} />
             <InfoTip text="A message bar on your website, like “Sale ends Sunday” or “Delivery delays this week”. It's shown by your chat script, so there's nothing new to install. At most one banner shows at the top and one at the bottom: the first in this list that fits the page and the visitor." />
@@ -899,7 +926,7 @@ export function BannersPage({
           data-tour="new-banner"
           onClick={() => setEditing('new')}
           disabled={(banners?.length ?? 0) >= 20}
-          className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-4 py-2 text-xs hover:bg-zinc-200 disabled:opacity-50"
+          className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-3 md:px-4 py-2 text-xs hover:bg-zinc-200 disabled:opacity-50"
         >
           <Plus className="w-3.5 h-3.5" /> New banner
         </button>
@@ -977,7 +1004,7 @@ export function BannersPage({
                         <span className="text-sm font-medium text-zinc-100 truncate">{b.name}</span>
                         <span className={`shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full ${STATUS[b.status].cls}`}>{STATUS[b.status].label}</span>
                       </div>
-                      <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
+                      <div className="text-[11px] text-zinc-500 mt-0.5 md:truncate">
                         {b.design.placement === 'top' ? 'Top' : 'Bottom'} · {b.design.style === 'bar' ? 'Bar' : 'Floating'}
                         {b.status === 'scheduled' && b.starts_at_ms ? ` · starts ${fmtDate(b.starts_at_ms)}` : ''}
                         {b.status === 'live' && b.ends_at_ms ? ` · ends ${fmtDate(b.ends_at_ms)}` : ''}
@@ -997,19 +1024,28 @@ export function BannersPage({
                     ) : (
                       <span className="flex items-center gap-0.5">
                         <Switch checked={b.enabled} onChange={() => void toggle(b)} label={`Show ${b.name} on the website`} />
-                        <button type="button" aria-label="Move up" onClick={() => void move(i, -1)} className="p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]">
+                        <button
+                          type="button"
+                          aria-label={`More for ${b.name}`}
+                          aria-haspopup="dialog"
+                          onClick={() => setMenuFor(b.id)}
+                          className="md:hidden apple-press ml-2 w-9 h-9 rounded-full inline-flex items-center justify-center text-zinc-300 bg-white/[0.06]"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                        <button type="button" aria-label="Move up" onClick={() => void move(i, -1)} className="max-md:hidden p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]">
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" aria-label="Move down" onClick={() => void move(i, 1)} className="p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]">
+                        <button type="button" aria-label="Move down" onClick={() => void move(i, 1)} className="max-md:hidden p-1.5 rounded-full text-zinc-500 hover:text-white hover:bg-white/[0.07]">
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)} className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
+                        <button type="button" aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)} className="max-md:hidden p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" aria-label={`Copy ${b.name}`} onClick={() => void duplicate(b)} className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
+                        <button type="button" aria-label={`Copy ${b.name}`} onClick={() => void duplicate(b)} className="max-md:hidden p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]">
                           <Copy className="w-3.5 h-3.5" />
                         </button>
-                        <button type="button" aria-label={`Delete ${b.name}`} onClick={() => setConfirmDelete(b.id)} className="p-1.5 rounded-full text-zinc-400 hover:text-rose-300 hover:bg-white/[0.07]">
+                        <button type="button" aria-label={`Delete ${b.name}`} onClick={() => setConfirmDelete(b.id)} className="max-md:hidden p-1.5 rounded-full text-zinc-400 hover:text-rose-300 hover:bg-white/[0.07]">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </span>
@@ -1019,6 +1055,21 @@ export function BannersPage({
               );
             })}
           </ul>
+          <MobileBottomSheet open={menuFor !== null} onClose={() => setMenuFor(null)} title={menuBanner?.name}>
+            {menuBanner && (
+              <div className="px-2 pt-1 pb-2 space-y-3">
+                <SheetGroup>
+                  <SheetRow icon={<Pencil className="w-[18px] h-[18px] text-zinc-400" />} label="Edit" onClick={() => fromMenu(() => setEditing(menuBanner))} />
+                  <SheetRow icon={<Copy className="w-[18px] h-[18px] text-zinc-400" />} label="Make a copy" onClick={() => fromMenu(() => void duplicate(menuBanner))} />
+                  <SheetRow icon={<ArrowUp className="w-[18px] h-[18px] text-zinc-400" />} label="Move up" disabled={menuIndex === 0} onClick={() => fromMenu(() => void move(menuIndex, -1))} />
+                  <SheetRow icon={<ArrowDown className="w-[18px] h-[18px] text-zinc-400" />} label="Move down" disabled={menuIndex === banners.length - 1} onClick={() => fromMenu(() => void move(menuIndex, 1))} />
+                </SheetGroup>
+                <SheetGroup>
+                  <SheetRow icon={<Trash2 className="w-[18px] h-[18px] text-rose-400" />} label="Delete" onClick={() => fromMenu(() => setConfirmDelete(menuBanner.id))} />
+                </SheetGroup>
+              </div>
+            )}
+          </MobileBottomSheet>
         </>
       )}
     </div>
