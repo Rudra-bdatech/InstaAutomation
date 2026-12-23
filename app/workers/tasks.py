@@ -37,6 +37,7 @@ from app.services.conversations import (
     reopen_on_message,
     wake_snoozed,
 )
+from app.services.email import email_configured
 from app.services.flow.chat import continue_flow, run_chat_flows
 from app.services.flow.engine import (
     ScheduleDelayFn,
@@ -445,6 +446,8 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
                 node_of(flow, str(waiting.get("node_id"))), "No answer in time"
             )
             await set_waiting(db, lead, None)  # no answer came in time
+        waited = run.run_at_ms > run.created_at_ms
+        subscriber_id, started_ms = lead.subscriber_id, int(time.time() * 1000)
         await execute_from_node(
             db=db,
             flow=flow,
@@ -455,6 +458,17 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
             schedule_delay=_scheduler(ctx),
             in_worker=True,
         )
+        # Website visitors have usually left by now: what they don't read soon goes to their email.
+        pool: ArqRedis | None = ctx.get("redis")
+        if waited and pool is not None and lead.channel == "web" and lead.email:
+            if email_configured():
+                await pool.enqueue_job(
+                    "email_missed_replies_job",
+                    project.id,
+                    subscriber_id,
+                    (started_ms, int(time.time() * 1000)),
+                    _defer_by=get_settings().REPLY_EMAIL_DELAY_SECONDS,
+                )
 
 
 FLOW_RUN_MAX_LATE_MS = 24 * 60 * 60 * 1000
@@ -750,16 +764,19 @@ async def widget_bot_reply(
 
 
 async def email_missed_replies_job(
-    ctx: dict[str, Any], project_id: int, subscriber_id: str
+    ctx: dict[str, Any],
+    project_id: int,
+    subscriber_id: str,
+    follow_up: tuple[int, int] | None = None,
 ) -> None:
-    """Email a website visitor the teammate replies they haven't seen."""
+    """Email a website visitor the teammate replies and automation follow-ups they missed."""
     async with AsyncSessionLocal() as db:
         project = await db.scalar(select(Project).where(Project.id == project_id))
         lead = await db.scalar(
             select(Lead).where(Lead.project_id == project_id, Lead.subscriber_id == subscriber_id)
         )
         if project is not None and lead is not None:
-            await email_missed_replies(db, project, lead)
+            await email_missed_replies(db, project, lead, follow_up=follow_up)
 
 
 async def close_resolved_tickets(ctx: dict[str, Any]) -> None:

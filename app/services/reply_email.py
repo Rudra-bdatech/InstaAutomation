@@ -1,7 +1,8 @@
 """Email a website visitor the teammate replies they missed, like Intercom does.
 
 A teammate's reply that the visitor hasn't read a few minutes later goes to their email, with a
-"Reply" button that reopens the same conversation on any device.
+"Reply" button that reopens the same conversation on any device. The same goes for a message an
+automation sends after a wait, when the visitor has usually left the website.
 """
 
 import html
@@ -10,7 +11,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -22,6 +23,7 @@ from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import TeamUser
 from app.services import tickets as ticket_svc
+from app.services.bot.citations import strip_citations
 from app.services.conversations import lock_lead
 from app.services.email import domain_accepts_mail, email_configured, send_email
 
@@ -29,6 +31,9 @@ logger = logging.getLogger(__name__)
 
 SENT_UPTO_KEY = "email_sent_upto_ms"
 OPTOUT_KEY = "email_optout"
+# Automatic follow-ups go out with no person involved, and visitors type their email themselves:
+# a cap, so nobody can use the chat to fill someone else's mailbox.
+FOLLOW_UPS_PER_ADDRESS_PER_DAY = 3
 
 
 def continue_url(project: Project, lead: Lead) -> str:
@@ -93,9 +98,19 @@ async def _sender(db: AsyncSession, project: Project, username: str) -> Sender:
 
 def _line(m: Message) -> str:
     text = (m.text or "").strip()
+    files = m.attachments or []
+    if m.role == "bot":
+        # The chat shows these as buttons; the email has to spell the links out.
+        links = [
+            f"{link.get('title')}: {link['url']}"
+            for f in files
+            if isinstance(f, dict) and f.get("type") == "actions"
+            for link in f.get("links") or []
+            if link.get("url")
+        ]
+        text = "\n".join([strip_citations(text), *links]).strip()
     if text:
         return text
-    files = m.attachments or []
     for f in files:
         if isinstance(f, dict) and f.get("type") == "article":
             return f"[Article] {f.get('title') or ''}".strip()
@@ -123,47 +138,51 @@ def _avatar(sender: Sender, color: str, size: int = 36) -> str:
     )
 
 
+_CONTACT_DETAIL = re.compile(r"^\s*(?:[^@\s]+@[^@\s]+\.[^@\s]+|\+?[\d\s().-]{6,20})\s*$")
+
+
+def _button_text(color: str) -> str:
+    """White, or near-black when the brand colour is too light for white to be read."""
+    h = color.lstrip("#")
+    h = "".join(c * 2 for c in h) if len(h) in (3, 4) else h
+    if len(h) not in (6, 8):
+        return "#ffffff"
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return "#111827" if (r * 299 + g * 587 + b * 114) / 1000 > 170 else "#ffffff"
+
+
 def _render(
     project: Project,
-    lead: Lead,
     sender: Sender,
     question: str | None,
     lines: list[str],
     reply: str,
     stop: str,
     reply_time: str | None,
+    follow_up: bool = False,
 ) -> tuple[str, str, str]:
+    """Subject, plain text and HTML. It reads like a note from one person: who, what, a button."""
     name = project.name or "Support"
     e = html.escape
     if sender.is_team:
-        subject = f"New reply from {name}"
+        subject = f"New {'message' if follow_up else 'reply'} from {name}"
         who_text = name
-        who_html = f'<b style="color:#111827">{e(name)}</b>'
+        under = f"Usually {reply_time}" if reply_time else ""
     else:
         subject = f"{sender.name} replied to your conversation with {name}"
         who_text = f"{sender.name} from {name}"
-        who_html = f'<b style="color:#111827">{e(sender.name)}</b> from {e(name)}'
-    first = (lead.first_name or "").strip()
-    greeting = (
-        f"Hi {first},"
-        if first and not first.lower().startswith("website visitor")
-        else "Hi there,"
-    )
-    usually = f"{name} usually {reply_time}." if reply_time else ""
+        under = name
+    show_brand = (project.widget_settings or {}).get("email_powered_by") is not False
 
     text = "\n\n".join(
         part
         for part in [
-            greeting,
             f'You asked: "{_short(question)}"' if question else "",
-            f"{who_text} replied:",
+            f"{who_text} {'wrote' if follow_up else 'replied'}:",
             *lines,
-            f"Continue the conversation: {reply}",
-            usually,
-            f"Stop these emails: {stop}",
-            "Powered by HelpAssist"
-            if (project.widget_settings or {}).get("email_powered_by") is not False
-            else "",
+            f"Reply in chat: {reply}",
+            f"You got this because you chatted with {name}. Stop these emails: {stop}",
+            "Powered by HelpAssist" if show_brand else "",
         ]
         if part
     )
@@ -171,82 +190,81 @@ def _render(
     raw = str((project.widget_settings or {}).get("color") or "")
     color = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else "#007aff"
     btn_color = "#007aff" if color.lower() in ("#0000ff", "#00f") else color
-    font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
-    brand_face = Sender(name, _https((project.widget_settings or {}).get("avatar_url")), True)
-    preheader = e(_short(lines[0], 120))
+    font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
     # A quiet "Powered by" line, like Intercom's; each project can turn it off.
-    show_brand = (project.widget_settings or {}).get("email_powered_by") is not False
     powered = (
-        '<div style="margin-top:10px;font-size:11px;color:#c0c4cc">Powered by '
-        '<b style="font-weight:600;color:#a3a8b3">HelpAssist</b></div>'
+        '<br>Powered by <span style="font-weight:600;color:#8e8e93">HelpAssist</span>'
         if show_brand
         else ""
     )
+    subtitle = (
+        f'<div style="font-size:13px;line-height:18px;color:#8e8e93">{e(under)}</div>'
+        if under
+        else ""
+    )
     asked = (
-        f"""<tr><td align="right" style="padding:0 0 14px">
-<div style="font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;
-color:#9ca3af;margin:0 0 5px">You asked</div>
-<div style="display:inline-block;max-width:84%;box-sizing:border-box;background:#e9e9eb;
-border-radius:18px 18px 6px 18px;padding:10px 14px;font-size:14.5px;line-height:1.45;
-color:#111827;text-align:left;word-break:break-word">{e(_short(question))}</div></td></tr>"""
+        '<div style="margin:0 0 20px;padding:0 0 0 12px;border-left:3px solid #e5e5ea;'
+        f'font-size:14px;line-height:21px;color:#8e8e93">You asked: {e(_short(question))}</div>'
         if question
         else ""
     )
-    bubbles = "".join(
-        '<div style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ffffff;'
-        "border:1px solid #e5e7eb;border-radius:6px 18px 18px 18px;padding:10px 15px;"
-        "margin:0 0 6px;font-size:14.5px;line-height:1.45;color:#111827;"
-        'white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(0,0,0,0.03)">'
-        f"{e(line)}</div><br>"
+    message = "".join(
+        '<div style="margin:0 0 14px;font-size:17px;line-height:26px;color:#1c1c1e;'
+        f'white-space:pre-wrap;word-break:break-word">{e(line)}</div>'
         for line in lines
     )
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><title>{e(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f2f2f7;font-family:{font}">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">{preheader}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f2f7">
-<tr><td align="center" style="padding:32px 12px">
+<meta name="color-scheme" content="light"><title>{e(subject)}</title>
+<style>@media (min-width:640px){{.page{{padding-left:0!important}}}}</style></head>
+<body style="margin:0;padding:0;background:#ffffff;font-family:{font}">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{e(_short(lines[0], 120))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+<tr><td class="page" align="left" style="padding:20px 20px 28px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
- style="max-width:560px;background:#ffffff;border-radius:22px;border:1px solid #e5e7eb">
-<tr><td style="padding:20px 26px;border-bottom:1px solid #f0f0f3">
+ style="max-width:520px;text-align:left;font-family:{font}">
+<tr><td style="padding:0 0 24px">
 <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:10px;vertical-align:middle">{_avatar(brand_face, btn_color, 32)}</td>
-<td style="vertical-align:middle;font-size:16px;font-weight:600;color:#111827;
-letter-spacing:-0.01em">{e(name)}</td>
-</tr></table></td></tr>
-<tr><td style="padding:22px 26px 14px;font-size:15px;color:#111827">{e(greeting)}</td></tr>
-<tr><td style="padding:0 26px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"
- style="background:#f8f9fb;border:1px solid #eceef2;border-radius:18px;padding:16px 16px 10px">
-{asked}
-<tr><td>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-<td width="34" style="vertical-align:top;padding-right:10px">{_avatar(sender, btn_color, 34)}</td>
-<td style="vertical-align:top">
-<div style="font-size:12px;color:#6b7280;margin:0 0 6px">{who_html} replied</div>
-{bubbles}</td></tr></table></td></tr>
-</table></td></tr>
-<tr><td style="padding:22px 26px 26px">
-<a href="{e(reply, quote=True)}" style="display:inline-block;background:{btn_color};color:#ffffff;
-text-decoration:none;font-weight:600;font-size:14.5px;padding:11px 24px;border-radius:999px">
-Continue the conversation</a></td></tr>
-</table>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
-<tr><td style="padding:16px 12px 0;font-size:12px;line-height:1.6;color:#9ca3af;text-align:center">
-{e(usually) + "<br>" if usually else ""}You got this because you chatted with {e(name)}.
-<a href="{e(stop, quote=True)}" style="color:#9ca3af">Stop these emails</a>{powered}</td></tr>
+<td style="padding-right:12px;vertical-align:middle">{_avatar(sender, btn_color, 44)}</td>
+<td style="vertical-align:middle">
+<div style="font-size:16px;line-height:22px;font-weight:600;color:#1c1c1e">{e(sender.name)}</div>
+{subtitle}</td></tr></table></td></tr>
+<tr><td>{asked}{message}</td></tr>
+<tr><td style="padding:12px 0 36px">
+<a href="{e(reply, quote=True)}" style="display:inline-block;background:{btn_color};
+color:{_button_text(btn_color)};text-decoration:none;font-weight:600;font-size:15px;
+line-height:20px;padding:12px 26px;border-radius:999px">Reply in chat</a></td></tr>
+<tr><td style="border-top:1px solid #ececf0;padding:18px 0 0;font-size:12px;line-height:20px;
+color:#aeaeb2">You got this because you chatted with {e(name)}.
+<a href="{e(stop, quote=True)}" style="color:#8e8e93">Stop these emails</a>{powered}</td></tr>
 </table>
 </td></tr></table>
 </body></html>"""
     return subject, text, body
 
 
+async def _follow_up_allowed(project: Project, address: str) -> bool:
+    redis = get_redis()
+    key = f"instaflow:{project.id}:follow-up-email:{address.strip().lower()}"
+    count = int(await redis.incr(key))
+    if count == 1:
+        await redis.expire(key, 86400)
+    return count <= FOLLOW_UPS_PER_ADDRESS_PER_DAY
+
+
 async def email_missed_replies(
-    db: AsyncSession, project: Project, lead: Lead, now_ms: int | None = None
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    now_ms: int | None = None,
+    follow_up: tuple[int, int] | None = None,
 ) -> bool:
-    """Email the visitor every teammate reply they haven't read yet. True if one was sent."""
+    """Email the visitor every teammate reply they haven't read yet. True if one was sent.
+
+    `follow_up`: when an automation carried on after a wait (from, to). What it sent then is
+    included; its instant answers and the bot's are not, as the visitor was there for those.
+    """
     meta = dict(lead.metadata_json or {})
     if (
         not email_configured()
@@ -262,6 +280,11 @@ async def email_missed_replies(
         return False
     try:
         after = max(int(meta.get("visitor_seen_at_ms") or 0), int(meta.get(SENT_UPTO_KEY) or 0))
+        wanted = Message.role == "agent"
+        if follow_up:
+            wanted = or_(
+                wanted, and_(Message.role == "bot", Message.created_at_ms.between(*follow_up))
+            )
         unread = list(
             (
                 await db.scalars(
@@ -269,7 +292,7 @@ async def email_missed_replies(
                     .where(
                         Message.project_id == project.id,
                         Message.subscriber_id == lead.subscriber_id,
-                        Message.role == "agent",
+                        wanted,
                         Message.created_at_ms > after,
                     )
                     .order_by(Message.created_at_ms)
@@ -282,24 +305,33 @@ async def email_missed_replies(
             return False
         if not await domain_accepts_mail(lead.email):
             return False
-        sender = await _sender(db, project, unread[-1].author or "")
-        # The visitor's own last question, so they remember what the reply is about.
-        asked = await db.scalar(
-            select(Message.text)
-            .where(
-                Message.project_id == project.id,
-                Message.subscriber_id == lead.subscriber_id,
-                Message.role == "lead",
-                Message.created_at_ms < unread[0].created_at_ms,
+        automatic = all(m.role == "bot" for m in unread)
+        if automatic and not await _follow_up_allowed(project, lead.email):
+            return False
+        author = next((m.author for m in reversed(unread) if m.author), "")
+        sender = await _sender(db, project, author)
+        # The visitor's own last question, so they remember what the reply is about. A follow-up
+        # speaks for itself, and an email or phone number they typed is not a question.
+        said = [] if automatic else (
+            await db.scalars(
+                select(Message.text)
+                .where(
+                    Message.project_id == project.id,
+                    Message.subscriber_id == lead.subscriber_id,
+                    Message.role == "lead",
+                    Message.created_at_ms < unread[0].created_at_ms,
+                )
+                .order_by(Message.created_at_ms.desc())
+                .limit(5)
             )
-            .order_by(Message.created_at_ms.desc())
-            .limit(1)
-        )
+        ).all()
+        asked = next((s for s in said if s and s.strip() and not _CONTACT_DETAIL.match(s)), None)
         sent_at = now_ms or int(time.time() * 1000)
         reply_time = await ticket_svc.reply_time(db, project.id, sent_at)
         reply, stop = continue_url(project, lead), stop_url(project, lead)
         subject, text, body = _render(
-            project, lead, sender, (asked or "").strip() or None, lines, reply, stop, reply_time
+            project, sender, asked, lines, reply, stop, reply_time,
+            follow_up=automatic,
         )
         try:
             await send_email(

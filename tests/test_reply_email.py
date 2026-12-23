@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import fakeredis.aioredis
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
 from app.core.security import create_email_optout_token, verify_widget_token
@@ -15,6 +15,8 @@ from app.models.message import Message
 from app.models.project import Project
 from app.models.team import TeamUser
 from app.services import reply_email
+from app.workers import tasks
+from tests.test_chat_flows import NOW, _graph, _msg, _say, _setup
 
 
 @pytest.fixture
@@ -72,7 +74,7 @@ async def test_unread_reply_is_emailed_once(
     assert "You asked" in mail["html"] and 'You asked: "hi?"' in mail["text"]
     assert ">RK</div>" in mail["html"]  # no photo, so initials in the brand colour
     assert "#0f766e" in mail["html"]
-    assert "Continue the conversation" in mail["html"]
+    assert "Reply in chat" in mail["html"]
     # The Reply link reopens this exact conversation.
     link = reply_email.continue_url(project, lead)
     token = link.split("#t=", 1)[1]
@@ -180,3 +182,106 @@ async def test_stop_link_asks_then_stops(api_client: AsyncClient, db_session: As
     assert lead.metadata_json["email_optout"] is True
 
     assert (await api_client.get(f"/email/stop/{token}x")).status_code == 404
+
+
+async def _follow_up_flow(db: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    """A visitor asks the price, gets it, and the automation checks in after a wait."""
+    factory = async_sessionmaker(bind=db.bind, class_=AsyncSession, expire_on_commit=False)
+    monkeypatch.setattr(tasks, "AsyncSessionLocal", factory)
+    link = [{"title": "Join here", "url": "https://shop.example.com/join"}]
+    graph = _graph(
+        [_msg("m1", "It is Rs 4,999"), {"id": "d", "type": "delay", "data": {"seconds": 60}},
+         _msg("m2", "Any questions left?", buttons=link)],
+        [("t", "next", "m1"), ("m1", "next", "d"), ("d", "next", "m2")], repeat=True,
+    )
+    p, lead, _ = await _setup(db, graph, widget_key="key9")
+    lead.email = "asha@example.com"
+    await db.commit()
+    return p, lead, MagicMock(enqueue_job=AsyncMock())
+
+
+async def _run_wait(db: AsyncSession, pool: MagicMock) -> list[Any]:
+    """End the wait now; returns the arguments of the email jobs it queued."""
+    from sqlalchemy import update
+
+    from app.models.flow import FlowRun
+
+    await db.execute(update(FlowRun).values(run_at_ms=FlowRun.created_at_ms + 1))
+    await db.commit()
+    await tasks.run_due_flows({"redis": pool})
+    calls = pool.enqueue_job.await_args_list
+    return [c.args[1:] for c in calls if c.args[0] == "email_missed_replies_job"]
+
+
+async def test_a_missed_follow_up_is_emailed(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    smtp: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, lead, pool = await _follow_up_flow(db_session, monkeypatch)
+    assert await _say(db_session, p, lead, "price?")
+    assert pool.enqueue_job.await_count == 0  # the instant answer is not emailed
+    [args] = await _run_wait(db_session, pool)
+    await tasks.email_missed_replies_job({}, *args)
+    [mail] = smtp
+    assert (mail["to"], mail["subject"]) == ("asha@example.com", "New message from Shop")
+    assert "Any questions left?" in mail["text"] and "Join here: " in mail["text"]
+    assert "Shop wrote:" in mail["text"] and "4,999" not in mail["text"]
+    assert "You asked" not in mail["html"]  # it speaks for itself
+    await tasks.email_missed_replies_job({}, *args)
+    assert len(smtp) == 1  # never twice
+
+
+async def test_a_follow_up_they_saw_is_not_emailed(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    smtp: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, lead, pool = await _follow_up_flow(db_session, monkeypatch)
+    await _say(db_session, p, lead, "price?")
+    [args] = await _run_wait(db_session, pool)
+    lead.metadata_json = {**(lead.metadata_json or {}), "visitor_seen_at_ms": args[2][1] + 1}
+    await db_session.commit()
+    await tasks.email_missed_replies_job({}, *args)
+    assert smtp == []
+
+
+async def test_no_follow_up_email_without_an_address(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    smtp: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, lead, pool = await _follow_up_flow(db_session, monkeypatch)
+    lead.email = None
+    await _say(db_session, p, lead, "price?")
+    assert await _run_wait(db_session, pool) == []
+
+
+async def test_follow_up_emails_are_capped_per_address(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, smtp: list[dict[str, Any]]
+) -> None:
+    p, lead = await _chat(db_session, visitor_seen_at_ms=NOW)
+    for n in range(1, 6):
+        at = NOW + n
+        db_session.add(Message(project_id=p.id, subscriber_id=lead.subscriber_id, role="bot",
+                               text=f"Follow-up {n}", created_at_ms=at))
+        await db_session.commit()
+        await reply_email.email_missed_replies(db_session, p, lead, follow_up=(at, at))
+    assert len(smtp) == reply_email.FOLLOW_UPS_PER_ADDRESS_PER_DAY
+    # A teammate's reply still goes out.
+    db_session.add(Message(project_id=p.id, subscriber_id=lead.subscriber_id, role="agent",
+                           text="Hello from Rudra", author="rudra", created_at_ms=NOW + 9))
+    await db_session.commit()
+    assert await reply_email.email_missed_replies(db_session, p, lead)
+
+
+async def test_a_typed_email_address_is_not_their_question(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, smtp: list[dict[str, Any]]
+) -> None:
+    p, lead = await _chat(db_session)
+    for n, said in enumerate(["asha@example.com", "+91 98765 43210"]):
+        db_session.add(Message(project_id=p.id, subscriber_id="web:v1", role="lead", text=said,
+                               created_at_ms=1_100 + n))
+    await db_session.commit()
+    assert await reply_email.email_missed_replies(db_session, p, lead)
+    assert 'You asked: "hi?"' in smtp[0]["text"]
+    # White text can't be read on a pale brand colour.
+    assert reply_email._button_text("#fde047") == "#111827"
+    assert reply_email._button_text("#0f766e") == reply_email._button_text("#04f") == "#ffffff"

@@ -528,7 +528,7 @@ export function StepFields({ type, data, options, onChange }: { type: StepType; 
       <WaitFields
         seconds={Number(data.seconds) || 60}
         maxDays={30}
-        hint="Up to 30 days. If a teammate takes over the chat meanwhile, the next message isn't sent."
+        hint="Up to 30 days. If a teammate takes over the chat meanwhile, the next message isn't sent. Website visitors who left their email get it by email if they don't see it in the chat."
         onChange={(seconds) => onChange({ seconds })}
       />
     );
