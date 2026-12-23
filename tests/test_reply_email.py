@@ -451,3 +451,40 @@ async def test_send_email_returns_the_ids_a_reply_can_use(monkeypatch: pytest.Mo
     assert smtp.data(b"x") == (250, b"Ok abc") and smtp.accepted == "Ok abc"
     assert email_svc.reply_keys([f"<{SES_ID}@ap-south-1.amazonses.com>", "<x@y.z>", ""]) == {
         SES_ID, "x@y.z"}
+
+
+async def test_the_inbox_shows_what_went_by_email(
+    api_client: AsyncClient, db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, chats, _ = await _emailed_chats(db_session, monkeypatch)
+    asha = chats["asha"]
+    # Typed on the website, then answered there: nothing to label.
+    for role, at in (("lead", 500), ("agent", 1_000)):
+        db_session.add(Message(project_id=p.id, subscriber_id="web:asha", role=role,
+                               text=f"typed {role}", created_at_ms=at))
+    await db_session.commit()
+    await _email_in(db_session, p, "asha@example.com", "<own-1@mail.example.com>", "From Gmail")
+
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+
+    async def shown() -> tuple[dict[str, bool], bool]:
+        r = await api_client.get("/api/inbox/threads/web:asha", headers={"X-Project-Id": str(p.id)})
+        assert r.status_code == 200
+        body = r.json()
+        labels = {m["text"]: m["by_email"] for m in body["messages"]}
+        return labels, body["lead"]["emails_missed_replies"]
+
+    labels, will_email = await shown()
+    assert labels == {
+        "typed lead": False, "typed agent": False, "Hello asha": True, "From Gmail": True,
+    }
+    assert will_email is True
+    # They opted out of these emails: don't promise one.
+    await db_session.refresh(asha)
+    asha.metadata_json = {**(asha.metadata_json or {}), reply_email.OPTOUT_KEY: True}
+    await db_session.commit()
+    assert (await shown())[1] is False

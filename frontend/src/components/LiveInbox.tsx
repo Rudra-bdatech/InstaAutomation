@@ -252,6 +252,8 @@ interface MessageItem {
   attachments?: MessageAttachment[];
   /** Username of the teammate who sent a team reply. */
   author?: string | null;
+  /** Website chats: they answered from their email app, or our reply was emailed to them. */
+  by_email?: boolean;
   /** From a chat that was merged into this one. */
   merged_from?: string | null;
   agent?: { name: string; initials: string; avatar_url?: string | null } | null;
@@ -323,6 +325,8 @@ interface LeadDetails {
   /** Message counts for the details card (Meta channels). */
   activity?: { total: number; received: number; sent: number; ai_replies: number; human: number };
   email_cc?: string[];
+  /** Website chats: a reply they don't see in the chat is emailed to them. */
+  emails_missed_replies?: boolean;
   // Email only: the fixed sender and the subject the reply goes out with.
   email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
   username: string | null;
@@ -4953,10 +4957,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       !showDay &&
                       prev?.kind === 'message' &&
                       senderOf(prev.message) === sender &&
+                      Boolean(prev.message.by_email) === Boolean(m.by_email) &&
                       item.created_at_ms - prev.created_at_ms < GROUP_MS;
                     const hasNext =
                       next?.kind === 'message' &&
                       senderOf(next.message) === sender &&
+                      Boolean(next.message.by_email) === Boolean(m.by_email) &&
                       next.created_at_ms - item.created_at_ms < GROUP_MS &&
                       formatDayLabel(next.created_at_ms) === dayLabel;
                     const showGap = !showDay && prev !== null && item.created_at_ms - prev.created_at_ms >= GAP_MS;
@@ -5192,6 +5198,19 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                   <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{senderLabel}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
+                                {m.by_email && (
+                                  <span
+                                    className="inline-flex items-center gap-1"
+                                    title={
+                                      isLead
+                                        ? 'They answered from their email app'
+                                        : 'They had left the chat, so this was also emailed to them'
+                                    }
+                                  >
+                                    <Mail className="w-3 h-3" style={{ color: '#007aff' }} strokeWidth={2.25} />
+                                    {isLead ? 'By email' : 'Emailed'}
+                                  </span>
+                                )}
                                 {m.outgoing &&
                                   (m.outgoing.status === 'failed' ? (
                                     <span className="text-red-400 font-medium">Not sent</span>
@@ -5644,6 +5663,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       </button>
                     </div>
                   )}
+                  {!isInternalNote &&
+                    leadDetails?.emails_missed_replies &&
+                    messages[messages.length - 1]?.role === 'lead' &&
+                    messages[messages.length - 1]?.by_email && (
+                      <div className="flex items-start gap-1.5 pb-1.5 mb-1 border-b border-white/[0.06] text-[11.5px] leading-snug text-zinc-400">
+                        <Mail className="w-3.5 h-3.5 shrink-0 mt-px" style={{ color: '#007aff' }} strokeWidth={2.25} />
+                        <span>They replied by email. If they don&apos;t see your answer in the chat, it&apos;s emailed to them.</span>
+                      </div>
+                    )}
                   <textarea
                     data-tour="reply-box"
                     ref={textareaRef}

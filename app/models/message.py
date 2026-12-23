@@ -40,6 +40,8 @@ class Message(Base):
     # The teammate's username for replies sent from the Inbox (shown in the chat widget).
     author: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    # Website chats: when this reply was also emailed, because the visitor had left.
+    emailed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(

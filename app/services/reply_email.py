@@ -15,7 +15,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.redis import get_redis
+from app.core.redis import get_redis, publish_inbox_event
 from app.core.security import WidgetVisitor, create_email_optout_token, create_widget_token
 from app.models.lead import Lead
 from app.models.message import Message
@@ -275,6 +275,17 @@ async def _follow_up_allowed(project: Project, address: str) -> bool:
     return count <= FOLLOW_UPS_PER_ADDRESS_PER_DAY
 
 
+def can_email(project: Project, lead: Lead) -> bool:
+    """Whether a reply this website visitor misses can reach them by email."""
+    return bool(
+        email_configured()
+        and lead.channel == "web"
+        and lead.email
+        and not (lead.metadata_json or {}).get(OPTOUT_KEY)
+        and project.widget_key
+    )
+
+
 async def email_missed_replies(
     db: AsyncSession,
     project: Project,
@@ -290,13 +301,7 @@ async def email_missed_replies(
     `answering`: they wrote by email, so what answered them then goes back by email at once.
     """
     meta = dict(lead.metadata_json or {})
-    if (
-        not email_configured()
-        or lead.channel != "web"
-        or not lead.email
-        or meta.get(OPTOUT_KEY)
-        or not project.widget_key
-    ):
+    if not lead.email or not can_email(project, lead):
         return False
     # Two queued jobs for one chat must not both send.
     lock = f"instaflow:{project.id}:reply-email:{lead.subscriber_id}"
@@ -388,7 +393,14 @@ async def email_missed_replies(
         # An ordinary reply to this email finds its way back to this chat by these.
         meta[SENT_IDS_KEY] = [*(meta.get(SENT_IDS_KEY) or []), *(sent_ids or [])][-40:]
         lead.metadata_json = meta
+        for m in unread:
+            if _line(m):
+                m.emailed_at_ms = sent_at
         await db.commit()
+        # The Inbox marks these replies "Emailed".
+        await publish_inbox_event(
+            project.id, lead.subscriber_id, "message.emailed", {"at_ms": sent_at}
+        )
         return True
     finally:
         await get_redis().delete(lock)

@@ -54,6 +54,7 @@ from app.services.geo import locate_ip
 from app.services.meta.client import MetaAPIError, send_dm
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.push import send_mention_push
+from app.services.reply_email import can_email
 from app.services.tickets import (
     away_usernames,
     mark_offline,
@@ -154,6 +155,13 @@ def _bot_paused_until(lead: Lead, now_ms: int) -> int | None:
         return None
     until = lead.bot_paused_at + BOT_PAUSE_MS
     return until if until > now_ms else None
+
+
+def _by_email(m: Message) -> bool:
+    if m.role != "lead":
+        return m.emailed_at_ms is not None
+    # Typed on the website there is no message id; an email always has one.
+    return bool(m.mid) and m.subscriber_id.startswith(("web:", "email:"))
 
 
 def _normalize_attachments(
@@ -752,6 +760,8 @@ async def get_thread(
             "email_cc": list((meta.get("email_thread") or {}).get("cc") or [])
             if lead.channel == "email"
             else [],
+            # Website chats: a reply they miss reaches them by email.
+            "emails_missed_replies": can_email(project, lead),
             "email_compose": _email_compose(project, lead) if lead.channel == "email" else None,
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,
@@ -792,6 +802,8 @@ async def get_thread(
                     m.attachments, cache_by_mid.get(m.mid) if m.mid else None
                 ),
                 "created_at_ms": m.created_at_ms,
+                # Website chats: they answered from their email app / we emailed them this reply.
+                "by_email": lead.channel == "web" and _by_email(m),
                 # Who on the team sent it (name + photo), so each reply shows its sender.
                 "author": m.author if m.role == "agent" else None,
                 "agent": profiles.get(m.author) if m.role == "agent" and m.author else None,
