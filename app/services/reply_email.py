@@ -26,11 +26,13 @@ from app.services import tickets as ticket_svc
 from app.services.bot.citations import strip_citations
 from app.services.conversations import lock_lead
 from app.services.email import domain_accepts_mail, email_configured, send_email
+from app.services.email_inbox import mailbox_connected
 
 logger = logging.getLogger(__name__)
 
 SENT_UPTO_KEY = "email_sent_upto_ms"
 OPTOUT_KEY = "email_optout"
+NOT_READ = "Please use the button to answer. Replies to this email aren't read."
 # Automatic follow-ups go out with no person involved, and visitors type their email themselves:
 # a cap, so nobody can use the chat to fill someone else's mailbox.
 FOLLOW_UPS_PER_ADDRESS_PER_DAY = 3
@@ -160,6 +162,7 @@ def _render(
     stop: str,
     reply_time: str | None,
     follow_up: bool = False,
+    replies_read: bool = False,
 ) -> tuple[str, str, str]:
     """Subject, plain text and HTML. It looks like the chat they left: bubbles and a button."""
     name = project.name or "Support"
@@ -179,6 +182,7 @@ def _render(
             f"{who_text} {'wrote' if follow_up else 'replied'}:",
             *lines,
             f"Reply in chat: {reply}",
+            "" if replies_read else NOT_READ.replace("button", "link above"),
             f"You got this because you chatted with {name}. Stop these emails: {stop}",
             "Powered by HelpAssist" if show_brand else "",
         ]
@@ -197,6 +201,7 @@ def _render(
         if show_brand
         else ""
     )
+    not_read = "" if replies_read else f"{e(NOT_READ, quote=False)}<br>"
     subtitle = (
         f'<div style="font-size:13px;line-height:18px;color:#8e8e93">Usually {e(reply_time)}</div>'
         if reply_time
@@ -251,7 +256,7 @@ text-decoration:none;text-align:center;font-weight:600;font-size:15px;line-heigh
 padding:14px 24px;border-radius:12px">Reply in chat</a></td></tr>
 </table>
 <div style="max-width:520px;padding:18px 10px 0;font-size:12px;line-height:20px;color:#9a9aa3;
-text-align:center">You got this because you chatted with {e(name)}.
+text-align:center">{not_read}You got this because you chatted with {e(name)}.
 <a href="{e(stop, quote=True)}" style="color:#7c7c86">Stop these emails</a>{powered}</div>
 </td></tr></table>
 </body></html>"""
@@ -345,8 +350,15 @@ async def email_missed_replies(
         reply, stop = continue_url(project, lead), stop_url(project, lead)
         subject, text, body = _render(
             project, sender, asked, lines, reply, stop, reply_time,
-            follow_up=automatic,
+            follow_up=automatic, replies_read=mailbox_connected(project),
         )
+        headers = {
+            "List-Unsubscribe": f"<{stop}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        }
+        if mailbox_connected(project):
+            # Our sending address has no inbox: an ordinary reply goes to the support mailbox.
+            headers["Reply-To"] = str(project.email_address)
         try:
             await send_email(
                 lead.email,
@@ -354,10 +366,7 @@ async def email_missed_replies(
                 text,
                 body,
                 from_name=project.name or "HelpAssist",
-                headers={
-                    "List-Unsubscribe": f"<{stop}>",
-                    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-                },
+                headers=headers,
             )
         except Exception:  # noqa: BLE001 - a failed email must not break the worker
             logger.exception("Reply email to project %s chat failed", project.id)

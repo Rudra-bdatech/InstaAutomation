@@ -285,3 +285,22 @@ async def test_a_typed_email_address_is_not_their_question(
     # White text can't be read on a pale brand colour.
     assert reply_email._button_text("#fde047") == "#111827"
     assert reply_email._button_text("#0f766e") == reply_email._button_text("#04f") == "#ffffff"
+
+
+async def test_ordinary_replies_reach_the_mailbox_or_are_warned_about(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, smtp: list[dict[str, Any]]
+) -> None:
+    p, lead = await _chat(db_session)
+    assert await reply_email.email_missed_replies(db_session, p, lead)
+    # No mailbox: nobody would see an ordinary reply, so the email says so.
+    assert "Reply-To" not in smtp[0]["headers"]
+    assert reply_email.NOT_READ in smtp[0]["html"] and "aren't read" in smtp[0]["text"]
+
+    p.email_address = "help@shop.example.com"
+    p.email_settings = {"password_enc": "x", "status": "connected"}
+    db_session.add(Message(project_id=p.id, subscriber_id=lead.subscriber_id, role="agent",
+                           text="Anything else?", author="rudra", created_at_ms=9_000))
+    await db_session.commit()
+    assert await reply_email.email_missed_replies(db_session, p, lead)
+    assert smtp[1]["headers"]["Reply-To"] == "help@shop.example.com"
+    assert "aren't read" not in smtp[1]["html"] + smtp[1]["text"]
