@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { AtSign, ChevronRight, CircleDot, Hand, MessageCircle, Plus, Send, Trash2, Workflow } from 'lucide-react';
+import { AtSign, ChevronRight, CircleDot, Hand, MessageCircle, MessageSquareText, Plus, Send, Ticket, Trash2, Workflow } from 'lucide-react';
 import { ConfirmDialog } from './ConfirmDialog';
 
 export interface FlowItem {
@@ -13,28 +13,43 @@ export interface FlowItem {
 }
 
 const TRIGGERS: Record<string, { label: string; icon: ReactNode; tint: string }> = {
+  message_contains: {
+    label: 'When a message contains certain words',
+    icon: <MessageSquareText className="w-4 h-4" />,
+    tint: 'bg-emerald-500/15 text-emerald-300',
+  },
+  first_message: {
+    label: 'When someone writes for the first time',
+    icon: <Hand className="w-4 h-4" />,
+    tint: 'bg-emerald-500/15 text-emerald-300',
+  },
+  ticket_raised: {
+    label: 'When a ticket is raised',
+    icon: <Ticket className="w-4 h-4" />,
+    tint: 'bg-sky-500/15 text-sky-300',
+  },
   comment: {
-    label: 'When someone comments',
+    label: 'Instagram: when someone comments',
     icon: <MessageCircle className="w-4 h-4" />,
     tint: 'bg-sky-500/15 text-sky-300',
   },
   dm_keyword: {
-    label: 'When someone DMs a keyword',
+    label: 'Instagram: when someone DMs a keyword',
     icon: <Send className="w-4 h-4" />,
     tint: 'bg-violet-500/15 text-violet-300',
   },
   story_reply: {
-    label: 'When someone replies to your story',
+    label: 'Instagram: when someone replies to your story',
     icon: <CircleDot className="w-4 h-4" />,
     tint: 'bg-pink-500/15 text-pink-300',
   },
   story_mention: {
-    label: 'When someone mentions you in a story',
+    label: 'Instagram: when someone mentions you in a story',
     icon: <AtSign className="w-4 h-4" />,
     tint: 'bg-amber-500/15 text-amber-300',
   },
   welcome: {
-    label: 'When someone messages you for the first time',
+    label: 'Instagram: when someone DMs for the first time',
     icon: <Hand className="w-4 h-4" />,
     tint: 'bg-emerald-500/15 text-emerald-300',
   },
@@ -46,7 +61,7 @@ const STATUS: Record<string, { label: string; dot: string }> = {
   paused: { label: 'Paused', dot: 'bg-amber-400' },
 };
 
-/** Instagram automations, Apple style: one list, the trigger in plain words. */
+/** Step-by-step automations for every channel: one list, the trigger in plain words. */
 export function AutomationsPage({
   flows,
   onCreate,
@@ -72,7 +87,7 @@ export function AutomationsPage({
         }}
       />
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Automations</h2>
+        <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Flow builder</h2>
         <button
           onClick={onCreate}
           className="apple-press shrink-0 inline-flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm pl-3 pr-3.5 py-1.5 rounded-full"
@@ -86,7 +101,7 @@ export function AutomationsPage({
           <Workflow className="w-6 h-6 text-zinc-600 mx-auto" />
           <div className="text-sm text-zinc-200 mt-2">No automations yet</div>
           <div className="text-xs text-zinc-500 mt-1">
-            Send a DM automatically when someone comments a keyword, replies to your story, and more.
+            Reply, ask, tag, assign and follow up step by step, on your website, WhatsApp, email, Instagram and more.
           </div>
         </div>
       ) : (

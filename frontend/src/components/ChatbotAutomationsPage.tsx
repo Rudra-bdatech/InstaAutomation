@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DarkSelect } from './DarkSelect';
 import {
-  Camera,
   Check,
   FlaskConical,
   MessageSquare,
@@ -158,7 +157,7 @@ export function AutomationsTabs({
 }) {
   const tabs: [AutomationsSection, string, typeof MessageSquare][] = [
     ['chatbot', 'Chatbot', MessageSquare],
-    ['instagram', 'Instagram', Camera],
+    ['instagram', 'Flow builder', Workflow],
   ];
   return (
     <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">

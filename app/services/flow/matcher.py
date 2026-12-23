@@ -5,10 +5,11 @@ import re
 from app.models.flow import Flow
 
 
-def matches_keyword(text: str, keyword_pattern: str | None) -> bool:
+def matches_keyword(text: str, keyword_pattern: str | None, *, plurals: bool = False) -> bool:
     """Check whether incoming text matches a trigger keyword (whole-word, case-insensitive).
 
     Supports comma-separated keywords (e.g. "guide, pdf, link") and wildcard "*".
+    With `plurals`, "refund" also matches "refunds" (chat automations, like the simple rules).
     """
     if not keyword_pattern:
         return False
@@ -24,7 +25,8 @@ def matches_keyword(text: str, keyword_pattern: str | None) -> bool:
         if kw == "*":
             return bool(text.strip())
         # Whole-word boundary match (handles punctuation like "guide!!" or "send guide.")
-        regex = rf"(?<!\w){re.escape(kw)}(?!\w)"
+        ending = "(?:s|es)?" if plurals else ""
+        regex = rf"(?<!\w){re.escape(kw)}{ending}(?!\w)"
         if re.search(regex, lowered_text):
             return True
     return False

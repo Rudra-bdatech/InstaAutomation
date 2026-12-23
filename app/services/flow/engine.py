@@ -12,11 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.redis import acquire_dm_rate_slot, publish_inbox_event
 from app.models.flow import Flow, FlowRun, FlowSend, FlowStart
-from app.models.lead import Lead, LeadTag
+from app.models.lead import Lead
 from app.models.link import TrackedLink
 from app.models.message import Message
+from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
+from app.services.conversations import lock_lead
+from app.services.flow import steps
 from app.services.meta.client import (
     MetaAPIError,
     MetaButton,
@@ -34,13 +37,7 @@ ScheduleDelayFn = Callable[[int, int], Awaitable[None]]
 
 def render_variables(text: str, lead: Lead) -> str:
     """Substitute dynamic subscriber variables in message templates."""
-    first_name = lead.first_name or lead.username or "there"
-    username = f"@{lead.username}" if lead.username else first_name
-    return (
-        text.replace("{{first_name}}", first_name)
-        .replace("{{username}}", username)
-        .replace("{{name}}", first_name)
-    )
+    return steps.render(text, lead)
 
 
 async def get_or_create_tracked_url(
@@ -96,6 +93,13 @@ def _find_next_node_id(
     return None
 
 
+def find_choice_target(flow: Flow, node_id: str, port: str) -> str | None:
+    """Where a tapped button or quick reply leads. Automations made before each choice had its
+    own dot are joined by the card's single "next" one."""
+    edges = (flow.published_graph or {}).get("edges", [])
+    return _find_next_node_id(edges, node_id, port) or _find_next_node_id(edges, node_id, "next")
+
+
 async def start_flow_for_lead(
     db: AsyncSession,
     flow: Flow,
@@ -106,25 +110,70 @@ async def start_flow_for_lead(
     comment_id: str | None = None,
     schedule_delay: ScheduleDelayFn | None = None,
 ) -> bool:
-    """Enter a lead into a flow (enforcing one-run-per-person) and execute from trigger."""
+    """Enter a lead into a flow and execute from trigger. False if it didn't start."""
+    answered = await begin_flow(
+        db,
+        flow,
+        lead,
+        token,
+        ig_user_id,
+        comment_id=comment_id,
+        schedule_delay=schedule_delay,
+    )
+    return answered is not None
+
+
+def trigger_data(flow: Flow) -> dict[str, Any]:
+    """The trigger card's settings (channels, whether people can go through again)."""
+    graph = flow.published_graph or flow.draft_graph or {}
+    node = next((n for n in graph.get("nodes", []) if n.get("type") == "trigger"), None)
+    return (node or {}).get("data") or {}
+
+
+async def begin_flow(
+    db: AsyncSession,
+    flow: Flow,
+    lead: Lead,
+    token: str | None,
+    ig_user_id: str | None,
+    *,
+    comment_id: str | None = None,
+    schedule_delay: ScheduleDelayFn | None = None,
+    started_at_ms: int | None = None,
+) -> bool | None:
+    """Start a flow for this person. None: it didn't start (they already went through it).
+    Otherwise whether it answered them, so the bot knows to stay quiet."""
     existing = await db.scalar(
         select(FlowStart).where(
             FlowStart.flow_id == flow.id,
             FlowStart.subscriber_id == lead.subscriber_id,
         )
     )
+    now_ms = started_at_ms if started_at_ms is not None else int(time.time() * 1000)
     if existing is not None:
-        return False
-
-    now_ms = int(time.time() * 1000)
-    db.add(
-        FlowStart(
-            flow_id=flow.id,
-            subscriber_id=lead.subscriber_id,
-            status="sending",
-            created_at_ms=now_ms,
+        # Once per person, unless the trigger lets people go through again. Even then not while
+        # a "Wait" is still running, or they would get its follow-ups twice.
+        if not trigger_data(flow).get("repeat"):
+            return None
+        waiting = await db.scalar(
+            select(FlowRun.id).where(
+                FlowRun.flow_id == flow.id,
+                FlowRun.subscriber_id == lead.subscriber_id,
+                FlowRun.status == "scheduled",
+            )
         )
-    )
+        if waiting is not None:
+            return None
+        existing.created_at_ms = now_ms
+    else:
+        db.add(
+            FlowStart(
+                flow_id=flow.id,
+                subscriber_id=lead.subscriber_id,
+                status="sending",
+                created_at_ms=now_ms,
+            )
+        )
     await db.flush()
 
     graph = flow.published_graph or flow.draft_graph or {}
@@ -133,13 +182,13 @@ async def start_flow_for_lead(
 
     trigger_node = next((n for n in nodes if n.get("type") == "trigger"), None)
     if not trigger_node:
-        return False
+        return None
 
     first_node_id = _find_next_node_id(edges, str(trigger_node["id"]), "next")
     if not first_node_id:
-        return False
+        return None
 
-    await execute_from_node(
+    return await execute_from_node(
         db=db,
         flow=flow,
         lead=lead,
@@ -149,7 +198,98 @@ async def start_flow_for_lead(
         comment_id=comment_id,
         schedule_delay=schedule_delay,
     )
-    return True
+
+
+async def _send_chat_message(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    flow: Flow,
+    node_id: str,
+    data: dict[str, Any],
+    now_ms: int,
+) -> tuple[bool, bool]:
+    """Send a message step outside Instagram. Returns (sent, now waiting for a choice)."""
+    from app.services.bot.respond import deliver_bot_message
+
+    text = steps.render(
+        str(data.get("text") or ""), lead, await steps.variables(db, project, lead)
+    ).strip()
+    links: list[dict[str, str]] = []
+    options: list[dict[str, str]] = []
+    for b in (data.get("buttons") or [])[:3]:
+        title = str(b.get("title") or "Open").strip()[:80]
+        if b.get("url"):
+            url = await get_or_create_tracked_url(
+                db, lead.project_id, lead.subscriber_id, str(b["url"])
+            )
+            links.append({"title": title, "url": url})
+        elif b.get("id"):
+            options.append({"id": str(b["id"]), "title": title})
+    for qr in (data.get("quickReplies") or [])[:13]:
+        title = str(qr.get("title") or "").strip()[:80]
+        if title:
+            options.append({"id": str(qr.get("id") or "qr"), "title": title})
+    media = str(data.get("mediaUrl") or "")
+
+    sources: list[dict[str, Any]] = []
+    if lead.channel == "web":
+        # The website chat shows real buttons.
+        if media:
+            kind = str(data.get("mediaType") or "image")
+            sources.append({"type": kind if kind in ("image", "video") else "file", "url": media})
+        if links or options:
+            text = text or ("" if media else "Please choose:")
+            sources.append(
+                {
+                    "type": "actions",
+                    "kind": "choices",
+                    "options": [o["title"] for o in options],
+                    "links": links,
+                }
+            )
+    else:
+        # WhatsApp, Telegram and email get the same choices as text.
+        parts = [text, media, *(f"{link['title']}: {link['url']}" for link in links)]
+        if options:
+            numbered = "\n".join(f"{n}. {o['title']}" for n, o in enumerate(options, 1))
+            parts.append(f"Reply with a number:\n{numbered}")
+        text = "\n\n".join(p for p in parts if p)
+    if not text and not sources:
+        return True, False  # an empty message: nothing to send, carry on
+
+    if options:
+        # Remember the question first: the answer can arrive before we are done sending.
+        await _set_waiting(
+            db,
+            lead,
+            {"flow_id": flow.id, "node_id": node_id, "options": options, "at_ms": now_ms},
+        )
+    sent = await deliver_bot_message(db, project, lead, text, now_ms, sources=sources)
+    if options and not sent:
+        await _set_waiting(db, lead, None)
+    db.add(
+        FlowSend(
+            flow_id=flow.id,
+            node_id=node_id,
+            subscriber_id=lead.subscriber_id,
+            status="sent" if sent else "failed",
+            created_at_ms=now_ms,
+        )
+    )
+    if not sent:
+        lead.needs_human = True  # it couldn't be delivered: a person should look
+    await db.commit()
+    return sent, bool(options)
+
+
+async def _set_waiting(db: AsyncSession, lead: Lead, waiting: dict[str, Any] | None) -> None:
+    await lock_lead(db, lead)
+    meta = {k: v for k, v in (lead.metadata_json or {}).items() if k != "flow_wait"}
+    if waiting is not None:
+        meta["flow_wait"] = waiting
+    lead.metadata_json = meta
+    await db.commit()
 
 
 async def execute_from_node(
@@ -157,13 +297,20 @@ async def execute_from_node(
     flow: Flow,
     lead: Lead,
     start_node_id: str,
-    token: str,
-    ig_user_id: str,
+    token: str | None,
+    ig_user_id: str | None,
     *,
     comment_id: str | None = None,
     schedule_delay: ScheduleDelayFn | None = None,
-) -> None:
-    """Traverse and execute nodes sequentially until a delay, terminal node, or button wait."""
+) -> bool:
+    """Traverse and execute nodes sequentially until a delay, terminal node, or button wait.
+
+    Returns True if the person got an answer: a message, or being handed to a teammate."""
+    project = await db.get(Project, lead.project_id)
+    if project is None:
+        return False
+    answered = False
+    handed_over = False
     graph = flow.published_graph or flow.draft_graph or {}
     nodes_map: dict[str, dict[str, Any]] = {str(n["id"]): n for n in graph.get("nodes", [])}
     edges: list[dict[str, Any]] = graph.get("edges", [])
@@ -182,7 +329,30 @@ async def execute_from_node(
         data: dict[str, Any] = node.get("data") or {}
         now_ms = int(time.time() * 1000)
 
-        if node_type == "message":
+        if node_type == "message" and lead.channel != "instagram":
+            # Never talk over a teammate, or to someone who was blocked or paused.
+            if lead.status != "active" or (
+                not handed_over and steps.teammate_is_chatting(lead, now_ms)
+            ):
+                break
+            if lead.channel == "email":
+                from app.services.email_inbox import bot_reply_allowed
+
+                if not await bot_reply_allowed(project.id, lead.email or lead.subscriber_id):
+                    break
+            sent, waiting = await _send_chat_message(
+                db, project, lead, flow, current_id, data, now_ms
+            )
+            if not sent:
+                break
+            answered = True
+            if waiting:
+                break
+            current_id = _find_next_node_id(edges, current_id, "next")
+
+        elif node_type == "message":
+            if not token or not ig_user_id:
+                break
             # Enforce 24h window unless replying to a comment (7-day comment private reply rule)
             if used_comment_id is None and not is_within_24h_window(lead, now_ms):
                 break
@@ -209,7 +379,7 @@ async def execute_from_node(
                 break
 
             raw_text = str(data.get("text") or "")
-            text = render_variables(raw_text, lead)
+            text = steps.render(raw_text, lead, await steps.variables(db, project, lead))
 
             raw_buttons: list[dict[str, Any]] = data.get("buttons") or []
             meta_buttons: list[MetaButton] = []
@@ -312,6 +482,7 @@ async def execute_from_node(
                 )
             )
             await db.commit()
+            answered = True
             await publish_inbox_event(
                 lead.project_id,
                 lead.subscriber_id,
@@ -344,42 +515,15 @@ async def execute_from_node(
                     await schedule_delay(run.id, delay_seconds)
             break
 
-        elif node_type == "action":
-            action_kind = data.get("action")
-            value = str(data.get("value") or "").strip()
-            if action_kind == "add_tag" and value:
-                existing_tag = await db.scalar(
-                    select(LeadTag).where(
-                        LeadTag.project_id == lead.project_id,
-                        LeadTag.subscriber_id == lead.subscriber_id,
-                        LeadTag.tag == value,
-                    )
-                )
-                if existing_tag is None:
-                    db.add(
-                        LeadTag(
-                            project_id=lead.project_id, subscriber_id=lead.subscriber_id, tag=value
-                        )
-                    )
-            elif action_kind == "set_stage" and value:
-                lead.stage = value
-            await db.commit()
+        elif node_type in steps.SIMPLE_STEPS:
+            await steps.run_step(db, project, lead, flow, node, now_ms)
+            if node_type == "handoff":
+                answered = handed_over = True
             current_id = _find_next_node_id(edges, current_id, "next")
 
         elif node_type == "condition":
-            tag_check = str(data.get("tag") or "").strip()
-            has_tag = False
-            if tag_check:
-                found = await db.scalar(
-                    select(LeadTag).where(
-                        LeadTag.project_id == lead.project_id,
-                        LeadTag.subscriber_id == lead.subscriber_id,
-                        LeadTag.tag == tag_check,
-                    )
-                )
-                has_tag = found is not None
-            port = "yes" if has_tag else "no"
-            current_id = _find_next_node_id(edges, current_id, port)
+            passed = await steps.check(db, project, lead, flow, data, now_ms)
+            current_id = _find_next_node_id(edges, current_id, "yes" if passed else "no")
 
         elif node_type == "randomizer":
             variants: list[dict[str, Any]] = data.get("variants") or [
@@ -392,3 +536,6 @@ async def execute_from_node(
 
         else:
             break
+
+    await db.commit()
+    return answered

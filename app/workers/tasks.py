@@ -37,9 +37,11 @@ from app.services.conversations import (
     reopen_on_message,
     wake_snoozed,
 )
+from app.services.flow.chat import run_chat_flows
 from app.services.flow.engine import (
     ScheduleDelayFn,
     execute_from_node,
+    find_choice_target,
     start_flow_for_lead,
 )
 from app.services.flow.matcher import match_dm_flow
@@ -110,18 +112,14 @@ async def _continue_from_button(
     )
     if flow_obj is None:
         return False
-    edges = (flow_obj.published_graph or {}).get("edges", [])
-    next_edge = next(
-        (e for e in edges if e.get("source") == node_id and e.get("sourceHandle") == port_id),
-        None,
-    )
-    if not next_edge or not next_edge.get("target"):
+    target = find_choice_target(flow_obj, node_id, port_id)
+    if target is None:
         return False
     await execute_from_node(
         db=db,
         flow=flow_obj,
         lead=lead,
-        start_node_id=str(next_edge["target"]),
+        start_node_id=target,
         token=project.ig_token,
         ig_user_id=project.ig_user_id,
         schedule_delay=schedule_delay,
@@ -294,8 +292,17 @@ async def _process_entry(
                 schedule_delay=schedule_delay,
             )
         else:
-            # No keyword flow matched: let the project's knowledge bot answer (if enabled).
-            await run_bot(db, project, lead, ev.text, now_ms)
+            # Automations that work on every chat channel, then the project's knowledge bot.
+            answered = False
+            for trigger in ("first_message", "message_contains") if is_new else (
+                "message_contains",
+            ):
+                answered = answered or await run_chat_flows(
+                    db, project, lead, trigger=trigger, text=ev.text, now_ms=now_ms,
+                    schedule_delay=schedule_delay,
+                )
+            if not answered:
+                await run_bot(db, project, lead, ev.text, now_ms)
 
     # 3. Button postbacks
     for pb in parse_postbacks(entry_payload, now_ms):
@@ -390,8 +397,17 @@ async def _refresh_instagram_photo(
 async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
     """Resume a scheduled FlowRun after a Smart Delay Node expires."""
     async with AsyncSessionLocal() as db:
+        # Claim it first: the timer and the every-15-seconds check may both get here.
+        claimed = await db.execute(
+            update(FlowRun)
+            .where(FlowRun.id == flow_run_id, FlowRun.status == "scheduled")
+            .values(status="done")
+        )
+        await db.commit()
+        if not claimed.rowcount:
+            return
         run = await db.scalar(select(FlowRun).where(FlowRun.id == flow_run_id))
-        if run is None or run.status != "scheduled":
+        if run is None:
             return
 
         flow = await db.scalar(select(Flow).where(Flow.id == run.flow_id))
@@ -408,13 +424,15 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
             else None
         )
 
-        if not flow or not project or not lead or not project.ig_token or not project.ig_user_id:
+        if (
+            not flow
+            or not project
+            or not lead
+            or (lead.channel == "instagram" and not (project.ig_token and project.ig_user_id))
+        ):
             run.status = "cancelled"
             await db.commit()
             return
-
-        run.status = "done"
-        await db.commit()
 
         await execute_from_node(
             db=db,
@@ -425,6 +443,39 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
             ig_user_id=project.ig_user_id,
             schedule_delay=_scheduler(ctx),
         )
+
+
+FLOW_RUN_MAX_LATE_MS = 24 * 60 * 60 * 1000
+
+
+async def run_due_flows(ctx: dict[str, Any]) -> None:
+    """Cron: continue automations whose Wait is over. Chat automations rely on this, and it
+    also picks up timers lost in a restart. Anything more than a day late is dropped: a
+    follow-up that old would only confuse people."""
+    now_ms = int(time.time() * 1000)
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(FlowRun)
+            .where(
+                FlowRun.status == "scheduled",
+                FlowRun.run_at_ms < now_ms - FLOW_RUN_MAX_LATE_MS,
+            )
+            .values(status="cancelled")
+        )
+        await db.commit()
+        due = (
+            await db.scalars(
+                select(FlowRun.id)
+                .where(FlowRun.status == "scheduled", FlowRun.run_at_ms <= now_ms)
+                .order_by(FlowRun.run_at_ms)
+                .limit(100)
+            )
+        ).all()
+    for run_id in due:
+        try:
+            await run_delayed_flow(ctx, run_id)
+        except Exception:  # noqa: BLE001 - one broken automation must not stop the others
+            logger.exception("Continuing an automation failed (run %s)", run_id)
 
 
 async def refresh_meta_tokens(ctx: dict[str, Any]) -> None:

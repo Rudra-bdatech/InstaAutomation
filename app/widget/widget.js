@@ -3062,7 +3062,7 @@
       var lastButtons = buttons[buttons.length - 1];
       if (role !== 'lead' && lastButtons) {
         if (lastButtons.kind === 'rate') renderRating(lastButtons.ticket);
-        else renderChoices(lastButtons.kind);
+        else renderChoices(lastButtons.kind, lastButtons);
       }
       if (state.token && state.hasMessages && !state.replaying) upsertThread(state.token, text || (images.length ? '📷 Photo' : files.length ? '📄 ' + (files[0].name || 'File') : articles.length ? '📖 ' + (articles[0].title || 'Help article') : ''), state.visitorId, null, createdAtMs);
       if (!state.replaying && role !== 'lead' && !isNearBottom()) {
@@ -3081,10 +3081,11 @@
       raise_ticket: [['Yes, raise a ticket', 'raise'], ['No ticket, thanks', 'no_ticket']],
     };
     function clearChoices() {
-      var old = log.querySelectorAll('.choices');
+      var old = log.querySelectorAll('.choices:not(.links)');
       for (var i = 0; i < old.length; i++) old[i].remove();
     }
-    function renderChoices(kind) {
+    function renderChoices(kind, button) {
+      if (kind === 'choices') { renderFlowChoices(button); return; }
       var options = CHOICES[kind];
       if (!options || state.closed) return;
       var wrap = el('div', 'choices');
@@ -3100,6 +3101,31 @@
         wrap.appendChild(b);
       });
       log.appendChild(wrap);
+    }
+    // An automation's own buttons: links open a page and stay in the chat; quick replies are sent
+    // as the visitor's words and go away once the chat moves on.
+    function renderFlowChoices(button) {
+      var links = el('div', 'choices links');
+      (Array.isArray(button.links) ? button.links : []).forEach(function (l) {
+        var href = l && l.title ? safeHref(l.url) : '';
+        if (!href) return;
+        var a = el('a', 'choice', l.title);
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.style.textDecoration = 'none';
+        links.appendChild(a);
+      });
+      if (links.childNodes.length) log.appendChild(links);
+      if (state.closed) return;
+      var wrap = el('div', 'choices');
+      (Array.isArray(button.options) ? button.options : []).forEach(function (title) {
+        var b = el('button', 'choice', String(title));
+        b.type = 'button';
+        b.addEventListener('click', function () { sendChatText(String(title), false); });
+        wrap.appendChild(b);
+      });
+      if (wrap.childNodes.length) log.appendChild(wrap);
     }
     function postJson(path, body) {
       return fetch(base + path, {
@@ -4213,6 +4239,12 @@
       if (!text || !state.token) return;
       input.value = '';
       input.style.height = 'auto';
+      sendChatText(text, true);
+    });
+
+    // refocus: put the cursor back in the box (not after tapping a button: phones open the keyboard).
+    function sendChatText(text, refocus) {
+      if (!text || !state.token) return;
       send.disabled = true;
       add('lead', text, null, Date.now());
       var payload = JSON.stringify({
@@ -4250,8 +4282,8 @@
           } else showTyping();
         })
         .catch(function () { note('Message not sent. Check your connection.'); })
-        .finally(function () { send.disabled = false; input.focus(); });
-    });
+        .finally(function () { send.disabled = false; if (refocus) input.focus(); });
+    }
 
     var queued = api._queue;
     api = {

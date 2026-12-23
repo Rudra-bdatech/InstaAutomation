@@ -159,6 +159,27 @@ async def apply_chatbot_rules(
     text: str,
     now_ms: int,
 ) -> dict[str, Any]:
+    """Run the visual automations, then the simple rules, for a message or ticket. When an
+    automation answered, the rules still tag and assign but don't send a second reply."""
+    from app.services.flow.chat import run_chat_flows
+
+    answered = await run_chat_flows(db, project, lead, trigger=trigger, text=text, now_ms=now_ms)
+    result = await _apply_rules(
+        db, project, lead, trigger=trigger, text=text, now_ms=now_ms, answered=answered
+    )
+    return {**result, "skip_ai": result["skip_ai"] or answered}
+
+
+async def _apply_rules(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    *,
+    trigger: str,
+    text: str,
+    now_ms: int,
+    answered: bool,
+) -> dict[str, Any]:
     """Evaluate and execute matching chatbot automation rules for a lead."""
     rules = clean_chatbot_rules((project.widget_settings or {}).get("chatbot_rules"))
     if not rules:
@@ -224,7 +245,7 @@ async def apply_chatbot_rules(
             meta["notes"] = notes[:100]
             new_notes.append(note)
             meta_changed = True
-        if rule["auto_reply"] and not human_handling:
+        if rule["auto_reply"] and not human_handling and not answered:
             reply_texts.append(rule["auto_reply"])
             skip_ai = True
 

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DarkSelect } from './DarkSelect';
 import { api } from '../api';
 import {
   ReactFlow,
@@ -12,12 +11,25 @@ import {
   type Edge,
   type Node,
   type ReactFlowInstance,
-  Handle,
-  Position,
 } from '@xyflow/react';
-import { ChevronLeft, MessageSquare, Clock, Plus, Zap, GitBranch, Tag, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import { ChevronLeft, Plus, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
+import {
+  STEPS,
+  STEP_GROUPS,
+  StepFields,
+  StepIcon,
+  TriggerFields,
+  VariablesHint,
+  messageChoices,
+  nodeTypes,
+  stepName,
+  useFlowOptions,
+  type FlowButton,
+  type QuickReply,
+  type StepType,
+} from './FlowSteps';
 
 /** True while the app is in light mode (App sets <html data-theme="light|dark">). */
 function useLightMode(): boolean {
@@ -36,150 +48,6 @@ interface FlowEditorProps {
   onBack: () => void;
 }
 
-interface FlowButton {
-  id: string;
-  title: string;
-  url?: string;
-}
-
-interface QuickReply {
-  id: string;
-  title: string;
-}
-
-/** One name per step, used by the top bar, the phone menu, the cards and the edit panel. */
-const STEP_NAMES = {
-  message: 'Send message',
-  delay: 'Wait',
-  condition: 'Check tag',
-  action: 'Add tag',
-} as const;
-
-/** The name of a step already in the flow. Older flows can hold an action that sets the stage. */
-function stepName(type: string | undefined, data: Record<string, unknown>): string {
-  if (type === 'action' && data.action === 'set_stage') return 'Set stage';
-  return STEP_NAMES[type as keyof typeof STEP_NAMES] ?? 'Trigger';
-}
-
-function TriggerNode({ data }: { data: Record<string, unknown> }) {
-  return (
-    <div className="bg-[#141416] border-2 border-zinc-500 rounded-xl p-3 min-w-[210px] shadow-lg">
-      <div className="flex items-center gap-2 text-zinc-300 text-xs font-semibold uppercase">
-        <Zap className="w-3.5 h-3.5" /> Trigger
-      </div>
-      <div className="text-sm font-medium text-white mt-1">
-        {String(data.triggerType || 'comment')}
-      </div>
-      {Boolean(data.keyword) && (
-        <div className="mt-1 inline-block bg-[#262629] text-zinc-200 text-xs px-2 py-0.5 rounded">
-          Keyword: {String(data.keyword)}
-        </div>
-      )}
-      <Handle type="source" position={Position.Right} id="next" className="!bg-white max-md:!bg-zinc-400" />
-    </div>
-  );
-}
-
-function MessageNode({ data }: { data: Record<string, unknown> }) {
-  const buttons = (data.buttons as FlowButton[]) || [];
-  const quickReplies = (data.quickReplies as QuickReply[]) || [];
-  return (
-    <div className="bg-[#141416] border-2 border-emerald-500/70 rounded-xl p-3 min-w-[230px] max-w-[260px] shadow-lg">
-      <Handle type="target" position={Position.Left} className="!bg-emerald-400" />
-      <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold uppercase">
-        <MessageSquare className="w-3.5 h-3.5" /> {STEP_NAMES.message}
-      </div>
-      <div className="text-xs text-zinc-200 mt-1.5 line-clamp-3">
-        {String(data.text || 'Write your DM message...')}
-      </div>
-      {buttons.length > 0 && (
-        <div className="mt-2 space-y-1">
-          {buttons.map((b, i) => (
-            <div
-              key={i}
-              className="text-center text-xs bg-[#1c1c1f] border border-[#262629] text-zinc-200 py-1 rounded"
-            >
-              {b.title}
-            </div>
-          ))}
-        </div>
-      )}
-      {quickReplies.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {quickReplies.map((qr, i) => (
-            <span key={i} className="text-[10px] bg-[#262629] text-emerald-300 px-2 py-0.5 rounded-full">
-              {qr.title}
-            </span>
-          ))}
-        </div>
-      )}
-      <Handle type="source" position={Position.Right} id="next" className="!bg-emerald-400" />
-    </div>
-  );
-}
-
-function DelayNode({ data }: { data: Record<string, unknown> }) {
-  return (
-    <div className="bg-[#141416] border-2 border-amber-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
-      <Handle type="target" position={Position.Left} className="!bg-amber-400" />
-      <div className="flex items-center gap-2 text-amber-400 text-xs font-semibold uppercase">
-        <Clock className="w-3.5 h-3.5" /> {STEP_NAMES.delay}
-      </div>
-      <div className="text-sm text-zinc-200 mt-1">{Number(data.seconds || 60)} seconds</div>
-      <Handle type="source" position={Position.Right} id="next" className="!bg-amber-400" />
-    </div>
-  );
-}
-
-function ActionNode({ data }: { data: Record<string, unknown> }) {
-  return (
-    <div className="bg-[#141416] border-2 border-purple-500/70 rounded-xl p-3 min-w-[180px] shadow-lg">
-      <Handle type="target" position={Position.Left} className="!bg-purple-400" />
-      <div className="flex items-center gap-2 text-purple-400 text-xs font-semibold uppercase">
-        <Tag className="w-3.5 h-3.5" /> {stepName('action', data)}
-      </div>
-      <div className="text-xs text-zinc-200 mt-1">
-        {data.action === 'set_stage' ? 'Stage' : 'Tag'}: {String(data.value || 'vip')}
-      </div>
-      <Handle type="source" position={Position.Right} id="next" className="!bg-purple-400" />
-    </div>
-  );
-}
-
-function ConditionNode({ data }: { data: Record<string, unknown> }) {
-  return (
-    <div className="bg-[#141416] border-2 border-cyan-500/70 rounded-xl p-3 min-w-[190px] shadow-lg">
-      <Handle type="target" position={Position.Left} className="!bg-cyan-400" />
-      <div className="flex items-center gap-2 text-cyan-400 text-xs font-semibold uppercase">
-        <GitBranch className="w-3.5 h-3.5" /> {STEP_NAMES.condition}
-      </div>
-      <div className="text-xs text-zinc-200 mt-1">Has tag: {String(data.tag || 'vip')}</div>
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="yes"
-        style={{ top: '35%' }}
-        className="!bg-emerald-400"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="no"
-        style={{ top: '70%' }}
-        className="!bg-rose-400"
-      />
-    </div>
-  );
-}
-
-const nodeTypes = {
-  trigger: TriggerNode,
-  message: MessageNode,
-  delay: DelayNode,
-  action: ActionNode,
-  condition: ConditionNode,
-};
-
 export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const lightMode = useLightMode();
   const [name, setName] = useState('');
@@ -194,7 +62,22 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false); // phone sheet
+  const [menuOpen, setMenuOpen] = useState(false); // computer menu
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const options = useFlowOptions();
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !menuRef.current?.contains(e.target as HTMLElement)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [menuOpen]);
   const [publishedSnapshot, setPublishedSnapshot] = useState<string | null>(null);
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
   const [graphLoaded, setGraphLoaded] = useState(false);
@@ -275,9 +158,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
   useEffect(() => {
     if (!rfInstance || !graphLoaded) return;
-    const raf = requestAnimationFrame(() => {
-      void rfInstance.fitView({ padding: 0.2, duration: 200 });
-    });
+    // Only once every card has been measured, or it would frame just the first ones.
+    let raf = 0;
+    const fit = () => {
+      if (rfInstance.getNodes().every((n) => n.measured?.width)) {
+        void rfInstance.fitView({ padding: 0.2, duration: 200, maxZoom: 1.2 });
+      } else raf = requestAnimationFrame(fit);
+    };
+    raf = requestAnimationFrame(fit);
     return () => cancelAnimationFrame(raf);
   }, [rfInstance, graphLoaded]);
 
@@ -317,14 +205,12 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
     setSelectedNodeId(null);
   };
 
-  const addNode = (type: string) => {
+  /** A removed choice takes the line from its dot with it. */
+  const dropChoice = (choiceId: string) =>
+    setEdges((eds) => eds.filter((e) => !(e.source === selectedNodeId && e.sourceHandle === choiceId)));
+
+  const addNode = (type: StepType) => {
     const id = `${type}-${Date.now()}`;
-    const defaults: Record<string, Record<string, unknown>> = {
-      message: { text: 'New DM message...', buttons: [], quickReplies: [] },
-      delay: { seconds: 60 },
-      action: { action: 'add_tag', value: 'engaged' },
-      condition: { tag: 'vip' },
-    };
     const rightEdge = (n: Node) => n.position.x + (n.measured?.width ?? 260);
     const bottomEdge = (n: Node) => n.position.y + (n.measured?.height ?? 120);
     // The new step follows the open card, or the furthest one when none is open.
@@ -333,7 +219,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       nodes.reduce<Node | null>((a, n) => (!a || rightEdge(n) > rightEdge(a) ? n : a), null);
     // Join it to that card's first free way out. If all are taken it stays loose, so a path
     // that already works never changes by accident.
-    const waysOut = last?.type === 'condition' ? ['yes', 'no'] : ['next'];
+    const choices = last?.type === 'message' ? messageChoices(last.data) : [];
+    const waysOut =
+      last?.type === 'condition' ? ['yes', 'no'] : choices.length > 0 ? choices.map((c) => c.id) : ['next'];
     const freeWay = waysOut.find(
       (way) => !edges.some((e) => e.source === last?.id && (e.sourceHandle || 'next') === way)
     );
@@ -353,7 +241,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       position.y = Math.max(...inTheWay.map(bottomEdge)) + gap;
     }
 
-    setNodes((nds) => [...nds, { id, type, position, data: defaults[type] || {} }]);
+    setNodes((nds) => [...nds, { id, type, position, data: { ...STEPS[type].defaults } }]);
     if (last && freeWay) {
       setEdges((eds) =>
         addEdge({ source: last.id, sourceHandle: freeWay, target: id, targetHandle: null }, eds)
@@ -488,30 +376,47 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
           </span>
         </div>
         <div className="shrink-0 flex items-center gap-1.5 md:gap-2">
-          <button
-            onClick={() => addNode('message')}
-            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-emerald-400 apple-press"
-          >
-            + {STEP_NAMES.message}
-          </button>
-          <button
-            onClick={() => addNode('delay')}
-            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-amber-400 apple-press"
-          >
-            + {STEP_NAMES.delay}
-          </button>
-          <button
-            onClick={() => addNode('condition')}
-            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-cyan-400 apple-press"
-          >
-            + {STEP_NAMES.condition}
-          </button>
-          <button
-            onClick={() => addNode('action')}
-            className="max-md:hidden shrink-0 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-purple-400 apple-press"
-          >
-            + {STEP_NAMES.action}
-          </button>
+          <div ref={menuRef} className="relative max-md:hidden">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] text-white apple-press"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add step
+            </button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 z-50 w-72 max-h-[calc(100dvh-80px)] overflow-y-auto no-scrollbar rounded-2xl bg-[#1c1c1f] border border-[#262629] shadow-2xl p-1.5"
+              >
+                {STEP_GROUPS.map((g) => (
+                  <div key={g.title} className="pb-1">
+                    <div className="px-2.5 pt-2 pb-1 text-[11px] text-zinc-500">{g.title}</div>
+                    {g.steps.map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          addNode(type);
+                        }}
+                        className="w-full flex items-center gap-3 px-2.5 py-1.5 rounded-xl text-left hover:bg-white/[0.07]"
+                      >
+                        <StepIcon type={type} />
+                        <span className="min-w-0">
+                          <span className="block text-sm text-white">{STEPS[type].name}</span>
+                          <span className="block text-[11px] text-zinc-500 truncate">{STEPS[type].hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             onClick={handleSave}
             disabled={saving}
@@ -550,7 +455,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             onPaneClick={() => setSelectedNodeId(null)}
             nodeTypes={nodeTypes}
             fitView
-            fitViewOptions={{ padding: 0.2 }}
+            fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }}
             minZoom={0.2}
             maxZoom={2}
             colorMode={lightMode ? 'light' : 'dark'}
@@ -588,28 +493,23 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             </button>
           </div>
           <MobileBottomSheet open={addOpen} onClose={() => setAddOpen(false)}>
-            <div className="px-2 pt-1 pb-2">
-              <SheetGroup title="Add a step">
-                {(
-                  [
-                    ['message', <MessageSquare className="w-[18px] h-[18px] text-emerald-400" />],
-                    ['delay', <Clock className="w-[18px] h-[18px] text-amber-400" />],
-                    ['condition', <GitBranch className="w-[18px] h-[18px] text-cyan-400" />],
-                    ['action', <Tag className="w-[18px] h-[18px] text-purple-400" />],
-                  ] as const
-                ).map(([type, icon]) => (
-                  <SheetRow
-                    key={type}
-                    icon={icon}
-                    label={STEP_NAMES[type]}
-                    onClick={() => {
-                      setAddOpen(false);
-                      addNode(type);
-                    }}
-                  />
-                ))}
-              </SheetGroup>
-              <p className="px-4 pt-3 text-[12px] text-zinc-500">
+            <div className="px-2 pt-1 pb-2 space-y-3">
+              {STEP_GROUPS.map((g) => (
+                <SheetGroup key={g.title} title={g.title}>
+                  {g.steps.map((type) => (
+                    <SheetRow
+                      key={type}
+                      icon={<StepIcon type={type} />}
+                      label={STEPS[type].name}
+                      onClick={() => {
+                        setAddOpen(false);
+                        addNode(type);
+                      }}
+                    />
+                  ))}
+                </SheetGroup>
+              ))}
+              <p className="px-4 text-[12px] text-zinc-500">
                 A new step joins to the last one by itself. To join two steps yourself, tap the dot on the right of one, then
                 the dot on the left of the other.
               </p>
@@ -650,37 +550,20 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
 
             {selectedNode.type === 'trigger' && (
               <div className="space-y-3">
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Trigger Type</label>
-                  <DarkSelect
-                    size="md"
-                    ariaLabel="Trigger"
-                    value={triggerType}
-                    onChange={(v) => {
-                      setTriggerType(v);
-                      updateSelectedNodeData({ triggerType: v });
-                    }}
-                    options={[
-                      { value: 'comment', label: 'Post / Reel Comment' },
-                      { value: 'story_reply', label: 'Story Reply' },
-                      { value: 'story_mention', label: 'Story Mention' },
-                      { value: 'dm_keyword', label: 'DM Keyword' },
-                      { value: 'welcome', label: 'First Message (Welcome)' },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-zinc-400 mb-1">Trigger Keyword(s)</label>
-                  <input
-                    value={keyword}
-                    onChange={(e) => {
-                      setKeyword(e.target.value);
-                      updateSelectedNodeData({ keyword: e.target.value });
-                    }}
-                    placeholder="e.g. GUIDE, PDF, *"
-                    className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
-                  />
-                </div>
+                <TriggerFields
+                  type={triggerType}
+                  keyword={keyword}
+                  data={selectedNode.data}
+                  onType={(v) => {
+                    setTriggerType(v);
+                    updateSelectedNodeData({ triggerType: v });
+                  }}
+                  onKeyword={(v) => {
+                    setKeyword(v);
+                    updateSelectedNodeData({ keyword: v });
+                  }}
+                  onChange={updateSelectedNodeData}
+                />
                 {triggerType === 'comment' && (
                   <>
                     <div>
@@ -714,16 +597,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             {selectedNode.type === 'message' && (
               <>
                 <div>
-                  <label className="block text-xs text-zinc-400 mb-1">DM Text</label>
+                  <label className="block text-xs text-zinc-400 mb-1">Message</label>
                   <textarea
                     rows={4}
                     value={String(selectedNode.data.text || '')}
                     onChange={(e) => updateSelectedNodeData({ text: e.target.value })}
                     className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
                   />
-                  <p className="text-[11px] text-zinc-500 mt-1">
-                    Variables: {'{{first_name}}'}, {'{{username}}'}
-                  </p>
+                  <VariablesHint />
                 </div>
 
                 <div className="space-y-2">
@@ -759,11 +640,13 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           className="flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-white"
                         />
                         <button
-                          onClick={() =>
+                          aria-label={`Remove ${btn.title}`}
+                          onClick={() => {
                             updateSelectedNodeData({
                               buttons: currentButtons.filter((_, i) => i !== idx),
-                            })
-                          }
+                            });
+                            dropChoice(btn.id);
+                          }}
                           className="text-rose-400 px-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -775,8 +658,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                           const next = [...currentButtons];
                           next[idx] = { ...btn, url: e.target.value || undefined };
                           updateSelectedNodeData({ buttons: next });
+                          if (e.target.value) dropChoice(btn.id); // a link has no path of its own
                         }}
-                        placeholder="URL (leave empty for postback)"
+                        placeholder="Link (empty: the button gets its own path)"
                         className="w-full bg-[#0a0a0a] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-zinc-300"
                       />
                     </div>
@@ -791,13 +675,13 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                         updateSelectedNodeData({
                           quickReplies: [
                             ...currentQuickReplies,
-                            { id: `qr-${Date.now()}`, title: 'Yes!' },
+                            { id: `qr-${Date.now()}`, title: ['Yes', 'No'][currentQuickReplies.length] ?? `Option ${currentQuickReplies.length + 1}` },
                           ],
                         })
                       }
                       className="text-[11px] text-emerald-400 hover:text-emerald-300"
                     >
-                      + Add Pill
+                      + Add quick reply
                     </button>
                   </div>
                   {currentQuickReplies.map((qr, idx) => (
@@ -812,11 +696,13 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                         className="flex-1 min-w-0 bg-[#1c1c1f] border border-[#262629] rounded px-2 py-1 text-base md:text-xs text-white"
                       />
                       <button
-                        onClick={() =>
+                        aria-label={`Remove ${qr.title}`}
+                        onClick={() => {
                           updateSelectedNodeData({
                             quickReplies: currentQuickReplies.filter((_, i) => i !== idx),
-                          })
-                        }
+                          });
+                          dropChoice(qr.id);
+                        }}
                         className="text-rose-400 px-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -850,38 +736,14 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
               </>
             )}
 
-            {selectedNode.type === 'delay' && (
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Delay (seconds)</label>
-                <input
-                  type="number"
-                  value={Number(selectedNode.data.seconds || 60)}
-                  onChange={(e) => updateSelectedNodeData({ seconds: Number(e.target.value) })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
-                />
-              </div>
-            )}
-
-            {selectedNode.type === 'condition' && (
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Tag to check</label>
-                <input
-                  value={String(selectedNode.data.tag || '')}
-                  onChange={(e) => updateSelectedNodeData({ tag: e.target.value })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
-                />
-              </div>
-            )}
-
-            {selectedNode.type === 'action' && (
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">{selectedNode.data.action === 'set_stage' ? 'Stage' : 'Tag to add'}</label>
-                <input
-                  value={String(selectedNode.data.value || '')}
-                  onChange={(e) => updateSelectedNodeData({ value: e.target.value })}
-                  className="w-full bg-[#1c1c1f] border border-[#262629] rounded-lg px-3 py-2 text-base md:text-sm text-white"
-                />
-              </div>
+            {selectedNode.type !== 'trigger' && selectedNode.type !== 'message' && (
+              <StepFields
+                key={selectedNode.id}
+                type={selectedNode.type as StepType}
+                data={selectedNode.data}
+                options={options}
+                onChange={updateSelectedNodeData}
+              />
             )}
           </div>
         )}

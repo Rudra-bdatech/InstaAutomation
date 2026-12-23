@@ -648,9 +648,9 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Comment Keyword → DM',
-        trigger_type: 'comment',
-        keyword: 'GUIDE',
+        name: 'New automation',
+        trigger_type: 'message_contains',
+        keyword: '',
       }),
     });
     if (res.ok) {
@@ -1110,8 +1110,8 @@ export default function App() {
           },
         },
         {
-          label: 'Instagram',
-          icon: Camera,
+          label: 'Flow builder',
+          icon: Workflow,
           active: tab === 'flows' && automationsSection === 'instagram',
           go: () => {
             setEditingFlowId(null);
@@ -1368,8 +1368,8 @@ export default function App() {
                             : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
                         }`}
                       >
-                        <Camera className="w-4 h-4 shrink-0" />
-                        <span className="whitespace-nowrap">Instagram</span>
+                        <Workflow className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Flow builder</span>
                       </button>
                     </div>
                   )}

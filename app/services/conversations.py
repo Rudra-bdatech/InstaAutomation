@@ -140,6 +140,16 @@ async def delete_conversation(db: AsyncSession, project_id: int, subscriber_id: 
             LeadTag.project_id == project_id, LeadTag.subscriber_id == subscriber_id
         )
     )
+    # Automations forget them too: no follow-ups, and a new chat can go through them again.
+    from app.models.flow import Flow, FlowRun, FlowStart
+
+    project_flows = select(Flow.id).where(Flow.project_id == project_id)
+    for table in (FlowRun, FlowStart):
+        await db.execute(
+            delete(table).where(
+                table.subscriber_id == subscriber_id, table.flow_id.in_(project_flows)
+            )
+        )
     from app.models.scheduled_reply import ScheduledReply
 
     await db.execute(

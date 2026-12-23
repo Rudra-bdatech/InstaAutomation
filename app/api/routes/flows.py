@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.flow import Flow, FlowSend, FlowStart
+from app.models.inbox_team import InboxTeam
+from app.models.lead import LeadTag
 from app.models.project import Project
+from app.models.team import TeamUser
+from app.services import custom_fields
+from app.services.flow.chat import CHAT_TRIGGERS
+from app.services.notifications import project_usernames
+from app.services.tickets import CATEGORIES
 
 router = APIRouter(prefix="/api/flows", tags=["flows"])
 
@@ -77,6 +84,41 @@ async def list_flows(
     return result
 
 
+@router.get("/options")
+async def flow_options(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """What the editor's dropdowns offer: people, teams, tags, contact fields, categories."""
+    usernames = await project_usernames(db, project.id)
+    users = (await db.scalars(select(TeamUser).where(TeamUser.username.in_(usernames)))).all()
+    names = {u.username: u.display_name for u in users}
+    teams = (
+        await db.scalars(
+            select(InboxTeam).where(InboxTeam.project_id == project.id).order_by(InboxTeam.name)
+        )
+    ).all()
+    tags = (
+        await db.scalars(
+            select(LeadTag.tag)
+            .where(LeadTag.project_id == project.id)
+            .group_by(LeadTag.tag)
+            .order_by(func.count().desc(), LeadTag.tag)
+            .limit(100)
+        )
+    ).all()
+    return {
+        "people": [{"username": u, "name": names.get(u) or "Admin"} for u in usernames],
+        "teams": [{"id": t.id, "name": t.name} for t in teams],
+        "tags": list(tags),
+        "fields": [
+            {"id": x["id"], "label": x["label"]}
+            for x in custom_fields.definitions(project.custom_fields, "chat")
+        ],
+        "categories": list(CATEGORIES),
+    }
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_flow(
     body: FlowCreate,
@@ -84,6 +126,12 @@ async def create_flow(
     project: Project = Depends(get_project),
 ) -> dict[str, Any]:
     """Create a new automation flow with a default Trigger + Message node graph."""
+    first_message: dict[str, Any] = {
+        "text": "Hey {{first_name}}! Here is the link you requested:",
+        "buttons": [{"id": "btn-1", "title": "Open Link", "url": "https://example.com"}],
+    }
+    if body.trigger_type in CHAT_TRIGGERS:
+        first_message = {"text": "Hi {{first_name}}! How can we help?", "buttons": []}
     default_graph = body.draft_graph or {
         "nodes": [
             {
@@ -96,10 +144,7 @@ async def create_flow(
                 "id": "msg-1",
                 "type": "message",
                 "position": {"x": 420, "y": 150},
-                "data": {
-                    "text": "Hey {{first_name}}! Here is the link you requested:",
-                    "buttons": [{"id": "btn-1", "title": "Open Link", "url": "https://example.com"}],
-                },
+                "data": first_message,
             },
         ],
         "edges": [

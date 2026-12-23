@@ -25,6 +25,7 @@ from app.workers.tasks import (
     refresh_meta_tokens,
     route_chats,
     run_delayed_flow,
+    run_due_flows,
     send_scheduled_replies,
     suggest_answer_job,
     suggest_reply_job,
@@ -66,6 +67,7 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),
+        cron(run_due_flows, second={5, 20, 35, 50}, timeout=240),
         cron(drain_queued_comments, minute={i for i in range(60)}),
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),
         cron(wake_snoozed_conversations, minute=set(range(60))),
