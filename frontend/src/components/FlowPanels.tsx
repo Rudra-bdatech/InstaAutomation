@@ -21,7 +21,7 @@ const CHANNEL_ICONS: Record<string, ReactNode> = {
 };
 
 const PANEL =
-  'fixed inset-x-1.5 bottom-1.5 z-40 h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up md:static md:inset-auto md:z-auto md:h-auto md:shadow-none md:w-96 shrink-0 bg-[#141416] border-[#262629] flex flex-col min-h-0';
+  'fixed inset-x-1.5 bottom-1.5 z-40 h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up flow-panel md:static md:inset-auto md:z-auto md:h-auto md:shadow-none md:w-96 shrink-0 bg-[#141416] border-[#262629] flex flex-col min-h-0';
 const roundBtn =
   'w-8 h-8 shrink-0 inline-flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08]';
 
@@ -56,20 +56,26 @@ interface TestResult {
 }
 type TestInput = { kind: 'text' | 'skip'; text: string };
 
+/** Sends the dot from a card (null: a fresh run) through these cards. */
+type PlayTrail = (from: string | null, stops: string[], onReach?: (index: number) => void) => Promise<boolean>;
+
 const START_HINT: Record<string, string> = {
   comment: 'Write a comment…',
   ticket_raised: 'What is the ticket about?',
 };
 
 export function FlowTestPanel({
-  nodes, edges, triggerType, keyword, onVisit, onClose,
+  nodes, edges, triggerType, keyword, onPlay, onHurry, onStop, onClose,
 }: {
   nodes: Node[];
   edges: Edge[];
   triggerType: string;
   keyword: string;
-  /** The cards this test went through, to light them up. */
-  onVisit: (nodeIds: string[]) => void;
+  onPlay: PlayTrail;
+  /** Don't wait for the dot: show the rest now. */
+  onHurry: () => void;
+  /** Clears the cards and lines lit up so far. */
+  onStop: () => void;
   onClose: () => void;
 }) {
   const trigger = nodes.find((n) => n.type === 'trigger');
@@ -78,6 +84,8 @@ export function FlowTestPanel({
   const [channel, setChannel] = useState(channels[0]);
   const [inputs, setInputs] = useState<TestInput[]>([]);
   const [result, setResult] = useState<TestResult | null>(null);
+  const [seen, setSeen] = useState(0); // how much of the result the dot has got to
+  const [pending, setPending] = useState(''); // what they just wrote, before the answer is here
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -91,17 +99,39 @@ export function FlowTestPanel({
     seed.current = Date.now() % 1_000_000;
     setInputs([]);
     setResult(null);
+    setSeen(0);
+    setPending('');
     setText('');
     setError('');
     setBusy(false);
-    onVisit([]);
+    onStop();
     boxRef.current?.focus();
-  }, [onVisit]);
+  }, [onStop]);
 
-  useEffect(() => () => onVisit([]), [onVisit]);
+  useEffect(() => onStop, [onStop]);
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' });
-  }, [result, busy, error]);
+  }, [seen, pending, busy, error]);
+
+  /** The dot goes through the new steps, and each line of the chat shows as it gets there. */
+  const follow = async (events: TestEvent[], before: TestEvent[]) => {
+    const mine = turn.current;
+    const from = before.filter((e) => e.node_id).at(-1)?.node_id ?? null;
+    const stops: { node: string; upTo: number }[] = [];
+    let start = before.length; // what comes before the first step, like their own message
+    for (let i = before.length; i < events.length; i += 1) {
+      const id = events[i].node_id;
+      if (id && id !== stops.at(-1)?.node) stops.push({ node: id, upTo: i + 1 });
+      else if (stops.length > 0) stops[stops.length - 1].upTo = i + 1;
+      else start = i + 1;
+    }
+    setSeen(start);
+    if (stops.length === 0) return;
+    const arrived = await onPlay(from, stops.map((s) => s.node), (i) => {
+      if (mine === turn.current) setSeen(stops[i].upTo);
+    });
+    if (arrived && mine === turn.current) setSeen(events.length);
+  };
 
   const play = async (next: TestInput) => {
     if (busy) return;
@@ -110,6 +140,8 @@ export function FlowTestPanel({
     setBusy(true);
     setError('');
     setText('');
+    setPending(next.kind === 'text' ? next.text : '');
+    onHurry();
     try {
       const res = await api('/api/flows/test', {
         method: 'POST',
@@ -136,7 +168,8 @@ export function FlowTestPanel({
       }
       setInputs(all);
       setResult(data as TestResult);
-      onVisit([...new Set((data as TestResult).events.map((e) => e.node_id).filter(Boolean))]);
+      setPending('');
+      void follow((data as TestResult).events, result?.events ?? []);
     } catch {
       if (mine === turn.current) {
         setError('No connection. Try again.');
@@ -145,11 +178,13 @@ export function FlowTestPanel({
     } finally {
       if (mine === turn.current) {
         setBusy(false);
+        setPending('');
         window.setTimeout(() => boxRef.current?.focus(), 0);
       }
     }
   };
 
+  const moving = Boolean(result && seen < result.events.length);
   const waiting = result?.waiting.kind ?? 'start';
   const firstWord = keyword.split(',')[0]?.trim();
   const sample = waiting === 'start' && firstWord && firstWord !== '*' ? firstWord : '';
@@ -157,23 +192,23 @@ export function FlowTestPanel({
     'apple-press px-3 py-1.5 rounded-full text-xs font-medium border border-white/[0.12] text-zinc-200 hover:bg-white/[0.06] inline-flex items-center gap-1.5 disabled:opacity-50';
 
   return (
-    <div className={PANEL} role="region" aria-label="Test" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div className={PANEL} data-flow-panel role="region" aria-label="Test" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <PanelHead title="Test" hint="A pretend chat. Nothing is sent or saved." onClose={onClose}>
         <button type="button" onClick={restart} aria-label="Start the test again" title="Start again" className={roundBtn}>
           <RotateCcw className="w-4 h-4" />
         </button>
       </PanelHead>
 
-      <div ref={logRef} className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-3 space-y-2">
+      <div ref={logRef} onClick={onHurry} className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 py-3 space-y-2">
         <OverlayScrollbar />
-        {!result && !busy && (
+        {!result && !busy && !pending && (
           <div className="py-6 text-center">
             <MessageSquare className="w-6 h-6 text-zinc-600 mx-auto" />
             <p className="text-sm text-zinc-200 mt-2">Write as if you were a customer</p>
             <p className="text-xs text-zinc-500 mt-1">You see each step it takes. It uses the cards as they are now, saved or not.</p>
           </div>
         )}
-        {result?.events.map((e, i) => {
+        {result?.events.slice(0, seen).map((e, i) => {
           if (e.who === 'them')
             return (
               <div key={i} className="ml-10 flex justify-end">
@@ -182,7 +217,7 @@ export function FlowTestPanel({
             );
           if (e.who === 'bot')
             return (
-              <div key={i} className="mr-10">
+              <div key={i} className="flow-say mr-10">
                 <div className="inline-block max-w-full bg-white/[0.08] text-zinc-100 rounded-2xl rounded-bl-md px-3 py-2 text-sm whitespace-pre-wrap break-words">
                   {e.text}
                   {e.media && <span className="block text-xs text-zinc-400">📎 Picture or file</span>}
@@ -195,7 +230,7 @@ export function FlowTestPanel({
           const problem = e.who === 'problem';
           const node = nodes.find((n) => n.id === e.node_id);
           return (
-            <div key={i} className={`flex items-start gap-2 text-xs ${problem ? 'text-amber-400' : 'text-zinc-400'}`}>
+            <div key={i} className={`flow-say flex items-start gap-2 text-xs ${problem ? 'text-amber-400' : 'text-zinc-400'}`}>
               {problem ? <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> : <span className="w-1.5 h-1.5 mt-[5px] mx-1 rounded-full bg-zinc-500 shrink-0" />}
               <span className="min-w-0 break-words">
                 {node && e.who !== 'info' && <span className="font-medium text-zinc-300">{stepName(node.type, node.data)}: </span>}
@@ -204,12 +239,18 @@ export function FlowTestPanel({
             </div>
           );
         })}
+        {pending && (
+          <div className="flow-say ml-10 flex justify-end">
+            <span className="send-blue rounded-2xl rounded-br-md px-3 py-2 text-sm whitespace-pre-wrap break-words min-w-0">{pending}</span>
+          </div>
+        )}
         {busy && <p className="text-xs text-zinc-500" role="status">Working it out…</p>}
         {error && <p className="text-xs text-rose-400" role="alert">{error}</p>}
       </div>
 
       <div className="shrink-0 border-t border-white/[0.06] p-3 space-y-2">
-        <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
+        {/* While the dot is on its way these wait for it; typing or a click on the chat does not. */}
+        <div className={`flex flex-wrap items-center gap-1.5 empty:hidden ${moving ? 'invisible' : result ? 'flow-say' : ''}`}>
           {(result?.waiting.options ?? []).map((o) => (
             <button key={o.id} type="button" disabled={busy} onClick={() => void play({ kind: 'text', text: o.title })} className={chip}>
               {o.title}
@@ -311,11 +352,12 @@ const when = (ms: number) =>
 const keyOf = (r: Run) => `${r.subscriber_id}|${r.started_at_ms}`;
 
 export function FlowHistoryPanel({
-  flowId, nodes, onVisit, onOpenChat, unsaved, onClose,
+  flowId, nodes, onPlay, onStop, onOpenChat, unsaved, onClose,
 }: {
   flowId: number;
   nodes: Node[];
-  onVisit: (nodeIds: string[]) => void;
+  onPlay: PlayTrail;
+  onStop: () => void;
   onOpenChat: (subscriberId: string) => void;
   /** The cards have changes that leaving the editor would lose. */
   unsaved: boolean;
@@ -328,7 +370,7 @@ export function FlowHistoryPanel({
   const [open, setOpen] = useState<string | null>(null);
   const [round, setRound] = useState(0);
 
-  useEffect(() => () => onVisit([]), [onVisit]);
+  useEffect(() => onStop, [onStop]);
 
   const load = useCallback(
     async (before: number | null) => {
@@ -347,7 +389,7 @@ export function FlowHistoryPanel({
     setRuns(null);
     setFailed(false);
     setOpen(null);
-    onVisit([]);
+    onStop();
     load(null)
       .then((d) => {
         if (cancelled) return;
@@ -358,7 +400,7 @@ export function FlowHistoryPanel({
     return () => {
       cancelled = true;
     };
-  }, [load, onVisit, round]);
+  }, [load, onStop, round]);
 
   const more = () =>
     load(next)
@@ -372,7 +414,7 @@ export function FlowHistoryPanel({
       .catch(() => setFailed(true));
 
   return (
-    <div className={PANEL} role="region" aria-label="History" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div className={PANEL} data-flow-panel role="region" aria-label="History" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <PanelHead title="History" hint="Who it ran for, over the last 30 days." onClose={onClose}>
         <button type="button" onClick={() => setRound((n) => n + 1)} aria-label="Refresh history" title="Refresh" className={roundBtn}>
           <RotateCcw className="w-4 h-4" />
@@ -414,7 +456,9 @@ export function FlowHistoryPanel({
                 aria-expanded={isOpen}
                 onClick={() => {
                   setOpen(isOpen ? null : keyOf(r));
-                  onVisit(isOpen ? [] : [...new Set(r.steps.map((s) => s.node_id).filter(Boolean))]);
+                  if (isOpen) onStop();
+                  // Play the run back, from the card it started with. Cards deleted since are left out.
+                  else void onPlay(null, r.steps.map((s) => s.node_id).filter((id, i, all) => id !== all[i - 1] && nodes.some((n) => n.id === id)));
                 }}
                 className="w-full flex items-center gap-2.5 px-2 py-2 rounded-xl text-left hover:bg-white/[0.06]"
               >

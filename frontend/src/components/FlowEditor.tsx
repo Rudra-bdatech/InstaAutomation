@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { FlowMotion } from '../flowMotion';
 import {
   ReactFlow,
   Background,
   Controls,
+  ViewportPortal,
   addEdge,
   useNodesState,
   useEdgesState,
@@ -107,6 +109,16 @@ function useLightMode(): boolean {
   return light;
 }
 
+/** The same card or line with a class name. Kept, so only the ones that change are drawn again. */
+const classed = new WeakMap<object, { className: string; copy: object }>();
+function withClass<T extends Node | Edge>(item: T, className: string): T {
+  const had = classed.get(item);
+  if (had?.className === className) return had.copy as T;
+  const copy = { ...item, className };
+  classed.set(item, { className, copy });
+  return copy;
+}
+
 /** Automations published before a channel was required run on these three: show them as picked. */
 const withChannels = (nodes: Node[], triggerType: string): Node[] =>
   nodes.map((n) =>
@@ -137,6 +149,11 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
   const [saving, setSaving] = useState(false);
   const [panel, setPanel] = useState<'test' | 'history' | null>(null);
   const [visited, setVisited] = useState<string[]>([]); // cards lit up by Test or History
+  const [lit, setLit] = useState<string[]>([]); // and the lines between them
+  const [motion] = useState(() => new FlowMotion());
+  const [ready, setReady] = useState(false); // the cards are in place and may show
+  // A card or line that was just made, until its animation starts.
+  const [arriving, setArriving] = useState<{ node: string | null; from: string | null; edges: string[] } | null>(null);
   const [addOpen, setAddOpen] = useState(false); // phone sheet
   const [menuOpen, setMenuOpen] = useState(false); // computer menu
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -237,16 +254,64 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
 
   useEffect(() => {
     if (!rfInstance || !graphLoaded) return;
+    motion.rf = rfInstance;
     // Only once every card has been measured, or it would frame just the first ones.
     let raf = 0;
     const fit = () => {
       if (rfInstance.getNodes().every((n) => n.measured?.width)) {
-        void rfInstance.fitView({ padding: 0.2, duration: 200, maxZoom: 1.2 });
+        void rfInstance.fitView({ padding: 0.2, maxZoom: 1.2 }).then(() => {
+          motion.enter(rfInstance.getNodes(), rfInstance.getEdges());
+          setReady(true);
+        });
       } else raf = requestAnimationFrame(fit);
     };
     raf = requestAnimationFrame(fit);
     return () => cancelAnimationFrame(raf);
-  }, [rfInstance, graphLoaded]);
+  }, [rfInstance, graphLoaded, motion]);
+
+  // Once a new card is drawn and measured, it springs out of the one before it.
+  useEffect(() => {
+    if (!arriving || !rfInstance) return;
+    let raf = 0;
+    const start = () => {
+      if (arriving.node && !rfInstance.getNode(arriving.node)?.measured?.width) {
+        raf = requestAnimationFrame(start);
+        return;
+      }
+      if (arriving.node) motion.arrive(arriving.node, arriving.from, arriving.edges[0] ?? null);
+      else arriving.edges.forEach((id) => motion.draw(id, 320, 60));
+      setArriving(null);
+    };
+    raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(start);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [arriving, rfInstance, motion]);
+
+  /** The dot goes on from `from` through these cards, lighting them up as it gets there. */
+  const playTrail = useCallback(
+    (from: string | null, stops: string[], onReach?: (index: number) => void) => {
+      const add = (id: string) => (old: string[]) => (old.includes(id) ? old : [...old, id]);
+      if (!from) {
+        setVisited([]);
+        setLit([]);
+      }
+      return motion.travel(from, stops, {
+        reach: (i) => {
+          setVisited(add(stops[i]));
+          onReach?.(i);
+        },
+        pass: (id) => setVisited(add(id)),
+        line: (id) => setLit(add(id)),
+      });
+    },
+    [motion],
+  );
+  const clearTrail = useCallback(() => {
+    motion.stop();
+    setVisited([]);
+    setLit([]);
+  }, [motion]);
 
   const tour = useTour('flow-editor', graphLoaded);
 
@@ -262,28 +327,63 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
   const hasUnpublishedChanges = status !== 'published' || currentSnapshot !== publishedSnapshot;
 
   const onConnect = useCallback(
-    (params: Connection) => setEdges((eds) => addEdge(params, eds)),
-    [setEdges]
+    (params: Connection) => {
+      setEdges((eds) => addEdge(params, eds));
+      motion.pulse(params.target);
+    },
+    [setEdges, motion]
   );
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
   // One side panel at a time: an open card replaces Test or History.
+  const justAdded = useRef<string | null>(null); // the view already moves to a new card
   useEffect(() => {
-    if (selectedNodeId) setPanel(null);
-  }, [selectedNodeId]);
+    if (!selectedNodeId) return;
+    setPanel(null);
+    if (justAdded.current !== selectedNodeId) motion.show(selectedNodeId);
+    justAdded.current = null;
+  }, [selectedNodeId, motion]);
   const togglePanel = (which: 'test' | 'history') => {
     setSelectedNodeId(null);
     setPanel((p) => (p === which ? null : which));
   };
   // Computers: the panel takes room from the cards, so show them all again in what is left.
   useEffect(() => {
-    if (!rfInstance || !panel || window.innerWidth < 768) return;
-    const timer = window.setTimeout(() => void rfInstance.fitView({ padding: 0.1, duration: 300, maxZoom: 1.2 }), 80);
+    // A phone has only a strip above the sheet: it shows the Trigger card, once the sheet is up.
+    if (!rfInstance || !panel) return;
+    const phone = window.innerWidth < 768;
+    const timer = window.setTimeout(() => {
+      const trigger = rfInstance.getNodes().find((n) => n.type === 'trigger');
+      if (!phone) void rfInstance.fitView({ padding: 0.1, duration: 300, maxZoom: 1.2 });
+      else if (trigger) motion.show(trigger.id);
+    }, phone ? 210 : 80);
     return () => window.clearTimeout(timer);
-  }, [panel, rfInstance]);
+  }, [panel, rfInstance, motion]);
   const shownNodes = useMemo(
-    () => (visited.length === 0 ? nodes : nodes.map((n) => (visited.includes(n.id) ? { ...n, className: 'flow-visited' } : n))),
-    [nodes, visited],
+    () =>
+      visited.length === 0 && !arriving?.node
+        ? nodes
+        : nodes.map((n) =>
+            n.id === arriving?.node
+              ? withClass(n, 'flow-arriving')
+              : visited.includes(n.id)
+                ? withClass(n, 'flow-visited')
+                : n,
+          ),
+    [nodes, visited, arriving],
+  );
+  const shownEdges = useMemo(
+    () =>
+      lit.length === 0 && !arriving
+        ? edges
+        : edges.map((e) =>
+            arriving?.edges.includes(e.id)
+              ? withClass(e, 'flow-arriving')
+              : lit.includes(e.id)
+                ? withClass(e, 'flow-lit')
+                : e,
+          ),
+    [edges, lit, arriving],
   );
 
   const updateSelectedNodeData = (patch: Record<string, unknown>) => {
@@ -293,15 +393,68 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
     );
   };
 
-  const deleteSelectedNode = () => {
-    if (!selectedNodeId) return;
-    const target = nodes.find((n) => n.id === selectedNodeId);
-    if (!target || target.type === 'trigger') return;
-    setNodes((nds) => nds.filter((n) => n.id !== selectedNodeId));
-    setEdges((eds) =>
-      eds.filter((e) => e.source !== selectedNodeId && e.target !== selectedNodeId)
+  const removeEdges = async (gone: Edge[]) => {
+    const ids = gone.map((e) => e.id);
+    await motion.leave([], ids);
+    setEdges((eds) => eds.filter((e) => !ids.includes(e.id)));
+  };
+
+  /** Take cards out. A single card in the middle of a chain: the ones before and after it are
+      joined, and the rest moves up. A card with several paths leaves them loose, because only
+      the owner knows which one should go on. */
+  const removeSteps = async (ids: string[]) => {
+    const gone = nodes.filter((n) => ids.includes(n.id) && n.type !== 'trigger');
+    if (gone.length === 0) return;
+    const goneIds = gone.map((n) => n.id);
+    if (selectedNodeId && goneIds.includes(selectedNodeId)) setSelectedNodeId(null);
+    const touching = edges.filter((e) => goneIds.includes(e.source) || goneIds.includes(e.target));
+
+    const joins: Edge[] = [];
+    const moves = new Map<string, number>();
+    const [one] = gone;
+    const into = touching.filter((e) => e.target === one.id && e.source !== one.id);
+    const out = touching.filter((e) => e.source === one.id);
+    const next = nodes.find((n) => n.id === out[0]?.target);
+    if (gone.length === 1 && out.length === 1 && (out[0].sourceHandle || 'next') === 'next' && next && next.id !== one.id) {
+      for (const e of into) {
+        const taken = edges.some((x) => x.source === e.source && x.target === next.id && (x.sourceHandle || 'next') === (e.sourceHandle || 'next'));
+        if (e.source !== next.id && !taken)
+          joins.push({ id: `join-${e.source}-${e.sourceHandle || 'next'}-${next.id}`, source: e.source, sourceHandle: e.sourceHandle ?? null, target: next.id, targetHandle: null });
+      }
+      // The cards after it, for as long as they go on to the right: a chain that starts again
+      // further down from the left stays there.
+      const at = new Map(nodes.map((n) => [n.id, n.position.x]));
+      const after = new Set([next.id]);
+      after.forEach((id) =>
+        edges.forEach((e) => e.source === id && e.target !== one.id && (at.get(e.target) ?? 0) > (at.get(id) ?? 0) && after.add(e.target)),
+      );
+      const shift = next.position.x - one.position.x;
+      const width = (n: Node) => n.measured?.width ?? 260;
+      const height = (n: Node) => n.measured?.height ?? 120;
+      const stay = nodes.filter((n) => n.id !== one.id && !after.has(n.id));
+      const free = nodes.every(
+        (m) =>
+          !after.has(m.id) ||
+          stay.every(
+            (s) =>
+              m.position.x - shift >= s.position.x + width(s) + 20 ||
+              s.position.x >= m.position.x - shift + width(m) + 20 ||
+              m.position.y >= s.position.y + height(s) + 10 ||
+              s.position.y >= m.position.y + height(m) + 10,
+          ),
+      );
+      if (joins.length > 0 && shift > 0 && free) after.forEach((id) => moves.set(id, shift));
+    }
+
+    await motion.leave(goneIds, touching.map((e) => e.id));
+    if (joins.length > 0) setArriving({ node: null, from: null, edges: joins.map((e) => e.id) });
+    if (moves.size > 0) motion.glideNext();
+    setNodes((nds) =>
+      nds
+        .filter((n) => !goneIds.includes(n.id))
+        .map((n) => (moves.has(n.id) ? { ...n, position: { ...n.position, x: n.position.x - (moves.get(n.id) ?? 0) } } : n)),
     );
-    setSelectedNodeId(null);
+    setEdges((eds) => [...eds.filter((e) => !goneIds.includes(e.source) && !goneIds.includes(e.target)), ...joins]);
   };
 
   /** A removed choice takes the line from its dot with it. */
@@ -340,24 +493,29 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
       position.y = Math.max(...inTheWay.map(bottomEdge)) + gap;
     }
 
+    const lineId = `line-${id}`;
+    setArriving({ node: id, from: last?.id ?? null, edges: last && freeWay ? [lineId] : [] });
     setNodes((nds) => [...nds, { id, type, position, data: { ...STEPS[type].defaults } }]);
     if (last && freeWay) {
       setEdges((eds) =>
-        addEdge({ source: last.id, sourceHandle: freeWay, target: id, targetHandle: null }, eds)
+        addEdge({ id: lineId, source: last.id, sourceHandle: freeWay, target: id, targetHandle: null }, eds)
       );
     }
     // Keep working from the new step, so the next one follows it.
-    if (selectedNode) setSelectedNodeId(id);
+    if (selectedNode) {
+      justAdded.current = id;
+      setSelectedNodeId(id);
+    }
     // Once it is drawn, move the view to it. Computers show the whole flow and never zoom in;
     // a phone would shrink a long flow to dots, so it shows the new step and the one before.
     window.setTimeout(() => {
       if (!rfInstance) return;
       void rfInstance.fitView(
         window.innerWidth < 768
-          ? { padding: 0.15, duration: 300, maxZoom: 1, nodes: last ? [{ id: last.id }, { id }] : [{ id }] }
-          : { padding: 0.2, duration: 300, maxZoom: rfInstance.getZoom() },
+          ? { padding: 0.15, duration: 420, maxZoom: 1, nodes: last ? [{ id: last.id }, { id }] : [{ id }] }
+          : { padding: 0.2, duration: 420, maxZoom: rfInstance.getZoom() },
       );
-    }, 120);
+    }, 60);
   };
 
   // Renaming saves by itself: shortly after typing stops, or at once on Enter / leaving the box.
@@ -525,7 +683,7 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-full mt-2 z-50 w-72 max-h-[calc(100dvh-80px)] overflow-y-auto no-scrollbar rounded-2xl bg-[#1c1c1f] border border-[#262629] shadow-2xl p-1.5"
+                className="ios-menu-enter absolute right-0 top-full mt-2 z-50 w-72 max-h-[calc(100dvh-80px)] overflow-y-auto no-scrollbar rounded-2xl bg-[#1c1c1f] border border-[#262629] shadow-2xl p-1.5"
               >
                 {STEP_GROUPS.map((g) => (
                   <div key={g.title} className="pb-1">
@@ -577,14 +735,26 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
       </div>
 
       <div className="relative flex flex-1 min-h-0 gap-1.5 overflow-hidden">
-        <div className="relative flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded-xl overflow-hidden max-md:[&_.react-flow\_\_handle]:!w-5 max-md:[&_.react-flow\_\_handle]:!h-5">
+        <div
+          ref={(el) => {
+            motion.root = el;
+          }}
+          data-unready={ready ? undefined : ''}
+          className="data-unready:[&_.react-flow\_\_viewport]:opacity-0 relative flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded-xl overflow-hidden max-md:[&_.react-flow\_\_handle]:!w-5 max-md:[&_.react-flow\_\_handle]:!h-5"
+        >
           <ReactFlow
             nodes={shownNodes}
-            edges={edges}
+            edges={shownEdges}
             onInit={setRfInstance}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onBeforeDelete={async (gone) => {
+              // Backspace: the same as the Delete and Remove connection buttons.
+              if (gone.nodes.length > 0) void removeSteps(gone.nodes.map((n) => n.id));
+              else void removeEdges(gone.edges);
+              return false;
+            }}
             onNodeClick={(e, node) => {
               // Phones: a tapped dot joins steps. Opening the panel would cover the next dot.
               if (window.innerWidth < 768 && (e.target as Element).closest('.react-flow__handle')) return;
@@ -600,18 +770,25 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
           >
             <Background color={lightMode ? '#d4d4d8' : '#262629'} gap={20} />
             <Controls />
+            <ViewportPortal>
+              <div
+                ref={(el) => {
+                  motion.layer = el;
+                }}
+              />
+            </ViewportPortal>
           </ReactFlow>
           {/* A tapped line can be removed here: phones have no Backspace key to do it. */}
           {edges.some((e) => e.selected) && (
             <button
               type="button"
-              onClick={() => setEdges((eds) => eds.filter((e) => !e.selected))}
+              onClick={() => void removeEdges(edges.filter((e) => e.selected))}
               className="apple-press absolute top-3 max-md:top-16 left-1/2 -translate-x-1/2 z-10 h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-sm whitespace-nowrap bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
             >
               <Trash2 className="w-4 h-4 text-rose-400" /> Remove connection
             </button>
           )}
-          <div className="md:hidden absolute right-3 top-3 z-10 flex items-center gap-2">
+          <div className={`md:hidden absolute right-3 top-3 z-10 flex items-center gap-2 ${panel ? 'hidden' : ''}`}>
             {PANELS.map(({ id, label, Icon }) => (
               <button
                 key={id}
@@ -676,7 +853,9 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
             edges={edges}
             triggerType={triggerType}
             keyword={keyword}
-            onVisit={setVisited}
+            onPlay={playTrail}
+            onHurry={() => motion.hurry()}
+            onStop={clearTrail}
             onClose={() => setPanel(null)}
           />
         )}
@@ -684,7 +863,8 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
           <FlowHistoryPanel
             flowId={flowId}
             nodes={nodes}
-            onVisit={setVisited}
+            onPlay={playTrail}
+            onStop={clearTrail}
             onOpenChat={onOpenChat}
             unsaved={currentSnapshot !== savedSnapshot}
             onClose={() => setPanel(null)}
@@ -694,8 +874,9 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
         {selectedNode && (
           <div
             key={selectedNode.id}
+            data-flow-panel
             style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
-            className="fixed inset-x-1.5 bottom-1.5 z-40 max-h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up md:static md:inset-auto md:z-auto md:max-h-none md:shadow-none md:w-80 shrink-0 bg-[#141416] border-[#262629] p-4 overflow-y-auto no-scrollbar space-y-4"
+            className="fixed inset-x-1.5 bottom-1.5 z-40 max-h-[75dvh] rounded-xl border shadow-2xl apple-sheet-up flow-panel md:static md:inset-auto md:z-auto md:max-h-none md:shadow-none md:w-80 shrink-0 bg-[#141416] border-[#262629] p-4 overflow-y-auto no-scrollbar space-y-4"
           >
             <OverlayScrollbar />
             <div className="flex items-center justify-between gap-2">
@@ -705,7 +886,7 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
               <div className="flex items-center gap-1.5">
                 {selectedNode.type !== 'trigger' && (
                   <button
-                    onClick={deleteSelectedNode}
+                    onClick={() => void removeSteps([selectedNode.id])}
                     className="flex items-center gap-1 min-h-[32px] text-xs px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete

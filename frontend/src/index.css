@@ -1227,6 +1227,51 @@ html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
   outline-offset: 2px;
   border-radius: 12px;
 }
+.react-flow__edge.flow-lit .react-flow__edge-path {
+  stroke: #0a84ff;
+  stroke-width: 2.5;
+}
+/* A new card or line stays out of sight for the moment until its own animation starts. */
+.flow-arriving { opacity: 0; }
+/* After a card is deleted, the ones behind it close the gap and their lines stretch along. */
+.flow-gliding .react-flow__node { transition: transform 360ms cubic-bezier(0.32, 0.72, 0, 1); }
+.flow-gliding .react-flow__edge-path { transition: d 360ms cubic-bezier(0.32, 0.72, 0, 1); }
+.flow-trail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.flow-dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 0 3px #0a84ff, 0 0 16px 6px rgba(10, 132, 255, 0.55);
+  offset-anchor: center;
+  offset-rotate: 0deg;
+  pointer-events: none;
+  will-change: offset-distance;
+}
+@keyframes flow-say {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+.flow-say { animation: flow-say 240ms cubic-bezier(0.32, 0.72, 0, 1); }
+/* Computers: the side panels come in from the side, not from below. */
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .flow-panel { translate: 28px 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-say { animation: none; }
+}
 
 /* Inbox list: the channel mark turns over once, like a coin, when a chat moves to another channel. */
 @keyframes channel-pop {
