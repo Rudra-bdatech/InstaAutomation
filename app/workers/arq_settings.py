@@ -21,6 +21,7 @@ from app.workers.tasks import (
     import_help_job,
     ingest_document_job,
     process_webhook_payload,
+    prune_flow_history,
     refresh_gravatar_photos,
     refresh_meta_tokens,
     route_chats,
@@ -32,6 +33,7 @@ from app.workers.tasks import (
     sync_help_article_job,
     sync_url_doc_job,
     test_bot_answer,
+    test_flow_answer,
     wake_snoozed_conversations,
     widget_bot_reply,
 )
@@ -50,6 +52,7 @@ class WorkerSettings:
         run_delayed_flow,
         embed_knowledge_job,
         test_bot_answer,
+        test_flow_answer,
         suggest_answer_job,
         check_guidance_job,
         # Up to 30 questions, paced for Gemini's free tier.
@@ -67,6 +70,7 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[object]] = [
         cron(refresh_meta_tokens, hour=3, minute=0),
+        cron(prune_flow_history, hour=3, minute=30),
         cron(run_due_flows, second={5, 20, 35, 50}, timeout=240),
         cron(drain_queued_comments, minute={i for i in range(60)}),
         cron(backfill_missed_comments, minute=set(range(0, 60, 3))),

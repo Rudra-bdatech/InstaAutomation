@@ -6,7 +6,7 @@ automation that asked them to choose something, or starts the first one that mat
 import logging
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.flow import Flow, FlowStart
@@ -22,6 +22,7 @@ from app.services.flow.engine import (
     find_choice_target,
     trigger_data,
 )
+from app.services.flow.history import Trail, node_of
 from app.services.flow.matcher import matches_keyword
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,13 @@ async def continue_flow(
         return False  # the message that made the automation ask is not the answer
     picked: str | None = None
     if kind in ("ask", "suggest") and steps.teammate_is_chatting(lead, now_ms):
+        asked_by = await db.get(Flow, waiting.get("flow_id"))
+        if asked_by is not None and asked_by.project_id == project.id:
+            (await Trail.open(db, asked_by, lead)).add(
+                node_of(asked_by, str(waiting.get("node_id"))),
+                "Stopped: a teammate is chatting with them",
+                "stop",
+            )
         await talk.set_waiting(db, lead, None)  # they are talking to a person now
         return False
     if kind != "ask":
@@ -100,8 +108,19 @@ async def continue_flow(
 
     node_id = str(waiting.get("node_id"))
     edges = (flow.published_graph or {}).get("edges", [])
+    trail, node = await Trail.open(db, flow, lead), node_of(flow, node_id)
     if kind == "ask":
         result = await talk.take_answer(db, project, lead, flow, waiting, text)
+        trail.add(
+            node,
+            {
+                "next": "They answered",
+                "no": "No usable answer after 3 tries",
+                "again": "The answer didn't fit: asked again",
+            }[result],
+            "wait" if result == "again" else "ok",
+        )
+        await db.commit()
         if result == "again":
             return True
         target = _find_next_node_id(edges, node_id, result)
@@ -110,6 +129,16 @@ async def continue_flow(
     elif kind == "suggest":
         await talk.set_waiting(db, lead, None)
         outcome = await talk.send_suggestion(db, project, lead, flow, waiting, picked or "")
+        if outcome == "failed":
+            trail.add(node, "The answer couldn't be delivered", "error")
+        else:
+            trail.add(
+                node,
+                "They picked a question and got the answer"
+                if outcome == "answered"
+                else "None of the suggested questions fit",
+            )
+        await db.commit()
         target = _find_next_node_id(edges, node_id, "next" if outcome == "answered" else "no")
         if outcome == "failed" or (outcome == "missing" and target is None):
             await talk.needs_person(db, lead)
@@ -119,6 +148,12 @@ async def continue_flow(
     else:
         await talk.set_waiting(db, lead, None)
         target = find_choice_target(flow, node_id, picked or "")
+        title = next(
+            (o.get("title") for o in waiting.get("options") or [] if str(o.get("id")) == picked),
+            None,
+        )
+        trail.add(node, f"They chose “{title or picked}”")
+        await db.commit()
         if target is None:
             return False
     await execute_from_node(
@@ -193,6 +228,8 @@ async def run_chat_flows(
     if lead.status != "active":
         return False
     project_id, subscriber_id = project.id, lead.subscriber_id
+    waiting = (lead.metadata_json or {}).get("flow_wait")
+    waiting_for = waiting.get("flow_id") if isinstance(waiting, dict) else None
     try:
         if trigger == "message_contains" and await continue_flow(
             db, project, lead, text, now_ms, schedule_delay
@@ -211,6 +248,22 @@ async def run_chat_flows(
                 created_at_ms=now_ms,
             )
         )
+        # Show it in the run history of the automation it belongs to.
+        broken = await db.scalar(
+            select(FlowStart)
+            .join(Flow, Flow.id == FlowStart.flow_id)
+            .where(
+                Flow.project_id == project_id,
+                FlowStart.subscriber_id == subscriber_id,
+                or_(FlowStart.created_at_ms == now_ms, FlowStart.flow_id == waiting_for),
+            )
+            .order_by(FlowStart.created_at_ms.desc())
+            .limit(1)
+        )
+        if broken is not None:
+            Trail(db, broken.flow_id, subscriber_id, broken.created_at_ms).add(
+                None, "Something went wrong, so it stopped here", "error"
+            )
         await db.commit()
         await db.refresh(project)
         await db.refresh(lead)

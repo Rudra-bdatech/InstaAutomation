@@ -1220,3 +1220,10 @@ html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
 @keyframes zoom-away { to { opacity: 0; scale: 0.985; } }
 @keyframes zoom-slide { from { translate: var(--from, -40px) 0; } }
 @keyframes zoom-slide-out { to { opacity: 0; translate: var(--from, -40px) 0; } }
+
+/* Automation editor: the cards a test or a past run went through. */
+.react-flow__node.flow-visited > * {
+  outline: 2px solid #0a84ff;
+  outline-offset: 2px;
+  border-radius: 12px;
+}

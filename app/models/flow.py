@@ -117,3 +117,26 @@ class FlowTap(Base):
     )
     port: Mapped[str] = mapped_column(String(128), primary_key=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class FlowLog(Base):
+    """One step of one person's run through an automation (the run history)."""
+
+    __tablename__ = "flow_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    flow_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("flows.id", ondelete="CASCADE"), nullable=False
+    )
+    subscriber_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    started_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)  # which run
+    node_id: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)  # the step's type, or "end"
+    status: Mapped[str] = mapped_column(String(8), nullable=False)  # ok | wait | stop | error
+    text: Mapped[str] = mapped_column(String(300), nullable=False)
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (
+        Index("idx_flow_logs_run", "flow_id", "subscriber_id", "started_at_ms"),
+        Index("idx_flow_logs_age", "created_at_ms"),
+    )

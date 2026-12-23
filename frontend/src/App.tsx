@@ -739,6 +739,13 @@ export default function App() {
             setEditingFlowId(null);
             api('/api/flows').then((r) => r.json()).then(setFlows);
           }}
+          onOpenChat={(subscriberId) => {
+            setEditingFlowId(null);
+            setOpenedContact(null);
+            setSelectedContactId(subscriberId);
+            setInboxBackTo({ tab: 'flows', label: 'Automations' });
+            setTab('inbox');
+          }}
         />
       </div>
     );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import {
   ReactFlow,
@@ -12,7 +12,8 @@ import {
   type Node,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import { ChevronLeft, Plus, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import { ChevronLeft, History, Play, Plus, Upload, Rocket, Save, Trash2, X } from 'lucide-react';
+import { FlowHistoryPanel, FlowTestPanel } from './FlowPanels';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
@@ -65,20 +66,31 @@ const EDITOR_TOUR: TourStep[] = [
     body: 'Use a name your team will understand, like “Price questions”. Customers never see it. The name saves by itself.',
   },
   {
+    target: 'flow-test',
+    title: '6. Test it safely',
+    body: 'Write as if you were a customer and watch each step it takes. It is a pretend chat: nothing is sent, saved or changed, so you can test before anything is live.',
+  },
+  {
     target: 'flow-save',
-    title: '6. Save while you work',
+    title: '7. Save while you work',
     body: 'Save draft keeps your changes without making them live. Save before you leave this page.',
   },
   {
     target: 'flow-publish',
-    title: '7. Publish to make it live',
+    title: '8. Publish to make it live',
     body: 'From then on it runs by itself. If you change it later, press Publish again. Until then people keep getting the last published version.',
   },
   {
-    title: 'Try it safely first',
-    body: 'Start with a word nobody would type, like “flowtest1”. Publish, then send that word to yourself. Switch on “Run again for the same person” in the Trigger card, or it answers you only once. When it works, change the word to your real ones and publish again.',
+    target: 'flow-history',
+    title: '9. See what happened',
+    body: 'Once it is live, History lists each person it ran for, which steps they went through, and why it stopped if it did. Look here first when someone says they got no reply.',
   },
 ];
+
+const PANELS = [
+  { id: 'test', label: 'Test', Icon: Play },
+  { id: 'history', label: 'History', Icon: History },
+] as const;
 
 /** True while the app is in light mode (App sets <html data-theme="light|dark">). */
 function useLightMode(): boolean {
@@ -103,9 +115,10 @@ const withChannels = (nodes: Node[], triggerType: string): Node[] =>
 interface FlowEditorProps {
   flowId: number;
   onBack: () => void;
+  onOpenChat: (subscriberId: string) => void;
 }
 
-export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
+export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
   const lightMode = useLightMode();
   const [name, setName] = useState('');
   const savedName = useRef<string | null>(null); // the name as last saved (null until loaded)
@@ -119,6 +132,8 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [panel, setPanel] = useState<'test' | 'history' | null>(null);
+  const [visited, setVisited] = useState<string[]>([]); // cards lit up by Test or History
   const [addOpen, setAddOpen] = useState(false); // phone sheet
   const [menuOpen, setMenuOpen] = useState(false); // computer menu
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -138,6 +153,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   const [publishedSnapshot, setPublishedSnapshot] = useState<string | null>(null);
   const [rfInstance, setRfInstance] = useState<ReactFlowInstance | null>(null);
   const [graphLoaded, setGraphLoaded] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(''); // to notice changes not saved yet
 
   const buildSnapshot = useCallback(
     (
@@ -193,6 +209,9 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         setNodes(loadedNodes);
         setEdges(loadedEdges);
         setGraphLoaded(true);
+        setSavedSnapshot(
+          buildSnapshot(loadedName, loadedTrigger, loadedKw, loadedMedia, loadedReplies, loadedNodes, loadedEdges)
+        );
 
         if (d.status === 'published') {
           const pg = d.published_graph || {};
@@ -245,6 +264,24 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
   );
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
+  // One side panel at a time: an open card replaces Test or History.
+  useEffect(() => {
+    if (selectedNodeId) setPanel(null);
+  }, [selectedNodeId]);
+  const togglePanel = (which: 'test' | 'history') => {
+    setSelectedNodeId(null);
+    setPanel((p) => (p === which ? null : which));
+  };
+  // Computers: the panel takes room from the cards, so show them all again in what is left.
+  useEffect(() => {
+    if (!rfInstance || !panel || window.innerWidth < 768) return;
+    const timer = window.setTimeout(() => void rfInstance.fitView({ padding: 0.1, duration: 300, maxZoom: 1.2 }), 80);
+    return () => window.clearTimeout(timer);
+  }, [panel, rfInstance]);
+  const shownNodes = useMemo(
+    () => (visited.length === 0 ? nodes : nodes.map((n) => (visited.includes(n.id) ? { ...n, className: 'flow-visited' } : n))),
+    [nodes, visited],
+  );
 
   const updateSelectedNodeData = (patch: Record<string, unknown>) => {
     if (!selectedNodeId) return;
@@ -354,7 +391,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
-    await api(`/api/flows/${flowId}`, {
+    const res = await api(`/api/flows/${flowId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -366,6 +403,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
         draft_graph: { nodes, edges },
       }),
     });
+    if (res.ok) setSavedSnapshot(currentSnapshot);
     setSaving(false);
   };
 
@@ -445,11 +483,26 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             compact
             onClick={() => {
               setSelectedNodeId(null); // on phones the open panel would cover the cards
+              setPanel(null);
               tour.start();
             }}
           />
         </div>
         <div className="shrink-0 flex items-center gap-1.5 md:gap-2">
+          {PANELS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              data-tour={`flow-${id}`}
+              aria-pressed={panel === id}
+              onClick={() => togglePanel(id)}
+              className={`max-md:hidden inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-[#262629] text-white apple-press ${
+                panel === id ? 'bg-white/[0.14]' : 'bg-[#1c1c1f] hover:bg-[#262629]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" /> {label}
+            </button>
+          ))}
           <div ref={menuRef} className="relative max-md:hidden">
             <button
               type="button"
@@ -518,7 +571,7 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       <div className="relative flex flex-1 min-h-0 gap-1.5 overflow-hidden">
         <div className="relative flex-1 min-w-0 bg-[#0a0a0a] border border-[#262629] rounded-xl overflow-hidden max-md:[&_.react-flow\_\_handle]:!w-5 max-md:[&_.react-flow\_\_handle]:!h-5">
           <ReactFlow
-            nodes={nodes}
+            nodes={shownNodes}
             edges={edges}
             onInit={setRfInstance}
             onNodesChange={onNodesChange}
@@ -545,11 +598,24 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             <button
               type="button"
               onClick={() => setEdges((eds) => eds.filter((e) => !e.selected))}
-              className="apple-press absolute top-3 left-1/2 -translate-x-1/2 z-10 h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-sm whitespace-nowrap bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
+              className="apple-press absolute top-3 max-md:top-16 left-1/2 -translate-x-1/2 z-10 h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-sm whitespace-nowrap bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
             >
               <Trash2 className="w-4 h-4 text-rose-400" /> Remove connection
             </button>
           )}
+          <div className="md:hidden absolute right-3 top-3 z-10 flex items-center gap-2">
+            {PANELS.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                data-tour={`flow-${id}`}
+                onClick={() => togglePanel(id)}
+                className="apple-press h-10 px-3.5 inline-flex items-center gap-1.5 rounded-full text-sm bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
+              >
+                <Icon className="w-4 h-4" /> {label}
+              </button>
+            ))}
+          </div>
           {/* Phones: the top bar has no room for these, and the thumb reaches here. */}
           <div className="md:hidden absolute right-3 bottom-9 z-10 flex items-center gap-2">
             <button
@@ -595,6 +661,27 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             </div>
           </MobileBottomSheet>
         </div>
+
+        {panel === 'test' && (
+          <FlowTestPanel
+            nodes={nodes}
+            edges={edges}
+            triggerType={triggerType}
+            keyword={keyword}
+            onVisit={setVisited}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === 'history' && (
+          <FlowHistoryPanel
+            flowId={flowId}
+            nodes={nodes}
+            onVisit={setVisited}
+            onOpenChat={onOpenChat}
+            unsaved={currentSnapshot !== savedSnapshot}
+            onClose={() => setPanel(null)}
+          />
+        )}
 
         {selectedNode && (
           <div

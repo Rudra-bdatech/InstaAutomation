@@ -7,7 +7,7 @@ and no saved answer fits."""
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,9 @@ from app.models.project import Project
 from app.services import custom_fields as cf
 from app.services.conversations import lock_lead
 from app.services.flow import steps
+
+if TYPE_CHECKING:
+    from app.services.bot.engine import BotReply
 
 ScheduleFn = Callable[[int, int], Awaitable[None]]
 
@@ -148,6 +151,13 @@ def read_answer(project: Project, save: str, text: str) -> str:
     return text
 
 
+def retry_text(project: Project, data: dict[str, Any]) -> str:
+    """What to say when the answer doesn't fit."""
+    return str(data.get("retry") or "").strip() or RETRY_TEXT.get(
+        str(data.get("save") or ""), "Sorry, that doesn't fit. " + ask_text(project, data)
+    )
+
+
 async def start_waiting(
     db: AsyncSession,
     lead: Lead,
@@ -206,10 +216,7 @@ async def take_answer(
                 "flow_wait": {**waiting, "tries": tries},
             }
             await db.commit()
-            retry = str(data.get("retry") or "").strip() or RETRY_TEXT.get(
-                save, "Sorry, that doesn't fit. " + ask_text(project, data)
-            )
-            await say(db, project, lead, steps.render(retry, lead))
+            await say(db, project, lead, steps.render(retry_text(project, data), lead))
             return "again"
         await set_waiting(db, lead, None)
         return "no"
@@ -222,40 +229,21 @@ async def take_answer(
 # --- Answer from Knowledge --------------------------------------------------------------------
 
 
-async def answer_from_knowledge(
-    db: AsyncSession,
-    project: Project,
-    lead: Lead,
-    flow: Flow,
-    node_id: str,
-    data: dict[str, Any],
-) -> Literal["answered", "suggested", "missing", "failed"]:
-    """Answer with a saved answer; else Gemini if switched on; else offer the closest questions."""
-    from app.services.bot.citations import cite
+async def find_answer(
+    db: AsyncSession, project: Project, question: str, use_ai: bool, verified: bool = False
+) -> "BotReply | None":
+    """The saved answer that fits. Gemini only if switched on, and only when nothing saved fits."""
     from app.services.bot.engine import answer
-    from app.services.bot.misses import new_miss
-    from app.services.bot.respond import _reply_log
 
-    said = await steps.variables(db, project, lead, flow)
-    question = said["message"] if data.get("about") == "last" else said["question"]
-    if not question.strip():
-        return "missing"
-    verified = lead.channel == "web" and bool(lead.identity_verified)
     history = [{"role": "lead", "text": question}]  # only the question: fewer Gemini tokens
     reply = await answer(db, project, history, question, signed_in=verified, use_ai=False)
-    if data.get("use_ai") and (reply is None or reply.kind == "handoff"):
-        smarter = await answer(db, project, history, question, signed_in=verified)
-        reply = smarter or reply
-    now_ms = int(time.time() * 1000)
-    if reply is not None and reply.kind == "answer":
-        text, sources = await cite(db, reply)
-        sent = await say(db, project, lead, text, sources)
-        if sent:
-            db.add(_reply_log(project, lead, reply, now_ms))
-        _log_send(db, flow, node_id, lead, sent, now_ms)
-        await db.commit()
-        return "answered" if sent else "failed"
+    if use_ai and (reply is None or reply.kind == "handoff"):
+        reply = await answer(db, project, history, question, signed_in=verified) or reply
+    return reply
 
+
+def close_questions(project: Project, reply: "BotReply | None") -> list[dict[str, str]]:
+    """Up to 3 saved questions close to theirs, and a way out. Empty when none is close."""
     options: list[dict[str, str]] = []
     matches = [m for m in reply.matches if m.entry.kind == "qa"] if reply is not None else []
     best = max((m.score for m in matches), default=0.0)
@@ -269,8 +257,44 @@ async def answer_from_knowledge(
             and len(options) < MAX_SUGGESTIONS
         ):
             options.append({"id": f"qa:{m.entry.item_id}", "title": title})
+    return [*options, {"id": "none", "title": NONE_OF_THESE}] if options else []
+
+
+def suggest_text(options: list[dict[str, str]]) -> str:
+    return "Did you mean this?" if len(options) == 2 else "Did you mean one of these?"
+
+
+async def answer_from_knowledge(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    flow: Flow,
+    node_id: str,
+    data: dict[str, Any],
+) -> Literal["answered", "suggested", "missing", "failed"]:
+    """Answer with a saved answer; else Gemini if switched on; else offer the closest questions."""
+    from app.services.bot.citations import cite
+    from app.services.bot.misses import new_miss
+    from app.services.bot.respond import _reply_log
+
+    said = await steps.variables(db, project, lead, flow)
+    question = said["message"] if data.get("about") == "last" else said["question"]
+    if not question.strip():
+        return "missing"
+    verified = lead.channel == "web" and bool(lead.identity_verified)
+    reply = await find_answer(db, project, question, bool(data.get("use_ai")), verified)
+    now_ms = int(time.time() * 1000)
+    if reply is not None and reply.kind == "answer":
+        text, sources = await cite(db, reply)
+        sent = await say(db, project, lead, text, sources)
+        if sent:
+            db.add(_reply_log(project, lead, reply, now_ms))
+        _log_send(db, flow, node_id, lead, sent, now_ms)
+        await db.commit()
+        return "answered" if sent else "failed"
+
+    options = close_questions(project, reply)
     if options:
-        options.append({"id": "none", "title": NONE_OF_THESE})
         await set_waiting(
             db,
             lead,
@@ -283,11 +307,7 @@ async def answer_from_knowledge(
                 "at_ms": now_ms,
             },
         )
-        text, sources = with_choices(
-            "Did you mean this?" if len(options) == 2 else "Did you mean one of these?",
-            options,
-            lead.channel,
-        )
+        text, sources = with_choices(suggest_text(options), options, lead.channel)
         sent = await say(db, project, lead, text, sources)
         _log_send(db, flow, node_id, lead, sent, now_ms)
         await db.commit()

@@ -19,6 +19,7 @@ from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services.alerts import record_send_failure
 from app.services.flow import steps, talk
+from app.services.flow.history import Trail
 from app.services.meta.client import (
     MetaAPIError,
     MetaButton,
@@ -196,6 +197,9 @@ async def begin_flow(
     if not first_node_id:
         return None
 
+    Trail(db, flow.id, lead.subscriber_id, now_ms).add(
+        trigger_node, "Started from a comment" if comment_id else "Started"
+    )
     return await execute_from_node(
         db=db,
         flow=flow,
@@ -290,6 +294,30 @@ async def _send_chat_message(
     return sent, bool(options)
 
 
+CLOSED_WINDOW = "Stopped: they haven't written on Instagram in the last 24 hours"
+KNOWLEDGE_LOG = {
+    "answered": ("Answered from Knowledge", "ok"),
+    "suggested": ("Not sure: offered close questions", "wait"),
+    "missing": ("Not found in Knowledge", "ok"),
+    "failed": ("The answer couldn't be delivered", "error"),
+}
+
+
+def _quiet_reason(lead: Lead) -> str:
+    if lead.status != "active":
+        return "Stopped: this chat is blocked or paused"
+    return "Stopped: a teammate is chatting with them"
+
+
+def _log_sent(trail: Trail, node: dict[str, Any], asking: bool, waiting: bool) -> None:
+    if asking:
+        trail.add(node, "Asked: waiting for the answer", "wait")
+    elif waiting:
+        trail.add(node, "Sent: waiting for a choice", "wait")
+    else:
+        trail.add(node, "Sent")
+
+
 async def execute_from_node(
     db: AsyncSession,
     flow: Flow,
@@ -316,6 +344,7 @@ async def execute_from_node(
     nodes_map: dict[str, dict[str, Any]] = {str(n["id"]): n for n in graph.get("nodes", [])}
     edges: list[dict[str, Any]] = graph.get("edges", [])
 
+    trail = await Trail.open(db, flow, lead)
     current_id: str | None = start_node_id
     hops = 0
     used_comment_id = comment_id
@@ -334,6 +363,7 @@ async def execute_from_node(
         if asking:
             question = talk.ask_text(project, data)
             if not question:  # not filled in: nothing to ask
+                trail.add(node, "Skipped: the question is empty")
                 current_id = _find_next_node_id(edges, current_id, "next")
                 continue
             data = {**data, "text": question}
@@ -343,18 +373,22 @@ async def execute_from_node(
             if lead.status != "active" or (
                 not handed_over and steps.teammate_is_chatting(lead, now_ms)
             ):
+                trail.add(node, _quiet_reason(lead), "stop")
                 break
             if lead.channel == "email":
                 from app.services.email_inbox import bot_reply_allowed
 
                 if not await bot_reply_allowed(project.id, lead.email or lead.subscriber_id):
+                    trail.add(node, "Stopped: too many automatic emails to this person", "stop")
                     break
             sent, waiting = await _send_chat_message(
                 db, project, lead, flow, current_id, data, now_ms
             )
             if not sent:
+                trail.add(node, "The message couldn't be delivered", "error")
                 break
             answered = True
+            _log_sent(trail, node, asking, waiting)
             if asking:
                 await talk.start_waiting(
                     db, lead, flow, current_id, data,
@@ -366,9 +400,11 @@ async def execute_from_node(
 
         elif node_type in ("message", "ask"):
             if not token or not ig_user_id:
+                trail.add(node, "Stopped: Instagram isn't connected", "stop")
                 break
             # Enforce 24h window unless replying to a comment (7-day comment private reply rule)
             if used_comment_id is None and not is_within_24h_window(lead, now_ms):
+                trail.add(node, CLOSED_WINDOW, "stop")
                 break
 
             # Hourly cap on automated sends. A comment's private reply already took its slot
@@ -377,7 +413,12 @@ async def execute_from_node(
             if used_comment_id is None and not await acquire_dm_rate_slot(
                 lead.project_id, get_settings().HOURLY_DM_LIMIT
             ):
-                if schedule_delay is not None:
+                if schedule_delay is None:
+                    trail.add(node, "Stopped: the hourly Instagram limit is reached", "stop")
+                else:
+                    trail.add(
+                        node, "Hourly Instagram limit reached: trying again in a minute", "wait"
+                    )
                     run = FlowRun(
                         flow_id=flow.id,
                         subscriber_id=lead.subscriber_id,
@@ -447,6 +488,7 @@ async def execute_from_node(
                         attachment_type=attachment_type,
                     )
                 except MetaAPIError as exc:
+                    trail.add(node, f"Instagram refused the message: {exc}", "error")
                     db.add(
                         FlowSend(
                             flow_id=flow.id,
@@ -470,6 +512,7 @@ async def execute_from_node(
                     await record_send_failure(str(exc))
                     break
 
+            _log_sent(trail, node, asking, bool(meta_qrs or any(b.payload for b in meta_buttons)))
             db.add(
                 FlowSend(
                     flow_id=flow.id,
@@ -520,6 +563,7 @@ async def execute_from_node(
         elif node_type == "answer":
             if used_comment_id is not None:
                 # A comment can only be answered with one private reply: send a message first.
+                trail.add(node, "Skipped: a comment needs a message first")
                 current_id = _find_next_node_id(edges, current_id, "no")
                 continue
             if (
@@ -527,6 +571,8 @@ async def execute_from_node(
                 or (not handed_over and steps.teammate_is_chatting(lead, now_ms))
                 or (lead.channel == "instagram" and not is_within_24h_window(lead, now_ms))
             ):
+                quiet = lead.status != "active" or steps.teammate_is_chatting(lead, now_ms)
+                trail.add(node, _quiet_reason(lead) if quiet else CLOSED_WINDOW, "stop")
                 break
             if not in_worker:
                 # Only the worker has the knowledge model: it carries on from this same step.
@@ -546,6 +592,8 @@ async def execute_from_node(
                 answered = True
                 break
             outcome = await talk.answer_from_knowledge(db, project, lead, flow, current_id, data)
+            text, state = KNOWLEDGE_LOG[outcome]
+            trail.add(node, text, state)
             if outcome == "missing":
                 current_id = _find_next_node_id(edges, current_id, "no")
                 if current_id is None:
@@ -562,7 +610,10 @@ async def execute_from_node(
         elif node_type == "delay":
             delay_seconds = max(1, int(data.get("seconds") or 60))
             next_id = _find_next_node_id(edges, current_id, "next")
-            if next_id:
+            if next_id is None:
+                trail.add(None, "Finished")
+            else:
+                trail.add(node, f"Waiting {steps.duration(delay_seconds)}", "wait")
                 run = FlowRun(
                     flow_id=flow.id,
                     subscriber_id=lead.subscriber_id,
@@ -579,13 +630,15 @@ async def execute_from_node(
             break
 
         elif node_type in steps.SIMPLE_STEPS:
-            await steps.run_step(db, project, lead, flow, node, now_ms)
+            problem = await steps.run_step(db, project, lead, flow, node, now_ms)
+            trail.add(node, problem or "Done", "error" if problem else "ok")
             if node_type == "handoff":
                 answered = handed_over = True
             current_id = _find_next_node_id(edges, current_id, "next")
 
         elif node_type == "condition":
             passed = await steps.check(db, project, lead, flow, data, now_ms)
+            trail.add(node, "Yes" if passed else "No")
             current_id = _find_next_node_id(edges, current_id, "yes" if passed else "no")
 
         elif node_type == "randomizer":
@@ -595,10 +648,15 @@ async def execute_from_node(
             ]
             weights = [max(1, int(v.get("weight", 50))) for v in variants]
             chosen = random.choices(variants, weights=weights, k=1)[0]
+            trail.add(node, f"Path {str(chosen['id']).upper()}")
             current_id = _find_next_node_id(edges, current_id, str(chosen["id"]))
 
         else:
             break
 
+    if current_id is None:
+        trail.add(None, "Finished")
+    elif hops >= MAX_HOPS_PER_EXECUTION:
+        trail.add(None, "Stopped: too many steps in a row. Is it going in a circle?", "stop")
     await db.commit()
     return answered

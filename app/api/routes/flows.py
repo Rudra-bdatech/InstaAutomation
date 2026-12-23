@@ -1,9 +1,9 @@
 """CRUD & Publish endpoints for visual automation flows."""
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,8 @@ from app.models.project import Project
 from app.models.team import TeamUser
 from app.services import custom_fields
 from app.services.flow.chat import CHANNELS, CHAT_TRIGGERS, flow_channels
+from app.services.flow.dryrun import DryRun
+from app.services.flow.history import runs
 from app.services.notifications import project_usernames
 from app.services.tickets import CATEGORIES
 
@@ -259,6 +261,81 @@ async def publish_flow(
     flow.enabled = True
     await db.commit()
     return {"status": "published"}
+
+
+class TestInput(BaseModel):
+    kind: Literal["text", "skip"] = "text"  # skip: let the Wait or the question's time run out
+    text: str = Field(default="", max_length=2000)
+
+
+class FlowTest(BaseModel):
+    """The editor's current cards (saved or not) and everything the tester did so far."""
+
+    graph: dict[str, Any]
+    trigger_type: str
+    keyword: str | None = None
+    channel: str = "web"
+    seed: int = 0
+    inputs: list[TestInput] = Field(min_length=1, max_length=60)
+    # Knowledge answers from earlier in this test, so each is looked up only once.
+    known: dict[str, dict[str, Any]] = {}
+
+
+@router.post("/test")
+async def test_flow(
+    body: FlowTest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Walk through an automation with a made-up person. Sends, saves and changes nothing."""
+    known = dict(body.known)
+
+    async def _answer(question: str, use_ai: bool) -> dict[str, Any]:
+        key = f"{int(use_ai)}:{question}"
+        if key not in known:
+            pool = getattr(request.app.state, "arq", None)
+            job = (
+                await pool.enqueue_job("test_flow_answer", project.id, question, use_ai)
+                if pool is not None
+                else None
+            )
+            try:
+                if job is None:
+                    raise TimeoutError
+                known[key] = await job.result(timeout=30)
+            except TimeoutError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Knowledge took too long to answer. Try again in a minute.",
+                ) from exc
+        return known[key]
+
+    run = DryRun(
+        db, project, body.graph,
+        trigger=body.trigger_type, keyword=body.keyword,
+        channel=body.channel if body.trigger_type in CHAT_TRIGGERS else "instagram",
+        seed=body.seed, answer=_answer,
+    )
+    result = await run.play([i.model_dump() for i in body.inputs])
+    return {**result, "known": known}
+
+
+@router.get("/{flow_id}/history")
+async def flow_history(
+    flow_id: int,
+    before: int | None = None,
+    problems: bool = False,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, Any]:
+    """Who this automation ran for and what it did, newest first."""
+    flow = await db.scalar(
+        select(Flow).where(Flow.id == flow_id, Flow.project_id == project.id)
+    )
+    if flow is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flow not found")
+    return await runs(db, flow, before=before, problems=problems)
 
 
 @router.delete("/{flow_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -44,8 +44,9 @@ from app.services.flow.engine import (
     find_choice_target,
     start_flow_for_lead,
 )
+from app.services.flow.history import Trail, node_of, prune
 from app.services.flow.matcher import match_dm_flow
-from app.services.flow.talk import set_waiting
+from app.services.flow.talk import close_questions, find_answer, set_waiting, suggest_text
 from app.services.help_center import help_doc_ids, sync_article_to_bot
 from app.services.media import contact_photo
 from app.services.media.cleanup import delete_unused_media
@@ -116,6 +117,7 @@ async def _continue_from_button(
     target = find_choice_target(flow_obj, node_id, port_id)
     if target is None:
         return False
+    (await Trail.open(db, flow_obj, lead)).add(node_of(flow_obj, node_id), "They tapped a button")
     await execute_from_node(
         db=db,
         flow=flow_obj,
@@ -439,6 +441,9 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
 
         waiting = (lead.metadata_json or {}).get("flow_wait")
         if isinstance(waiting, dict) and waiting.get("run_id") == run.id:
+            (await Trail.open(db, flow, lead)).add(
+                node_of(flow, str(waiting.get("node_id"))), "No answer in time"
+            )
             await set_waiting(db, lead, None)  # no answer came in time
         await execute_from_node(
             db=db,
@@ -453,6 +458,12 @@ async def run_delayed_flow(ctx: dict[str, Any], flow_run_id: int) -> None:
 
 
 FLOW_RUN_MAX_LATE_MS = 24 * 60 * 60 * 1000
+
+
+async def prune_flow_history(ctx: dict[str, Any]) -> None:
+    """Cron: forget automation runs older than 30 days."""
+    async with AsyncSessionLocal() as db:
+        await prune(db)
 
 
 async def run_due_flows(ctx: dict[str, Any]) -> None:
@@ -694,6 +705,25 @@ async def test_bot_answer(ctx: dict[str, Any], project_id: int, question: str) -
             for m in reply.matches
         ],
     }
+
+
+async def test_flow_answer(
+    ctx: dict[str, Any], project_id: int, question: str, use_ai: bool
+) -> dict[str, Any]:
+    """What "Answer from Knowledge" would say, for the automation editor's Test. Sends and
+    records nothing."""
+    async with AsyncSessionLocal() as db:
+        await embed_pending_items(db, project_id)
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None or not question.strip():
+            return {"outcome": "missing"}
+        reply = await find_answer(db, project, question, use_ai)
+        if reply is not None and reply.kind == "answer":
+            return {"outcome": "answered", "text": strip_citations(reply.text)}
+        options = close_questions(project, reply)
+    if options:
+        return {"outcome": "suggested", "text": suggest_text(options), "options": options}
+    return {"outcome": "missing"}
 
 
 async def widget_bot_reply(

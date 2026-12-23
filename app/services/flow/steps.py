@@ -29,6 +29,14 @@ _PLACEHOLDER_NAME = re.compile(
 _VARIABLE = re.compile(r"\{\{\s*([^{}]{1,60}?)\s*\}\}")
 
 
+def duration(seconds: int) -> str:
+    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")):
+        if seconds % size == 0:
+            n = seconds // size
+            return f"{n} {word}{'' if n == 1 else 's'}"
+    return f"{seconds} seconds"
+
+
 def teammate_is_chatting(lead: Lead, now_ms: int) -> bool:
     """A person on the team replied in the last 24 hours: automations stay quiet."""
     return bool(lead.bot_paused_at and now_ms - lead.bot_paused_at < BOT_PAUSE_MS)
@@ -261,13 +269,10 @@ async def _notify(
     await db.commit()
 
 
-async def save_contact(
-    db: AsyncSession, project: Project, lead: Lead, field: str, value: str
-) -> None:
-    """Save one detail on the contact. Raises ValueError when the value doesn't fit."""
+def set_contact(project: Project, lead: Lead, field: str, value: str) -> None:
+    """Put one detail on the contact. Raises ValueError when the value doesn't fit."""
     from app.services.tickets import clean_email, clean_phone
 
-    await lock_lead(db, lead)
     meta = dict(lead.metadata_json or {})
     if field == "first_name" and value:
         lead.first_name = value[:256]
@@ -285,6 +290,14 @@ async def save_contact(
         chat_fields = cf.definitions(project.custom_fields, "chat")
         meta["fields"] = cf.set_values(meta.get("fields"), chat_fields, {field[6:]: value})
     lead.metadata_json = meta
+
+
+async def save_contact(
+    db: AsyncSession, project: Project, lead: Lead, field: str, value: str
+) -> None:
+    """Save one detail on the contact. Raises ValueError when the value doesn't fit."""
+    await lock_lead(db, lead)
+    set_contact(project, lead, field, value)
     await db.commit()
     await publish_inbox_event(project.id, lead.subscriber_id, "lead.updated", {})
 
@@ -300,13 +313,14 @@ async def _handoff(db: AsyncSession, lead: Lead, now_ms: int) -> None:
 
 async def run_step(
     db: AsyncSession, project: Project, lead: Lead, flow: Flow, node: dict[str, Any], now_ms: int
-) -> None:
-    """Do one simple step. A step that can't be done is logged and the automation goes on."""
+) -> str | None:
+    """Do one simple step. A step that can't be done is logged and the automation goes on.
+    Returns what went wrong, if anything."""
     kind = node.get("type")
     data: dict[str, Any] = node.get("data") or {}
     if kind == "action":
         await _tag_or_stage(db, lead, data)
-        return
+        return None
     text = ""
     if kind in ("ticket", "note", "notify", "contact"):
         raw = str(data.get({"ticket": "subject", "contact": "value"}.get(kind, "text")) or "")
@@ -335,6 +349,8 @@ async def run_step(
                 )
             )
             await db.commit()
+            return str(exc)
+    return None
 
 
 async def _replied_since(db: AsyncSession, lead: Lead, flow: Flow) -> bool:
@@ -357,15 +373,12 @@ async def _replied_since(db: AsyncSession, lead: Lead, flow: Flow) -> bool:
 async def check(
     db: AsyncSession, project: Project, lead: Lead, flow: Flow, data: dict[str, Any], now_ms: int
 ) -> bool:
-    """The answer to a "Check" step. Older automations have no `check`: they look at a tag."""
-    from app.services.flow.matcher import matches_keyword
-    from app.services.tickets import within_working_hours
-
+    """The answer to a "Check" step for a real chat: looks up what the check needs."""
     kind = str(data.get("check") or "tag")
-    meta = lead.metadata_json or {}
+    tags: set[str] = set()
+    said, replied = "", False
     if kind == "tag":
-        wanted = str(data.get("tag") or "").strip().lower()
-        tags = (
+        rows = (
             await db.scalars(
                 select(LeadTag.tag).where(
                     LeadTag.project_id == lead.project_id,
@@ -373,11 +386,36 @@ async def check(
                 )
             )
         ).all()
+        tags = set(rows)
+    elif kind == "message":
+        said = (await variables(db, None, lead))["message"]
+    elif kind == "replied":
+        replied = await _replied_since(db, lead, flow)
+    return decide(project, lead, data, now_ms, tags=tags, said=said, replied=replied)
+
+
+def decide(
+    project: Project,
+    lead: Lead,
+    data: dict[str, Any],
+    now_ms: int,
+    *,
+    tags: set[str],
+    said: str,
+    replied: bool,
+) -> bool:
+    """Yes or no for a "Check" step. Older automations have no `check`: they look at a tag."""
+    from app.services.flow.matcher import matches_keyword
+    from app.services.tickets import within_working_hours
+
+    kind = str(data.get("check") or "tag")
+    meta = lead.metadata_json or {}
+    if kind == "tag":
+        wanted = str(data.get("tag") or "").strip().lower()
         return bool(wanted) and wanted in {t.lower() for t in tags}
     if kind == "channel":
         return lead.channel in (data.get("channels") or [])
     if kind == "message":
-        said = (await variables(db, None, lead))["message"]
         return matches_keyword(said, str(data.get("words") or ""), plurals=True)
     if kind == "email":
         return bool(lead.email)
@@ -388,7 +426,7 @@ async def check(
     if kind == "hours":
         return within_working_hours(project, now_ms)
     if kind == "replied":
-        return await _replied_since(db, lead, flow)
+        return replied
     if kind == "field":
         field_id = str(data.get("field") or "")
         field = next(
