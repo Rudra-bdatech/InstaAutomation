@@ -123,11 +123,13 @@ export function Switch({
   onChange,
   label,
   disabled = false,
+  small = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   label: string;
   disabled?: boolean;
+  small?: boolean;
 }) {
   return (
     <button
@@ -137,13 +139,13 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-10 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
+      className={`relative inline-flex ${small ? 'h-5 w-[34px]' : 'h-6 w-10'} shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
         checked ? 'bg-emerald-500' : 'bg-zinc-600'
       }`}
     >
       <span
-        className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-          checked ? 'translate-x-4' : ''
+        className={`absolute top-0.5 left-0.5 ${small ? 'h-4 w-4' : 'h-5 w-5'} rounded-full bg-white shadow-sm transition-transform duration-200 ${
+          checked ? (small ? 'translate-x-[14px]' : 'translate-x-4') : ''
         }`}
       />
     </button>

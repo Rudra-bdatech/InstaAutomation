@@ -50,8 +50,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Palette } from 'lucide-react';
-import { ChatThemePickerHost, openChatThemePicker } from './components/chatThemes';
+import { Contrast, Palette } from 'lucide-react';
+import { usePhotoColour } from './photoColour';
+import { ChatThemeNow, ChatThemePickerHost, openChatThemePicker } from './components/chatThemes';
 import { api, getProjectId, jsonBody, setProjectId as storeProjectId, type ProjectSummary } from './api';
 import { DarkSelect } from './components/DarkSelect';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
@@ -265,6 +266,7 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const photoColour = usePhotoColour(avatarUrl);
   // Away: no new chats come to you, and you don't show as online on the website.
   const [away, setAway] = useState(false);
   const [awayBusy, setAwayBusy] = useState(false);
@@ -351,6 +353,19 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
+  // Kept on screen for a moment after closing, so the card can shrink back into the photo.
+  const [profileShown, setProfileShown] = useState(false);
+  // The switch just used ("push-true"), so only its icon moves, and only once it has changed.
+  const [justSet, setJustSet] = useState('');
+  useEffect(() => {
+    if (profileOpen) {
+      setProfileShown(true);
+      setJustSet('');
+      return;
+    }
+    const t = window.setTimeout(() => setProfileShown(false), 110);
+    return () => window.clearTimeout(t);
+  }, [profileOpen]);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileProfileRef = useRef<HTMLDivElement | null>(null);
@@ -835,41 +850,300 @@ export default function App() {
   const moreActive = Boolean(moreActiveItem);
   const MoreActiveIcon = moreActiveItem?.icon;
 
-  const renderProfileMenu = (posClass: string, inSheet = false) => (
+  const avatarInput = (
+    <input
+      ref={avatarInputRef}
+      type="file"
+      accept="image/*"
+      className="hidden"
+      onChange={async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setUploadingAvatar(true);
+        const form = new FormData();
+        form.append('file', file);
+        const up = await api('/api/media/upload', { method: 'POST', body: form });
+        if (avatarInputRef.current) avatarInputRef.current.value = '';
+        if (up.ok) {
+          const d = await up.json().catch(() => null);
+          if (d?.url) {
+            const saved = await api('/api/auth/me/avatar', {
+              method: 'PATCH',
+              ...jsonBody({ avatar_url: d.url }),
+            });
+            if (saved.ok) setAvatarUrl(String(d.url));
+          }
+        }
+        setUploadingAvatar(false);
+      }}
+    />
+  );
+
+  const removeAvatar = async () => {
+    const res = await api('/api/auth/me/avatar', {
+      method: 'PATCH',
+      ...jsonBody({ avatar_url: null }),
+    });
+    if (res.ok) setAvatarUrl(null);
+  };
+
+  const togglePush = async (next: boolean) => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNote(null);
+    if (!next) {
+      await unsubscribeWebPush();
+      setPushOn(false);
+    } else {
+      const res = await subscribeWebPush();
+      setPushOn(res.ok);
+      if (!res.ok) setPushNote(res.error || 'Could not enable push');
+    }
+    setPushBusy(false);
+  };
+
+  const testPush = async () => {
+    setPushBusy(true);
+    const ok = await sendTestWebPush();
+    setPushNote(ok ? 'Test notification sent!' : 'Failed to send test');
+    setPushBusy(false);
+    window.setTimeout(() => setPushNote(null), 2500);
+  };
+
+  // The account card on computers: one flat list. Phones keep the sheet below.
+  const menuRow =
+    'w-full h-[38px] px-2.5 rounded-xl flex items-center gap-3 text-left text-[13px] text-zinc-200 hover:bg-white/[0.06] transition-colors';
+  const menuIcon = 'w-4 h-4 shrink-0 text-zinc-400';
+  const menuIconFor = (on: boolean) =>
+    `w-4 h-4 shrink-0 transition-colors duration-200 ${on ? 'text-emerald-400' : 'text-zinc-500'}`;
+  /** The small one-time movement of the switch that was just used. */
+  const moved = (name: string, on: boolean, how: string) =>
+    justSet === `${name}-${on}` ? `profile-${how}` : '';
+  const menuLine = <div className="h-px mx-2.5 my-1.5 bg-white/[0.07]" />;
+
+  const renderDesktopProfile = () => (
+    <div
+      role="dialog"
+      aria-label="Your account"
+      className={`profile-pop ${profileOpen ? '' : 'is-closing'} absolute left-full ml-4 bottom-0 z-50 w-[300px] rounded-[20px] border border-white/[0.09] bg-[#1c1c1f] shadow-2xl p-2`}
+    >
+      {avatarInput}
+
+      <div aria-hidden className="profile-wash" style={{ ['--photo' as string]: photoColour }} />
+      <div className="relative flex items-center gap-3 px-2.5 pt-2.5 pb-2.5">
+        <button
+          type="button"
+          disabled={uploadingAvatar}
+          onClick={() => avatarInputRef.current?.click()}
+          title={avatarUrl ? 'Change photo' : 'Upload photo'}
+          aria-label={avatarUrl ? 'Change photo' : 'Upload photo'}
+          className="group relative w-12 h-12 shrink-0 rounded-full bg-emerald-500/15 flex items-center justify-center text-lg font-semibold text-emerald-300 uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:opacity-60"
+        >
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="" className="w-full h-full rounded-full object-cover" />
+          ) : (
+            username.charAt(0)
+          )}
+          <span className="absolute inset-0 rounded-full bg-black/55 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex items-center justify-center">
+            <Camera className="w-4 h-4" style={{ color: '#fff' }} />
+          </span>
+          <span key={String(away)} aria-hidden className={`${moved('chats', !away, 'bump')} absolute bottom-0 right-0 w-3 h-3 rounded-full ${statusDot} transition-colors duration-300 shadow-[0_0_0_2.5px_var(--profile-bg)]`} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-[15px] font-semibold text-white truncate leading-5">{username}</div>
+          <div className="flex items-center gap-1.5 mt-0.5 text-xs text-zinc-400 leading-4">
+            {uploadingAvatar ? (
+              'Uploading photo…'
+            ) : (
+              <>
+                <span className="capitalize">{role}</span>
+                <span aria-hidden>·</span>
+                <span key={String(away)} className={`${moved('chats', !away, 'swap')} ${away ? 'text-amber-400' : 'text-emerald-400'}`}>{away ? 'Away' : 'Available'}</span>
+              </>
+            )}
+          </div>
+        </div>
+        {avatarUrl && (
+          <button
+            type="button"
+            title="Remove photo"
+            aria-label="Remove photo"
+            onClick={() => void removeAvatar()}
+            className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {menuLine}
+
+      <label
+        className={`${menuRow} cursor-pointer`}
+        title={
+          away
+            ? 'You get no new chats and show as away on the website.'
+            : 'Turn off for lunch or a meeting: new chats go to your teammates.'
+        }
+      >
+        <MessageCircle key={`c${away}`} className={`${menuIconFor(!away)} ${moved('chats', !away, 'bump')}`} />
+        <span className="flex-1">Take new chats</span>
+        <Switch small checked={!away} label="Take new chats" disabled={awayBusy} onChange={(next) => {
+          setJustSet(`chats-${next}`);
+          void toggleAway();
+        }} />
+      </label>
+      {webPushSupported() && (
+        <label className={`${menuRow} cursor-pointer`}>
+          <Bell key={`p${pushOn}`} className={`${menuIconFor(pushOn)} ${moved('push', pushOn, pushOn ? 'ring' : 'bump')}`} />
+          <span className="flex-1">Push alerts</span>
+          {pushOn && (
+            <button
+              type="button"
+              disabled={pushBusy}
+              onClick={() => void testPush()}
+              className="text-xs text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
+            >
+              Send test
+            </button>
+          )}
+          <Switch
+            small
+            checked={pushOn}
+            label="Push alerts"
+            onChange={(next) => {
+              setJustSet(`push-${next}`);
+              void togglePush(next);
+            }}
+          />
+        </label>
+      )}
+      {pushNote && (
+        <div
+          role="status"
+          className={`pl-[38px] pr-2.5 pb-1.5 text-xs leading-snug ${pushOn ? 'text-emerald-400' : 'text-amber-400'}`}
+        >
+          {pushNote}
+        </div>
+      )}
+      <label className={`${menuRow} cursor-pointer`}>
+        {soundOn ? (
+          <Volume2 className={`${menuIconFor(true)} ${moved('sound', true, 'bump')}`} />
+        ) : (
+          <VolumeX className={`${menuIconFor(false)} ${moved('sound', false, 'bump')}`} />
+        )}
+        <span className="flex-1">Message sound</span>
+        <Switch
+          small
+          checked={soundOn}
+          label="Message sound"
+          onChange={(next) => {
+            setJustSet(`sound-${next}`);
+            setSoundOn(next);
+            setNotifySoundEnabled(next);
+          }}
+        />
+      </label>
+
+      {menuLine}
+
+      <div className="h-[38px] px-2.5 flex items-center gap-3 text-[13px] text-zinc-200">
+        <Contrast className={menuIcon} />
+        <span className="flex-1">Appearance</span>
+        <div role="radiogroup" aria-label="Appearance" className="relative flex rounded-lg bg-white/[0.05] p-0.5">
+          <span
+            aria-hidden
+            className="profile-thumb absolute top-0.5 left-0.5 w-8 h-6 rounded-md"
+            style={{ transform: `translateX(${['light', 'dark', 'system'].indexOf(theme) * 100}%)` }}
+          />
+          {(
+            [
+              { id: 'light', label: 'Light', icon: Sun },
+              { id: 'dark', label: 'Dark', icon: Moon },
+              { id: 'system', label: 'Auto', icon: Monitor },
+            ] as const
+          ).map((opt) => {
+            const Icon = opt.icon;
+            const active = theme === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={opt.label}
+                title={opt.id === 'system' ? 'Auto: same as your computer' : opt.label}
+                onClick={() => setTheme(opt.id)}
+                className={`relative w-8 h-6 rounded-md flex items-center justify-center transition-colors ${active
+                  ? 'text-white'
+                  : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setProfileOpen(false);
+          openChatThemePicker();
+        }}
+        className={menuRow}
+      >
+        <Palette className={`${menuIcon} pi-palette`} />
+        <span className="flex-1 whitespace-nowrap">Chat theme</span>
+        <ChatThemeNow />
+      </button>
+      {installPrompt && (
+        <button
+          type="button"
+          onClick={async () => {
+            await installPrompt.prompt();
+            setInstallPrompt(null);
+          }}
+          className={menuRow}
+        >
+          <Download className={menuIcon} />
+          <span className="flex-1">Install app</span>
+        </button>
+      )}
+
+      {menuLine}
+
+      <button
+        type="button"
+        onClick={() => {
+          setProfileOpen(false);
+          setChangingPassword(true);
+        }}
+        className={menuRow}
+      >
+        <KeyRound className={`${menuIcon} pi-key`} />
+        <span className="flex-1">Change password</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setProfileOpen(false);
+          void handleLogout();
+        }}
+        className="w-full h-[38px] px-2.5 rounded-xl flex items-center gap-3 text-left text-[13px] text-rose-300 hover:bg-rose-500/15 transition-colors"
+      >
+        <LogOut className="w-4 h-4 shrink-0 pi-out" />
+        <span className="flex-1">Sign out</span>
+      </button>
+    </div>
+  );
+
+  const renderProfileSheet = () => (
     <div
       role="menu"
-      className={
-        inSheet
-          ? 'w-full space-y-3 px-1 pb-1'
-          : `${posClass} z-50 w-[264px] rounded-[22px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-hidden p-3 space-y-3`
-      }
+      className="w-full space-y-3 px-1 pb-1"
     >
-      <input
-        ref={avatarInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          setUploadingAvatar(true);
-          const form = new FormData();
-          form.append('file', file);
-          const up = await api('/api/media/upload', { method: 'POST', body: form });
-          if (avatarInputRef.current) avatarInputRef.current.value = '';
-          if (up.ok) {
-            const d = await up.json().catch(() => null);
-            if (d?.url) {
-              const saved = await api('/api/auth/me/avatar', {
-                method: 'PATCH',
-                ...jsonBody({ avatar_url: d.url }),
-              });
-              if (saved.ok) setAvatarUrl(String(d.url));
-            }
-          }
-          setUploadingAvatar(false);
-        }}
-      />
+      {avatarInput}
 
       {/* Profile Header */}
       <div className="flex items-center gap-3 px-1">
@@ -908,13 +1182,7 @@ export default function App() {
             type="button"
             title="Remove photo"
             aria-label="Remove photo"
-            onClick={async () => {
-              const res = await api('/api/auth/me/avatar', {
-                method: 'PATCH',
-                ...jsonBody({ avatar_url: null }),
-              });
-              if (res.ok) setAvatarUrl(null);
-            }}
+            onClick={() => void removeAvatar()}
             className="w-7 h-7 rounded-lg text-zinc-500 hover:text-rose-300 hover:bg-white/[0.06] flex items-center justify-center transition-colors shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -941,20 +1209,7 @@ export default function App() {
               <Switch
                 checked={pushOn}
                 label="Push alerts"
-                onChange={async (next) => {
-                  if (pushBusy) return;
-                  setPushBusy(true);
-                  setPushNote(null);
-                  if (!next) {
-                    await unsubscribeWebPush();
-                    setPushOn(false);
-                  } else {
-                    const res = await subscribeWebPush();
-                    setPushOn(res.ok);
-                    if (!res.ok) setPushNote(res.error || 'Could not enable push');
-                  }
-                  setPushBusy(false);
-                }}
+                onChange={(next) => void togglePush(next)}
               />
             </div>
 
@@ -962,13 +1217,7 @@ export default function App() {
               <button
                 type="button"
                 disabled={pushBusy}
-                onClick={async () => {
-                  setPushBusy(true);
-                  const ok = await sendTestWebPush();
-                  setPushNote(ok ? 'Test notification sent!' : 'Failed to send test');
-                  setPushBusy(false);
-                  window.setTimeout(() => setPushNote(null), 2500);
-                }}
+                onClick={() => void testPush()}
                 className="w-full py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-[11px] font-medium text-zinc-200 transition-colors disabled:opacity-50"
               >
                 Send test alert
@@ -1266,7 +1515,7 @@ export default function App() {
             type="button"
             onClick={() => setMobileProfileOpen((v) => !v)}
             data-tour="profile-status"
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
             aria-expanded={mobileProfileOpen}
             aria-label="Account & Push Alerts"
             title={`${username} · Account & Push Alerts`}
@@ -1284,7 +1533,7 @@ export default function App() {
             onClose={() => setMobileProfileOpen(false)}
             title="Account & Alerts"
           >
-            {renderProfileMenu('', true)}
+            {renderProfileSheet()}
           </MobileBottomSheet>
         </div>
       </header>
@@ -1588,13 +1837,13 @@ export default function App() {
         </div>
 
         <div ref={profileRef} className="relative w-full">
-          {profileOpen && renderProfileMenu('absolute left-full ml-2.5 bottom-0')}
+          {(profileOpen || profileShown) && renderDesktopProfile()}
 
           <button
             type="button"
             data-tour="profile-status"
             onClick={() => setProfileOpen((v) => !v)}
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
             aria-expanded={profileOpen}
             title={sidebarOpen ? undefined : `${username} · Account & Theme`}
             className={`apple-press w-full h-10 rounded-xl flex items-center gap-2.5 transition-colors overflow-hidden ${profileOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'

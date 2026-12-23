@@ -584,6 +584,37 @@ function Tile({
   );
 }
 
+/** The theme used for all chats, as its name and a tiny picture of it. */
+export function ChatThemeNow() {
+  const pref = useChatTheme();
+  const light = useLightMode();
+  const theme = byId(pref.theme);
+  const look = chatThemeStyle(pref, light);
+  const wall = String(look?.background ?? (light ? theme.light : theme.dark));
+  return (
+    <>
+      <span className="text-xs text-zinc-500 truncate">{theme.label}</span>
+      <span aria-hidden className="relative w-10 h-6 shrink-0 rounded-md overflow-hidden ring-1 ring-white/[0.12]">
+        <span
+          className="absolute inset-0"
+          style={{
+            background: wall.replace(`${TILE}px ${TILE}px`, '90px 90px'),
+            filter: theme.group === 'doodle' && !light ? 'brightness(2)' : undefined,
+          }}
+        />
+        <span
+          className="absolute right-1 top-[5px] h-[5px] w-4 rounded-full"
+          style={{ backgroundColor: (light && theme.botLight) || theme.bot }}
+        />
+        <span
+          className="absolute right-1 bottom-[5px] h-[5px] w-5 rounded-full"
+          style={{ backgroundColor: (light && theme.meLight) || theme.me }}
+        />
+      </span>
+    </>
+  );
+}
+
 /** A sample chat in the picked theme. On phones only the last messages fit above the themes. */
 function Preview({ pref, light }: { pref: ChatThemePref; light: boolean }) {
   const style = chatThemeStyle(pref, light);

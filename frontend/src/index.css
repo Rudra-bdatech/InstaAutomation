@@ -1360,3 +1360,31 @@ html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
   .channel-flip, .channel-flip-in { animation: none; }
   .channel-flip-out { display: none; }
 }
+
+/* The account card on computers grows out of the sidebar photo. */
+/* It moves as one piece, with everything already in it, and is solid almost at once: rows arriving
+   one by one looked like slow loading, and a slow fade mixed its text with the page behind. */
+.profile-pop { transform-origin: -34px calc(100% - 20px); will-change: transform; animation: profile-pop 0.2s cubic-bezier(0.2, 0.9, 0.25, 1), profile-solid 0.05s linear; }
+@keyframes profile-pop { from { transform: scale(0.94); } }
+@keyframes profile-solid { from { opacity: 0; } }
+.profile-pop.is-closing { pointer-events: none; animation: profile-close 0.11s cubic-bezier(0.4, 0, 1, 1) forwards; }
+@keyframes profile-close { 40% { opacity: 1; } to { opacity: 0; transform: scale(0.95); } }
+/* One small movement when a switch changes. */
+.profile-bump { animation: profile-bump 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes profile-bump { from { transform: scale(0.6); } 55% { transform: scale(1.18); } }
+.profile-ring { transform-origin: 50% 10%; animation: profile-ring 0.45s ease-out; }
+@keyframes profile-ring { 20% { transform: rotate(16deg); } 45% { transform: rotate(-12deg); } 70% { transform: rotate(6deg); } }
+.profile-swap { display: inline-block; animation: profile-swap 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes profile-swap { from { opacity: 0; transform: translateY(6px); } }
+.pi-palette, .pi-key, .pi-out { transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+button:hover > .pi-palette { transform: rotate(-18deg); }
+button:hover > .pi-key { transform: rotate(-14deg); }
+button:hover > .pi-out { transform: translateX(3px); }
+.profile-pop { --profile-bg: #1c1c1f; }
+:root[data-theme="light"] .profile-pop { --profile-bg: #f8fafc; }
+/* A soft light behind the photo, in the photo's own main colour (green without a photo). */
+.profile-wash { position: absolute; inset: 0 0 auto; height: 88px; border-radius: 19px 19px 0 0; pointer-events: none; background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 60% / 0.2), transparent 72%); }
+:root[data-theme="light"] .profile-wash { background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 50% / 0.2), transparent 72%); }
+.profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-theme="light"] .profile-thumb { background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
+@media (prefers-reduced-motion: reduce) { .profile-pop, .profile-pop * { animation: none !important; transition: none !important; } }
