@@ -345,6 +345,7 @@ interface LeadDetails {
   conversation_status?: ConversationStatus;
   snoozed_until?: number | null;
   bot_paused_until?: number | null;
+  visitor_delivered_at_ms?: number | null;
   visitor_seen_at_ms?: number | null;
   email_clicked_at_ms?: number | null;
   email_bounce?: EmailBounce | null;
@@ -4844,10 +4845,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     </div>
                   ) : null;
                   const openRow = threads.find((t) => t.subscriber_id === activeSubId);
-                  const ticksFor = (m: MessageItem) =>
-                    openRow ? (
-                      <ReplyTicks thread={{ ...openRow, last_message_at: m.created_at_ms, last_message_role: m.role }} />
-                    ) : null;
+                  // WhatsApp-style, under each of our replies: one tick, two ticks, two blue ticks.
+                  // The chat may be missing from the list (another filter): its details know too.
+                  const ticksFor = (m: MessageItem) => {
+                    const bounce = leadDetails?.email_bounce ?? openRow?.email_bounce;
+                    const latest = (key: 'visitor_seen_at_ms' | 'visitor_delivered_at_ms' | 'email_clicked_at_ms') =>
+                      Math.max(openRow?.[key] || 0, leadDetails?.[key] || 0);
+                    return (
+                      <ReplyTicks
+                        thread={{
+                          channel: leadDetails?.channel ?? openRow?.channel,
+                          visitor_seen_at_ms: latest('visitor_seen_at_ms'),
+                          visitor_delivered_at_ms: latest('visitor_delivered_at_ms'),
+                          email_clicked_at_ms: latest('email_clicked_at_ms'),
+                          // An older reply is only marked if it's the one that bounced.
+                          email_bounce: bounce?.at_ms === m.created_at_ms ? bounce : null,
+                          last_message_at: m.created_at_ms,
+                          last_message_role: m.role,
+                        }}
+                      />
+                    );
+                  };
                   const mergedName = (sub: string) =>
                     leadDetails?.merged_from?.find((x) => x.subscriber_id === sub)?.name || 'another chat';
                   return [olderButton, ...timelineItems.map((item, idx) => {
@@ -5231,22 +5249,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                       <Clock className="w-3 h-3" />
                                     </span>
                                   ))}
-                                {!isLead && m.id === lastOutgoingId && (() => {
+                                {!isLead && !m.outgoing && !m.merged_from && (() => {
+                                  const isLast = m.id === lastOutgoingId;
                                   const bounce = leadDetails?.email_bounce;
-                                  if (bounce && bounce.at_ms >= m.created_at_ms) {
+                                  if (isLast && bounce && bounce.at_ms >= m.created_at_ms) {
                                     return (
                                       <span className="text-red-400 font-medium" title={bounce.to ? `Not delivered to ${bounce.to}` : undefined}>
                                         · Not delivered: {bounce.reason}
                                       </span>
                                     );
                                   }
-                                  if ((leadDetails?.visitor_seen_at_ms || 0) < m.created_at_ms) return ticksFor(m);
-                                  const email = leadDetails?.channel === 'email';
-                                  const clicked = email && (leadDetails?.email_clicked_at_ms || 0) >= m.created_at_ms;
+                                  const clicked =
+                                    isLast &&
+                                    leadDetails?.channel === 'email' &&
+                                    (leadDetails.email_clicked_at_ms || 0) >= m.created_at_ms;
                                   return (
-                                    <span className="text-sky-400/90 font-medium">
-                                      · {clicked ? 'Clicked a link' : email ? 'Opened' : 'Seen'}
-                                    </span>
+                                    <>
+                                      {ticksFor(m)}
+                                      {clicked && <span className="text-sky-400/90 font-medium">Clicked a link</span>}
+                                    </>
                                   );
                                 })()}
                               </span>
@@ -7785,7 +7806,20 @@ function ReplySheet({
  * one grey tick = sent, two grey = reached them (their page or phone), two blue = they saw it.
  * Email (with tracking on) counts an open or a link click as read; a bounce shows a red warning.
  */
-function ReplyTicks({ thread: t }: { thread: ThreadItem }) {
+function ReplyTicks({
+  thread: t,
+}: {
+  thread: Pick<
+    ThreadItem,
+    | 'channel'
+    | 'last_message_at'
+    | 'last_message_role'
+    | 'visitor_seen_at_ms'
+    | 'visitor_delivered_at_ms'
+    | 'email_clicked_at_ms'
+    | 'email_bounce'
+  >;
+}) {
   const at = t.last_message_at || 0;
   const bounce = t.email_bounce;
   if (at && bounce && bounce.at_ms >= at) {
