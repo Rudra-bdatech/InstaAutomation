@@ -2103,6 +2103,40 @@ async def mark_mentions_seen(
     return {"status": "ok"}
 
 
+class UnreadRequest(BaseModel):
+    unread: bool
+
+
+@router.post("/api/inbox/threads/{subscriber_id}/unread")
+async def set_unread(
+    subscriber_id: str,
+    body: UnreadRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, int]:
+    """Mark a chat read or unread for this teammate only; the visitor isn't told anything."""
+    await _get_lead(db, project, subscriber_id)
+    username = str(user.get("sub") or "")
+    await _mark_read(db, project.id, subscriber_id, username, int(time.time() * 1000))
+    if body.unread:
+        # Back to just before the customer's last message, so that one counts as new.
+        last = await db.scalar(
+            select(func.max(Message.created_at_ms)).where(
+                Message.project_id == project.id,
+                Message.subscriber_id == subscriber_id,
+                Message.role == "lead",
+            )
+        )
+        await db.flush()
+        row = await db.get(InboxRead, (project.id, subscriber_id, username))
+        if row is not None and last:
+            row.read_at_ms = last - 1
+    await db.commit()
+    counts = await _unread_counts(db, project.id, [subscriber_id], username)
+    return {"unread_count": min(counts.get(subscriber_id, 0), 99)}
+
+
 @router.post("/api/inbox/threads/{subscriber_id}/seen")
 async def mark_agent_seen(
     subscriber_id: str,

@@ -1396,3 +1396,58 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 .account-badge { background: #2c2c30; }
 :root[data-theme="light"] .account-badge { background: #e4e7ec; }
 @media (hover: hover) { button.account-out:hover { background-color: rgba(244, 63, 94, 0.15); } }
+
+/* Phones: buttons behind a swiped chat (SwipeChatRow). --p is how far it is open, 0 to 1. */
+.chat-swipe-lead,
+.chat-swipe-tiles {
+  --p: 0;
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 0;
+  overflow: hidden;
+}
+.chat-swipe-lead {
+  left: 4px;
+  border-radius: 14px;
+}
+.chat-swipe-tiles {
+  right: 4px;
+  display: flex;
+  gap: 6px;
+}
+.chat-swipe-tiles > button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  transition: flex-grow 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 120ms;
+}
+.chat-swipe-tiles > button:active {
+  filter: brightness(0.86);
+}
+.chat-swipe-tiles > button[data-wide] {
+  flex-grow: 1000;
+}
+.chat-swipe-face {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: calc(var(--p) * 1.6 - 0.4);
+  transform: translateX(-50%) scale(calc(0.6 + var(--p) * 0.4));
+}
+.chat-swipe-lead .chat-swipe-face > svg {
+  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.chat-swipe-lead[data-armed] .chat-swipe-face > svg {
+  transform: scale(1.25);
+}

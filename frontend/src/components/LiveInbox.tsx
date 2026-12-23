@@ -18,6 +18,7 @@ import {
   useOutbox,
   type OutgoingReply,
 } from '../outbox';
+import { SwipeChatRow, usePhone } from './SwipeChatRow';
 import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
 import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
@@ -39,6 +40,7 @@ import {
   CheckSquare,
   RotateCcw,
   AlarmClock,
+  MailOpen,
   Download,
   Ban,
   Trash2,
@@ -2612,6 +2614,35 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     });
   };
 
+  // Phones: a chat swiped in the list. Shown at once, and taken back if it couldn't be saved.
+  const phone = usePhone();
+  const [snoozeSub, setSnoozeSub] = useState<string | null>(null);
+  const setChatStatus = async (t: ThreadItem, next: ConversationStatus, until?: number) => {
+    const show = (status: ThreadItem['conversation_status'], at: number | null | undefined) =>
+      setThreads((cur) =>
+        cur.map((c) =>
+          c.subscriber_id === t.subscriber_id ? { ...c, conversation_status: status, snoozed_until: at } : c,
+        ),
+      );
+    show(next, until ?? null);
+    const res = await api(`/api/inbox/threads/${t.subscriber_id}/status`, {
+      method: 'POST',
+      ...jsonBody({ status: next, snoozed_until: until ?? null }),
+    }).catch(() => null);
+    if (res?.ok) void loadChats([t.subscriber_id]);
+    else show(t.conversation_status, t.snoozed_until);
+  };
+  const setChatUnread = async (subId: string, unread: boolean) => {
+    const before = unreadSubs[subId] || 0;
+    const show = (n: number) => setUnreadSubs((cur) => ({ ...cur, [subId]: n }));
+    show(unread ? 1 : 0);
+    const res = await api(`/api/inbox/threads/${subId}/unread`, {
+      method: 'POST',
+      ...jsonBody({ unread }),
+    }).catch(() => null);
+    show(res?.ok ? (await res.json()).unread_count : before);
+  };
+
   const setConversationStatus = async (next: ConversationStatus, snoozedUntil?: number) => {
     if (!activeSubId) return;
     setSnoozeOpen(false);
@@ -3920,7 +3951,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               )}
             </>
           )}
-          {searchResults === null && filteredThreads.slice(0, drawnCount).map((t) => {
+          {searchResults === null && filteredThreads.slice(0, drawnCount).map((t, rowNr) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
             const unreadCount = unreadSubs[t.subscriber_id] || 0;
@@ -3936,10 +3967,45 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             const anyTyping = peers.some((p) => p.typing);
             const windowLow = t.channel !== 'web' && t.channel !== 'whatsapp' && t.channel !== 'telegram' && t.window_remaining_ms < 4 * 3_600_000;
             const hasChips = Boolean(t.needs_human || wait || windowLow || tags.length || peers.length);
+            const status = statusOf(t);
+            const leavesAs = (next: ConversationStatus) => {
+              const then = { ...t, conversation_status: next };
+              return activeView ? !inView(then, activeView.filters) : !inStatusFilter(then);
+            };
+            const icon = 'w-[19px] h-[19px]';
+            const close = {
+              label: 'Close',
+              icon: <CheckCircle2 className={icon} />,
+              color: '#1f9d55',
+              leaves: leavesAs('closed'),
+              onPress: () => void setChatStatus(t, 'closed'),
+            };
+            const reopen = {
+              label: 'Reopen',
+              icon: <RotateCcw className={icon} />,
+              color: '#0a84ff',
+              leaves: leavesAs('open'),
+              onPress: () => void setChatStatus(t, 'open'),
+            };
+            const snooze = {
+              label: 'Snooze',
+              icon: <AlarmClock className={icon} />,
+              color: '#5e5ce6',
+              onPress: () => setSnoozeSub(t.subscriber_id),
+            };
             return (
-              <div
+              <SwipeChatRow
                 key={t.subscriber_id}
-                data-thread={t.subscriber_id}
+                id={t.subscriber_id}
+                swipe={phone && !selectMode}
+                hint={rowNr === 0 && !tour.open && !activeSubId}
+                lead={{
+                  label: isUnread ? 'Read' : 'Unread',
+                  icon: isUnread ? <MailOpen className={icon} /> : <Mail className={icon} />,
+                  color: '#0a84ff',
+                  onPress: () => void setChatUnread(t.subscriber_id, !isUnread),
+                }}
+                actions={status === 'closed' ? [reopen] : status === 'snoozed' ? [reopen, close] : [snooze, close]}
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
@@ -4217,7 +4283,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     );
                   })()}
                 </div>
-              </div>
+              </SwipeChatRow>
             );
           })}
           {searchResults === null && filteredThreads.length === 0 && loadingThreads && (
@@ -4244,6 +4310,24 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
         <OverlayScrollbar scrollRef={threadListRef} topInset={0} keep="chats" />
         </div>
       </div>
+
+      <MobileBottomSheet open={phone && snoozeSub !== null} onClose={() => setSnoozeSub(null)} title="Snooze until">
+        <SheetGroup>
+          {snoozeOptions().map((o) => (
+            <SheetRow
+              key={o.label}
+              icon={<AlarmClock className="w-[18px] h-[18px] text-sky-400" />}
+              label={o.label}
+              detail={formatWhen(o.until)}
+              onClick={() => {
+                const t = threads.find((c) => c.subscriber_id === snoozeSub);
+                setSnoozeSub(null);
+                if (t) void setChatStatus(t, 'snoozed', o.until);
+              }}
+            />
+          ))}
+        </SheetGroup>
+      </MobileBottomSheet>
 
       {/* VS Code-style 3-dot Drag Resizer: Thread List <-> Chat */}
       <div

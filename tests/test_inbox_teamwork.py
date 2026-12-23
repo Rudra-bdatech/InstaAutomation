@@ -146,6 +146,39 @@ async def test_unread_counts_are_per_person_and_shared_across_devices(
     assert await unread() == 4  # the admin hasn't read any of it
 
 
+async def test_a_chat_can_be_marked_unread_and_read_for_yourself_only(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project = await _setup(api_client, db_session)
+    for sub in ("web:u", "web:silent"):
+        db_session.add(Lead(project_id=project.id, subscriber_id=sub, channel="web",
+                            last_inbound_at=5))
+    for at in (100, 200):
+        _msg(db_session, project, "web:u", at)
+    _msg(db_session, project, "web:u", 300, role="bot")
+    _msg(db_session, project, "web:silent", 300, role="bot")
+    await db_session.commit()
+
+    async def count() -> int:
+        rows = (await api_client.get("/api/inbox/threads")).json()
+        return next(t for t in rows if t["subscriber_id"] == "web:u")["unread_count"]
+
+    async def mark(unread: bool, sub: str = "web:u") -> int:
+        res = await api_client.post(f"/api/inbox/threads/{sub}/unread", json={"unread": unread})
+        assert res.status_code == 200
+        return res.json()["unread_count"]
+
+    assert await mark(False) == await count() == 0
+    chat = (await api_client.get("/api/inbox/threads/web:u?seen=false")).json()
+    assert not chat["lead"].get("agent_seen_at_ms")  # the visitor isn't told it was seen
+    assert await mark(True) == await count() == 1  # their last message is new again
+    assert await mark(True, "web:silent") == 0  # nothing from the customer to read
+    await _login(api_client, "ravi")
+    assert await count() == 2  # someone else's marks don't change
+    res = await api_client.post("/api/inbox/threads/web:nobody/unread", json={"unread": True})
+    assert res.status_code == 404
+
+
 # ---------------------------------------------------------------- older messages
 
 async def test_long_chats_load_in_pages(
