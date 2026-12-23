@@ -6,7 +6,7 @@ import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
 import { StatusPill, TileHeader, tile } from './channelUi';
 import { Switch } from './SettingsUi';
 import OverlayScrollbar from './OverlayScrollbar';
-import { DailyLimit, RiskBox, RiskWarnings } from './WhatsAppSafety';
+import { DailyLimit, RiskWarnings } from './WhatsAppSafety';
 
 /** What GET /api/whatsapp returns. */
 export interface WhatsAppState {
@@ -354,7 +354,6 @@ function ConnectWhatsAppDialog({
   const [country, setCountry] = useState('IN');
   const [national, setNational] = useState('');
   const [importContacts, setImportContacts] = useState(false);
-  const [accepted, setAccepted] = useState(false);
   const [state, setState] = useState<WhatsAppState | null>(initial);
   const [started, setStarted] = useState(Boolean(initial && WORKING.has(initial.status)));
   const [error, setError] = useState<string | null>(null);
@@ -541,23 +540,10 @@ function ConnectWhatsAppDialog({
                 <Switch checked={importContacts} onChange={setImportContacts} label="Import existing contacts" />
               </div>
 
-              <div className="space-y-3 rounded-2xl bg-amber-500/[0.08] border border-amber-500/25 px-4 py-3.5">
-                <p className="flex items-start gap-2 text-[12.5px] text-amber-300 leading-relaxed">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    This is free, but not WhatsApp's official way for businesses. WhatsApp can restrict or block a number
-                    linked like this. Don't use a number you can't afford to lose.
-                  </span>
-                </p>
-                <RiskBox checked={accepted} onChange={setAccepted}>
-                  I understand, and I want to link this number.
-                </RiskBox>
-              </div>
-
               <div className="space-y-3 pt-1">
                 <button
                   type="button"
-                  disabled={requesting || !numberOk || !accepted}
+                  disabled={requesting || !numberOk}
                   onClick={() => void start(status === 'error' || WORKING.has(status))}
                   className={`${greenBtn} min-h-[40px] px-5 text-[13px]`}
                 >

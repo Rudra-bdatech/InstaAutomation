@@ -32,7 +32,7 @@ export function RiskWarnings({ list }: { list: WhatsAppState['warnings'] }) {
 }
 
 /** A tick box someone has to press before anything risky. */
-export function RiskBox({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: string }) {
+function RiskBox({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: string }) {
   return (
     <label className="flex items-start gap-2.5 cursor-pointer text-[12.5px] text-zinc-300 leading-relaxed">
       <input
