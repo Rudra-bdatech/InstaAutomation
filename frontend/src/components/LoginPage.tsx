@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import LoginInput from './LoginInput';
 import { isFestive, LoginBackdrop, SantaHat } from './LoginScene';
 
 // The sign-in card is the HelpAssist robot's head: antenna, ears, and a visor with two eyes.
@@ -25,6 +26,7 @@ interface Props {
 
 export default function LoginPage({ username, setUsername, password, setPassword, error, happy = false, leaving = false, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
+  const [capsLock, setCapsLock] = useState(false);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
@@ -112,6 +114,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
             : awake < 2
               ? 'asleep'
               : 'open';
+  const capsNote = capsLock && passwordFocused && !forgot && !busy && !happy;
+  const checkCapsLock = (e: React.KeyboardEvent | React.MouseEvent) => setCapsLock(e.getModifierState('CapsLock'));
   const eyeColor = mood === 'error' ? RED : GREEN;
   const lit = awake > 0 || mood !== 'asleep';
   const closed = mood === 'shy' || mood === 'asleep' || (blink && mood !== 'thinking');
@@ -159,10 +163,10 @@ export default function LoginPage({ username, setUsername, password, setPassword
   };
 
   const field =
-    'w-full rounded-xl px-4 py-3 text-[15px] text-white placeholder-zinc-500 outline-none transition-[border-color,box-shadow] duration-200';
+    'w-full rounded-xl px-4 py-3 text-[15px] leading-[22px] text-white outline-none';
   const fieldStyle: React.CSSProperties = {
     background: 'rgba(255,255,255,0.04)',
-    border: '1px solid rgba(255,255,255,0.08)',
+    border: '1px solid transparent', // LoginInput draws the outline
   };
 
   return (
@@ -183,7 +187,6 @@ export default function LoginPage({ username, setUsername, password, setPassword
         @keyframes ha-ring { from{opacity:.7; transform:scale(1)} to{opacity:0; transform:scale(4.2)} }
         @keyframes ha-tip { 0%,100%{transform:rotate(0)} 25%{transform:rotate(14deg)} 55%{transform:rotate(-10deg)} 80%{transform:rotate(5deg)} }
         @keyframes ha-tip-idle { 0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(3deg)} }
-        .ha-field:focus { border-color: rgba(52,211,153,0.55) !important; box-shadow: 0 0 0 4px rgba(52,211,153,0.12); }
         @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
       `}</style>
 
@@ -333,32 +336,34 @@ export default function LoginPage({ username, setUsername, password, setPassword
             </svg>
           </div>
 
-          <div className="mt-6 space-y-3">
-            <input
+          <div className="mt-7 space-y-4">
+            <LoginInput
+              label={forgot ? 'Username or email' : 'Username'}
               value={username}
               onChange={(e) => {
                 setUsername(e.target.value);
                 readAlong(e.target);
               }}
               onSelect={(e) => readAlong(e.currentTarget)}
-              placeholder={forgot ? 'Username or email' : 'Username'}
               autoComplete="username"
-              aria-label={forgot ? 'Username or email' : 'Username'}
-              className={`${field} ha-field`}
+              className={field}
               style={fieldStyle}
             />
             {!forgot && (
             <div className="relative">
-              <input
+              <LoginInput
+                label="Password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onFocus={() => setPasswordFocused(true)}
                 onBlur={() => setPasswordFocused(false)}
-                placeholder="Password"
+                onKeyDown={checkCapsLock}
+                onKeyUp={checkCapsLock}
+                onMouseDown={checkCapsLock}
+                aria-describedby={capsNote ? 'ha-caps' : undefined}
                 autoComplete="current-password"
-                aria-label="Password"
-                className={`${field} ha-field pr-16`}
+                className={`${field} pr-16`}
                 style={fieldStyle}
               />
               <button
@@ -368,7 +373,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
                 title={showPassword ? 'Hide password' : 'Show password'}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-10 items-center justify-center gap-1 rounded-lg transition-colors hover:brightness-125 focus:outline-none"
+                className="absolute right-2.5 top-1/2 z-[3] -translate-y-1/2 flex h-7 w-10 items-center justify-center gap-1 rounded-lg transition-colors hover:brightness-125 focus:outline-none"
                 style={{
                   background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
                   border: showPassword
@@ -395,12 +400,21 @@ export default function LoginPage({ username, setUsername, password, setPassword
                   />
                 ))}
               </button>
+              {capsNote && (
+                <p
+                  id="ha-caps"
+                  role="status"
+                  className="absolute left-1 top-full mt-[3px] text-[11.5px] leading-[14px] text-amber-300"
+                >
+                  Caps Lock is on
+                </p>
+              )}
             </div>
             )}
           </div>
 
           {shownError && (
-            <p className="mt-3 text-center text-[13px]" style={{ color: RED }} role="alert">
+            <p className={`${capsNote ? 'mt-6' : 'mt-3'} text-center text-[13px]`} style={{ color: RED }} role="alert">
               {shownError === 'Invalid credentials' ? 'That username or password isn’t right.' : shownError}
             </p>
           )}
