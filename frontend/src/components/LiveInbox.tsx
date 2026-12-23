@@ -19,6 +19,8 @@ import {
   type OutgoingReply,
 } from '../outbox';
 import { SwipeChatRow, usePhone } from './SwipeChatRow';
+import { SearchHints } from './SearchHints';
+import { QUICK_KEYS, openQuickSearch } from './QuickSearch';
 import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
 import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
@@ -783,6 +785,7 @@ const REWRITE_STYLES = [
 
 /** Rows of the chat list drawn at first, and added each time the end comes near. */
 const ROWS = 40;
+const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 
 export function LiveInbox({ projectId, initialSubscriberId = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
@@ -859,6 +862,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     return () => window.clearInterval(timer);
   }, []);
   const [searching, setSearching] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const selectAnim = useAnimatedOpen(selectMode, 240);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
@@ -3896,9 +3900,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search messages, notes, names, emails…"
-              className="w-full h-[34px] md:h-[30px] bg-white/[0.06] border border-transparent rounded-[10px] md:rounded-lg pl-8 pr-2.5 py-0 text-base max-md:placeholder:text-[14px] md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
+              aria-label="Search messages, notes, names and emails"
+              className="peer w-full h-[34px] md:h-[30px] bg-white/[0.06] border border-transparent rounded-[10px] md:rounded-lg pl-8 pr-2.5 md:pr-16 py-0 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
             />
+            {!search && (
+              <>
+                <SearchHints words={SEARCH_HINTS} still={searchFocused} className="left-[33px] text-[14px] md:text-[13px]" />
+                <button
+                  type="button"
+                  onClick={openQuickSearch}
+                  aria-label="Quick search: pages and customers"
+                  className="quick-key max-md:hidden group"
+                >
+                  {QUICK_KEYS}
+                  <ToolTip side="bottom" align="right">Go to any page or customer</ToolTip>
+                </button>
+              </>
+            )}
           </div>
         </div>
         <div className={`flex-1 overflow-y-auto no-scrollbar relative py-1 ${searchResults !== null ? 'divide-y divide-[#262629]' : ''}`} ref={threadListRef} style={{ overflowAnchor: 'none' }}>
@@ -3941,7 +3961,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         )}
                       </div>
                       <div className="text-xs text-zinc-400 mt-0.5 line-clamp-2 break-words">
-                        <Highlight text={r.snippet} query={search} />
+                        <Highlight text={plainPreview(r.snippet).replace(/\*\*/g, '')} query={search} />
                       </div>
                     </div>
                   </div>
@@ -8510,6 +8530,7 @@ const SHORTCUTS: [string, string][] = [
   ['O', 'Reopen the chat'],
   ['S', 'Open the snooze menu'],
   ['/', 'Search chats'],
+  [QUICK_KEYS, 'Go to any page or customer'],
   ['?', 'Show this list'],
 ];
 

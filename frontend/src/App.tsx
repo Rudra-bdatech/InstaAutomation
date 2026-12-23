@@ -116,6 +116,7 @@ import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { BannersPage } from './components/BannersPage';
 import { LiveInbox, type OpenedContact } from './components/LiveInbox';
+import { QuickSearch, type QuickPage } from './components/QuickSearch';
 import OverlayScrollbar from './components/OverlayScrollbar';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
@@ -1279,6 +1280,16 @@ export default function App() {
     }
     return undefined;
   };
+  /** Ctrl + K: every page this person can open, with the parts of Automations and Settings. */
+  const quickPages: QuickPage[] = navItems.flatMap((n): QuickPage[] => {
+    const parts = railSubItems(n.id);
+    if (parts) return parts.map((p) => ({ id: `${n.id}-${p.label}`, label: p.label, group: n.label, icon: p.icon, go: p.go }));
+    const go = () => {
+      if (n.id === 'settings') setSettingsSection('chat-editor'); // the only part agents can have
+      setTab(n.id as Tab);
+    };
+    return [{ id: n.id, label: n.label, icon: n.icon, go }];
+  });
   const showRail = (el: HTMLElement, id: string, label: string) => {
     cancelRailHide();
     const r = el.getBoundingClientRect();
@@ -1722,6 +1733,17 @@ export default function App() {
         </div>
       )}
 
+      <QuickSearch
+        projectId={projectId}
+        pages={quickPages}
+        onOpenChat={(subId) => {
+          setOpenedContact(null);
+          setInboxBackTo(null);
+          setSelectedContactId(null);
+          window.setTimeout(() => setSelectedContactId(subId), 0); // also when it was the last one
+          setTab('inbox');
+        }}
+      />
       <NotificationPrompt />
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       {/* Main Content Area */}
