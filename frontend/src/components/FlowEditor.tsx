@@ -325,11 +325,42 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
       action: { action: 'add_tag', value: 'engaged' },
       condition: { tag: 'vip' },
     };
-    // Right of the furthest card, level with it: nothing can be there yet.
     const rightEdge = (n: Node) => n.position.x + (n.measured?.width ?? 260);
-    const last = nodes.reduce<Node | null>((a, n) => (!a || rightEdge(n) > rightEdge(a) ? n : a), null);
+    const bottomEdge = (n: Node) => n.position.y + (n.measured?.height ?? 120);
+    // The new step follows the open card, or the furthest one when none is open.
+    const last =
+      selectedNode ??
+      nodes.reduce<Node | null>((a, n) => (!a || rightEdge(n) > rightEdge(a) ? n : a), null);
+    // Join it to that card's first free way out. If all are taken it stays loose, so a path
+    // that already works never changes by accident.
+    const waysOut = last?.type === 'condition' ? ['yes', 'no'] : ['next'];
+    const freeWay = waysOut.find(
+      (way) => !edges.some((e) => e.source === last?.id && (e.sourceHandle || 'next') === way)
+    );
+
+    // Right of that card, moved down past anything already there.
     const position = last ? { x: rightEdge(last) + 80, y: last.position.y } : { x: 0, y: 100 };
+    const gap = 30;
+    for (;;) {
+      const inTheWay = nodes.filter(
+        (n) =>
+          n.position.x < position.x + 260 + gap &&
+          rightEdge(n) + gap > position.x &&
+          n.position.y < position.y + 120 + gap &&
+          bottomEdge(n) + gap > position.y
+      );
+      if (inTheWay.length === 0) break;
+      position.y = Math.max(...inTheWay.map(bottomEdge)) + gap;
+    }
+
     setNodes((nds) => [...nds, { id, type, position, data: defaults[type] || {} }]);
+    if (last && freeWay) {
+      setEdges((eds) =>
+        addEdge({ source: last.id, sourceHandle: freeWay, target: id, targetHandle: null }, eds)
+      );
+    }
+    // Keep working from the new step, so the next one follows it.
+    if (selectedNode) setSelectedNodeId(id);
     // Once it is drawn, move the view to it. Computers show the whole flow and never zoom in;
     // a phone would shrink a long flow to dots, so it shows the new step and the one before.
     window.setTimeout(() => {
@@ -527,6 +558,16 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
             <Background color={lightMode ? '#d4d4d8' : '#262629'} gap={20} />
             <Controls />
           </ReactFlow>
+          {/* A tapped line can be removed here: phones have no Backspace key to do it. */}
+          {edges.some((e) => e.selected) && (
+            <button
+              type="button"
+              onClick={() => setEdges((eds) => eds.filter((e) => !e.selected))}
+              className="apple-press absolute top-3 left-1/2 -translate-x-1/2 z-10 h-10 px-4 inline-flex items-center gap-1.5 rounded-full text-sm whitespace-nowrap bg-[#1c1c1f] border border-[#262629] text-white shadow-lg"
+            >
+              <Trash2 className="w-4 h-4 text-rose-400" /> Remove connection
+            </button>
+          )}
           {/* Phones: the top bar has no room for these, and the thumb reaches here. */}
           <div className="md:hidden absolute right-3 bottom-9 z-10 flex items-center gap-2">
             <button
@@ -569,7 +610,8 @@ export function FlowEditor({ flowId, onBack }: FlowEditorProps) {
                 ))}
               </SheetGroup>
               <p className="px-4 pt-3 text-[12px] text-zinc-500">
-                To join two steps, tap the dot on the right of one, then the dot on the left of the next.
+                A new step joins to the last one by itself. To join two steps yourself, tap the dot on the right of one, then
+                the dot on the left of the other.
               </p>
             </div>
           </MobileBottomSheet>
