@@ -161,17 +161,15 @@ def _render(
     reply_time: str | None,
     follow_up: bool = False,
 ) -> tuple[str, str, str]:
-    """Subject, plain text and HTML. It reads like a note from one person: who, what, a button."""
+    """Subject, plain text and HTML. It looks like the chat they left: bubbles and a button."""
     name = project.name or "Support"
     e = html.escape
     if sender.is_team:
         subject = f"New {'message' if follow_up else 'reply'} from {name}"
         who_text = name
-        under = f"Usually {reply_time}" if reply_time else ""
     else:
         subject = f"{sender.name} replied to your conversation with {name}"
         who_text = f"{sender.name} from {name}"
-        under = name
     show_brand = (project.widget_settings or {}).get("email_powered_by") is not False
 
     text = "\n\n".join(
@@ -191,54 +189,70 @@ def _render(
     color = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else "#007aff"
     btn_color = "#007aff" if color.lower() in ("#0000ff", "#00f") else color
     font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+    on_brand = _button_text(btn_color)
+    brand = Sender(name, _https((project.widget_settings or {}).get("avatar_url")), True)
     # A quiet "Powered by" line, like Intercom's; each project can turn it off.
     powered = (
-        '<br>Powered by <span style="font-weight:600;color:#8e8e93">HelpAssist</span>'
+        '<br>Powered by <span style="font-weight:600;color:#7c7c86">HelpAssist</span>'
         if show_brand
         else ""
     )
     subtitle = (
-        f'<div style="font-size:13px;line-height:18px;color:#8e8e93">{e(under)}</div>'
-        if under
+        f'<div style="font-size:13px;line-height:18px;color:#8e8e93">Usually {e(reply_time)}</div>'
+        if reply_time
         else ""
     )
+    bubble = (
+        "display:inline-block;padding:11px 16px;font-size:15px;line-height:22px;text-align:left;"
+        "white-space:pre-wrap;word-break:break-word"
+    )
     asked = (
-        '<div style="margin:0 0 20px;padding:0 0 0 12px;border-left:3px solid #e5e5ea;'
-        f'font-size:14px;line-height:21px;color:#8e8e93">You asked: {e(_short(question))}</div>'
+        '<tr><td align="right" style="padding:0 0 18px 48px">'
+        f'<div style="{bubble};background:{btn_color};color:{on_brand};'
+        f'border-radius:18px 18px 5px 18px">{e(_short(question))}</div>'
+        '<div style="padding:5px 4px 0 0;font-size:11px;line-height:16px;color:#9a9aa3">You</div>'
+        "</td></tr>"
         if question
         else ""
     )
-    message = "".join(
-        '<div style="margin:0 0 14px;font-size:17px;line-height:26px;color:#1c1c1e;'
-        f'white-space:pre-wrap;word-break:break-word">{e(line)}</div>'
-        for line in lines
+    bubbles = "".join(
+        f'<div style="padding:{"6px" if n else "0"} 0 0"><div style="{bubble};background:#eff0f4;'
+        f'color:#1c1c1e;border-radius:18px 18px 18px {"5px" if n == len(lines) - 1 else "18px"}">'
+        f"{e(line)}</div></div>"
+        for n, line in enumerate(lines)
     )
+    table = '<table role="presentation" cellpadding="0" cellspacing="0"'
     body = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><title>{e(subject)}</title>
-<style>@media (min-width:640px){{.page{{padding-left:0!important}}}}</style></head>
-<body style="margin:0;padding:0;background:#ffffff;font-family:{font}">
+<meta name="color-scheme" content="light"><title>{e(subject)}</title></head>
+<body style="margin:0;padding:0;background:#f1f2f6;font-family:{font}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">{e(_short(lines[0], 120))}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-<tr><td class="page" align="left" style="padding:20px 20px 28px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"
- style="max-width:520px;text-align:left;font-family:{font}">
-<tr><td style="padding:0 0 24px">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td style="padding-right:12px;vertical-align:middle">{_avatar(sender, btn_color, 44)}</td>
+{table} width="100%" bgcolor="#f1f2f6" style="background:#f1f2f6">
+<tr><td align="center" style="padding:28px 12px;font-family:{font}">
+{table} width="100%" bgcolor="#ffffff"
+ style="max-width:520px;background:#ffffff;border-radius:20px;border-collapse:separate">
+<tr><td style="padding:18px 24px;border-bottom:1px solid #eeeef2">
+{table}><tr>
+<td style="padding-right:12px;vertical-align:middle">{_avatar(brand, btn_color, 42)}</td>
 <td style="vertical-align:middle">
-<div style="font-size:16px;line-height:22px;font-weight:600;color:#1c1c1e">{e(sender.name)}</div>
+<div style="font-size:16px;line-height:22px;font-weight:600;color:#1c1c1e">{e(name)}</div>
 {subtitle}</td></tr></table></td></tr>
-<tr><td>{asked}{message}</td></tr>
-<tr><td style="padding:12px 0 36px">
-<a href="{e(reply, quote=True)}" style="display:inline-block;background:{btn_color};
-color:{_button_text(btn_color)};text-decoration:none;font-weight:600;font-size:15px;
-line-height:20px;padding:12px 26px;border-radius:999px">Reply in chat</a></td></tr>
-<tr><td style="border-top:1px solid #ececf0;padding:18px 0 0;font-size:12px;line-height:20px;
-color:#aeaeb2">You got this because you chatted with {e(name)}.
-<a href="{e(stop, quote=True)}" style="color:#8e8e93">Stop these emails</a>{powered}</td></tr>
+<tr><td style="padding:24px 24px 4px">
+{table} width="100%">{asked}<tr><td>
+{table}><tr>
+<td style="padding:0 10px 4px 0;vertical-align:bottom">{_avatar(sender, btn_color, 30)}</td>
+<td style="vertical-align:bottom">{bubbles}</td></tr>
+<tr><td></td><td style="padding:3px 0 0 4px;font-size:11px;line-height:16px;color:#9a9aa3">
+{e(sender.name)}</td></tr></table></td></tr></table></td></tr>
+<tr><td style="padding:18px 24px 24px">
+<a href="{e(reply, quote=True)}" style="display:block;background:{btn_color};color:{on_brand};
+text-decoration:none;text-align:center;font-weight:600;font-size:15px;line-height:20px;
+padding:14px 24px;border-radius:12px">Reply in chat</a></td></tr>
 </table>
+<div style="max-width:520px;padding:18px 10px 0;font-size:12px;line-height:20px;color:#9a9aa3;
+text-align:center">You got this because you chatted with {e(name)}.
+<a href="{e(stop, quote=True)}" style="color:#7c7c86">Stop these emails</a>{powered}</div>
 </td></tr></table>
 </body></html>"""
     return subject, text, body

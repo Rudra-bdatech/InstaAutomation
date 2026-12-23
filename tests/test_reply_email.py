@@ -71,7 +71,7 @@ async def test_unread_reply_is_emailed_once(
     assert "&lt;b&gt;we&lt;/b&gt;" in mail["html"]  # the reply text is escaped
     assert "List-Unsubscribe" in mail["headers"]
     # Intercom-style: their own question for context, the teammate's face, a clear button.
-    assert "You asked" in mail["html"] and 'You asked: "hi?"' in mail["text"]
+    assert ">hi?</div>" in mail["html"] and 'You asked: "hi?"' in mail["text"]
     assert ">RK</div>" in mail["html"]  # no photo, so initials in the brand colour
     assert "#0f766e" in mail["html"]
     assert "Reply in chat" in mail["html"]
@@ -226,7 +226,7 @@ async def test_a_missed_follow_up_is_emailed(
     assert (mail["to"], mail["subject"]) == ("asha@example.com", "New message from Shop")
     assert "Any questions left?" in mail["text"] and "Join here: " in mail["text"]
     assert "Shop wrote:" in mail["text"] and "4,999" not in mail["text"]
-    assert "You asked" not in mail["html"]  # it speaks for itself
+    assert ">You</div>" not in mail["html"]  # it speaks for itself
     await tasks.email_missed_replies_job({}, *args)
     assert len(smtp) == 1  # never twice
 
