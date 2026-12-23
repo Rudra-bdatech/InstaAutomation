@@ -6,10 +6,13 @@ import { ChannelDot, type ChannelId } from './ChannelDot';
 import { BellCount, RingingBell, type BellHandle } from './RingingBell';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SwipeToRemove } from './SwipeToRemove';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
 /** Rings the bell this moment, together with the sound; the new entry is loaded a bit later. */
 export const BELL_RING_EVENT = 'ha:bell-ring';
+
+const SWIPE_HINT_KEY = 'instaflow.swipeHintSeen';
 
 interface BellItem {
   id: number;
@@ -166,6 +169,16 @@ export function NotificationBell({
   const [unread, setUnread] = useState(0);
   const [removingIds, setRemovingIds] = useState<number[]>([]);
   const [clearing, setClearing] = useState(false);
+  // Phones: the card swiped aside right now, and whether to show once that cards can be swiped.
+  const [swipedId, setSwipedId] = useState<number | null>(null);
+  const [hint, setHint] = useState(false);
+  const hasItems = items.length > 0;
+  useEffect(() => {
+    setSwipedId(null);
+    if (!sheet || !open || !hasItems || localStorage.getItem(SWIPE_HINT_KEY)) return setHint(false);
+    localStorage.setItem(SWIPE_HINT_KEY, '1');
+    setHint(true);
+  }, [sheet, open, hasItems]);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const timersRef = useRef<number[]>([]);
   const onUnreadMessagesRef = useRef(onUnreadMessages);
@@ -338,16 +351,10 @@ export function NotificationBell({
               items.map((n, idx) => {
                 const isRemoving = removingIds.includes(n.id);
                 const staggerMs = clearing ? Math.min(idx, 6) * 35 : 0;
-                return (
-                  <div
-                    key={n.id}
-                    className={`ios-notif-row ${isRemoving ? 'ios-notif-row-out' : ''}`}
-                    style={clearing ? { transitionDelay: `${staggerMs}ms` } : undefined}
-                  >
-                    <div className="ios-notif-row-inner">
+                const card = (
                       <div
-                        className={`group relative ${idx < items.length - 1 ? 'mb-1.5' : ''} rounded-[16px] border transition-colors duration-150 ${
-                          isRemoving || clearing ? 'ios-notif-card-out' : ''
+                        className={`group relative ${!sheet && idx < items.length - 1 ? 'mb-1.5' : ''} rounded-[16px] border transition-colors duration-150 ${
+                          (isRemoving && !sheet) || clearing ? 'ios-notif-card-out' : ''
                         } ${
                           n.is_read
                             ? 'ios-notif-card border-[#262629] bg-[#18181b] hover:bg-[#202024]'
@@ -378,7 +385,7 @@ export function NotificationBell({
                               </span>
                             </span>
                             {n.body && (
-                              <span className={`ios-notif-body block leading-tight text-zinc-400 truncate mt-0.5 ${sheet ? 'text-[13px] pr-8' : 'text-[11.5px] pr-1'}`}>
+                              <span className={`ios-notif-body block leading-tight text-zinc-400 truncate mt-0.5 ${sheet ? 'text-[13px]' : 'text-[11.5px]'} pr-1`}>
                                 {n.body}
                               </span>
                             )}
@@ -389,23 +396,43 @@ export function NotificationBell({
                             )}
                           </span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeItem(n);
-                          }}
-                          aria-label="Remove notification"
-                          title="Remove notification"
-                          className={
-                            sheet
-                              ? 'absolute z-10 right-0.5 bottom-0.5 w-9 h-9 rounded-full flex items-center justify-center text-zinc-500 active:text-white'
-                              : 'ios-notif-close z-10 pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto absolute right-2 top-2 w-5 h-5 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-[#2a2a2e] hover:bg-[#3a3a40] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity'
-                          }
-                        >
-                          <X className={sheet ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
-                        </button>
+                        {!sheet && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeItem(n);
+                            }}
+                            aria-label="Remove notification"
+                            title="Remove notification"
+                            className="ios-notif-close z-10 pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto absolute right-2 top-2 w-5 h-5 rounded-full flex items-center justify-center text-zinc-300 hover:text-white bg-[#2a2a2e] hover:bg-[#3a3a40] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
                       </div>
+                );
+                return (
+                  <div
+                    key={n.id}
+                    className={`ios-notif-row ${isRemoving ? 'ios-notif-row-out' : ''}`}
+                    style={clearing ? { transitionDelay: `${staggerMs}ms` } : undefined}
+                  >
+                    <div className="ios-notif-row-inner">
+                      {sheet ? (
+                        <SwipeToRemove
+                          open={swipedId === n.id}
+                          onOpenChange={(next) => setSwipedId(next ? n.id : null)}
+                          onRemove={() => removeItem(n)}
+                          removing={isRemoving}
+                          hint={hint && idx === 0}
+                          className={idx < items.length - 1 ? 'mb-1.5' : ''}
+                        >
+                          {card}
+                        </SwipeToRemove>
+                      ) : (
+                        card
+                      )}
                     </div>
                   </div>
                 );
