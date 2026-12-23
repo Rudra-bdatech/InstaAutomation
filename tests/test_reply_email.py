@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import fakeredis.aioredis
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
@@ -14,7 +15,9 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.models.team import TeamUser
-from app.services import reply_email
+from app.services import email as email_svc
+from app.services import email_channel, email_inbox, reply_email
+from app.services.bot.respond import deliver_bot_message
 from app.workers import tasks
 from tests.test_chat_flows import NOW, _graph, _msg, _say, _setup
 
@@ -304,3 +307,147 @@ async def test_ordinary_replies_reach_the_mailbox_or_are_warned_about(
     assert await reply_email.email_missed_replies(db_session, p, lead)
     assert smtp[1]["headers"]["Reply-To"] == "help@shop.example.com"
     assert "aren't read" not in smtp[1]["html"] + smtp[1]["text"]
+
+
+# --- Ordinary email replies go back to the website chat they belong to ----------------------------
+
+
+SES_ID = "0109019b4a1c2d3e-1111aaaa-2222-3333-4444-555566667777-000000"
+
+
+async def _emailed_chats(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Project, dict[str, Lead], list[dict[str, Any]]]:
+    """Two visitors in one project, each emailed a teammate's reply they missed."""
+    s = get_settings()
+    monkeypatch.setattr(s, "SMTP_HOST", "smtp.example.test")
+    monkeypatch.setattr(s, "SES_FROM_EMAIL", "hello@mail.example.com")
+    monkeypatch.setattr(reply_email, "domain_accepts_mail", AsyncMock(return_value=True))
+    sent: list[dict[str, Any]] = []
+
+    async def fake_send(to: str, subject: str, text: str, html: str, **kw: Any) -> list[str]:
+        sent.append({"to": to, "subject": subject, "text": text})
+        return [f"own-{len(sent)}@mail.example.com", f"{SES_ID}-{len(sent)}"]
+
+    monkeypatch.setattr(reply_email, "send_email", fake_send)
+    p = Project(name="Shop", widget_key="k7", ai_enabled=True,
+                email_address="help@shop.example.com",
+                email_settings={"password_enc": "x", "status": "connected"})
+    db.add(p)
+    await db.flush()
+    chats = {}
+    for name in ("asha", "ravi"):
+        chats[name] = Lead(project_id=p.id, subscriber_id=f"web:{name}", channel="web",
+                           first_name=name, email=f"{name}@example.com")
+        db.add(chats[name])
+        await db.flush()
+        db.add(Message(project_id=p.id, subscriber_id=f"web:{name}", role="agent",
+                       text=f"Hello {name}", author="rudra", created_at_ms=2_000))
+        await db.commit()
+        assert await reply_email.email_missed_replies(db, p, chats[name])
+    return p, chats, sent
+
+
+async def _email_in(
+    db: AsyncSession, p: Project, sender: str, answers: str, text: str = "Yes please",
+    bot_on: bool = False, **changes: Any,
+) -> None:
+    mail_in = email_channel.InboundEmail(
+        message_id=f"<{sender}-{text}@gmail.com>", from_email=sender, from_name="", text=text,
+        subject="Re: New reply from Shop", in_reply_to=answers, references=[answers],
+        attachments=[], automated=False,
+    )
+    for key, value in changes.items():
+        setattr(mail_in, key, value)
+    await email_inbox.import_email(db, p, mail_in, bot_on=bot_on)
+
+
+async def _said_in(db: AsyncSession, subscriber_id: str) -> list[str]:
+    return list(await db.scalars(select(Message.text).where(
+        Message.subscriber_id == subscriber_id, Message.role == "lead").order_by(Message.id)))
+
+
+async def test_an_email_reply_joins_its_own_website_chat(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, chats, _ = await _emailed_chats(db_session, monkeypatch)
+    # Amazon SES replaces our id with its own; other servers keep ours. Both are recognised.
+    await _email_in(db_session, p, "asha@example.com",
+                    f"<{SES_ID}-1@ap-south-1.amazonses.com>", "From Asha")
+    await _email_in(db_session, p, "Ravi@Example.com", "<own-2@mail.example.com>", "From Ravi")
+    assert await _said_in(db_session, "web:asha") == ["From Asha"]
+    assert await _said_in(db_session, "web:ravi") == ["From Ravi"]
+    assert len(list(await db_session.scalars(select(Lead)))) == 2  # no extra chats
+    asha = chats["asha"]
+    await db_session.refresh(asha)
+    assert asha.needs_human and (asha.metadata_json or {})["visitor_seen_at_ms"] == 2_000
+
+
+async def test_an_email_reply_never_reaches_someone_elses_chat(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, _, _ = await _emailed_chats(db_session, monkeypatch)
+    ashas = "<own-1@mail.example.com>"
+    # Ravi answers an email that was sent to Asha (she forwarded it, or the id leaked).
+    await _email_in(db_session, p, "ravi@example.com", ashas, "Not mine")
+    # Someone pretends to be Asha: the mailbox's sender checks failed.
+    await _email_in(db_session, p, "asha@example.com", ashas, "I am Asha", unverified=True)
+    # Asha writes about something else, not answering our email.
+    await _email_in(db_session, p, "asha@example.com", "<other@x.com>", "New question")
+    # The same people in another project stay apart.
+    other = Project(name="Other", widget_key="k8", email_address="hi@other.example.com",
+                    email_settings={"password_enc": "x", "status": "connected"})
+    db_session.add(other)
+    await db_session.commit()
+    await _email_in(db_session, other, "asha@example.com", ashas, "Wrong project")
+    assert await _said_in(db_session, "web:asha") == []
+    assert await _said_in(db_session, "web:ravi") == []
+    assert len(await _said_in(db_session, "email:asha@example.com")) == 3
+
+
+async def test_the_answer_to_an_email_reply_goes_back_by_email(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, chats, sent = await _emailed_chats(db_session, monkeypatch)
+    asked: list[str] = []
+
+    async def bot(db: AsyncSession, project: Project, lead: Lead, text: str, now_ms: int) -> None:
+        asked.append(text)
+        await deliver_bot_message(db, project, lead, "It costs Rs 4,999", now_ms)
+
+    monkeypatch.setattr("app.services.bot.respond.run_bot", bot)
+    ref = "<own-1@mail.example.com>"
+    await _email_in(db_session, p, "asha@example.com", ref, "How much?", bot_on=True)
+    assert asked == ["How much?"] and len(sent) == 3
+    assert sent[2]["to"] == "asha@example.com" and "Rs 4,999" in sent[2]["text"]
+    assert 'You asked: "How much?"' in sent[2]["text"] and "New reply" in sent[2]["subject"]
+    assert chats["asha"].needs_human is False
+    # Their answer to that email finds the same chat again.
+    await _email_in(db_session, p, "asha@example.com", "<own-3@mail.example.com>", "Thanks",
+                    bot_on=False)
+    assert await _said_in(db_session, "web:asha") == ["How much?", "Thanks"]
+    assert chats["asha"].needs_human is True and len(sent) == 3  # the bot is off: a person
+    # Out-of-office replies are kept, never answered, and can't start an endless exchange.
+    await _email_in(db_session, p, "asha@example.com", ref, "I am away", bot_on=True,
+                    automated=True)
+    assert len(asked) == 1 and len(sent) == 3
+    for n in range(8):
+        await _email_in(db_session, p, "asha@example.com", ref, f"Loop {n}", bot_on=True)
+    assert len(sent) == 2 + email_inbox.BOT_REPLIES_PER_SENDER_PER_HOUR
+
+
+async def test_send_email_returns_the_ids_a_reply_can_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "SES_FROM_EMAIL", "hello@mail.example.com")
+    for accepted, extra in ((f"Ok {SES_ID}", [SES_ID]), ("2.0.0 queued", []), ("OK", [])):
+        monkeypatch.setattr(email_svc, "_send_sync", lambda _msg, said=accepted: said)
+        ids = await email_svc.send_email("a@b.co", "Hi", "Hi", "<p>Hi</p>", from_name="Shop")
+        assert ids[0].endswith("@mail.example.com") and ids[1:] == extra
+    # The mail server's own words are read from the real SMTP conversation.
+    monkeypatch.setattr(email_svc.smtplib.SMTP, "data", lambda _self, _msg: (250, b"Ok abc"))
+    smtp = email_svc._Smtp()
+    assert smtp.data(b"x") == (250, b"Ok abc") and smtp.accepted == "Ok abc"
+    assert email_svc.reply_keys([f"<{SES_ID}@ap-south-1.amazonses.com>", "<x@y.z>", ""]) == {
+        SES_ID, "x@y.z"}

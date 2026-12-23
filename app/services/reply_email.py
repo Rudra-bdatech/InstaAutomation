@@ -26,7 +26,7 @@ from app.services import tickets as ticket_svc
 from app.services.bot.citations import strip_citations
 from app.services.conversations import lock_lead
 from app.services.email import domain_accepts_mail, email_configured, send_email
-from app.services.email_inbox import mailbox_connected
+from app.services.email_inbox import SENT_IDS_KEY, bot_reply_allowed, mailbox_connected
 
 logger = logging.getLogger(__name__)
 
@@ -102,15 +102,18 @@ def _line(m: Message) -> str:
     text = (m.text or "").strip()
     files = m.attachments or []
     if m.role == "bot":
-        # The chat shows these as buttons; the email has to spell the links out.
-        links = [
-            f"{link.get('title')}: {link['url']}"
-            for f in files
-            if isinstance(f, dict) and f.get("type") == "actions"
-            for link in f.get("links") or []
-            if link.get("url")
-        ]
-        text = "\n".join([strip_citations(text), *links]).strip()
+        # The chat shows these as buttons; the email has to spell them out.
+        extra = []
+        for f in files:
+            if not isinstance(f, dict):
+                continue
+            if f.get("type") == "actions":
+                extra += [f"• {option}" for option in f.get("options") or []]
+                links = [x for x in f.get("links") or [] if x.get("url")]
+                extra += [f"{x.get('title')}: {x['url']}" for x in links]
+            elif f.get("type") == "source" and str(f.get("url") or "").startswith("http"):
+                extra.append(f"{f.get('label') or 'Read more'}: {f['url']}")
+        text = "\n".join([strip_citations(text), *extra]).strip()
     if text:
         return text
     for f in files:
@@ -278,11 +281,13 @@ async def email_missed_replies(
     lead: Lead,
     now_ms: int | None = None,
     follow_up: tuple[int, int] | None = None,
+    answering: bool = False,
 ) -> bool:
     """Email the visitor every teammate reply they haven't read yet. True if one was sent.
 
     `follow_up`: when an automation carried on after a wait (from, to). What it sent then is
     included; its instant answers and the bot's are not, as the visitor was there for those.
+    `answering`: they wrote by email, so what answered them then goes back by email at once.
     """
     meta = dict(lead.metadata_json or {})
     if (
@@ -325,20 +330,24 @@ async def email_missed_replies(
         if not await domain_accepts_mail(lead.email):
             return False
         automatic = all(m.role == "bot" for m in unread)
-        if automatic and not await _follow_up_allowed(project, lead.email):
+        if answering and not await bot_reply_allowed(project.id, lead.email.lower()):
+            lead.needs_human = True  # too many automatic emails: a person should answer
+            await db.commit()
+            return False
+        if automatic and not answering and not await _follow_up_allowed(project, lead.email):
             return False
         author = next((m.author for m in reversed(unread) if m.author), "")
         sender = await _sender(db, project, author)
         # The visitor's own last question, so they remember what the reply is about. A follow-up
         # speaks for itself, and an email or phone number they typed is not a question.
-        said = [] if automatic else (
+        said = [] if automatic and not answering else (
             await db.scalars(
                 select(Message.text)
                 .where(
                     Message.project_id == project.id,
                     Message.subscriber_id == lead.subscriber_id,
                     Message.role == "lead",
-                    Message.created_at_ms < unread[0].created_at_ms,
+                    Message.created_at_ms <= unread[0].created_at_ms,
                 )
                 .order_by(Message.created_at_ms.desc())
                 .limit(5)
@@ -350,7 +359,7 @@ async def email_missed_replies(
         reply, stop = continue_url(project, lead), stop_url(project, lead)
         subject, text, body = _render(
             project, sender, asked, lines, reply, stop, reply_time,
-            follow_up=automatic, replies_read=mailbox_connected(project),
+            follow_up=automatic and not answering, replies_read=mailbox_connected(project),
         )
         headers = {
             "List-Unsubscribe": f"<{stop}>",
@@ -360,7 +369,7 @@ async def email_missed_replies(
             # Our sending address has no inbox: an ordinary reply goes to the support mailbox.
             headers["Reply-To"] = str(project.email_address)
         try:
-            await send_email(
+            sent_ids = await send_email(
                 lead.email,
                 subject,
                 text,
@@ -376,6 +385,8 @@ async def email_missed_replies(
         meta = dict(lead.metadata_json or {})
         meta[SENT_UPTO_KEY] = max(m.created_at_ms for m in unread)
         meta["email_sent_at_ms"] = sent_at
+        # An ordinary reply to this email finds its way back to this chat by these.
+        meta[SENT_IDS_KEY] = [*(meta.get(SENT_IDS_KEY) or []), *(sent_ids or [])][-40:]
         lead.metadata_json = meta
         await db.commit()
         return True

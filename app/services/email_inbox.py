@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis import get_redis, publish_inbox_event
@@ -18,12 +18,20 @@ from app.models.setting import ErrorLog
 from app.services import email_channel as mail
 from app.services import email_tracking, microsoft_mail
 from app.services import tickets as ticket_svc
-from app.services.conversations import lock_lead, publish_status, reopen_on_message
+from app.services.conversations import (
+    lock_lead,
+    mark_receipt,
+    publish_status,
+    reopen_on_message,
+)
+from app.services.email import reply_keys
 from app.services.media.cloudinary_svc import upload_bytes_to_cloudinary
 
 logger = logging.getLogger(__name__)
 
 SUBSCRIBER_PREFIX = "email:"
+# On a website chat: the ids of the missed-message emails we sent about it.
+SENT_IDS_KEY = "email_sent_ids"
 # The bot answers at most this many emails, so a flood (or fake senders) can't make it
 # spam people from the brand's mailbox or use up its daily sending limit.
 BOT_REPLIES_PER_SENDER_PER_HOUR = 5
@@ -153,6 +161,111 @@ async def _store_attachments(
     return out
 
 
+def _with_notes(text: str, mail_in: mail.InboundEmail) -> str:
+    """What the team should know about parts of the email that weren't imported."""
+    if mail_in.blocked_files:
+        text = (
+            text
+            + "\n\n(Not imported for safety, open it in the mailbox: "
+            + ", ".join(mail_in.blocked_files)
+            + ")"
+        ).strip()
+    if mail_in.too_large:
+        text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
+    return text
+
+
+async def _website_chat_replied_to(
+    db: AsyncSession, project: Project, mail_in: mail.InboundEmail
+) -> Lead | None:
+    """The website chat this email answers: it replies to an email we sent about that chat, and
+    comes from the address we sent it to. Both must match, so it can't reach anyone else's."""
+    refs = reply_keys([i for i in [mail_in.in_reply_to, *(mail_in.references or [])] if i])
+    if mail_in.unverified or not refs:
+        return None
+    chats = await db.scalars(
+        select(Lead).where(
+            Lead.project_id == project.id,
+            Lead.channel == "web",
+            func.lower(Lead.email) == mail_in.from_email.lower(),
+        )
+    )
+    for chat in chats:
+        if refs & set((chat.metadata_json or {}).get(SENT_IDS_KEY) or []):
+            return chat
+    return None
+
+
+async def _import_website_reply(
+    db: AsyncSession,
+    project: Project,
+    lead: Lead,
+    mail_in: mail.InboundEmail,
+    now_ms: int,
+    bot_on: bool,
+) -> bool:
+    """An email reply to a missed-message email joins its website chat, like a typed message.
+    What the bot or an automation answers goes back by email, as they aren't on the website."""
+    from app.services.reply_email import SENT_UPTO_KEY, email_missed_replies
+
+    attachments = await _store_attachments(project, mail_in.attachments)
+    # They answered it, so they read it.
+    read_upto = int((lead.metadata_json or {}).get(SENT_UPTO_KEY) or 0)
+    await mark_receipt(db, project.id, lead, read_upto, seen=True)
+    await lock_lead(db, lead)
+    text = _with_notes(mail_in.text, mail_in)
+    lead.last_inbound_at = now_ms
+    reopened = reopen_on_message(lead, now_ms)
+    ticket_changed = await ticket_svc.on_customer_message(
+        db, project.id, lead.subscriber_id, now_ms
+    )
+    db.add(
+        Message(
+            project_id=project.id,
+            subscriber_id=lead.subscriber_id,
+            role="lead",
+            text=text,
+            mid=mail_in.message_id[:256] or None,
+            attachments=attachments,
+            created_at_ms=now_ms,
+        )
+    )
+    answerable = bool(mail_in.text) and not mail_in.automated
+    if not answerable or not bot_on:
+        lead.needs_human = True
+    await db.commit()
+    await publish_inbox_event(
+        project.id,
+        lead.subscriber_id,
+        "message.created",
+        {"role": "lead", "text": text, "created_at_ms": now_ms, "attachments": attachments},
+    )
+    if reopened:
+        await publish_status(lead)
+    if ticket_changed is not None:
+        await ticket_svc.publish(ticket_changed)
+    if not answerable:
+        return True  # never answer auto-replies
+
+    from app.services.bot.respond import run_bot
+    from app.services.chatbot_rules import apply_chatbot_rules
+
+    rules = await apply_chatbot_rules(
+        db, project, lead, trigger="message_contains", text=mail_in.text, now_ms=now_ms
+    )
+    if bot_on and lead.status == "active" and not rules.get("skip_ai"):
+        await run_bot(db, project, lead, mail_in.text, now_ms)
+    answered = (now_ms, int(time.time() * 1000))
+    sent = await email_missed_replies(db, project, lead, follow_up=answered, answering=True)
+    if not sent and not lead.needs_human:
+        lead.needs_human = True  # nothing reached them: a person should answer
+        await db.commit()
+        await publish_inbox_event(
+            project.id, lead.subscriber_id, "lead.updated", {"needs_human": True}
+        )
+    return True
+
+
 async def import_email(
     db: AsyncSession, project: Project, mail_in: mail.InboundEmail, bot_on: bool
 ) -> bool:
@@ -167,6 +280,9 @@ async def import_email(
             return False
     now_ms = int(time.time() * 1000)
     mailbox = str(project.email_address or "").lower()
+    website_chat = await _website_chat_replied_to(db, project, mail_in)
+    if website_chat is not None:
+        return await _import_website_reply(db, project, website_chat, mail_in, now_ms, bot_on)
     # Someone copied on a conversation answered: keep it in that conversation.
     participant_of = await _conversation_replied_to(db, project, mail_in)
     if participant_of is not None:
@@ -240,15 +356,7 @@ async def import_email(
         text = f"Subject: {mail_in.subject}\n\n{text}".strip()
     if mail_in.unverified:
         text = f"{UNVERIFIED_NOTE}\n\n{text}".strip()
-    if mail_in.blocked_files:
-        text = (
-            text
-            + "\n\n(Not imported for safety, open it in the mailbox: "
-            + ", ".join(mail_in.blocked_files)
-            + ")"
-        ).strip()
-    if mail_in.too_large:
-        text = (text + "\n\n(This email was too large to import. Open it in the mailbox.)").strip()
+    text = _with_notes(text, mail_in)
 
     lead.last_inbound_at = now_ms
     reopened = reopen_on_message(lead, now_ms)
