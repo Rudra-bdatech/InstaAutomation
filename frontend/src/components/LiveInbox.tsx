@@ -9,7 +9,9 @@ import {
   deliverReply,
   discardReply,
   isUnderWay,
+  localPhoto,
   matchReplies,
+  previewOf,
   settleReplies,
   shownAsReply,
   useOutbox,
@@ -104,6 +106,7 @@ import {
 import { Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
+import { MobileBottomSheet } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
@@ -556,60 +559,39 @@ const QUICK_REPLIES: { cmd: string; label: string; text: string }[] = [
   { cmd: '/closing', label: 'Wrap up conversation', text: 'Glad I could help! Feel free to reach back out anytime if you need anything else.' },
 ];
 
-const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 const ATTACH_ACCEPT = 'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.zip';
 
-interface PendingUpload {
-  id: string;
-  subId: string;
-  file: File;
-  name: string;
-  kind: 'image' | 'file';
-  preview?: string;
-  progress: number;
-  error?: string;
+/** What to draw for a photo, file or article that isn't saved on the server yet. */
+function outgoingAttachments(o: OutgoingReply): MessageAttachment[] | undefined {
+  if (o.article) return [{ type: 'article', ...o.article }];
+  if (!o.media) return undefined;
+  const { kind, name, size, url } = o.media;
+  const here = previewOf(o.cid) ?? url;
+  // After a page reload the file itself is gone: only its name is left to show.
+  return [{ type: here ? kind : 'file', url: here ?? '#', name, size }];
 }
 
-interface UploadedFile {
-  url: string;
-  media_type: string;
-  name: string;
-  size: number;
+/** The chat list's line for a reply that is still on its way. */
+function outgoingPreview(o: OutgoingReply): string {
+  if (o.text) return o.text;
+  if (o.article) return `📖 ${o.article.title || 'Article'}`;
+  if (o.media) return o.media.kind === 'image' ? '📷 Photo' : `📄 ${o.media.name || 'File'}`;
+  return '';
 }
 
-/** Upload with real progress (fetch can't report upload progress). */
-function uploadWithProgress(file: File, onProgress: (percent: number) => void): Promise<UploadedFile> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/media/upload');
-    const pid = getProjectId();
-    if (pid !== null) xhr.setRequestHeader('X-Project-Id', String(pid));
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      let data: { url?: string; media_type?: string; name?: string; size?: number; detail?: unknown } | null = null;
-      try {
-        data = JSON.parse(xhr.responseText);
-      } catch {
-        data = null;
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && data?.url) {
-        resolve({
-          url: data.url,
-          media_type: data.media_type || 'image',
-          name: data.name || file.name,
-          size: data.size ?? file.size,
-        });
-      } else {
-        reject(new Error(typeof data?.detail === 'string' ? data.detail : 'Upload failed. Try again.'));
-      }
-    };
-    xhr.onerror = () => reject(new Error("Couldn't upload. Check your connection."));
-    const form = new FormData();
-    form.append('file', file);
-    xhr.send(form);
-  });
+/** A photo's own size, read before it is shown so the chat doesn't jump when it appears. */
+async function photoSize(file: File): Promise<{ width: number; height: number } | undefined> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    const known = await Promise.race([img.decode().then(() => true), new Promise<false>((r) => window.setTimeout(() => r(false), 400))]);
+    return known && img.naturalWidth ? { width: img.naturalWidth, height: img.naturalHeight } : undefined;
+  } catch {
+    return undefined; // a kind of photo this browser can't draw
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** iMessage-style circular progress over an uploading photo. */
@@ -698,7 +680,7 @@ const INBOX_TOUR: TourStep[] = [
   {
     target: 'close-chat',
     title: 'Close when done',
-    body: 'Close marks the chat as done and moves it out of Open. The ••• menu next to it has assign, snooze and download.',
+    body: 'Close marks the chat as done and moves it out of Open. The ••• menu has snooze, chat theme and download. On a phone, Close is in there too.',
   },
   {
     target: 'details-toggle',
@@ -926,7 +908,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   >(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const draftsRef = useRef<Record<string, string>>({});
-  const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   // Chats where the website visitor is typing right now (never what they type).
   const [typingSubs, setTypingSubs] = useState<Record<string, true>>({});
   const typingTimersRef = useRef<Record<string, number>>({});
@@ -968,8 +949,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const articleAnim = useAnimatedOpen(articleOpen);
   const [articleQuery, setArticleQuery] = useState('');
   const [articleChoices, setArticleChoices] = useState<HelpArticleChoice[] | null>(null);
-  const [articleError, setArticleError] = useState('');
-  const [sendingArticle, setSendingArticle] = useState<number | null>(null);
   useEffect(() => {
     if (!articleOpen) return;
     const t = setTimeout(() => {
@@ -1085,7 +1064,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   }, [snoozeOpen, snoozeMounted]);
 
   useEffect(() => {
-    if (!snoozeOpen) return;
+    if (!snoozeOpen || window.innerWidth < 768) return; // on phones the sheet closes itself
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -1793,6 +1772,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       author: o.author,
       agent: myAgent ?? { name: o.author ?? 'You', initials: initialsOf(o.author) },
       outgoing: o,
+      attachments: outgoingAttachments(o),
     })),
   ];
   const arrivedKey = Array.from(arrived.keys()).join();
@@ -1818,7 +1798,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     shownChatRef.current = leadDetails
       ? moveNewMessages(box, shownChatRef.current, activeSubId, box.scrollTop - from)
       : null;
-  }, [activeSubId, Boolean(leadDetails), newestShown, shownMessages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
+  }, [activeSubId, Boolean(leadDetails), newestShown, shownMessages.length, leadDetails?.notes?.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -1886,7 +1866,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   };
 
   /** Show the reply in the chat right away, and send it. */
-  const queueReply = (text: string, macro: QuickReplyMacro | null, copies: { cc?: string[]; bcc?: string[] } = {}) => {
+  const queueReply = (
+    text: string,
+    macro: QuickReplyMacro | null,
+    extra: Pick<OutgoingReply, 'cc' | 'bcc' | 'article'> = {},
+  ) => {
     if (!activeSubId) return;
     void deliver(
       addReply({
@@ -1895,7 +1879,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
         text,
         author: effectiveCurrentUser,
         macro: macro ?? undefined,
-        ...copies,
+        ...extra,
         createdAt: Math.max(Date.now(), (messages[messages.length - 1]?.created_at_ms ?? 0) + 1),
         afterId: messages.reduce((top, m) => Math.max(top, m.id), 0),
       }),
@@ -1939,29 +1923,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const sendArticle = async (article: HelpArticleChoice) => {
-    if (!activeSubId || sendingArticle !== null) return;
-    setSendingArticle(article.id);
-    setArticleError('');
-    try {
-      const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // Whatever is typed goes along with the article, like Intercom.
-        body: JSON.stringify({ text: replyText.trim(), article_id: article.id }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => null);
-        setArticleError(typeof err?.detail === 'string' ? err.detail : 'Could not send the article.');
-        return;
-      }
-      finishSend(activeSubId);
-      setArticleOpen(false);
-      setArticleQuery('');
-      if (activeSubRef.current === activeSubId) await openThread(activeSubId);
-    } finally {
-      setSendingArticle(null);
-    }
+  const sendArticle = (article: HelpArticleChoice) => {
+    if (!activeSubId) return;
+    // Whatever is typed goes along with the article, like Intercom.
+    const text = replyText.trim();
+    finishSend(activeSubId);
+    setArticleOpen(false);
+    setArticleQuery('');
+    queueReply(text, null, { article: { id: article.id, title: article.title, description: article.description } });
   };
 
   useEffect(() => {
@@ -2113,57 +2082,29 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     return () => window.removeEventListener('keydown', onKey);
   }, [emailExpanded]);
 
-  const updateUpload = (id: string, patch: Partial<PendingUpload>) =>
-    setPendingUploads((list) => list.map((u) => (u.id === id ? { ...u, ...patch } : u)));
-
-  const removeUpload = (u: PendingUpload) => {
-    if (u.preview) URL.revokeObjectURL(u.preview);
-    setPendingUploads((list) => list.filter((x) => x.id !== u.id));
-  };
-
-  // The file shows in the chat at once with its progress, then becomes the real message.
-  const runUpload = async (u: PendingUpload) => {
-    updateUpload(u.id, { progress: 0, error: undefined });
-    try {
-      const uploaded = await uploadWithProgress(u.file, (pct) => updateUpload(u.id, { progress: Math.min(pct, 99) }));
-      updateUpload(u.id, { progress: 100 });
-      const res = await api(`/api/inbox/threads/${u.subId}/reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+  /** Photos and files show in the chat at once, and go out in the order they were picked. */
+  const sendFiles = async (picked: File[]) => {
+    if (!activeSubId || !picked.length) return;
+    const chat = activeSubId;
+    const afterId = messages.reduce((top, m) => Math.max(top, m.id), 0);
+    const newest = messages[messages.length - 1]?.created_at_ms ?? 0;
+    const sizes = await Promise.all(picked.map((f) => (f.type.startsWith('image/') ? photoSize(f) : undefined)));
+    picked.forEach((file, i) => {
+      const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file';
+      const reply = addReply(
+        {
+          project: projectId,
+          chat,
           text: '',
-          attachment_url: uploaded.url,
-          attachment_type: uploaded.media_type,
-          attachment_name: uploaded.name,
-          attachment_size: uploaded.size,
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        throw new Error(typeof data?.detail === 'string' ? data.detail : "Couldn't send. Try again.");
-      }
-      if (activeSubRef.current === u.subId) await openThread(u.subId);
-      removeUpload(u);
-    } catch (err) {
-      updateUpload(u.id, { error: err instanceof Error ? err.message : 'Upload failed. Try again.' });
-    }
-  };
-
-  const handleUploadAttachment = (file: File) => {
-    if (!activeSubId) return;
-    const isImage = file.type.startsWith('image/');
-    const u: PendingUpload = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      subId: activeSubId,
-      file,
-      name: file.name,
-      kind: isImage ? 'image' : 'file',
-      preview: isImage ? URL.createObjectURL(file) : undefined,
-      progress: 0,
-      error: file.size > MAX_ATTACHMENT_BYTES ? 'This file is bigger than 15 MB.' : undefined,
-    };
-    setPendingUploads((list) => [...list, u]);
-    if (!u.error) void runUpload(u);
+          author: effectiveCurrentUser,
+          media: { kind, name: file.name, size: file.size, ...sizes[i] },
+          createdAt: Math.max(Date.now(), newest + 1) + i,
+          afterId,
+        },
+        file,
+      );
+      if (reply.status === 'sending') void deliver(reply);
+    });
   };
 
   const handleAddTag = async (e: React.FormEvent) => {
@@ -2391,6 +2332,37 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     e.preventDefault();
     const at = chatImages.findIndex((i) => i.url === url);
     setViewer(at >= 0 ? { images: chatImages, index: at } : { images: [{ url, name }], index: 0 });
+  };
+
+  const saveTranscript = async () => {
+    setSnoozeOpen(false);
+    if (!activeSubId) return;
+    const error = await downloadFile(
+      `/api/exports/transcript/${encodeURIComponent(activeSubId)}.txt?tz_offset_min=${TZ_OFFSET_MIN}`,
+    );
+    if (error) window.alert(error);
+  };
+
+  /** AI writes a draft help article from the open chat. */
+  const writeArticle = async () => {
+    setSnoozeOpen(false);
+    if (!activeSubId || !onOpenHelpArticle) return;
+    setArticleBusy(true);
+    setArticleNote(null);
+    try {
+      const res = await api('/api/help/articles/from-chat', {
+        method: 'POST',
+        ...jsonBody({ subscriber_id: activeSubId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.id) {
+        setArticleNote(typeof data?.detail === 'string' ? data.detail : 'Could not write the article. Try again.');
+      } else {
+        onOpenHelpArticle(data.id);
+      }
+    } finally {
+      setArticleBusy(false);
+    }
   };
 
   // Keyboard shortcuts (like Intercom). They never fire while typing in a box.
@@ -3909,7 +3881,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         ) : (
                           teamReplied && <ReplyTicks thread={t} />
                         )}
-                        <span className="truncate">{plainPreview(unsent?.text ?? t.last_message)}</span>
+                        <span className="truncate">{plainPreview(unsent ? outgoingPreview(unsent) : t.last_message)}</span>
                       </div>
                     )}
                     {(t.mentioned_me || isUnread) && (
@@ -4172,9 +4144,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     setActiveSubId(null);
                     onBackToList?.();
                   }}
-                  className="md:hidden min-w-[36px] min-h-[40px] -mr-1 shrink-0 flex items-center justify-center apple-blue-text active:opacity-60"
+                  // The tap area reaches a little past the circle.
+                  className="md:hidden relative apple-press w-8 h-8 shrink-0 rounded-full border bg-white/[0.06] active:bg-white/[0.14] border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center text-zinc-200 before:absolute before:-inset-1.5 before:content-['']"
                 >
-                  <ChevronLeft className="w-6 h-6" strokeWidth={2.4} />
+                  <ChevronLeft className="w-5 h-5 -ml-0.5" strokeWidth={2.2} />
                 </button>
                 <div data-vt="face" className={`relative w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(activeSubId)}`}>
                   {initialsOf(who?.username || who?.first_name)}
@@ -4210,6 +4183,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             : 'Open'}
                       </span>
                     </span>
+                    {leadDetails?.priority && (
+                      <Star aria-label="Priority" className="md:hidden w-3.5 h-3.5 shrink-0 text-amber-400 fill-amber-400" />
+                    )}
                     {leadDetails?.conversation_rating && (
                       <span
                         title={
@@ -4291,7 +4267,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                   onClick={() => void togglePriority()}
                   aria-pressed={Boolean(leadDetails?.priority)}
                   aria-label={leadDetails?.priority ? 'Remove priority' : 'Mark as priority'}
-                  className={`group relative apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  className={`max-md:hidden group relative apple-press w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                     leadDetails?.priority
                       ? 'bg-amber-500/15 text-amber-400 hover:bg-amber-500/25'
                       : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
@@ -4303,7 +4279,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 {activeStatus === 'closed' ? (
                   <button
                     onClick={() => setConversationStatus('open')}
-                    className="chat-late group relative apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
+                    className="max-md:hidden chat-late group relative apple-press flex items-center gap-1.5 min-h-[32px] text-xs px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-white font-medium transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Reopen</span>
@@ -4313,7 +4289,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                   <button
                     onClick={() => setConversationStatus('closed')}
                     data-tour="close-chat"
-                    className="chat-late group relative apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
+                    className="max-md:hidden chat-late group relative apple-press flex items-center justify-center gap-1.5 min-h-[32px] min-w-[32px] text-xs px-2 sm:px-3.5 py-1.5 rounded-full bg-emerald-500/90 hover:bg-emerald-500 text-white font-medium shadow-sm transition-colors"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">Close</span>
@@ -4338,6 +4314,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 <div ref={headerMenuRef} className="relative">
                   <button
                     type="button"
+                    data-tour="close-chat"
                     onClick={() => setSnoozeOpen((v) => !v)}
                     aria-haspopup="menu"
                     aria-expanded={snoozeOpen}
@@ -4357,7 +4334,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       ref={headerMenuListRef}
                       role="menu"
                       style={{ top: menuPos.top, left: menuPos.left, maxHeight: menuPos.maxHeight }}
-                      className={`ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto no-scrollbar overflow-x-hidden divide-y divide-white/[0.06]`}
+                      className={`max-md:hidden ios-menu-list ${snoozeClosing ? 'ios-menu-exit' : 'ios-menu-enter'} fixed z-[80] w-60 rounded-[16px] border border-white/[0.1] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl overflow-y-auto no-scrollbar overflow-x-hidden divide-y divide-white/[0.06]`}
                     >
                       {activeStatus !== 'closed' && (
                         <div className="py-1.5">
@@ -4396,14 +4373,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                           type="button"
                           role="menuitem"
                           title="A text file of this chat (internal notes are left out)"
-                          onClick={async () => {
-                            setSnoozeOpen(false);
-                            if (!activeSubId) return;
-                            const error = await downloadFile(
-                              `/api/exports/transcript/${encodeURIComponent(activeSubId)}.txt?tz_offset_min=${TZ_OFFSET_MIN}`,
-                            );
-                            if (error) window.alert(error);
-                          }}
+                          onClick={() => void saveTranscript()}
                           className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
                         >
                           <Download className="w-3.5 h-3.5 text-zinc-400" />
@@ -4442,26 +4412,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             role="menuitem"
                             disabled={articleBusy}
                             title="AI writes a draft help article from this chat, without the customer's personal details"
-                            onClick={async () => {
-                              setSnoozeOpen(false);
-                              if (!activeSubId) return;
-                              setArticleBusy(true);
-                              setArticleNote(null);
-                              try {
-                                const res = await api('/api/help/articles/from-chat', {
-                                  method: 'POST',
-                                  ...jsonBody({ subscriber_id: activeSubId }),
-                                });
-                                const data = await res.json().catch(() => null);
-                                if (!res.ok || !data?.id) {
-                                  setArticleNote(typeof data?.detail === 'string' ? data.detail : 'Could not write the article. Try again.');
-                                } else {
-                                  onOpenHelpArticle(data.id);
-                                }
-                              } finally {
-                                setArticleBusy(false);
-                              }
-                            }}
+                            onClick={() => void writeArticle()}
                             className="w-full text-left px-3 py-1.5 text-xs text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-violet-300" />
@@ -4474,6 +4425,90 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     document.body,
                   )}
                 </div>
+
+                <MobileBottomSheet open={snoozeOpen && window.innerWidth < 768} onClose={() => setSnoozeOpen(false)}>
+                  <div className="px-2 pb-2 space-y-3">
+                    <div className="px-2 pb-0.5 text-center text-[13px] font-semibold text-zinc-400 truncate">{displayName}</div>
+                    <SheetGroup>
+                      {activeStatus === 'closed' ? (
+                        <SheetRow
+                          icon={<RotateCcw className="w-[18px] h-[18px] text-sky-400" />}
+                          label="Reopen chat"
+                          onClick={() => {
+                            setSnoozeOpen(false);
+                            void setConversationStatus('open');
+                          }}
+                        />
+                      ) : (
+                        <SheetRow
+                          icon={<CheckCircle2 className="w-[18px] h-[18px] text-emerald-400" />}
+                          label="Close chat"
+                          onClick={() => {
+                            setSnoozeOpen(false);
+                            void setConversationStatus('closed');
+                          }}
+                        />
+                      )}
+                      <SheetRow
+                        icon={<Star className={`w-[18px] h-[18px] text-amber-400 ${leadDetails?.priority ? 'fill-amber-400' : ''}`} />}
+                        label={leadDetails?.priority ? 'Remove priority' : 'Mark as priority'}
+                        onClick={() => {
+                          setSnoozeOpen(false);
+                          void togglePriority();
+                        }}
+                      />
+                    </SheetGroup>
+                    {activeStatus !== 'closed' && (
+                      <SheetGroup title="Snooze">
+                        {snoozeOptions().map((o) => (
+                          <SheetRow
+                            key={o.label}
+                            icon={<AlarmClock className="w-[18px] h-[18px] text-sky-400" />}
+                            label={o.label}
+                            detail={formatWhen(o.until)}
+                            onClick={() => {
+                              setSnoozeOpen(false);
+                              void setConversationStatus('snoozed', o.until);
+                            }}
+                          />
+                        ))}
+                      </SheetGroup>
+                    )}
+                    <SheetGroup>
+                      <SheetRow
+                        icon={<Palette className="w-[18px] h-[18px] text-zinc-400" />}
+                        label="Chat theme"
+                        onClick={() => {
+                          setSnoozeOpen(false);
+                          if (activeSubId) openChatThemePicker({ id: activeSubId, name: displayName });
+                        }}
+                      />
+                      <SheetRow
+                        icon={<Download className="w-[18px] h-[18px] text-zinc-400" />}
+                        label="Download transcript"
+                        onClick={() => void saveTranscript()}
+                      />
+                      {!leadDetails?.merged_into && (
+                        <SheetRow
+                          icon={<GitMerge className="w-[18px] h-[18px] text-zinc-400" />}
+                          label="Merge into another chat"
+                          onClick={() => {
+                            setSnoozeOpen(false);
+                            openPicker('merge');
+                          }}
+                        />
+                      )}
+                      {onOpenHelpArticle && (
+                        <SheetRow
+                          icon={<Sparkles className="w-[18px] h-[18px] text-violet-300" />}
+                          label={articleBusy ? 'Writing article…' : 'Turn into help article'}
+                          disabled={articleBusy}
+                          onClick={() => void writeArticle()}
+                        />
+                      )}
+                    </SheetGroup>
+                  </div>
+                </MobileBottomSheet>
 
                 <button
                   data-tour="details-toggle"
@@ -4895,35 +4930,57 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                               {(() => {
                                 const atts = getMessageAttachments(m);
                                 if (atts.length === 0) return null;
+                                const out = m.outgoing;
+                                const uploading = out?.status === 'sending' && !out.waiting && Boolean(out.media);
+                                const gone = Boolean(out?.media && !out.media.url && !previewOf(out.cid));
                                 return (
                                   <div className={`space-y-1.5 ${mediaOnly ? '' : 'mt-2'}`}>
-                                    {atts.map((att, aIdx) =>
-                                      att.type === 'image' ? (
+                                    {atts.map((att, aIdx) => {
+                                      // One you just sent keeps showing from memory, at its own size.
+                                      const photo = out?.media ?? localPhoto(att.url);
+                                      return att.type === 'image' ? (
                                         <a
-                                          key={`${att.url}-${aIdx}`}
+                                          key={aIdx}
                                           href={att.url}
                                           target="_blank"
                                           rel="noreferrer"
                                           onClick={(e) => viewPhoto(e, att.url, att.name)}
                                           title="View photo"
-                                          className={`block overflow-hidden max-w-[240px] cursor-zoom-in ${
+                                          className={`relative block overflow-hidden max-w-[240px] cursor-zoom-in ${
                                             mediaOnly ? 'rounded-[18px]' : 'rounded-xl border border-white/[0.08]'
                                           }`}
                                         >
                                           <img
-                                            src={att.url}
+                                            src={localPhoto(att.url)?.src ?? att.url}
                                             alt={att.name || 'Attachment'}
-                                            className={`w-full object-cover ${mediaOnly ? 'max-h-72' : 'max-h-48'}`}
-                                            loading="lazy"
+                                            className={`w-full object-cover transition-opacity duration-200 ${mediaOnly ? 'max-h-72' : 'max-h-48'} ${
+                                              uploading ? 'opacity-70' : ''
+                                            }`}
+                                            style={
+                                              photo?.width && photo.height
+                                                ? { width: Math.min(240, photo.width), aspectRatio: `${photo.width} / ${photo.height}` }
+                                                : undefined
+                                            }
+                                            loading={photo ? 'eager' : 'lazy'}
                                           />
+                                          {uploading && (
+                                            <span
+                                              role="progressbar"
+                                              aria-label="Uploading"
+                                              aria-valuenow={out?.progress ?? 0}
+                                              className="absolute inset-0 flex items-center justify-center"
+                                            >
+                                              <ProgressRing value={out?.progress ?? 0} />
+                                            </span>
+                                          )}
                                         </a>
                                       ) : (
                                         <a
-                                          key={`${att.url}-${aIdx}`}
-                                          href={att.url}
+                                          key={aIdx}
+                                          href={gone ? undefined : att.url}
                                           target="_blank"
                                           rel="noreferrer"
-                                          title="Open file"
+                                          title={gone ? undefined : 'Open file'}
                                           className={`flex items-center gap-3 min-w-[200px] max-w-[280px] transition-colors text-zinc-200 ${
                                             mediaOnly
                                               ? `px-3 py-2.5 rounded-[18px] ${bubbleTone} hover:brightness-110`
@@ -4939,13 +4996,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                             </span>
                                             <span className="block text-[11px] text-zinc-400">
                                               {att.type === 'video' ? 'Video' : fileExt(att.name || '')}
-                                              {att.size ? ` · ${formatBytes(att.size)}` : ''} · Open
+                                              {att.size ? ` · ${formatBytes(att.size)}` : ''}
+                                              {uploading ? ` · ${out?.progress ?? 0}%` : gone ? '' : ' · Open'}
                                             </span>
                                           </span>
-                                          <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                                          {uploading ? (
+                                            <span
+                                              role="progressbar"
+                                              aria-label="Uploading"
+                                              aria-valuenow={out?.progress ?? 0}
+                                              className="-m-3 shrink-0 scale-50"
+                                            >
+                                              <ProgressRing value={out?.progress ?? 0} />
+                                            </span>
+                                          ) : (
+                                            !gone && <ExternalLink className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                                          )}
                                         </a>
-                                      )
-                                    )}
+                                      );
+                                    })}
                                   </div>
                                 );
                               })()}
@@ -5058,66 +5127,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                     );
                   })];
                 })()}
-                {pendingUploads
-                  .filter((u) => u.subId === activeSubId)
-                  .map((u) => (
-                    <div key={u.id} className="flex justify-end">
-                      <div className="flex flex-col items-end max-w-[82%] sm:max-w-[72%]">
-                        {u.kind === 'image' && u.preview ? (
-                          <div className="relative rounded-2xl overflow-hidden bg-black/20">
-                            <img
-                              src={u.preview}
-                              alt={u.name}
-                              className={`block max-w-[240px] max-h-60 object-cover transition-opacity ${u.error ? 'opacity-40' : 'opacity-60'}`}
-                            />
-                            {!u.error && (
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <ProgressRing value={u.progress} />
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-3 min-w-[220px] max-w-[280px] rounded-[18px] px-3 py-2.5 bubble-me">
-                            <span className="w-9 h-9 rounded-[10px] bg-rose-500 text-white flex items-center justify-center shrink-0">
-                              <FileText className="w-4 h-4" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-[13px] font-medium text-zinc-100 truncate">{u.name}</span>
-                              {u.error ? (
-                                <span className="block text-[11px] text-zinc-400">{fileExt(u.name)}</span>
-                              ) : (
-                                <span className="block h-1 mt-1.5 rounded-full bg-white/[0.1] overflow-hidden">
-                                  <span
-                                    className="block h-full rounded-full bg-emerald-400 transition-[width] duration-150"
-                                    style={{ width: `${u.progress}%` }}
-                                  />
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                        )}
-                        <span className="text-[10px] mt-1 px-1 flex items-center gap-1.5">
-                          {u.error ? (
-                            <>
-                              <span className="text-rose-400">{u.error}</span>
-                              {u.file.size <= MAX_ATTACHMENT_BYTES && (
-                                <button type="button" onClick={() => void runUpload(u)} className="font-medium text-zinc-200 hover:text-white">
-                                  Retry
-                                </button>
-                              )}
-                              <button type="button" onClick={() => removeUpload(u)} className="text-zinc-400 hover:text-white">
-                                Remove
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-zinc-500">
-                              {u.progress >= 100 ? 'Sending…' : `Uploading… ${u.progress}%`}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
                 {scheduled.map((item) => {
                   const failed = item.status === 'failed';
                   const customerWroteSince = messages.some(
@@ -5652,7 +5661,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                           className="hidden"
                           aria-label="Attach a photo, video or file"
                           onChange={(e) => {
-                            Array.from(e.target.files ?? []).forEach((f) => handleUploadAttachment(f));
+                            void sendFiles(Array.from(e.target.files ?? []));
                             e.target.value = '';
                           }}
                         />
@@ -5718,7 +5727,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             hideTip={articleOpen}
                             disabled={!activeSubId}
                             onClick={() => {
-                              setArticleError('');
                               setArticleOpen((v) => !v);
                             }}
                           >
@@ -5739,7 +5747,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                         if (e.key === 'Escape') setArticleOpen(false);
                                         if (e.key === 'Enter' && articleChoices?.[0]) {
                                           e.preventDefault();
-                                          void sendArticle(articleChoices[0]);
+                                          sendArticle(articleChoices[0]);
                                         }
                                       }}
                                       placeholder="Search help articles…"
@@ -5769,9 +5777,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                       <button
                                         key={a.id}
                                         type="button"
-                                        disabled={sendingArticle !== null}
-                                        onClick={() => void sendArticle(a)}
-                                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/[0.08] disabled:opacity-60 flex items-start gap-2"
+                                        onClick={() => sendArticle(a)}
+                                        className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-white/[0.08] flex items-start gap-2"
                                       >
                                         <BookOpen className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
                                         <span className="min-w-0 flex-1">
@@ -5783,15 +5790,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                             <span className="block text-[11px] text-zinc-500 truncate">{a.description}</span>
                                           )}
                                         </span>
-                                        {sendingArticle === a.id && <Loader2 className="w-3.5 h-3.5 animate-spin text-zinc-400 shrink-0" />}
                                       </button>
                                     ))
                                   )}
                                 <OverlayScrollbar />
                                 </div>
-                                {articleError && (
-                                  <p className="px-3 py-2 text-[11px] text-rose-400 border-t border-white/[0.06]">{articleError}</p>
-                                )}
                               </div>
                             </>
                           )}
@@ -7452,6 +7455,43 @@ function FaceImg({ url }: { url?: string | null }) {
   );
 }
 
+/** A rounded group of rows in a phone's bottom sheet, like iOS. */
+function SheetGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div>
+      {title && <div className="px-4 pb-1.5 text-[12px] text-zinc-500">{title}</div>}
+      <div className="rounded-[14px] overflow-hidden bg-white/[0.06] divide-y divide-white/[0.07]">{children}</div>
+    </div>
+  );
+}
+
+function SheetRow({
+  icon,
+  label,
+  detail,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  detail?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[16px] text-zinc-100 active:bg-white/[0.08] disabled:opacity-50 transition-colors"
+    >
+      <span className="shrink-0">{icon}</span>
+      <span className="flex-1 min-w-0 truncate">{label}</span>
+      {detail && <span className="shrink-0 text-[13px] text-zinc-500">{detail}</span>}
+    </button>
+  );
+}
+
 /** Tapping the red "!" (or the clock of a reply that waits for the network), like WhatsApp. */
 function ReplySheet({
   reply,
@@ -7482,8 +7522,8 @@ function ReplySheet({
   if (!reply) return null;
   const failed = reply.status === 'failed';
   const choices: [string, string, (r: OutgoingReply) => void][] = [
-    ...(failed ? [['Try again', 'text-sky-400', onRetry] as [string, string, typeof onRetry]] : []),
-    ['Edit', 'text-sky-400', onEdit],
+    ...(failed && !reply.final ? [['Try again', 'text-sky-400', onRetry] as [string, string, typeof onRetry]] : []),
+    ...(reply.media || reply.article ? [] : [['Edit', 'text-sky-400', onEdit] as [string, string, typeof onEdit]]),
     ['Delete', 'text-red-400', onDelete],
     ['Cancel', 'text-zinc-300', () => undefined],
   ];

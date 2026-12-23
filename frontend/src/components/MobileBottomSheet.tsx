@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import OverlayScrollbar from './OverlayScrollbar';
@@ -12,11 +12,33 @@ interface MobileBottomSheetProps {
 
 /**
  * Apple-style bottom sheet for mobile viewports: slides up smoothly from the
- * bottom edge with a dimmed backdrop and slides back down on dismiss.
+ * bottom edge with a dimmed backdrop and slides back down on dismiss. Its top can be pulled
+ * down to close it, like on an iPhone.
  */
 export function MobileBottomSheet({ open, onClose, title, children }: MobileBottomSheetProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(false);
+  /** How far the sheet is pulled down right now; null while nobody is pulling. */
+  const [pulled, setPulled] = useState<number | null>(null);
+  const pull = useRef({ y: 0, at: 0 });
+
+  const startPull = (e: PointerEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pull.current = { y: e.clientY, at: performance.now() };
+    setPulled(0);
+  };
+  const movePull = (e: PointerEvent<HTMLElement>) => {
+    if (pulled !== null) setPulled(Math.max(0, e.clientY - pull.current.y));
+  };
+  const endPull = (e: PointerEvent<HTMLElement>) => {
+    if (pulled === null) return;
+    const far = Math.max(0, e.clientY - pull.current.y);
+    const speed = far / Math.max(1, performance.now() - pull.current.at); // px per ms
+    setPulled(null);
+    if (e.type === 'pointerup' && (far > 110 || (far > 24 && speed > 0.5))) onClose();
+  };
+  const pullable = { onPointerDown: startPull, onPointerMove: movePull, onPointerUp: endPull, onPointerCancel: endPull };
 
   useEffect(() => {
     if (open) {
@@ -62,16 +84,17 @@ export function MobileBottomSheet({ open, onClose, title, children }: MobileBott
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
+          ...(pulled ? { translate: `0 ${pulled}px`, transitionDuration: '0ms' } : {}),
         }}
-        className={`relative z-10 w-full max-h-[82dvh] flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-transform duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
+        className={`relative z-10 w-full max-h-[82dvh] flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-[translate] duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
           shown ? 'translate-y-0 opacity-100' : 'translate-y-full motion-reduce:opacity-0'
         }`}
       >
-        <div className="flex flex-col items-center pt-2.5 pb-1 shrink-0">
-          <span className="w-9 h-1 rounded-full bg-white/20" />
+        <div {...pullable} className="flex flex-col items-center pt-2.5 pb-2 shrink-0 touch-none">
+          <span className="w-9 h-[5px] rounded-full bg-zinc-400/50" />
         </div>
         {title && (
-          <div className="flex items-center justify-between px-4 pb-2.5 pt-1 border-b border-white/[0.07] shrink-0">
+          <div {...pullable} className="flex items-center justify-between px-4 pb-2.5 pt-1 border-b border-white/[0.07] shrink-0 touch-none select-none">
             <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
               {title}
             </span>

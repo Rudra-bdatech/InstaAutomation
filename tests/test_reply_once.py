@@ -46,6 +46,25 @@ async def test_same_reply_is_sent_once(api_client: AsyncClient, db_session: Asyn
     assert await _count(db_session) == 3
 
 
+async def test_same_photo_is_sent_once(api_client: AsyncClient, db_session: AsyncSession) -> None:
+    await _chat(api_client, db_session, "web:a", "web")
+    photo = {
+        "attachment_url": "https://files.example/cat.png",
+        "attachment_type": "image",
+        "attachment_name": "cat.png",
+        "attachment_size": 1234,
+        "client_id": CID,
+    }
+    for _ in range(2):
+        res = await api_client.post("/api/inbox/threads/web:a/reply", json=photo)
+        assert res.status_code == 200
+    saved = (await db_session.scalars(select(Message))).all()
+    assert len(saved) == 1
+    assert saved[0].attachments == [
+        {"type": "image", "url": photo["attachment_url"], "name": "cat.png", "size": 1234}
+    ]
+
+
 async def test_reply_still_under_way_is_not_repeated(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
