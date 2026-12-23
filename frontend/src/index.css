@@ -37,8 +37,8 @@
 
 /* Sleek, arrow-free dark scrollbars across the console */
 *::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 9px;
+  height: 9px;
 }
 *::-webkit-scrollbar-button {
   display: none;
@@ -48,12 +48,16 @@
 *::-webkit-scrollbar-track {
   background: transparent;
 }
+/* The see-through border keeps it slim; under the mouse it shrinks and the bar grows to grab. */
 *::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.24);
+  background: rgba(161, 161, 170, 0.24) padding-box;
+  border: 3px solid transparent;
   border-radius: 999px;
 }
-*::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.42);
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  background: rgba(161, 161, 170, 0.5) padding-box;
+  border-width: 1px;
 }
 
 /* macOS-style: the scrollbar stays hidden until the pointer is over the list, and keeps

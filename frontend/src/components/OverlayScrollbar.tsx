@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+
+/** The line is only 2px, so this much counts as being on it; once grown, the whole bar does. */
+const ON_LINE_PX = 6;
+const ON_BAR_PX = 10;
 
 type ElRef = { readonly current: HTMLElement | null };
 
@@ -6,6 +10,7 @@ type ElRef = { readonly current: HTMLElement | null };
  * A thin macOS-style scrollbar against the card's right edge. It floats over the content instead
  * of taking its own strip, so the content never gets narrower when the list grows long enough to
  * scroll (for example when a group is unfolded). Shows while scrolling or hovering, then fades.
+ * With a mouse it grows when the pointer is on the line itself, to grab and drag.
  *
  * Put it inside the scroll area (which needs `relative` and `no-scrollbar` to hide the real bar).
  * Without `scrollRef` it uses the element it sits in.
@@ -27,6 +32,9 @@ export default function OverlayScrollbar({
   const thumbRef = useRef<HTMLElement | null>(null);
   const [scrolling, setScrolling] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [near, setNear] = useState(false);
+  /** While dragging: where on the bar it was grabbed. */
+  const [grabbedAt, setGrabbedAt] = useState<number | null>(null);
 
   useEffect(() => {
     const thumb = thumbRef.current;
@@ -48,8 +56,21 @@ export default function OverlayScrollbar({
       thumb.style.transform = `translateY(${scrollTop + topInset + offset}px)`;
     };
     let hideTimer: number | undefined;
+    let mouse: { x: number; y: number } | null = null;
+    let on = false;
+    const checkMouse = () => {
+      const bar = thumb.getBoundingClientRect();
+      on =
+        mouse !== null &&
+        mouse.x > bar.right - (on ? ON_BAR_PX : ON_LINE_PX) &&
+        mouse.x <= bar.right &&
+        mouse.y >= bar.top &&
+        mouse.y <= bar.bottom;
+      setNear(on);
+    };
     const onScroll = () => {
       place();
+      if (mouse) checkMouse(); // the bar moved, maybe away from the mouse
       setScrolling(true);
       window.clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => setScrolling(false), 900);
@@ -58,11 +79,22 @@ export default function OverlayScrollbar({
       place();
       setHovered(true);
     };
-    const leave = () => setHovered(false);
+    const leave = () => {
+      setHovered(false);
+      mouse = null;
+      checkMouse();
+    };
+    // Pointer, not mouse, events: those keep coming while the bar is being dragged.
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      mouse = { x: e.clientX, y: e.clientY };
+      checkMouse();
+    };
     place();
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('mouseenter', enter);
     el.addEventListener('mouseleave', leave);
+    el.addEventListener('pointermove', move, { passive: true });
     // Content opening or closing (folded groups) changes the scroll height.
     const ro = new ResizeObserver(place);
     // Never the bar itself: placing it would report a change, placing it again, on every frame.
@@ -79,10 +111,32 @@ export default function OverlayScrollbar({
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('mouseenter', enter);
       el.removeEventListener('mouseleave', leave);
+      el.removeEventListener('pointermove', move);
       ro.disconnect();
       mo.disconnect();
     };
   }, [scrollRef, topInset, bottomInset]);
+
+  const grab = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || e.pointerType === 'touch') return;
+    e.preventDefault(); // no text selection, and the box being typed in keeps its cursor
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setGrabbedAt(e.clientY - e.currentTarget.getBoundingClientRect().top);
+  };
+  const drag = (e: ReactPointerEvent<HTMLElement>) => {
+    const thumb = thumbRef.current;
+    const el = scrollRef?.current ?? thumb?.parentElement;
+    if (grabbedAt === null || !el || !thumb) return;
+    const room = el.clientHeight - topInset - bottomInset - thumb.offsetHeight;
+    if (room <= 0) return;
+    const at = e.clientY - grabbedAt - el.getBoundingClientRect().top - el.clientTop - topInset;
+    const top = Math.min(1, Math.max(0, at / room)) * (el.scrollHeight - el.clientHeight);
+    el.scrollTo({ top, behavior: 'instant' });
+  };
+  const letGo = () => setGrabbedAt(null);
+  const dragging = grabbedAt !== null;
+  const wide = near || dragging;
 
   return (
     <Tag
@@ -90,10 +144,24 @@ export default function OverlayScrollbar({
         thumbRef.current = el;
       }}
       aria-hidden
-      className={`overlay-bar pointer-events-none absolute top-0 right-0 z-20 w-[2px] rounded-full bg-zinc-400/40 transition-opacity duration-300 ${
-        scrolling || hovered ? 'opacity-100' : 'opacity-0'
-      }`}
+      onPointerDown={grab}
+      onPointerMove={drag}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onLostPointerCapture={letGo}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => e.stopPropagation()}
+      contentEditable={false}
+      className={`overlay-bar absolute top-0 right-0 z-20 w-2.5 cursor-default select-none transition-opacity duration-300 ${
+        wide ? 'pointer-events-auto' : 'pointer-events-none'
+      } ${scrolling || hovered || dragging ? 'opacity-100' : 'opacity-0'}`}
       style={{ display: 'none', listStyle: 'none' }}
-    />
+    >
+      <span
+        className={`absolute inset-y-0 rounded-full transition-[width,right,background-color] duration-150 ease-out ${
+          wide ? 'right-[2px] w-[7px]' : 'right-0 w-[2px]'
+        } ${dragging ? 'bg-zinc-400/80' : wide ? 'bg-zinc-400/60' : 'bg-zinc-400/40'}`}
+      />
+    </Tag>
   );
 }
