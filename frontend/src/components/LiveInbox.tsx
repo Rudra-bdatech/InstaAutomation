@@ -762,6 +762,13 @@ function scheduleLabel(ms: number): string {
   });
 }
 
+const REWRITE_STYLES = [
+  ['friendly', 'Friendlier'],
+  ['shorter', 'Shorter'],
+  ['formal', 'More formal'],
+  ['fix', 'Fix grammar'],
+] as const;
+
 /** Rows of the chat list drawn at first, and added each time the end comes near. */
 const ROWS = 40;
 
@@ -946,6 +953,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const [savedReplies, setSavedReplies] = useState<QuickReplyMacro[]>([]);
   // "Send a help article": a searchable list of published Help Center articles.
   const [articleOpen, setArticleOpen] = useState(false);
+  /** Phones: the menu with the reply tools that don't fit next to the box. */
+  const [toolsOpen, setToolsOpen] = useState(false);
   const articleAnim = useAnimatedOpen(articleOpen);
   const [articleQuery, setArticleQuery] = useState('');
   const [articleChoices, setArticleChoices] = useState<HelpArticleChoice[] | null>(null);
@@ -5649,9 +5658,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       onUndo={dictation.undo}
                     />
                   )}
-                  <div className="flex items-center justify-between pt-2 gap-2">
-                    <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-wrap">
-                      <label className="group relative apple-press w-7 sm:w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
+                  {/* On phones the emoji and article panels open above the whole box, so the draft stays in view. */}
+                  <div className={`${emailExpanded ? 'max-md:relative' : ''} flex items-center justify-between pt-2 gap-2`}>
+                    <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                      <label className="group relative apple-press w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
                         <Paperclip className="w-4 h-4" />
                         <ToolTip align="left">Attach a photo, video or file</ToolTip>
                         <input
@@ -5668,6 +5678,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       </label>
                       {leadDetails?.channel === 'email' && !isInternalNote && !emailExpanded && (
                         <ToolBtn
+                          deskOnly
                           label="Formatting: bold, italic, lists, links"
                           align="left"
                           active={fmtOpen}
@@ -5691,6 +5702,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         {isInternalNote && <span className="text-[11px] font-medium pr-0.5">Note</span>}
                       </ToolBtn>
                       <ToolBtn
+                        deskOnly
                         tour="quick-replies"
                         label="Quick replies (type /)"
                         active={slashOpen}
@@ -5707,8 +5719,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       >
                         <Zap className="w-4 h-4" />
                       </ToolBtn>
-                      <div className="relative shrink-0" data-emoji-toggle>
-                        <ToolBtn label="Emoji" active={emojiOpen} hideTip={emojiOpen} onClick={() => setEmojiOpen((v) => !v)}>
+                      <div className="max-md:contents md:relative shrink-0" data-emoji-toggle>
+                        <ToolBtn deskOnly label="Emoji" active={emojiOpen} hideTip={emojiOpen} onClick={() => setEmojiOpen((v) => !v)}>
                           <Smile className="w-4 h-4" />
                         </ToolBtn>
                         {emojiAnim.mounted && (
@@ -5720,8 +5732,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         )}
                       </div>
                       {!isInternalNote && (
-                        <div className="relative shrink-0">
+                        <div className="max-md:contents md:relative shrink-0">
                           <ToolBtn
+                            deskOnly
                             label="Send a help article"
                             active={articleOpen}
                             hideTip={articleOpen}
@@ -5735,7 +5748,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                           {articleAnim.mounted && (
                             <>
                               {articleOpen && <div className="fixed inset-0 z-30" onClick={() => setArticleOpen(false)} />}
-                              <div className={`${articleAnim.closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-40 w-[300px] sm:w-[340px] rounded-[16px] bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)] overflow-hidden`}>
+                              <div className={`${articleAnim.closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-40 w-[300px] sm:w-[340px] max-md:w-full rounded-[16px] bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)] overflow-hidden`}>
                                 <div className="p-2 border-b border-white/[0.06]">
                                   <div className="relative">
                                     <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -5800,8 +5813,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                           )}
                         </div>
                       )}
-                      <span className="w-px h-4 bg-white/[0.1] mx-0.5 sm:mx-1 shrink-0" aria-hidden />
+                      <span className="max-md:hidden w-px h-4 bg-white/[0.1] mx-0.5 sm:mx-1 shrink-0" aria-hidden />
                       <ToolBtn
+                        deskOnly
                         tour="ai"
                         label="Suggest a reply from your Knowledge"
                         tone="violet"
@@ -5810,8 +5824,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       >
                         {suggesting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                       </ToolBtn>
-                      <div className="relative shrink-0">
+                      <div className="max-md:contents md:relative shrink-0">
                         <ToolBtn
+                          deskOnly
                           label={replyText.trim() ? 'Rewrite your draft' : 'Rewrite: write a draft first'}
                           tone="violet"
                           active={rewriteOpen}
@@ -5829,14 +5844,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                               className={`ios-menu-list ${rewriteAnim.closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-40 w-44 rounded-[16px] bg-[#1c1c1f]/95 backdrop-blur-xl border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]`}
                             >
                               <div>
-                              {(
-                                [
-                                  ['friendly', 'Friendlier'],
-                                  ['shorter', 'Shorter'],
-                                  ['formal', 'More formal'],
-                                  ['fix', 'Fix grammar'],
-                                ] as const
-                              ).map(([style, label]) => (
+                              {REWRITE_STYLES.map(([style, label]) => (
                                 <button
                                   key={style}
                                   type="button"
@@ -5853,6 +5861,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                         )}
                       </div>
                       <ToolBtn
+                        deskOnly
                         label="Summarize this conversation"
                         tone="violet"
                         disabled={!activeSubId || Boolean(summary?.loading && summary.subId === activeSubId)}
@@ -5860,6 +5869,116 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       >
                         <ScrollText className="w-4 h-4" />
                       </ToolBtn>
+                      <span data-tour="quick-replies" className="md:hidden inline-flex">
+                        <span data-tour="ai" className="inline-flex">
+                          <ToolBtn
+                            label="More reply tools"
+                            hideTip
+                            active={toolsOpen}
+                            onClick={() => {
+                              textareaRef.current?.blur(); // the keyboard makes room for the menu
+                              setToolsOpen(true);
+                            }}
+                          >
+                            {suggesting || rewriting ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <MoreHorizontal className="w-4 h-4" />
+                            )}
+                          </ToolBtn>
+                        </span>
+                      </span>
+                      <MobileBottomSheet open={toolsOpen && window.innerWidth < 768} onClose={() => setToolsOpen(false)}>
+                        <div className="px-2 pt-1 pb-2 space-y-3">
+                          <SheetGroup>
+                            <SheetRow
+                              icon={<Zap className="w-[18px] h-[18px] text-zinc-400" />}
+                              label="Quick replies"
+                              detail={replyText.trim() ? 'Empty the box first' : undefined}
+                              disabled={Boolean(replyText.trim())}
+                              onClick={() => {
+                                setToolsOpen(false);
+                                setReplyText('/');
+                                setSlashIndex(0);
+                                requestAnimationFrame(() => textareaRef.current?.focus());
+                              }}
+                            />
+                            {!isInternalNote && (
+                              <SheetRow
+                                icon={<BookOpen className="w-[18px] h-[18px] text-zinc-400" />}
+                                label="Send a help article"
+                                onClick={() => {
+                                  setToolsOpen(false);
+                                  setArticleOpen(true);
+                                }}
+                              />
+                            )}
+                            <SheetRow
+                              icon={<Smile className="w-[18px] h-[18px] text-zinc-400" />}
+                              label="Emoji"
+                              onClick={() => {
+                                setToolsOpen(false);
+                                setEmojiOpen(true);
+                              }}
+                            />
+                            {leadDetails?.channel === 'email' && !isInternalNote && !emailExpanded && (
+                              <SheetRow
+                                icon={<Type className="w-[18px] h-[18px] text-zinc-400" />}
+                                label={fmtOpen ? 'Hide formatting' : 'Formatting'}
+                                onClick={() => {
+                                  setToolsOpen(false);
+                                  setFmtOpen((v) => !v);
+                                }}
+                              />
+                            )}
+                          </SheetGroup>
+                          <SheetGroup title="AI">
+                            <SheetRow
+                              icon={<Sparkles className="w-[18px] h-[18px] text-violet-300" />}
+                              label="Suggest a reply"
+                              disabled={suggesting}
+                              onClick={() => {
+                                setToolsOpen(false);
+                                void suggestReply();
+                              }}
+                            />
+                            <SheetRow
+                              icon={<ScrollText className="w-[18px] h-[18px] text-violet-300" />}
+                              label="Summarize this chat"
+                              disabled={Boolean(summary?.loading && summary.subId === activeSubId)}
+                              onClick={() => {
+                                setToolsOpen(false);
+                                void summarize();
+                              }}
+                            />
+                            {!replyText.trim() && (
+                              <SheetRow
+                                icon={<Wand2 className="w-[18px] h-[18px] text-violet-300" />}
+                                label="Rewrite"
+                                detail="Write a draft first"
+                                disabled
+                                onClick={() => undefined}
+                              />
+                            )}
+                          </SheetGroup>
+                          {replyText.trim() && (
+                            <SheetGroup title="Rewrite your draft">
+                              {REWRITE_STYLES.map(([style, label]) => (
+                                <SheetRow
+                                  key={style}
+                                  icon={<Wand2 className="w-[18px] h-[18px] text-violet-300" />}
+                                  label={label}
+                                  disabled={rewriting}
+                                  onClick={() => {
+                                    setToolsOpen(false);
+                                    void rewrite(style);
+                                  }}
+                                />
+                              ))}
+                            </SheetGroup>
+                          )}
+                        </div>
+                      </MobileBottomSheet>
                       {rewriteUndo !== null && (
                         <button
                           type="button"
@@ -5868,11 +5987,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             setRewriteUndo(null);
                             requestAnimationFrame(() => textareaRef.current?.focus());
                           }}
+                          aria-label="Undo rewrite"
                           title="Put back what you wrote before the rewrite"
-                          className="apple-press inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] text-zinc-400 hover:text-white shrink-0"
+                          className="apple-press inline-flex items-center justify-center gap-1 max-md:w-8 max-md:h-8 md:px-2 md:py-1 rounded-full text-[11px] text-zinc-400 hover:text-white shrink-0"
                         >
-                          <Undo2 className="w-3 h-3" />
-                          <span>Undo</span>
+                          <Undo2 className="w-4 h-4 md:w-3 md:h-3" />
+                          <span className="max-md:hidden">Undo</span>
                         </button>
                       )}
                     </div>
@@ -8208,8 +8328,11 @@ function ToolBtn({
   tone = 'plain',
   align = 'center',
   tour,
+  deskOnly = false,
 }: {
   tour?: string;
+  /** On phones it is in the reply box's menu instead. */
+  deskOnly?: boolean;
   /** No hover label (e.g. while its own panel is open above it). */
   hideTip?: boolean;
   label: string;
@@ -8235,7 +8358,7 @@ function ToolBtn({
       disabled={disabled}
       onClick={onClick}
       data-tour={tour}
-      className={`group relative apple-press h-8 min-w-7 sm:min-w-8 px-1.5 sm:px-2 rounded-full inline-flex items-center justify-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+      className={`${deskOnly ? 'max-md:hidden' : ''} group relative apple-press h-8 min-w-8 px-1.5 sm:px-2 rounded-full inline-flex items-center justify-center gap-1 shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
         active ? on : `${idle} hover:bg-white/[0.08]`
       }`}
     >

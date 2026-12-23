@@ -96,7 +96,7 @@ export default function EmojiPicker({
       ref={boxRef}
       role="dialog"
       aria-label="Emoji"
-      className={`${closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-30 w-[300px] max-w-[calc(100vw-32px)] rounded-[16px] border border-[#2c2c30] bg-[#1a1a1d] shadow-2xl overflow-hidden`}
+      className={`${closing ? 'ios-up-exit' : 'ios-up-enter'} absolute bottom-full left-0 mb-2 z-30 w-[300px] max-md:w-full max-w-[calc(100vw-32px)] rounded-[16px] border border-[#2c2c30] bg-[#1a1a1d] shadow-2xl overflow-hidden`}
     >
       <label className="flex items-center gap-2 px-3 py-2 border-b border-white/[0.06] text-zinc-500">
         <Search className="w-3.5 h-3.5" />
