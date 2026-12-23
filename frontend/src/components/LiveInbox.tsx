@@ -108,7 +108,7 @@ import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
-import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
+import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
@@ -955,6 +955,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const [articleOpen, setArticleOpen] = useState(false);
   /** Phones: the menu with the reply tools that don't fit next to the box. */
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [listsOpen, setListsOpen] = useState(false); // phones: the title's menu of lists and teams
   const articleAnim = useAnimatedOpen(articleOpen);
   const [articleQuery, setArticleQuery] = useState('');
   const [articleChoices, setArticleChoices] = useState<HelpArticleChoice[] | null>(null);
@@ -3515,7 +3516,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       >
         <div className="px-3 pt-3 pb-2.5 border-b border-white/[0.06] space-y-2.5" data-tour="list-tools">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[15px] font-semibold tracking-tight text-white">
+            {/* Phones: the title is a menu with every list, team and view. */}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={listsOpen}
+              onClick={() => setListsOpen(true)}
+              className="md:hidden apple-press min-w-0 min-h-[40px] flex items-center gap-1.5 text-[19px] font-semibold tracking-tight text-white"
+            >
+              <span className="truncate">
+                {searchResults !== null
+                  ? 'Search'
+                  : activeView
+                    ? activeView.name
+                    : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
+              </span>
+              {searchResults === null && (
+                <span className="shrink-0 text-[15px] font-medium tabular-nums text-zinc-500">{filteredThreads.length}</span>
+              )}
+              <ChevronDown className="w-4 h-4 shrink-0 text-zinc-400" />
+            </button>
+            <span className="max-md:hidden text-[15px] font-semibold tracking-tight text-white">
               {searchResults !== null ? (
                 'Search'
               ) : (
@@ -3532,7 +3553,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 ariaLabel="Sort chats"
                 align="right"
                 icon={<ArrowDownUp className="w-3 h-3 text-zinc-400" />}
-                className="[&>button]:py-1 [&>button]:px-2 [&>button]:text-[11px]"
+                className="[&>button]:py-1 [&>button]:px-2 [&>button]:text-[11px] max-md:[&>button]:w-9 max-md:[&>button]:h-9 max-md:[&>button]:p-0 max-md:[&>button]:justify-center max-md:[&>button]:rounded-full max-md:[&>button>span>span]:hidden max-md:[&>button>svg]:hidden max-md:[&>button>span>svg]:w-4 max-md:[&>button>span>svg]:h-4"
                 value={listSort}
                 onChange={(v) => changeListSort(v as ListSort)}
                 options={LIST_SORTS}
@@ -3633,9 +3654,109 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               </div>
             </div>
           )}
-          {/* Views (Mobile & Tablet < lg) */}
+          <MobileBottomSheet open={listsOpen && window.innerWidth < 768} onClose={() => setListsOpen(false)}>
+            <div className="px-2 pt-1 pb-2 space-y-3">
+              <SheetGroup title="Chats">
+                {filterOptions
+                  .filter((f) => f.id !== 'blocked' || f.count > 0 || (!activeView && filter === 'blocked'))
+                  .map((f) => (
+                    <SheetRow
+                      key={f.id}
+                      icon={<span className="block text-sky-400 [&>svg]:w-[18px] [&>svg]:h-[18px]">{FOLDER_ICONS[f.id]}</span>}
+                      label={f.label}
+                      detail={String(f.count)}
+                      active={!activeView && filter === f.id}
+                      onClick={() => {
+                        setActiveViewId(null);
+                        setFilter(f.id);
+                        setListsOpen(false);
+                      }}
+                    />
+                  ))}
+              </SheetGroup>
+              {teamViews.length > 0 && (
+                <SheetGroup title="Teams">
+                  {teamViews.map((v) => {
+                    const team = teams.find((t) => t.id === -v.id);
+                    return (
+                      <SheetRow
+                        key={v.id}
+                        icon={team ? <TeamIcon team={team} /> : <UsersRound className="w-[18px] h-[18px] text-sky-400" />}
+                        label={v.name}
+                        detail={String(viewCount(v.filters))}
+                        active={activeViewId === v.id}
+                        onClick={() => {
+                          setActiveViewId(v.id);
+                          setListsOpen(false);
+                        }}
+                      />
+                    );
+                  })}
+                </SheetGroup>
+              )}
+              <SheetGroup title="Views">
+                {views.map((v) => (
+                  <SheetRow
+                    key={v.id}
+                    icon={<Star className="w-[18px] h-[18px] text-sky-400" />}
+                    label={v.name}
+                    detail={String(viewCount(v.filters))}
+                    active={activeViewId === v.id}
+                    onClick={() => {
+                      setActiveViewId(v.id);
+                      setListsOpen(false);
+                    }}
+                  />
+                ))}
+                {activeView?.can_edit && (
+                  <SheetRow
+                    icon={<Pencil className="w-[18px] h-[18px] text-zinc-400" />}
+                    label={`Edit “${activeView.name}”`}
+                    onClick={() => {
+                      setListsOpen(false);
+                      openViewEditor(activeView);
+                    }}
+                  />
+                )}
+                <SheetRow
+                  icon={<Plus className="w-[18px] h-[18px] text-zinc-400" />}
+                  label="New view"
+                  onClick={() => {
+                    setListsOpen(false);
+                    openViewEditor(null);
+                  }}
+                />
+              </SheetGroup>
+            </div>
+          </MobileBottomSheet>
+          {/* Phones: channels as logos only. */}
+          <div className="md:hidden flex items-center gap-1.5" role="group" aria-label="Channels">
+            {channelOptions
+              .filter((c) => !c.soon)
+              .map((c) => {
+                const on = !activeView && channelFilter === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={c.label}
+                    aria-pressed={on}
+                    onClick={() => {
+                      setActiveViewId(null);
+                      setChannelFilter(c.id);
+                    }}
+                    className={`apple-press flex-1 h-10 rounded-xl flex items-center justify-center transition-colors [&>svg]:w-5 [&>svg]:h-5 ${
+                      on ? 'bg-sky-500/[0.16] ring-1 ring-inset ring-sky-400/40' : 'bg-white/[0.05]'
+                    }`}
+                  >
+                    {c.icon}
+                  </button>
+                );
+              })}
+          </div>
+          {/* Views (Tablet < lg) */}
           {views.length + teamViews.length > 0 && (
-          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
+          <div className={`max-md:hidden flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {[...views, ...teamViews].map((v) => (
               <button
                 key={v.id}
@@ -3671,8 +3792,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             </button>
           </div>
           )}
-          {/* Compact Filter Pills (Mobile & Tablet < lg) */}
-          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
+          {/* Compact Filter Pills (Tablet < lg) */}
+          <div className={`max-md:hidden flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {filterOptions.map((f) => (
               <button
                 key={f.id}
@@ -3700,7 +3821,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
               </button>
             )}
           </div>
-          <div className={`flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
+          <div className={`max-md:hidden flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
             {channelOptions
               .filter((c) => !c.soon)
               .map((c) => (
@@ -7404,25 +7525,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
         </div>
       )}
     </div>
-  );
-}
-
-function InstagramGlyph({ className = 'w-4 h-4' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={`${className} shrink-0`} aria-hidden="true">
-      <defs>
-        <radialGradient id="ig-stroke-grad" cx="25%" cy="105%" r="135%">
-          <stop offset="0%" stopColor="#FFD600" />
-          <stop offset="22%" stopColor="#FF7A00" />
-          <stop offset="48%" stopColor="#FF0069" />
-          <stop offset="72%" stopColor="#D300C5" />
-          <stop offset="100%" stopColor="#7638FA" />
-        </radialGradient>
-      </defs>
-      <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="none" stroke="url(#ig-stroke-grad)" strokeWidth="2.1" />
-      <circle cx="12" cy="12" r="4.4" fill="none" stroke="url(#ig-stroke-grad)" strokeWidth="2.1" />
-      <circle cx="17.6" cy="6.4" r="1.35" fill="url(#ig-stroke-grad)" />
-    </svg>
   );
 }
 

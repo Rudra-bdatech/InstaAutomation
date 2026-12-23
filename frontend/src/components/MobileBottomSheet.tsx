@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import OverlayScrollbar from './OverlayScrollbar';
 
 interface MobileBottomSheetProps {
@@ -131,24 +131,29 @@ export function SheetRow({
   label,
   detail,
   disabled,
+  active,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
   detail?: string;
   disabled?: boolean;
+  /** In a list to choose from: this row is the current choice. */
+  active?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
+      aria-current={active || undefined}
       onClick={onClick}
       className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[16px] text-zinc-100 active:bg-white/[0.08] disabled:opacity-50 transition-colors"
     >
       <span className="shrink-0">{icon}</span>
       <span className="flex-1 min-w-0 truncate">{label}</span>
-      {detail && <span className="shrink-0 text-[13px] text-zinc-500">{detail}</span>}
+      {detail && <span className="shrink-0 text-[13px] tabular-nums text-zinc-500">{detail}</span>}
+      {active && <Check className="w-[18px] h-[18px] shrink-0 text-sky-400" />}
     </button>
   );
 }
