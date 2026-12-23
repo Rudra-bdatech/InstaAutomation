@@ -3341,9 +3341,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             open={!folded.views}
             onToggle={() => toggleFold('views')}
             summary={folded.views ? views.find((v) => v.id === activeViewId)?.name : undefined}
+            info="Views are saved shortcuts for the Inbox. Pick the chats you want to see (status, channel, who they're assigned to, waiting for a reply, tags), give them a name, and they're one click away. Keep a view to yourself or share it with your team. Click + to make one; hover over a view and click the pencil to change or delete it."
           />
           <span className="flex items-center gap-0.5 -mr-1">
-            <InfoTip text="Views are saved shortcuts for the Inbox. Pick the chats you want to see (status, channel, who they're assigned to, waiting for a reply, tags), give them a name, and they're one click away. Keep a view to yourself or share it with your team. Click + to make one; hover over a view and click the pencil to change or delete it." />
             <button
               type="button"
               onClick={() => openViewEditor(null)}
@@ -3417,8 +3417,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 open={!folded.teams}
                 onToggle={() => toggleFold('teams')}
                 summary={folded.teams ? teamViews.find((v) => v.id === activeViewId)?.name : undefined}
+                info="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup."
               />
-              <InfoTip text="Open chats given to each team. Give a chat to a team from its details panel (Information → Team); everyone in that team is notified. Admins set up teams in Settings → General & Setup." />
             </div>
             <Fold open={!folded.teams} follow={false}>
             <div className="space-y-px text-[13px]">
@@ -7765,14 +7765,25 @@ function FoldTitle({
   open,
   onToggle,
   summary,
+  info,
 }: {
   label: string;
   open: boolean;
   onToggle: () => void;
   /** What's picked inside the group, shown while it's folded so the filter is never hidden. */
   summary?: string;
+  /** Explained by an "i" right after the title. */
+  info?: string;
 }) {
-  return (
+  // Like the macOS sidebar: the fold arrow shows on hover, or while folded.
+  const arrow = (
+    <ChevronDown
+      className={`w-3 h-3 shrink-0 transition-all duration-150 ${
+        open ? 'opacity-0 group-hover/fold:opacity-100' : '-rotate-90 opacity-100'
+      }`}
+    />
+  );
+  const title = (
     <button
       type="button"
       onClick={onToggle}
@@ -7781,13 +7792,18 @@ function FoldTitle({
     >
       <span className="shrink-0">{label}</span>
       {summary && <span className="truncate font-medium text-sky-300/90">· {summary}</span>}
-      {/* Like the macOS sidebar: the fold arrow shows on hover, or while folded. */}
-      <ChevronDown
-        className={`w-3 h-3 shrink-0 transition-all duration-150 ${
-          open ? 'opacity-0 group-hover/fold:opacity-100' : '-rotate-90 opacity-100'
-        }`}
-      />
+      {!info && arrow}
     </button>
+  );
+  if (!info) return title;
+  return (
+    <span className="group/fold flex items-center gap-0.5 min-w-0 text-zinc-500 [&_button>svg]:w-3.5 [&_button>svg]:h-3.5">
+      {title}
+      <InfoTip text={info} />
+      <span aria-hidden onClick={onToggle} className="cursor-pointer p-0.5">
+        {arrow}
+      </span>
+    </span>
   );
 }
 
