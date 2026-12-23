@@ -1,5 +1,6 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
+import { stopSending } from './outbox';
 import { zoomBackToRow, zoomIntoChat } from './zoomTransition';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
@@ -694,6 +695,7 @@ export default function App() {
   }
 
   const handleLogout = async () => {
+    stopSending();
     await fetch('/api/auth/logout', { method: 'POST' });
     setAuthed(false);
     setRole('admin');

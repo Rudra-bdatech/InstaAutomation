@@ -4,6 +4,17 @@ import { inboxView } from '../inboxNotify';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
+import {
+  addReply,
+  deliverReply,
+  discardReply,
+  isUnderWay,
+  matchReplies,
+  settleReplies,
+  shownAsReply,
+  useOutbox,
+  type OutgoingReply,
+} from '../outbox';
 import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
 import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
@@ -241,6 +252,8 @@ interface MessageItem {
   /** From a chat that was merged into this one. */
   merged_from?: string | null;
   agent?: { name: string; initials: string; avatar_url?: string | null } | null;
+  /** Still on its way (or not sent): not saved on the server yet. */
+  outgoing?: OutgoingReply;
 }
 
 interface LeadNote {
@@ -910,7 +923,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   >(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const draftsRef = useRef<Record<string, string>>({});
-  const [sending, setSending] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   // Chats where the website visitor is typing right now (never what they type).
   const [typingSubs, setTypingSubs] = useState<Record<string, true>>({});
@@ -1695,8 +1707,39 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     };
   }, []);
 
+  const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
+  const [openReply, setOpenReply] = useState<string | null>(null);
   const shownChatRef = useRef<ShownChat | null>(null);
-  const newestMessageId = messages[messages.length - 1]?.id;
+  const outbox = useOutbox().filter((o) => o.project === projectId && (!o.author || o.author === effectiveCurrentUser));
+  const { arrived, waiting } = matchReplies(
+    messages,
+    leadDetails ? outbox.filter((o) => o.chat === activeSubId) : [],
+  );
+  /** Per chat, its newest reply that hasn't gone out: the list shows that one, like WhatsApp. */
+  const unsentIn = new Map(outbox.filter((o) => o.status !== 'sent').map((o) => [o.chat, o]));
+  const bubbleKey = (m: MessageItem) => {
+    const cid = m.outgoing?.cid ?? arrived.get(m.id) ?? shownAsReply(m.id);
+    return cid ? `out-${cid}` : `msg-${m.id}`;
+  };
+  const myAgent = messages.filter((m) => m.role === 'agent' && m.author === effectiveCurrentUser && m.agent).pop()?.agent;
+  const shownMessages: MessageItem[] = [
+    ...messages,
+    ...waiting.map((o, i) => ({
+      id: -1 - i,
+      role: 'agent',
+      text: o.text,
+      created_at_ms: o.createdAt,
+      author: o.author,
+      agent: myAgent ?? { name: o.author ?? 'You', initials: initialsOf(o.author) },
+      outgoing: o,
+    })),
+  ];
+  const arrivedKey = Array.from(arrived.keys()).join();
+  useEffect(() => {
+    settleReplies(arrived);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arrivedKey]);
+  const newestShown = shownMessages.length ? bubbleKey(shownMessages[shownMessages.length - 1]) : '';
   // Before the browser paints, so a new message and the scroll to it show as one movement.
   useLayoutEffect(() => {
     const box = messagesBoxRef.current;
@@ -1714,7 +1757,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     shownChatRef.current = leadDetails
       ? moveNewMessages(box, shownChatRef.current, activeSubId, box.scrollTop - from)
       : null;
-  }, [activeSubId, Boolean(leadDetails), newestMessageId, messages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
+  }, [activeSubId, Boolean(leadDetails), newestShown, shownMessages.length, leadDetails?.notes?.length, pendingUploads.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -1737,8 +1780,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     delete draftsRef.current[subId];
   };
 
-  const sendReply = async (attachmentUrl?: string) => {
-    if (isInternalNote && !attachmentUrl) {
+  const sendReply = async () => {
+    if (isInternalNote) {
       if (!activeSubId || !replyText.trim() || savingNote) return;
       setSavingNote(true);
       setSendError('');
@@ -1762,48 +1805,77 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
       }
       return;
     }
-    if (!activeSubId || (!replyText.trim() && !attachmentUrl) || sending) return;
-    setSending(true);
-    setSendError('');
-    try {
-      const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: replyText.trim() || ' ',
-          attachment_url: attachmentUrl,
-          ...(ccEdited && leadDetails?.channel === 'email' ? { cc: ccList } : {}),
-          ...(leadDetails?.channel === 'email' && bccList.length ? { bcc: bccList } : {}),
-        }),
-      });
-      if (res.ok) {
-        setCcEdited(false);
-        setCcInput('');
-        setCcOpen(false);
-        setBccList([]);
-        setBccInput('');
-        setBccOpen(false);
-        setEmailExpanded(false);
-        const subId = activeSubId;
-        const macroToRun = pendingMacro;
-        finishSend(subId);
-        setPendingMacro(null);
-        if (macroToRun) {
-          await executeMacroActions(subId, macroToRun);
-        } else if (activeSubRef.current === subId) {
-          await openThread(subId);
-        } else {
-          void loadThreads();
-        }
-      } else {
-        const err = (await res.json().catch(() => null)) as { detail?: unknown } | null;
-        setSendError(typeof err?.detail === 'string' ? err.detail : 'Could not send message. Please try again.');
-      }
-    } catch {
-      setSendError('Network error — could not send message.');
-    } finally {
-      setSending(false);
+    if (!activeSubId || !replyText.trim()) return;
+    const email = leadDetails?.channel === 'email';
+    const macro = pendingMacro;
+    const text = replyText.trim();
+    finishSend(activeSubId);
+    setPendingMacro(null);
+    setCcEdited(false);
+    setCcInput('');
+    setCcOpen(false);
+    setBccList([]);
+    setBccInput('');
+    setBccOpen(false);
+    setEmailExpanded(false);
+    queueReply(text, macro, {
+      cc: email && ccEdited ? ccList : undefined,
+      bcc: email && bccList.length ? bccList : undefined,
+    });
+  };
+
+  /** Show the reply in the chat right away, and send it. */
+  const queueReply = (text: string, macro: QuickReplyMacro | null, copies: { cc?: string[]; bcc?: string[] } = {}) => {
+    if (!activeSubId) return;
+    void deliver(
+      addReply({
+        project: projectId,
+        chat: activeSubId,
+        text,
+        author: effectiveCurrentUser,
+        macro: macro ?? undefined,
+        ...copies,
+        createdAt: Math.max(Date.now(), (messages[messages.length - 1]?.created_at_ms ?? 0) + 1),
+        afterId: messages.reduce((top, m) => Math.max(top, m.id), 0),
+      }),
+    );
+  };
+
+  // Replies that a page reload or signing out cut off carry on, for the person who wrote them.
+  useEffect(() => {
+    outbox
+      .filter((o) => o.status === 'sending' && o.author && o.author === effectiveCurrentUser && !isUnderWay(o.cid))
+      .forEach((o) => void deliver(o));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveCurrentUser, projectId]);
+
+  const deliver = async (reply: OutgoingReply) => {
+    const sent = await deliverReply(reply);
+    const here = getProjectId() === reply.project;
+    if (!sent) {
+      // If it got through after all, the reload finds it and it stops showing as not sent.
+      if (here && activeSubRef.current === reply.chat) void openThreadRef.current(reply.chat);
+      return;
     }
+    if (reply.macro && here) await executeMacroActions(reply.chat, reply.macro as QuickReplyMacro);
+    else if (here && activeSubRef.current === reply.chat) await openThreadRef.current(reply.chat);
+    else if (here) void loadThreadsRef.current();
+    // Normally replaced by the saved message by now.
+    window.setTimeout(() => discardReply(reply.cid), 1500);
+  };
+
+  /** Take a reply that wasn't sent back into the box. */
+  const editReply = (reply: OutgoingReply) => {
+    discardReply(reply.cid);
+    setIsInternalNote(false);
+    setReplyText((cur) => (cur.trim() ? `${reply.text}\n${cur}` : reply.text));
+    if (reply.macro) setPendingMacro(reply.macro as QuickReplyMacro);
+    if (reply.cc) {
+      setCcList(reply.cc);
+      setCcEdited(true);
+    }
+    if (reply.bcc) setBccList(reply.bcc);
+    requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
   const sendArticle = async (article: HelpArticleChoice) => {
@@ -2636,7 +2708,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     URL.revokeObjectURL(url);
   };
 
-  const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
   currentUserRef.current = effectiveCurrentUser;
 
   useEffect(() => {
@@ -3062,23 +3133,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const applyQuickReply = async (q: QuickReplyMacro) => {
     const text = interpolateMacroText(q.text);
     setSlashIndex(0);
-    if (q.auto_send && activeSubId && !isInternalNote && !sending) {
-      setSending(true);
-      try {
-        const res = await api(`/api/inbox/threads/${activeSubId}/reply`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: text.trim() || ' ' }),
-        });
-        if (res.ok) {
-          setReplyText('');
-          setRewriteUndo(null);
-          setPendingMacro(null);
-          await executeMacroActions(activeSubId, q);
-        }
-      } finally {
-        setSending(false);
-      }
+    if (q.auto_send && activeSubId && !isInternalNote && text.trim()) {
+      setReplyText('');
+      setRewriteUndo(null);
+      setPendingMacro(null);
+      queueReply(text.trim(), q);
       return;
     }
     setReplyText(text);
@@ -3088,6 +3147,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
 
   return (
     <div className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden select-none">
+      <ReplySheet
+        reply={outbox.find((o) => o.cid === openReply && o.status !== 'sent') ?? null}
+        onClose={() => setOpenReply(null)}
+        onRetry={(o) => void deliver(o)}
+        onEdit={editReply}
+        onDelete={(o) => discardReply(o.cid)}
+      />
       {viewDraft && (
         <ViewEditor
           draft={viewDraft}
@@ -3664,6 +3730,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             const initials = initialsOf(t.username || t.first_name);
             const unreadCount = unreadSubs[t.subscriber_id] || 0;
             const isUnread = unreadCount > 0;
+            const unsent = unsentIn.get(t.subscriber_id);
             const wait = waitOf(t, nowTick);
             const tint = avatarTint(t.subscriber_id);
             const chatNo = chatNumberOf[t.subscriber_id];
@@ -3743,8 +3810,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       <div
                         className={`flex items-center gap-1 min-w-0 text-[13px] leading-[18px] ${isUnread ? 'text-zinc-100 font-medium' : 'text-zinc-400'}`}
                       >
-                        {teamReplied && <ReplyTicks thread={t} />}
-                        <span className="truncate">{plainPreview(t.last_message)}</span>
+                        {unsent?.status === 'failed' ? (
+                          <span
+                            title="Not sent"
+                            aria-label="Not sent"
+                            className="shrink-0 w-3.5 h-3.5 rounded-full bg-[#ff3b30] text-[10px] font-bold leading-none flex items-center justify-center"
+                          >
+                            <span style={{ color: '#fff' }}>!</span>
+                          </span>
+                        ) : unsent ? (
+                          <span
+                            title="Sending"
+                            aria-label="Sending"
+                            className={`shrink-0 inline-flex text-[#8696a0] ${unsent.waiting ? '' : 'late-clock'}`}
+                          >
+                            <Clock className="w-3 h-3" />
+                          </span>
+                        ) : (
+                          teamReplied && <ReplyTicks thread={t} />
+                        )}
+                        <span className="truncate">{plainPreview(unsent?.text ?? t.last_message)}</span>
                       </div>
                     )}
                     {(t.mentioned_me || isUnread) && (
@@ -4466,9 +4551,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 )}
                 {(() => {
                   const timelineItems = [
-                    ...messages.map((m) => ({
+                    ...shownMessages.map((m) => ({
                       kind: 'message' as const,
-                      key: `msg-${m.id}`,
+                      key: bubbleKey(m),
                       created_at_ms: m.created_at_ms,
                       message: m,
                     })),
@@ -4509,6 +4594,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       </button>
                     </div>
                   ) : null;
+                  const openRow = threads.find((t) => t.subscriber_id === activeSubId);
+                  const ticksFor = (m: MessageItem) =>
+                    openRow ? (
+                      <ReplyTicks thread={{ ...openRow, last_message_at: m.created_at_ms, last_message_role: m.role }} />
+                    ) : null;
                   const mergedName = (sub: string) =>
                     leadDetails?.merged_from?.find((x) => x.subscriber_id === sub)?.name || 'another chat';
                   return [olderButton, ...timelineItems.map((item, idx) => {
@@ -4677,6 +4767,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                               </div>
                             ))}
 
+                          {m.outgoing?.status === 'failed' && (
+                            <button
+                              type="button"
+                              onClick={() => setOpenReply(m.outgoing!.cid)}
+                              title="Not sent. Tap for options."
+                              aria-label="Not sent. Tap for options."
+                              className={`apple-press shrink-0 w-[22px] h-[22px] rounded-full bg-[#ff3b30] text-[14px] font-bold leading-none flex items-center justify-center ${hasNext ? 'mb-2' : 'mb-7'}`}
+                            >
+                              <span style={{ color: '#fff' }}>!</span>
+                            </button>
+                          )}
                           <div className={`flex flex-col max-w-[82%] sm:max-w-[72%] ${isLead ? 'items-start' : 'items-end'}`}>
                             <div
                               data-chat-msg-id={m.id}
@@ -4812,6 +4913,26 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                   <span className={`font-medium ${sender === 'bot' ? 'text-emerald-400/90' : 'text-sky-400'}`}>{senderLabel}</span>
                                 )}
                                 <span>{formatTime(m.created_at_ms)}</span>
+                                {m.outgoing &&
+                                  (m.outgoing.status === 'failed' ? (
+                                    <span className="text-red-400 font-medium">Not sent</span>
+                                  ) : m.outgoing.status === 'sent' ? (
+                                    ticksFor(m)
+                                  ) : m.outgoing.waiting ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenReply(m.outgoing!.cid)}
+                                      title="Waiting for the network"
+                                      aria-label="Waiting for the network"
+                                      className="inline-flex text-[#8696a0] p-1 -m-1"
+                                    >
+                                      <Clock className="w-3 h-3" />
+                                    </button>
+                                  ) : (
+                                    <span title="Sending" aria-label="Sending" className="late-clock inline-flex text-[#8696a0]">
+                                      <Clock className="w-3 h-3" />
+                                    </span>
+                                  ))}
                                 {!isLead && m.id === lastOutgoingId && (() => {
                                   const bounce = leadDetails?.email_bounce;
                                   if (bounce && bounce.at_ms >= m.created_at_ms) {
@@ -4821,7 +4942,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                                       </span>
                                     );
                                   }
-                                  if ((leadDetails?.visitor_seen_at_ms || 0) < m.created_at_ms) return null;
+                                  if ((leadDetails?.visitor_seen_at_ms || 0) < m.created_at_ms) return ticksFor(m);
                                   const email = leadDetails?.channel === 'email';
                                   const clicked = email && (leadDetails?.email_clicked_at_ms || 0) >= m.created_at_ms;
                                   return (
@@ -5742,7 +5863,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                             align="right"
                             active={scheduleOpen}
                             hideTip={scheduleOpen}
-                            disabled={!replyText.trim() || sending}
+                            disabled={!replyText.trim()}
                             onClick={() => {
                               setScheduleError('');
                               setScheduleOpen((v) => !v);
@@ -5760,18 +5881,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                       )}
                       <button
                         type="button"
-                        disabled={!replyText.trim() || sending || savingNote}
+                        disabled={!replyText.trim() || savingNote}
                         onClick={() => void sendReply()}
                         title={isInternalNote ? 'Save internal note (Enter)' : 'Send reply (Enter)'}
                         className={`w-[30px] h-[30px] rounded-full flex items-center justify-center transition-all ${
-                          replyText.trim() && !sending && !savingNote
+                          replyText.trim() && !savingNote
                             ? isInternalNote
                               ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300 shadow-sm active:scale-95'
                               : 'send-blue hover:brightness-110 shadow-sm active:scale-95'
                             : 'bg-white/[0.08] text-zinc-500 cursor-not-allowed'
                         }`}
                       >
-                        {sending || savingNote ? (
+                        {savingNote ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
                           <ArrowUp className="w-4 h-4 stroke-[2.25]" />
@@ -7248,6 +7369,81 @@ function FaceImg({ url }: { url?: string | null }) {
       onError={() => setBroken(true)}
       className="absolute inset-0 w-full h-full rounded-full object-cover"
     />
+  );
+}
+
+/** Tapping the red "!" (or the clock of a reply that waits for the network), like WhatsApp. */
+function ReplySheet({
+  reply,
+  onClose,
+  onRetry,
+  onEdit,
+  onDelete,
+}: {
+  reply: OutgoingReply | null;
+  onClose: () => void;
+  onRetry: (reply: OutgoingReply) => void;
+  onEdit: (reply: OutgoingReply) => void;
+  onDelete: (reply: OutgoingReply) => void;
+}) {
+  const open = reply !== null;
+  const firstRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    firstRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
+  if (!reply) return null;
+  const failed = reply.status === 'failed';
+  const choices: [string, string, (r: OutgoingReply) => void][] = [
+    ...(failed ? [['Try again', 'text-sky-400', onRetry] as [string, string, typeof onRetry]] : []),
+    ['Edit', 'text-sky-400', onEdit],
+    ['Delete', 'text-red-400', onDelete],
+    ['Cancel', 'text-zinc-300', () => undefined],
+  ];
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4 apple-backdrop"
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="reply-sheet-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[17rem] rounded-2xl bg-[#232327] border border-white/[0.08] shadow-[0_24px_60px_rgba(0,0,0,0.5)] text-center overflow-hidden apple-enter"
+      >
+        <div className="px-5 pt-5 pb-4">
+          <h2 id="reply-sheet-title" className="text-[15px] font-semibold tracking-[-0.01em] text-white">
+            {failed ? 'Message not sent' : 'Waiting for the network'}
+          </h2>
+          <p className="text-[13px] leading-snug text-zinc-400 mt-1.5">
+            {failed ? reply.error : 'It sends by itself as soon as you are back online.'}
+          </p>
+        </div>
+        {choices.map(([label, tone, act], i) => (
+          <button
+            key={label}
+            ref={i === 0 ? firstRef : undefined}
+            type="button"
+            onClick={() => {
+              onClose();
+              act(reply);
+            }}
+            className={`w-full h-11 border-t border-white/[0.08] text-[15px] ${i === 0 ? 'font-semibold' : ''} ${tone} hover:bg-white/[0.06] focus:outline-none focus-visible:bg-white/[0.08]`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>,
+    document.body,
   );
 }
 

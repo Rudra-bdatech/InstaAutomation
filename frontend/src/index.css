@@ -1204,6 +1204,8 @@ html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
   100% { background: var(--zoom-row); border-radius: 0; }
 }
 @keyframes zoom-fade-in { from { opacity: 0; } }
+/* A reply normally goes out at once, so its clock only shows when that takes unusually long. */
+.late-clock { animation: zoom-fade-in 200ms ease 3s both; }
 @keyframes zoom-fade-out { to { opacity: 0; } }
 @keyframes zoom-return { from { scale: 0.97; } }
 @keyframes zoom-away { to { opacity: 0; scale: 0.985; } }

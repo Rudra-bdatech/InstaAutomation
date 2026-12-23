@@ -213,7 +213,7 @@ export function holdAnswersDuring(moving: Promise<unknown>): void {
 
 export async function api(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (currentProjectId !== null) headers.set('X-Project-Id', String(currentProjectId));
+  if (currentProjectId !== null && !headers.has('X-Project-Id')) headers.set('X-Project-Id', String(currentProjectId));
   const res = await fetch(path, { ...init, headers });
   while (motion) await motion;
   return res;

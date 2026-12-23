@@ -84,6 +84,8 @@ class ManualReplyRequest(BaseModel):
     bcc: list[str] | None = Field(default=None, max_length=20)
     # A published Help Center article, sent as a card the visitor can open in the chat.
     article_id: int | None = None
+    # The Inbox's own id for this reply: trying again with the same one never sends it twice.
+    client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 def _email_compose(project: Project, lead: Lead) -> dict[str, str]:
@@ -1068,7 +1070,42 @@ async def _inbox_agent_profile(db: AsyncSession, username: str) -> dict[str, Any
     return profile
 
 
+# A reply that got no answer counts as under way for this long; a sent one is remembered a day.
+REPLY_PENDING_SECONDS = 120
+REPLY_SENT_SECONDS = 86_400
+
+
 @router.post("/api/inbox/threads/{subscriber_id}/reply")
+async def reply_once(
+    subscriber_id: str,
+    body: ManualReplyRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Send a reply. With a ``client_id``, the same reply is never sent a second time."""
+    if body.client_id is None:
+        return await send_manual_reply(subscriber_id, body, request, db, project, user)
+    redis = get_redis()
+    key = f"instaflow:{project.id}:reply:{subscriber_id}:{body.client_id}"
+    if not await redis.set(key, "pending", nx=True, ex=REPLY_PENDING_SECONDS):
+        if await redis.get(key) in ("sent", b"sent"):
+            return {"status": "sent", "mid": None}
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Still being sent. Try again in a minute.",
+        )
+    try:
+        result = await send_manual_reply(subscriber_id, body, request, db, project, user)
+    except HTTPException:
+        # Refused, so nothing went out: it can be tried again straight away.
+        await redis.delete(key)
+        raise
+    await redis.set(key, "sent", ex=REPLY_SENT_SECONDS)
+    return result
+
+
 async def send_manual_reply(
     subscriber_id: str,
     body: ManualReplyRequest,
