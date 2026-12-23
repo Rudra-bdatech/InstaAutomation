@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useKeptState } from '../reloadMemory';
+import { BoneRows } from './Skeleton';
 import { Check, ChevronDown, ClipboardPaste, Clock, FileText, Globe, LayoutTemplate, Loader2, Lock, Pencil, Plus, RefreshCw, ThumbsDown, ThumbsUp, Trash2, Upload, Users, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
@@ -148,7 +150,7 @@ export function KnowledgePage({
 }) {
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [qasExpanded, setQasExpanded] = useState(false);
+  const [qasExpanded, setQasExpanded] = useKeptState('knowledge.open', false);
   const [qas, setQas] = useState<QA[]>([]);
   const tour = useTour('knowledge', project != null);
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -159,7 +161,7 @@ export function KnowledgePage({
   const [alts, setAlts] = useState('');
   const [answer, setAnswer] = useState('');
   const [audience, setAudience] = useState<Audience>('everyone');
-  const [qaFilter, setQaFilter] = useState<'all' | 'unhelpful' | 'stale'>('all');
+  const [qaFilter, setQaFilter] = useKeptState<'all' | 'unhelpful' | 'stale'>('knowledge.filter', 'all');
   const [confirmDel, setConfirmDel] = useState<{ kind: 'qa'; qa: QA } | { kind: 'doc'; doc: Doc } | null>(null);
   const [pageBusy, setPageBusy] = useState<string | null>(null);
 
@@ -755,13 +757,14 @@ export function KnowledgePage({
                       </div>
                     </div>
                   ))}
-                <OverlayScrollbar />
+                <OverlayScrollbar keep="knowledge.qa" />
                 </div>
               </div>
             </div>
           );
         })()}
-        {qas.length === 0 && editingId === null && !templatesOpen && (
+        {project === null && !loadFailed && <BoneRows count={3} lead="none" boxed={false} label="Loading knowledge" />}
+        {(project !== null || loadFailed) && qas.length === 0 && editingId === null && !templatesOpen && (
           <div className="py-4 text-xs text-zinc-500">
             No Q&amp;As yet.{' '}
             <button onClick={() => setTemplatesOpen(true)} className="text-sky-400 hover:underline">

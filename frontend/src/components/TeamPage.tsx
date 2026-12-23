@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BoneRows } from './Skeleton';
 import { Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { useRevealScroll } from './revealScroll';
@@ -40,6 +41,7 @@ function errorMessage(data: unknown, fallback: string): string {
 
 export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [brokenPhotos, setBrokenPhotos] = useState<Set<number>>(() => new Set());
@@ -77,6 +79,8 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
       setMembers(await res.json());
     } catch {
       setError('Could not load teammates.');
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
@@ -606,7 +610,8 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
             </div>
           );
         })}
-        {members.length === 0 && (
+        {!loaded && members.length === 0 && <BoneRows count={4} boxed={false} label="Loading teammates" />}
+        {loaded && members.length === 0 && (
           <div className="p-6 text-center text-xs text-zinc-500">
             No teammates yet. Click “Add teammate” to give someone Inbox-only access to specific projects.
           </div>

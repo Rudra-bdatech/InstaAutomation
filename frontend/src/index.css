@@ -1151,6 +1151,29 @@ button:active > .pick-slot > .pick-mark {
   .details-card { transition: none; }
 }
 
+/* Loading shapes (Skeleton.tsx): only for a slow connection. Nobody else should ever see them,
+   so they stay out of sight for the first 800ms. */
+@layer base { /* so rounded-full and the like still win */
+  .bone {
+    display: block;
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.075);
+  }
+}
+:root[data-theme='light'] .bone { background: rgb(15 23 42 / 0.075); }
+.bones { animation: bones-in 260ms ease 800ms both, bones-breathe 900ms ease-in-out 1060ms infinite alternate; }
+@keyframes bones-in { from { opacity: 0; } }
+@keyframes bones-breathe { to { opacity: 0.5; } }
+/* What they stood in for fades in over them. */
+.arrive { transition: opacity 200ms ease; }
+@starting-style {
+  .arrive { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bones { animation: bones-in 1ms 800ms both; }
+  .arrive { transition: none; }
+}
+
 /* Zoom: a contact's or ticket's row grows into the chat, and back (see zoomTransition.ts). */
 html {
   /* An iOS spring (response 0.19, damping 0.97): quick to answer, soft to settle. */
@@ -1164,6 +1187,9 @@ html[data-theme='light'] {
   --zoom-chat: #fff;
   --zoom-shadow: 0 24px 70px rgb(15 23 42 / 0.18);
 }
+/* The automation editor fills the window, so it lands without a card's corners. */
+html[data-zoom-to='editor'] { --zoom-chat: #0a0a0a; --zoom-corner: 0px; }
+html[data-zoom-to='editor'][data-theme='light'] { --zoom-chat: #f3f4f6; }
 html[data-zoom] [data-vt='page'] { view-transition-name: zoom-page; }
 html[data-zoom] [data-vt='side'] { view-transition-name: zoom-side; }
 html[data-zoom] [data-vt='folders'] { view-transition-name: zoom-folders; }
@@ -1172,7 +1198,7 @@ html[data-zoom] [data-vt='list'] { view-transition-name: zoom-list; }
 html[data-zoom] :is([data-vt='chat'], .zoom-row) { view-transition-name: zoom-chat; }
 html[data-zoom-parts~='face'] :is([data-vt='chat'], .zoom-row) [data-vt='face'] { view-transition-name: zoom-face; }
 html[data-zoom-parts~='name'] :is([data-vt='chat'], .zoom-row) [data-vt='name'] { view-transition-name: zoom-name; }
-html[data-zoom] .apple-enter { transition: none; }
+html[data-zoom] :is(.apple-enter, .arrive) { transition: none; }
 html[data-zoom] .overlay-bar { visibility: hidden; }
 /* Its glass would blur the page behind before the card itself is visible. */
 html[data-zoom] [data-vt='details'] { backdrop-filter: none; }
@@ -1240,10 +1266,10 @@ html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
   0% { background: var(--zoom-row); border-radius: 0; }
   20% { background: var(--zoom-chat); }
   35% { border-radius: 16px; box-shadow: var(--zoom-shadow); }
-  100% { background: var(--zoom-chat); border-radius: 12px; }
+  100% { background: var(--zoom-chat); border-radius: var(--zoom-corner, 12px); }
 }
 @keyframes zoom-card-back {
-  0% { background: var(--zoom-chat); border-radius: 12px; }
+  0% { background: var(--zoom-chat); border-radius: var(--zoom-corner, 12px); }
   25% { background: var(--zoom-chat); border-radius: 16px; box-shadow: var(--zoom-shadow); }
   65% { background: var(--zoom-row); }
   100% { background: var(--zoom-row); border-radius: 0; }

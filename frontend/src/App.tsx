@@ -1,7 +1,9 @@
-import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import Lenis from 'lenis';
 import { stopSending } from './outbox';
-import { zoomBackToRow, zoomIntoChat } from './zoomTransition';
+import { zoomBackToRow, zoomIntoChat, zoomIntoFlow } from './zoomTransition';
+import { forgetReload, keptValue, useKeptState } from './reloadMemory';
+import { BoneApp, BonePage } from './components/Skeleton';
 import LoginPage from './components/LoginPage';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
@@ -216,6 +218,8 @@ interface MessageItem {
 type RailSubItem = { label: string; icon: typeof MessageSquare; active: boolean; go: () => void };
 
 export default function App() {
+  /** Stops the smooth wheel scrolling mid-glide, or it would carry the next page down with it. */
+  const stopGlideRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const desktopMq = window.matchMedia('(pointer: fine) and (min-width: 768px)');
     const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -243,6 +247,11 @@ export default function App() {
     };
 
     sync();
+    stopGlideRef.current = () => {
+      lenis?.destroy();
+      lenis = null;
+      sync();
+    };
     desktopMq.addEventListener('change', sync);
     motionMq.addEventListener('change', sync);
     return () => {
@@ -302,7 +311,12 @@ export default function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [summaryError, setSummaryError] = useState(false);
   const [flows, setFlows] = useState<FlowItem[]>([]);
+  /** The project whose automations (and contacts) are known: until then, loading shapes. */
+  const [flowsOf, setFlowsOf] = useState<number | null>(null);
+  const [contactsOf, setContactsOf] = useState<number | null>(null);
   const [editingFlowId, setEditingFlowId] = useState<number | null>(() => parsePath().flowId);
+  const editingRef = useRef(editingFlowId);
+  editingRef.current = editingFlowId;
   // The page that opened a chat, so Back on a phone returns there (not to the Inbox list).
   const [inboxBackTo, setInboxBackTo] = useState<{ tab: Tab; label: string; row?: string } | null>(null);
   const [openedContact, setOpenedContact] = useState<OpenedContact | null>(null);
@@ -332,7 +346,7 @@ export default function App() {
   const [projectId, setProjectIdState] = useState<number | null>(null);
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
-  const [contactSearch, setContactSearch] = useState('');
+  const [contactSearch, setContactSearch] = useKeptState('contacts.search', '');
   const [profileOpen, setProfileOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
@@ -443,14 +457,20 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       const parsed = parsePath();
-      if (role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsed.tab)) {
-        setTab('inbox');
-      } else {
-        setTab(parsed.tab);
-      }
-      setEditingFlowId(parsed.flowId);
-      setSettingsSection(parsed.settingsSection);
-      setAutomationsSection(parsed.automationsSection);
+      const show = () => {
+        if (role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsed.tab)) {
+          setTab('inbox');
+        } else {
+          setTab(parsed.tab);
+        }
+        setEditingFlowId(parsed.flowId);
+        setSettingsSection(parsed.settingsSection);
+        setAutomationsSection(parsed.automationsSection);
+      };
+      const editing = editingRef.current;
+      if (editing !== null && parsed.flowId === null && parsed.tab === 'flows') zoomBackToRow(null, `f:${editing}`, show);
+      else if (editing === null && parsed.flowId !== null) zoomIntoFlow(parsed.flowId, show);
+      else show();
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -573,13 +593,16 @@ export default function App() {
     api('/api/flows')
       .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
-        if (live && Array.isArray(data)) setFlows(data);
+        if (!live) return;
+        if (Array.isArray(data)) setFlows(data);
+        setFlowsOf(projectId);
       })
-      .catch(() => undefined);
+      .catch(() => live && setFlowsOf(projectId));
     return () => {
       live = false;
     };
-  }, [authed, role, tab, projectId]);
+    // Also after the editor closes: names, status and runs may have changed.
+  }, [authed, role, tab, projectId, editingFlowId === null]);
 
   useEffect(() => {
     setContacts([]);
@@ -593,15 +616,30 @@ export default function App() {
       api(`/api/contacts?q=${encodeURIComponent(contactSearch)}`)
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error('Contacts failed'))))
         .then((data) => {
-          if (live && Array.isArray(data)) setContacts(data);
+          if (!live) return;
+          if (Array.isArray(data)) setContacts(data);
+          setContactsOf(projectId);
         })
-        .catch(() => undefined);
+        .catch(() => live && setContactsOf(projectId));
     }, 250);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
   }, [authed, role, tab, contactSearch, projectId]);
+
+  // Every page opens at its top. (A refresh isn't opening: reloadMemory.ts goes back to the spot.)
+  const page = [tab, tab === 'settings' && settingsSection, tab === 'flows' && automationsSection].join();
+  const lastPage = useRef({ page, projectId });
+  useLayoutEffect(() => {
+    const last = lastPage.current;
+    lastPage.current = { page, projectId };
+    if (last.projectId === null || (last.page === page && last.projectId === projectId)) return;
+    forgetReload();
+    stopGlideRef.current();
+    const main = document.querySelector('main[data-zoom-scroll]');
+    if (main) main.scrollTop = 0;
+  }, [page, projectId]);
 
   useEffect(() => {
     // Banners switched off (or an old link): show General & Setup, where the switch is.
@@ -676,9 +714,8 @@ export default function App() {
 
   if (authed === null) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
-        Loading...
-      </div>
+      // At "/" nobody is signed in yet, most likely: the login page is next, not the app.
+      window.location.pathname === '/' ? <div className="min-h-dvh bg-[#0a0a0a]" /> : <BoneApp />
     );
   }
 
@@ -721,9 +758,7 @@ export default function App() {
       );
     }
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#0a0a0a] text-zinc-400">
-        Loading projects...
-      </div>
+      <BoneApp />
     );
   }
 
@@ -737,8 +772,7 @@ export default function App() {
         <FlowEditor
           flowId={editingFlowId}
           onBack={() => {
-            setEditingFlowId(null);
-            api('/api/flows').then((r) => r.json()).then(setFlows);
+            zoomBackToRow(null, `f:${editingFlowId}`, () => setEditingFlowId(null));
           }}
           onOpenChat={(subscriberId) => {
             setEditingFlowId(null);
@@ -1624,7 +1658,7 @@ export default function App() {
         <LiveInbox
           key={projectId}
           projectId={projectId}
-          initialSubscriberId={selectedContactId}
+          initialSubscriberId={selectedContactId ?? keptValue<string>('inbox.chat') ?? null}
           initialContact={openedContact}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
@@ -1676,7 +1710,7 @@ export default function App() {
               </div>
             )}
             {role === 'admin' && tab === 'dashboard' && !summaryError && !summary && (
-              <div className="py-16 text-center text-sm text-zinc-500">Loading…</div>
+              <BonePage label="Loading dashboard" />
             )}
             {role === 'admin' && tab === 'dashboard' && summary && (
               <OverviewDashboard
@@ -1706,7 +1740,8 @@ export default function App() {
                 <AutomationsPage
                   flows={flows}
                   onCreate={handleCreateFlow}
-                  onOpen={(id) => setEditingFlowId(id)}
+                  loading={flowsOf !== projectId}
+                  onOpen={(id) => zoomIntoFlow(id, () => setEditingFlowId(id))}
                   onDelete={async (f) => {
                     await api(`/api/flows/${f.id}`, { method: 'DELETE' });
                     setFlows((prev) => prev.filter((item) => item.id !== f.id));
@@ -1725,6 +1760,7 @@ export default function App() {
                   setSelectedContactId((cur) => (cur && gone.has(cur) ? null : cur));
                 }}
                 contacts={contacts}
+                loading={contactsOf !== projectId}
                 search={contactSearch}
                 onSearch={setContactSearch}
                 onOpen={(id) =>
@@ -1754,7 +1790,7 @@ export default function App() {
 
             {role === 'admin' && tab === 'help-center' && (
               <ChunkErrorBoundary>
-                <Suspense fallback={<div className="py-16 text-center text-sm text-zinc-500">Loading…</div>}>
+                <Suspense fallback={<BonePage tiles={0} />}>
                   <HelpCenterPage
                     projectId={projectId}
                     projectName={currentProject?.name}
@@ -1813,7 +1849,7 @@ export default function App() {
             )}
           </div>
           {/* Thin scrollbar that takes no width (same as the Inbox). */}
-          <OverlayScrollbar />
+          <OverlayScrollbar keep="page" />
         </main>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { inboxView } from '../inboxNotify';
+import { keepValue, useKeptState } from '../reloadMemory';
 import { TicketCard } from './TicketCard';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
@@ -786,8 +787,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [articleBusy, setArticleBusy] = useState(false);
   const [articleNote, setArticleNote] = useState<string | null>(null);
-  const [filter, setFilter] = useState<InboxFilter>('open');
-  const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
+  const [filter, setFilter] = useKeptState<InboxFilter>('inbox.filter', 'open');
+  const [channelFilter, setChannelFilter] = useKeptState<ChannelFilter>('inbox.channel', 'all');
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozeMounted, setSnoozeMounted] = useState(false);
   const [snoozeClosing, setSnoozeClosing] = useState(false);
@@ -1349,6 +1350,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
     // (Negative ids are team folders; they're checked against the teams list instead.)
     setActiveViewId((cur) => (cur !== null && cur > 0 && !list.some((v) => v.id === cur) ? null : cur));
   };
+
+  // A refresh opens this chat again (App passes it back in).
+  useEffect(() => keepValue('inbox.chat', () => activeSubRef.current), []);
 
   const teamsLoaded = useRef(false);
   useEffect(() => {
@@ -4217,9 +4221,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             );
           })}
           {searchResults === null && filteredThreads.length === 0 && loadingThreads && (
-            <div className="p-3 space-y-2.5" aria-label="Loading conversations">
+            <div className="bones p-3 space-y-2.5" aria-label="Loading conversations">
               {[0, 1, 2, 3].map((n) => (
-                <div key={n} className="flex items-start gap-2.5 p-2 rounded-lg animate-pulse">
+                <div key={n} className="flex items-start gap-2.5 p-2 rounded-lg">
                   <div className="w-8 h-8 rounded-full bg-zinc-800 shrink-0" />
                   <div className="flex-1 space-y-1.5 pt-0.5">
                     <div className="h-3 w-28 rounded bg-zinc-800" />
@@ -4237,7 +4241,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
             </div>
           )}
         {/* Last child, so the search results' row dividers never touch it. */}
-        <OverlayScrollbar scrollRef={threadListRef} topInset={0} />
+        <OverlayScrollbar scrollRef={threadListRef} topInset={0} keep="chats" />
         </div>
       </div>
 
@@ -5392,7 +5396,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 )}
                 <div ref={messagesEndRef} />
               </div>
-              <OverlayScrollbar scrollRef={messagesBoxRef} topInset={0} bottomInset={0} />
+              <OverlayScrollbar scrollRef={messagesBoxRef} topInset={0} bottomInset={0} keep="chat" keepFromEnd />
             </div>
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}

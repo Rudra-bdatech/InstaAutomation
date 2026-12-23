@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Eye, Loader2, Search, SearchX, ThumbsDown, ThumbsUp } from 'lucide-react';
+import { BonePage } from './Skeleton';
 import { api } from '../api';
 
 interface Group {
@@ -146,9 +147,7 @@ export function HelpInsights({
         ))}
       </div>
       {!stats ? (
-        <div className="flex items-center justify-center gap-2 py-12 text-sm text-zinc-500">
-          <Loader2 size={16} className="animate-spin" /> Loading…
-        </div>
+        <BonePage label="Loading insights" />
       ) : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { BoneRows } from './Skeleton';
 import { api, downloadFile, jsonBody } from '../api';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import { InfoTip, Switch } from './SettingsUi';
@@ -951,9 +952,7 @@ export function BannersPage({
       )}
 
       {banners === null ? (
-        <div className="flex justify-center py-10">
-          <Loader2 className="w-5 h-5 animate-spin text-zinc-500" />
-        </div>
+        <BoneRows count={3} lead="square" label="Loading banners" />
       ) : banners.length === 0 ? (
         <div className={`${card} text-center py-10 space-y-4`} data-tour="banner-list">
           <Megaphone className="w-8 h-8 mx-auto text-zinc-600" />

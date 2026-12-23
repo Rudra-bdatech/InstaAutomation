@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { keepScroll } from '../reloadMemory';
 
 /** The line is only 2px, so this much counts as being on it; once grown, the whole bar does. */
 const ON_LINE_PX = 6;
@@ -20,6 +21,8 @@ export default function OverlayScrollbar({
   as: Tag = 'div',
   topInset = 10,
   bottomInset = 10,
+  keep,
+  keepFromEnd = false,
 }: {
   scrollRef?: ElRef;
   /** `li` inside a list, `span` inside a <pre>, so the HTML stays valid. */
@@ -28,6 +31,10 @@ export default function OverlayScrollbar({
   topInset?: number;
   /** Gap below the bar, keeping it clear of the card's rounded bottom corner. */
   bottomInset?: number;
+  /** A name for this scroll area: a refresh comes back to the same spot in it. */
+  keep?: string;
+  /** Measure that spot from the end, for a chat. */
+  keepFromEnd?: boolean;
 }) {
   const thumbRef = useRef<HTMLElement | null>(null);
   const [scrolling, setScrolling] = useState(false);
@@ -116,6 +123,11 @@ export default function OverlayScrollbar({
       mo.disconnect();
     };
   }, [scrollRef, topInset, bottomInset]);
+
+  useEffect(() => {
+    const el = scrollRef?.current ?? thumbRef.current?.parentElement;
+    return keep && el ? keepScroll(el, keep, keepFromEnd) : undefined;
+  }, [scrollRef, keep, keepFromEnd]);
 
   const grab = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || e.pointerType === 'touch') return;

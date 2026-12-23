@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { isComingBack, preloadChat } from '../zoomTransition';
+import { useKeptState } from '../reloadMemory';
+import { BoneRows } from './Skeleton';
 import type { OpenedContact } from './LiveInbox';
 import { DarkSelect } from './DarkSelect';
 import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
@@ -134,16 +136,16 @@ export function TicketsPage({
     setPeek(null);
   };
   const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
-  const [filter, setFilter] = useState<string>(was?.filter ?? 'active');
-  const [overdue, setOverdue] = useState(was?.overdue ?? false);
-  const [folder, setFolder] = useState<Folder>(was?.folder ?? 'all');
-  const [category, setCategory] = useState(was?.category ?? '');
+  const [filter, setFilter] = useKeptState<string>('tickets.filter', was?.filter ?? 'active');
+  const [overdue, setOverdue] = useKeptState('tickets.overdue', was?.overdue ?? false);
+  const [folder, setFolder] = useKeptState<Folder>('tickets.folder', was?.folder ?? 'all');
+  const [category, setCategory] = useKeptState('tickets.category', was?.category ?? '');
   const [counts, setCounts] = useState<Counts | null>(was?.counts ?? null);
   const [me, setMe] = useState<string | null>(was?.me ?? null);
   const { teams: loadedTeams } = useInboxTeams(projectId);
   const teams = loadedTeams.length ? loadedTeams : (was?.teams ?? loadedTeams);
   const teamOf = (id: number | null) => teams.find((t) => t.id === id) ?? null;
-  const [q, setQ] = useState(was?.q ?? '');
+  const [q, setQ] = useKeptState('tickets.q', was?.q ?? '');
   const [tickets, setTickets] = useState<Ticket[] | null>(was?.tickets ?? null);
   const [teamLive, setTeamLive] = useState<boolean | null>(was?.teamLive ?? null);
   const [trending, setTrending] = useState<TrendingGroup[]>(was?.trending ?? []);
@@ -589,7 +591,7 @@ export function TicketsPage({
           ) : (
             <>
               {tickets === null ? (
-                <div className="p-6 text-xs text-zinc-500">Loading…</div>
+                <BoneRows count={8} lead="none" boxed={false} label="Loading tickets" />
               ) : tickets.length === 0 ? (
                 <div className="p-10 text-center space-y-2">
                   <TicketIcon className="w-6 h-6 text-zinc-600 mx-auto" />
@@ -601,7 +603,7 @@ export function TicketsPage({
                   </div>
                 </div>
               ) : (
-                <div className="divide-y divide-[#262629]">
+                <div className="arrive divide-y divide-[#262629]">
                   {tickets.map((t) => {
                     const due = dueLabel(t, now);
                     const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
@@ -679,7 +681,7 @@ export function TicketsPage({
               )}
             </>
           )}
-          <OverlayScrollbar bottomInset={16} topInset={view === 'list' ? 16 : 0} />
+          <OverlayScrollbar keep="tickets" bottomInset={16} topInset={view === 'list' ? 16 : 0} />
         </div>
         </div>
       </main>

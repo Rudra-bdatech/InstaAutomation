@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useKeptState } from '../reloadMemory';
+import { BoneRows } from './Skeleton';
 import {
   Bell,
   BookOpen,
@@ -260,10 +262,10 @@ export function HelpCenterPage({
 }) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useKeptState<Filter>('help.filter', 'all');
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'any' | 'published' | 'draft'>('any');
-  const [editingId, setEditingId] = useState<number | null>(openArticleId);
+  const [statusFilter, setStatusFilter] = useKeptState<'any' | 'published' | 'draft'>('help.status', 'any');
+  const [editingId, setEditingId] = useKeptState<number | null>('help.article', openArticleId);
   useEffect(() => {
     if (openArticleId != null) onArticleOpened?.();
     // Only on arrival: the editor is already open, so the request is done.
@@ -283,7 +285,7 @@ export function HelpCenterPage({
   useEffect(() => {
     document.querySelector('main')?.scrollTo({ top: 0 });
   }, [editingId]);
-  const [view, setView] = useState<'articles' | 'insights'>('articles');
+  const [view, setView] = useKeptState<'articles' | 'insights'>('help.view', 'articles');
   const tour = useTour('help-center', data !== null);
   const [dragCol, setDragCol] = useState<number | null>(null);
   const [dragArticle, setDragArticle] = useState<number | null>(null);
@@ -816,8 +818,9 @@ export function HelpCenterPage({
           onWrite={(title) => void newArticle(title.charAt(0).toUpperCase() + title.slice(1))}
         />
       ) : !data ? (
-        <div className="flex items-center gap-2 text-sm text-zinc-500 py-10 justify-center">
-          <Loader2 size={16} className="animate-spin" /> Loading…
+        <div className="grid md:grid-cols-[240px_1fr] gap-5 items-start">
+          <BoneRows count={4} lead="none" label="Loading collections" />
+          <BoneRows count={7} lead="square" label="Loading articles" />
         </div>
       ) : (
         <div className="grid md:grid-cols-[240px_1fr] gap-5 items-start">

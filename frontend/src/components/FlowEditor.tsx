@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { FlowMotion } from '../flowMotion';
+import { takePreloadedFlow, zoomLanded } from '../zoomTransition';
 import {
   ReactFlow,
   Background,
@@ -207,9 +208,11 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
   );
 
   useEffect(() => {
-    api(`/api/flows/${flowId}`)
-      .then((r) => r.json())
-      .then((d) => {
+    const early = takePreloadedFlow(flowId);
+    const load = () => api(`/api/flows/${flowId}`).then((r) => r.json());
+    (early ? early.then((d) => d ?? load()) : load())
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .then(async (d: any) => {
         const loadedName = d.name || '';
         const loadedTrigger = d.trigger_type || 'comment';
         const loadedKw = d.keyword || '';
@@ -221,6 +224,8 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
 
         setName(loadedName);
         savedName.current = loadedName;
+        // Drawing many cards takes a moment: not while the editor is still growing out of its row.
+        if (loadedNodes.length > 12) await zoomLanded();
         setTriggerType(loadedTrigger);
         setKeyword(loadedKw);
         setMediaId(loadedMedia);
@@ -601,7 +606,11 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
   const currentQuickReplies = (selectedNode?.data.quickReplies as QuickReply[]) || [];
 
   return (
-    <div className="flex flex-col h-dvh bg-[#0a0a0a] p-1.5 gap-1.5 overflow-hidden">
+    <div
+      data-vt="chat"
+      data-loaded={Boolean(name)}
+      className="flex flex-col h-dvh bg-[#0a0a0a] p-1.5 gap-1.5 overflow-hidden"
+    >
       <PageTour steps={EDITOR_TOUR} open={tour.open} onClose={tour.close} />
       <div className="flex flex-row items-center justify-between gap-2 px-3 py-2.5 md:px-4 md:py-3 bg-[#141416] border border-[#262629] rounded-xl shrink-0">
         <div className="flex items-center gap-2 md:gap-3 min-w-0 max-md:flex-1">

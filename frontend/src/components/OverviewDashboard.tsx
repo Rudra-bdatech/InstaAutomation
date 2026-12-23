@@ -15,6 +15,7 @@ import {
   Users,
   Workflow,
 } from 'lucide-react';
+import { BoneRows } from './Skeleton';
 import { api } from '../api';
 import { plainPreview } from './FormattedText';
 import { STATUS_LABEL, dueLabel, statusPill, type Ticket } from './tickets';
@@ -169,7 +170,7 @@ export function OverviewDashboard({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="arrive space-y-5">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Overview</h2>
       </div>
@@ -295,7 +296,7 @@ export function OverviewDashboard({
             </button>
           </div>
           {loading ? (
-            <div className="p-6 text-center text-xs text-zinc-500">Loading…</div>
+            <BoneRows count={4} boxed={false} label="Loading conversations" />
           ) : error ? (
             <div className="p-8 text-center text-xs text-rose-300">Could not load conversations.</div>
           ) : recentThreads.length === 0 ? (
@@ -368,7 +369,7 @@ export function OverviewDashboard({
             </button>
           </div>
           {loading ? (
-            <div className="p-6 text-center text-xs text-zinc-500">Loading…</div>
+            <BoneRows count={4} lead="none" boxed={false} label="Loading tickets" />
           ) : error ? (
             <div className="p-8 text-center text-xs text-rose-300">Could not load tickets.</div>
           ) : recentTickets.length === 0 ? (

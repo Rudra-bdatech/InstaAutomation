@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Gauge, Globe, Inbox, Instagram, Star, TrendingDown, TrendingUp } from 'lucide-react';
+import { BonePage } from './Skeleton';
 import { api } from '../api';
 import { Meter, Rolling } from '../reportMotion';
 import { duration, type TicketReport } from './tickets';
@@ -119,7 +120,7 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
       </div>
 
       {!report ? (
-        <div className="text-xs text-zinc-500">Loading…</div>
+        <BonePage tiles={0} title={false} label="Loading" />
       ) : empty ? (
         <div className={`${card} text-xs text-zinc-400`}>
           No tickets in the last {days} days. Reports appear here once customers raise tickets.

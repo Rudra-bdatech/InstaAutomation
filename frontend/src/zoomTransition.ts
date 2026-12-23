@@ -2,10 +2,10 @@ import { flushSync } from 'react-dom';
 import { api, getProjectId, holdAnswersDuring } from './api';
 
 /**
- * The iPhone "zoom" between a row (a contact, a ticket) and its open chat: the row grows into the
- * chat, a contact's photo and name fly to the header, and going back plays it in reverse.
+ * The iPhone "zoom" between a row (a contact, a ticket, an automation) and what it opens (its chat,
+ * or the editor): the row grows into the chat, a contact's photo and name fly to the header, and going back plays it in reverse.
  *
- * A row is marked with data-zoom-id ("c:<chat>" or "t:<ticket>"), what flies with data-vt="face"
+ * A row is marked with data-zoom-id ("c:<chat>", "t:<ticket>" or "f:<automation>"), what flies with data-vt="face"
  * and "name", and the part of the page that scrolls with data-zoom-scroll.
  *
  * Uses the browser's View Transitions (what moves where is in index.css, "zoom"). Browsers
@@ -45,6 +45,23 @@ export function takePreloadedChat(id: string): Promise<unknown> | null {
   return p && p.key === keyOf(id) && Date.now() - p.at < 3000 ? p.data : null;
 }
 
+let flow: { id: number; at: number; data: Promise<unknown> } | null = null;
+
+/** Start loading an automation as its row is pressed. */
+export function preloadFlow(id: number) {
+  const data = api(`/api/flows/${id}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  flow = { id, at: Date.now(), data };
+}
+
+/** The automation being preloaded, once, if it is this one and only just asked for. */
+export function takePreloadedFlow(id: number): Promise<unknown> | null {
+  const f = flow;
+  flow = null;
+  return f && f.id === id && Date.now() - f.at < 3000 ? f.data : null;
+}
+
 const rowOf = (rowId: string) => document.querySelector<HTMLElement>(`[data-zoom-id="${CSS.escape(rowId)}"]`);
 const scroller = () => document.querySelector<HTMLElement>('[data-zoom-scroll]');
 
@@ -59,7 +76,11 @@ let comingBack = false;
 export const isComingBack = () => comingBack;
 
 let latest: ViewTransition | null = null;
-let leftAt = 0; // how far the list was scrolled when a row was opened
+/** Once nothing is zooming any more (at once, if nothing is). */
+export const zoomLanded = (): Promise<unknown> =>
+  document.documentElement.dataset.zoom && latest ? latest.finished.catch(() => undefined) : Promise.resolve();
+
+let left = { row: '', top: 0 }; // how far the list was scrolled when a row was opened
 
 function run(direction: 'open' | 'back', update: () => void | Promise<void>, instant: () => void) {
   if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -79,17 +100,28 @@ function run(direction: 'open' | 'back', update: () => void | Promise<void>, ins
       if (latest !== transition) return;
       delete root.dataset.zoom;
       delete root.dataset.zoomParts;
+      delete root.dataset.zoomTo;
       document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
     });
 }
 
 export function zoomIntoChat(chatId: string, rowId: string, show: () => void) {
-  document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
   if (preload?.key !== keyOf(chatId)) preloadChat(chatId); // opened with the keyboard
+  zoomIntoRow(rowId, show);
+}
+
+export function zoomIntoFlow(id: number, show: () => void) {
+  if (flow?.id !== id) preloadFlow(id);
+  zoomIntoRow(`f:${id}`, show);
+}
+
+function zoomIntoRow(rowId: string, show: () => void) {
+  document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
   const row = rowOf(rowId);
   row?.classList.add(ROW);
   markParts(row);
-  leftAt = scroller()?.scrollTop ?? 0;
+  left = { row: rowId, top: scroller()?.scrollTop ?? 0 };
+  document.documentElement.dataset.zoomTo = rowId.startsWith('f:') ? 'editor' : 'chat';
   run(
     'open',
     async () => {
@@ -107,7 +139,8 @@ export function zoomBackToRow(chatId: string | null, rowId: string, show: () => 
   // Another chat was picked in the Inbox meanwhile: land on that person, if the page lists people.
   const current = document.querySelector<HTMLElement>('[data-vt="chat"]')?.dataset.chat ?? chatId;
   const target = current === chatId ? rowId : rowId.startsWith('c:') ? `c:${current}` : '';
-  document.documentElement.dataset.zoomParts = target.startsWith('c:') ? 'face name' : '';
+  document.documentElement.dataset.zoomParts = target.startsWith('c:') ? 'face name' : target.startsWith('f:') ? 'name' : '';
+  document.documentElement.dataset.zoomTo = rowId.startsWith('f:') ? 'editor' : 'chat';
   const land = () => {
     comingBack = true;
     flushSync(show);
@@ -115,7 +148,7 @@ export function zoomBackToRow(chatId: string | null, rowId: string, show: () => 
     const row = target ? rowOf(target) : null;
     const list = scroller();
     if (row && list) {
-      list.scrollTop = leftAt;
+      if (left.row === rowId) list.scrollTop = left.top;
       const [r, l] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
       if (r.top < l.top || r.bottom > l.bottom) row.scrollIntoView({ block: 'center' });
     }

@@ -3,6 +3,8 @@ import { ChevronRight, Globe, Mail, Plus, Trash2, Workflow } from 'lucide-react'
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ConfirmDialog } from './ConfirmDialog';
 import { TemplatePicker } from './TemplatePicker';
+import { BoneRows } from './Skeleton';
+import { preloadFlow } from '../zoomTransition';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 
 const FLOWS_TOUR: TourStep[] = [
@@ -81,11 +83,14 @@ const TAB_KEY = 'instaflow.flowChannel'; // still on the same tab after closing 
 /** Step-by-step automations for every channel: one list, the trigger in plain words. */
 export function AutomationsPage({
   flows,
+  loading,
   onCreate,
   onOpen,
   onDelete,
 }: {
   flows: FlowItem[];
+  /** Not known yet whether there are any. */
+  loading: boolean;
   onCreate: (channels: string[], template: { id: string; name: string } | null) => Promise<boolean>;
   onOpen: (id: number) => void;
   onDelete: (flow: FlowItem) => void;
@@ -156,7 +161,9 @@ export function AutomationsPage({
         ))}
       </div>
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <BoneRows lead="square" label="Loading automations" />
+      ) : shown.length === 0 ? (
         <div data-tour="flow-list" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Workflow className="w-6 h-6 text-zinc-600 mx-auto" />
           <div className="text-sm text-zinc-200 mt-2">
@@ -167,7 +174,7 @@ export function AutomationsPage({
           </div>
         </div>
       ) : (
-        <ul data-tour="flow-list" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+        <ul data-tour="flow-list" className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {shown.map((f) => {
             const logo = (f.channels.length === 1 && LOGOS[f.channels[0]]) || SEVERAL;
             const where = f.channels.map((c) => CHANNEL_NAMES[c] ?? c).join(', ');
@@ -177,6 +184,8 @@ export function AutomationsPage({
                 <div
                   role="button"
                   tabIndex={0}
+                  data-zoom-id={`f:${f.id}`}
+                  onPointerDown={(e) => e.button === 0 && preloadFlow(f.id)}
                   onClick={() => onOpen(f.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -190,7 +199,9 @@ export function AutomationsPage({
                     {logo.icon}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-white truncate">{f.name}</span>
+                    <span className="block text-sm font-medium text-white truncate">
+                      <span data-vt="name">{f.name}</span>
+                    </span>
                     <span className="block text-xs text-zinc-500 truncate">
                       <span className={`md:hidden font-medium ${status.text}`}>{status.label}</span>
                       <span className="md:hidden"> · </span>

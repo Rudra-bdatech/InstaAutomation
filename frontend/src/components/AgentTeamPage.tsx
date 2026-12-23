@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MessageCircle, ShieldCheck, Ticket as TicketIcon, Users } from 'lucide-react';
+import { BoneRows } from './Skeleton';
 import { api } from '../api';
 
 interface ProjectTeammate {
@@ -71,7 +72,7 @@ export function AgentTeamPage({
       )}
 
       {loading ? (
-        <div className="text-sm text-zinc-500">Loading team…</div>
+        <BoneRows count={4} label="Loading team" />
       ) : (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-4 sm:p-5 divide-y divide-[#262629]">
           {members.map((m) => {

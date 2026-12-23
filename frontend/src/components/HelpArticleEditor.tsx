@@ -55,6 +55,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { DarkSelect } from './DarkSelect';
 import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
 import OverlayScrollbar from './OverlayScrollbar';
+import { BonePage } from './Skeleton';
 
 export type Audience = 'everyone' | 'signed_in' | 'team';
 
@@ -777,7 +778,7 @@ export function HelpArticleEditor({
   if (!article || !editor) {
     return (
       <div className="flex-1 flex items-center justify-center text-zinc-500 text-sm gap-2">
-        {error ? error : <><Loader2 size={16} className="animate-spin" /> Loading article…</>}
+        {error || <div className="w-full self-start"><BonePage tiles={0} label="Loading article" /></div>}
       </div>
     );
   }
@@ -952,7 +953,7 @@ export function HelpArticleEditor({
               <EditorContent editor={editor} />
             </div>
           </div>
-          <OverlayScrollbar />
+          <OverlayScrollbar keep="article" />
           </div>
         </div>
 

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Globe, Instagram, Loader2, Mail, Search, Trash2, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useKeptState } from '../reloadMemory';
 import { preloadChat } from '../zoomTransition';
+import { BoneRows } from './Skeleton';
 import { avatarTint } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
 
@@ -139,6 +141,7 @@ function PickMark({ on, some = false }: { on: boolean; some?: boolean }) {
 /** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
 export function ContactsPage({
   contacts,
+  loading,
   search,
   onSearch,
   onOpen,
@@ -148,14 +151,16 @@ export function ContactsPage({
   projectId: number | null;
   onDeleted: (subscriberIds: string[]) => void;
   contacts: ContactItem[];
+  /** Not known yet whether there are any. */
+  loading: boolean;
   search: string;
   onSearch: (q: string) => void;
   onOpen: (subscriberId: string) => void;
 }) {
   const now = useMemo(() => new Date(), []);
-  const [channel, setChannel] = useState<ChannelFilter>('all');
+  const [channel, setChannel] = useKeptState<ChannelFilter>('contacts.channel', 'all');
   const [exporting, setExporting] = useState(false);
-  const [dateFilter, setDateFilter] = useState<DateFilterState>({
+  const [dateFilter, setDateFilter] = useKeptState<DateFilterState>('contacts.date', {
     mode: 'all',
     year: now.getFullYear(),
     month: now.getMonth(),
@@ -662,7 +667,9 @@ export function ContactsPage({
         onCancel={() => setConfirming(false)}
       />
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <BoneRows count={8} label="Loading contacts" />
+      ) : shown.length === 0 ? (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
           <Users className="w-6 h-6 text-zinc-600 mx-auto" />
           <div className="text-sm text-zinc-200 mt-2">
@@ -686,7 +693,7 @@ export function ContactsPage({
           )}
         </div>
       ) : (
-        <ul data-selecting={selecting} className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+        <ul data-selecting={selecting} className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {shown.slice(0, rows).map((c) => {
             const name = displayName(c);
             const instagram = c.channel === 'instagram';

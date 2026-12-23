@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, FileText, MessageSquareText, TrendingDown, TrendingUp } from 'lucide-react';
+import { BonePage } from './Skeleton';
 import { api } from '../api';
 import { Meter, Rolling } from '../reportMotion';
 import { SlidingPill } from './SlidingPill';
@@ -146,7 +147,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
           </button>
         </div>
       ) : !health ? (
-        <div className="text-xs text-zinc-500">Loading…</div>
+        <BonePage tiles={0} title={false} label="Loading" />
       ) : health.total === 0 ? (
         <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 text-xs text-zinc-400">
           No questions for the bot {period} yet. Once people chat, you’ll see how many it answered and

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useKeptState } from '../reloadMemory';
 import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
+import { Bone } from './Skeleton';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { Meter, Rolling, useBars } from '../reportMotion';
 import { BotHealthCard } from './BotHealthCard';
@@ -97,20 +99,15 @@ function durationOnTheWay(ms: number, to: number): string {
 }
 
 export function ReportsPage({ projectId }: { projectId: number }) {
-  const [days, setDays] = useState<number>(7);
+  const [days, setDays] = useKeptState<number>('reports.days', 7);
   const [exporting, setExporting] = useState(false);
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // '' = every chat; a team id, or 'none' for chats without a team.
-  const [team, setTeam] = useState('');
+  const [team, setTeam] = useKeptState('reports.team', '');
   const [teamNames, setTeamNames] = useState<{ id: number; name: string }[]>([]);
   const reqIdRef = useRef(0);
-  // The page before may have been scrolled down: a report starts with its main numbers.
-  const top = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    for (let el = top.current?.parentElement; el; el = el.parentElement) if (el.scrollTop > 0) el.scrollTop = 0;
-  }, []);
   const { box: volumeBox, note: noteVolume } = useBars(data);
   const { box: hoursBox, note: noteHours } = useBars(data);
 
@@ -178,7 +175,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   const maxHourly = Math.max(1, ...(data?.hourly_volume.map((h) => h.count) ?? [1]));
 
   return (
-    <div ref={top} className="space-y-5">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
@@ -253,7 +250,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             {s ? <Rolling value={s.conversations} /> : loading ? '—' : 0}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {s ? `${s.open_conversations} open now · ${s.closed_conversations} closed in period` : 'Loading…'}
+            {s ? `${s.open_conversations} open now · ${s.closed_conversations} closed in period` : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
           </div>
         </div>
 
@@ -268,7 +265,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {s ? `${s.bot_replies} bot · ${s.human_replies} team replies` : 'Loading…'}
+            {s ? `${s.bot_replies} bot · ${s.human_replies} team replies` : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
           </div>
         </div>
 
@@ -283,7 +280,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {s ? `Time to close: ${formatDuration(s.median_close_ms)}` : 'Loading…'}
+            {s ? `Time to close: ${formatDuration(s.median_close_ms)}` : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
           </div>
         </div>
 
@@ -298,7 +295,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
               : '—'}
           </div>
           <div className="mt-1 text-[11px] text-zinc-500">
-            {data ? `${data.csat.count} rating${data.csat.count === 1 ? '' : 's'}` : 'Loading…'}
+            {data ? `${data.csat.count} rating${data.csat.count === 1 ? '' : 's'}` : <span className="bones block"><Bone className="h-2.5 w-28 my-1" /></span>}
           </div>
         </div>
       </div>
