@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ChevronDown, Info, Loader2, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { AlertTriangle, Loader2, QrCode, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
 import { StatusPill, TileHeader, tile } from './channelUi';
 import { Switch } from './SettingsUi';
+import { DarkSelect } from './DarkSelect';
 import OverlayScrollbar from './OverlayScrollbar';
 import { DailyLimit, RiskWarnings } from './WhatsAppSafety';
 
@@ -339,7 +340,10 @@ export const COUNTRIES: { iso: string; dial: string }[] = [
   { iso: 'LK', dial: '94' },
 ];
 
-const fieldLabel = 'text-[11px] font-semibold uppercase tracking-wider text-zinc-400';
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const COUNTRY_OPTIONS = COUNTRIES.map((c) => ({ value: c.iso, label: countryNames.of(c.iso) ?? c.iso }));
+
+const panel = 'rounded-2xl bg-white/[0.04] px-4 py-3.5';
 
 function ConnectWhatsAppDialog({
   initial,
@@ -359,6 +363,7 @@ function ConnectWhatsAppDialog({
   const [error, setError] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
   const linkedRef = useRef(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   // While linking, ask for the newest QR / status every 2 seconds.
   useEffect(() => {
@@ -383,9 +388,12 @@ function ConnectWhatsAppDialog({
   }, [started, onLinked]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Seen before the country list sees it: with the list open, Escape closes only the list.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !dialogRef.current?.querySelector('[aria-expanded="true"]')) onClose();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
   const dial = COUNTRIES.find((c) => c.iso === country)?.dial ?? '91';
@@ -418,32 +426,37 @@ function ConnectWhatsAppDialog({
   const waiting =
     !showForm && (status === 'starting' || status === 'connecting' || (status === 'qr' && !state?.qr));
 
+  // An error from before this window was opened says nothing about the number typed now.
+  const problem = error || (started && status === 'error' ? state?.error : null);
+
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 z-[80] flex items-end md:items-center justify-center p-1.5 md:p-4 bg-black/50 backdrop-blur-[3px] apple-backdrop"
+      onMouseDown={onClose}
+    >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Connect WhatsApp Web"
+        aria-labelledby="wa-connect-title"
         onMouseDown={(e) => e.stopPropagation()}
-        className="w-full max-w-[520px] max-h-[92vh] flex flex-col rounded-2xl border border-white/[0.08] bg-[#18181b] shadow-2xl"
+        className="apple-enter w-full max-w-[480px] max-h-[92dvh] flex flex-col rounded-[22px] bg-[#1c1c1f] border border-white/[0.08] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between gap-3 px-6 py-5 border-b border-white/[0.06]">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-emerald-500/15 flex items-center justify-center">
-              <QrCode className="w-5 h-5 text-emerald-400" />
-            </span>
-            <h3 className="text-base font-semibold text-white">Connect WhatsApp Web</h3>
+        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-4">
+          <div>
+            <h3 id="wa-connect-title" className="text-[17px] font-semibold tracking-[-0.01em] text-white">Connect WhatsApp Web</h3>
+            <p className="text-xs text-zinc-500 mt-0.5">Link the phone that has this number in WhatsApp.</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]">
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08]">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-5 overflow-y-auto no-scrollbar relative">
+        <div className="px-5 pb-1 space-y-4 overflow-y-auto no-scrollbar relative">
           <OverlayScrollbar topInset={0} />
           {!showForm && status === 'qr' && state?.qr ? (
-            <div className="space-y-3">
-              <div className="mx-auto w-[248px] h-[248px] rounded-xl bg-white p-2.5">
+            <>
+              <div className="mx-auto w-[248px] h-[248px] rounded-2xl bg-white p-2.5">
                 <img src={state.qr} alt="WhatsApp QR code" className="w-full h-full" />
               </div>
               {nationalDigits && (
@@ -451,21 +464,23 @@ function ConnectWhatsAppDialog({
                   Scan with the phone for <span className="font-semibold text-zinc-200">{formatNumber(fullPhone)}</span>
                 </p>
               )}
-              <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4">
+              <Steps>
                 <li>Open WhatsApp on that phone.</li>
                 <li>
                   Tap <b>Settings</b> (iPhone) or <b>⋮</b> (Android) → <b>Linked devices</b> → <b>Link a device</b>.
                 </li>
                 <li>Point the phone at this QR code. It refreshes by itself.</li>
-              </ol>
-            </div>
+              </Steps>
+            </>
           ) : !showForm && status === 'code' && state?.pairing_code ? (
-            <div className="space-y-3 text-center">
-              <div className={fieldLabel}>Your code</div>
-              <div className="font-mono text-3xl font-semibold tracking-[0.25em] text-white">
-                {state.pairing_code.replace(/(.{4})(?=.)/, '$1-')}
+            <>
+              <div className={`${panel} text-center`}>
+                <div className="font-mono text-3xl font-semibold tracking-[0.2em] text-white">
+                  {state.pairing_code.replace(/(.{4})(?=.)/, '$1-')}
+                </div>
+                <div className="text-xs text-zinc-500 mt-1">Your code</div>
               </div>
-              <ol className="text-xs text-zinc-300 space-y-1 list-decimal pl-4 text-left">
+              <Steps>
                 <li>
                   On the phone for <b>{formatNumber(fullPhone)}</b>, WhatsApp should show a notification: tap it. Or open WhatsApp →{' '}
                   <b>Linked devices</b> → <b>Link a device</b>.
@@ -473,118 +488,112 @@ function ConnectWhatsAppDialog({
                 <li>
                   Tap <b>Link with phone number instead</b> and type this code.
                 </li>
-              </ol>
-            </div>
+              </Steps>
+            </>
           ) : waiting ? (
-            <div className="flex flex-col items-center gap-2.5 py-10 text-sm text-zinc-300">
+            <div className="flex flex-col items-center gap-2.5 py-10 text-center text-[13px] text-zinc-300">
               <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
               {status === 'connecting' ? 'Linking your phone…' : 'Opening WhatsApp Web… (the first time can take up to 2 minutes)'}
             </div>
           ) : (
             <>
-              <div className="space-y-2">
-                <label htmlFor="wa-phone" className={fieldLabel}>
+              <div>
+                <label htmlFor="wa-phone" className="block text-xs text-zinc-400 mb-1.5">
                   Phone number
                 </label>
-                <div className="flex items-stretch rounded-xl border border-white/[0.1] bg-white/[0.03] focus-within:border-emerald-500/60 overflow-hidden">
-                  <div className="relative flex items-center border-r border-white/[0.08]">
-                    <select
-                      aria-label="Country"
-                      value={country}
-                      onChange={(e) => setCountry(e.target.value)}
-                      className="appearance-none bg-transparent pl-3.5 pr-8 h-11 text-sm font-medium text-zinc-100 cursor-pointer focus:outline-none"
-                    >
-                      {COUNTRIES.map((c) => (
-                        <option key={c.iso} value={c.iso} className="bg-[#18181b] text-white">
-                          {c.iso}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-2.5 w-3.5 h-3.5 text-zinc-500" />
-                  </div>
-                  <span className="flex items-center pl-3.5 pr-1.5 text-sm text-zinc-500">+{dial}</span>
-                  <input
-                    id="wa-phone"
-                    autoFocus
-                    inputMode="tel"
-                    autoComplete="tel-national"
-                    value={national}
-                    onChange={(e) => setNational(e.target.value.replace(/[^\d\s-]/g, ''))}
-                    placeholder="98765 43210"
-                    className="flex-1 min-w-0 bg-transparent pr-3.5 h-11 text-sm text-white placeholder-zinc-600 focus:outline-none"
+                <div className="flex gap-2">
+                  <DarkSelect
+                    size="md"
+                    ariaLabel="Country"
+                    value={country}
+                    options={COUNTRY_OPTIONS}
+                    onChange={setCountry}
+                    className="w-[116px] shrink-0"
+                    menuClassName="!max-h-48"
                   />
+                  <div className="flex-1 min-w-0 flex items-center rounded-xl border border-white/[0.08] bg-black/20 focus-within:border-white/25 transition-colors">
+                    <span className="pl-3 pr-1.5 text-base md:text-sm text-zinc-500">+{dial}</span>
+                    <input
+                      id="wa-phone"
+                      autoFocus
+                      inputMode="tel"
+                      autoComplete="tel-national"
+                      value={national}
+                      onChange={(e) => setNational(e.target.value.replace(/[^\d\s-]/g, ''))}
+                      placeholder="98765 43210"
+                      className="flex-1 min-w-0 bg-transparent pr-3 py-2 text-base md:text-sm text-white placeholder-zinc-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
                 {national && !numberOk && (
-                  <p className="text-[11.5px] text-amber-400">Enter the number without the country code.</p>
+                  <p className="text-[11.5px] text-amber-400 mt-1.5">Enter the number without the country code.</p>
                 )}
               </div>
 
-              <div className="flex items-start gap-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] px-4 py-3.5 text-[12.5px] text-zinc-400 leading-relaxed">
-                <Info className="w-4 h-4 shrink-0 mt-0.5 text-zinc-500" />
-                <span>
-                  Any personal or business number works here, as long as WhatsApp is installed on that phone. Link it with
-                  that same phone: a scan from another phone is refused. To keep the bot away from friends and family,
-                  switch on "Import existing contacts": people already in your WhatsApp chats still reach the inbox, but
-                  the bot never answers them. Anyone new who messages you after you connect gets the bot, so turn off "Bot
-                  answers first" until you're ready.
-                </span>
-              </div>
-
-              <div className="flex items-start justify-between gap-4">
+              <div className={`${panel} flex items-center justify-between gap-4`}>
                 <div className="min-w-0">
-                  <div className={fieldLabel}>Import existing contacts</div>
-                  <p className="text-[12px] text-zinc-500 mt-1">
-                    Mark everyone already in your WhatsApp chats so the bot never replies to them.
+                  <div className="text-[13px] text-zinc-100">Import existing contacts</div>
+                  <p className="text-[11.5px] text-zinc-500 leading-relaxed mt-0.5">
+                    For a number you also use privately. People already in your WhatsApp still reach the Inbox, but the bot
+                    never answers them.
                   </p>
                 </div>
                 <Switch checked={importContacts} onChange={setImportContacts} label="Import existing contacts" />
               </div>
 
-              <div className="space-y-3 pt-1">
-                <button
-                  type="button"
-                  disabled={requesting || !numberOk}
-                  onClick={() => void start(status === 'error' || WORKING.has(status))}
-                  className={`${greenBtn} min-h-[40px] px-5 text-[13px]`}
-                >
-                  {requesting ? <Loader2 className="w-4 h-4 animate-spin" /> : mode === 'qr' ? <QrCode className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
-                  {mode === 'qr' ? 'Get QR code' : 'Get pairing code'}
-                </button>
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setMode(mode === 'qr' ? 'code' : 'qr')}
-                    className="text-[13px] font-medium text-emerald-500 hover:text-emerald-400"
-                  >
-                    {mode === 'qr' ? 'Link with phone number instead' : 'Scan a QR code instead'}
-                  </button>
-                </div>
-              </div>
+              <ul className="px-1 space-y-1.5 text-[12px] text-zinc-500 leading-relaxed list-disc pl-5">
+                <li>Any personal or business number works, if WhatsApp is on that phone.</li>
+                <li>Scan with that same phone. Another phone is refused.</li>
+                <li>New people get the bot straight away. Turn off "Bot answers first" if you're not ready.</li>
+              </ul>
             </>
           )}
 
-          {(error || (status === 'error' && state?.error)) && (
-            <p className="flex items-start gap-1.5 text-xs text-rose-300">
+          {problem && (
+            <p role="alert" className="flex items-start gap-1.5 text-xs text-rose-300">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-              {error || state?.error}
+              {problem}
             </p>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-white/[0.06]">
-          {!showForm ? (
-            <button type="button" onClick={() => setStarted(false)} className="text-xs font-medium text-zinc-400 hover:text-white">
-              Change number
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 pt-4 pb-5">
+          {showForm ? (
+            <button
+              type="button"
+              onClick={() => setMode(mode === 'qr' ? 'code' : 'qr')}
+              className="text-[13px] font-medium text-emerald-400 hover:text-emerald-300"
+            >
+              {mode === 'qr' ? 'Use a code instead' : 'Scan a QR code instead'}
             </button>
           ) : (
-            <span />
+            <button type="button" onClick={() => setStarted(false)} className="text-[13px] font-medium text-zinc-400 hover:text-white">
+              Change number
+            </button>
           )}
-          <button type="button" onClick={onClose} className="text-[13px] font-medium px-3 py-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06]">
-            {started && !showForm ? 'Close' : 'Cancel'}
-          </button>
+          <div className="flex items-center gap-2 ml-auto">
+            <button type="button" onClick={onClose} className="text-[13px] font-medium px-3.5 py-2 rounded-full text-zinc-400 hover:text-white">
+              {showForm ? 'Cancel' : 'Close'}
+            </button>
+            {showForm && (
+              <button
+                type="button"
+                disabled={requesting || !numberOk}
+                onClick={() => void start(status === 'error' || WORKING.has(status))}
+                className="apple-press inline-flex items-center gap-1.5 text-[13px] font-semibold px-4 py-2 rounded-full bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {requesting ? <Loader2 className="w-4 h-4 animate-spin" /> : mode === 'qr' ? <QrCode className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+                {mode === 'qr' ? 'Get QR code' : 'Get code'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>,
     document.body,
   );
+}
+
+function Steps({ children }: { children: ReactNode }) {
+  return <ol className={`${panel} text-[12.5px] text-zinc-300 leading-relaxed space-y-1.5 list-decimal pl-8`}>{children}</ol>;
 }
