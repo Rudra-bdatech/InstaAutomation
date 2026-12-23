@@ -87,6 +87,9 @@ const EDITOR_TOUR: TourStep[] = [
   },
 ];
 
+/** Text a template left for the owner to fill in, like "[your prices]". */
+const unfilled = (data: Record<string, unknown>) => JSON.stringify(data).match(/\[your [^\]]*\]/i)?.[0];
+
 const PANELS = [
   { id: 'test', label: 'Test', Icon: Play },
   { id: 'history', label: 'History', Icon: History },
@@ -414,6 +417,11 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
       setSelectedNodeId(trigger.id); // its panel says what is missing
       return;
     }
+    const toFill = nodes.find((n) => unfilled(n.data));
+    if (toFill) {
+      setSelectedNodeId(toFill.id);
+      return;
+    }
     await handleSave();
     const res = await api(`/api/flows/${flowId}/publish`, { method: 'POST' });
     if (!res.ok) return;
@@ -713,6 +721,12 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
                 </button>
               </div>
             </div>
+
+            {unfilled(selectedNode.data) && (
+              <p className="text-xs text-amber-400" role="status">
+                Replace {unfilled(selectedNode.data)} with your own text before you publish.
+              </p>
+            )}
 
             {selectedNode.type === 'trigger' && (
               <div className="space-y-3">

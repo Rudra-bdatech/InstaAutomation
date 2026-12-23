@@ -11,6 +11,7 @@ from app.api.deps import get_project
 from app.core.database import get_db
 from app.models.flow import Flow, FlowSend, FlowStart
 from app.models.inbox_team import InboxTeam
+from app.models.knowledge import KnowledgeItem
 from app.models.lead import LeadTag
 from app.models.project import Project
 from app.models.team import TeamUser
@@ -18,8 +19,9 @@ from app.services import custom_fields
 from app.services.flow.chat import CHANNELS, CHAT_TRIGGERS, flow_channels
 from app.services.flow.dryrun import DryRun
 from app.services.flow.history import runs
+from app.services.flow.templates import BY_ID, TEMPLATES, unfilled
 from app.services.notifications import project_usernames
-from app.services.tickets import CATEGORIES
+from app.services.tickets import CATEGORIES, ticket_settings
 
 router = APIRouter(prefix="/api/flows", tags=["flows"])
 
@@ -34,6 +36,7 @@ class FlowCreate(BaseModel):
     public_replies: list[str] = []
     draft_graph: dict[str, Any] = {}
     channels: list[str] = []  # for chat triggers; needed before publishing
+    template: str | None = None  # start as a copy of a ready-made one
 
 
 class FlowUpdate(BaseModel):
@@ -123,13 +126,49 @@ async def flow_options(
     }
 
 
+@router.get("/templates")
+async def flow_templates(
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> list[dict[str, Any]]:
+    """Ready-made automations, and what this project must set up before each is useful."""
+    has_answers = await db.scalar(
+        select(KnowledgeItem.id).where(KnowledgeItem.project_id == project.id).limit(1)
+    )
+    ready = {
+        "hours": bool(ticket_settings(project)["hours_enabled"]),
+        "knowledge": has_answers is not None,
+    }
+    return [
+        {
+            "id": t.id,
+            "name": t.name,
+            "about": t.about,
+            "icon": t.icon,
+            "channels": list(t.channels),
+            "needs": [n for n in t.needs if not ready[n]],
+        }
+        for t in TEMPLATES
+    ]
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_flow(
     body: FlowCreate,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> dict[str, Any]:
-    """Create a new automation flow with a default Trigger + Message node graph."""
+    """Create a draft: a copy of a template, or a default Trigger + Message."""
+    if body.template is not None:
+        template = BY_ID.get(body.template)
+        if template is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Template not found"
+            )
+        body.trigger_type = template.trigger
+        body.keyword = template.keyword
+        body.public_replies = list(template.public_replies)
+        body.draft_graph = template.graph(body.channels)
     first_message: dict[str, Any] = {
         "text": "Hey {{first_name}}! Here is the link you requested:",
         "buttons": [{"id": "btn-1", "title": "Open Link", "url": "https://example.com"}],
@@ -254,6 +293,11 @@ async def publish_flow(
     if flow.trigger_type in CHAT_TRIGGERS and not (trigger.get("data") or {}).get("channels"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Pick at least one channel first"
+        )
+
+    if missing := unfilled(flow.draft_graph or {}):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=f"Replace {missing} with your own text"
         )
 
     flow.published_graph = flow.draft_graph

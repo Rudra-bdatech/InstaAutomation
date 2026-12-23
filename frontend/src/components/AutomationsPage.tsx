@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { ChevronRight, Globe, Mail, Plus, Trash2, Workflow } from 'lucide-react';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ConfirmDialog } from './ConfirmDialog';
+import { TemplatePicker } from './TemplatePicker';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 
 const FLOWS_TOUR: TourStep[] = [
@@ -17,7 +18,7 @@ const FLOWS_TOUR: TourStep[] = [
   {
     target: 'flow-new',
     title: 'Create one here',
-    body: 'New automation opens the editor with a starting card and a first message. A second short tour there shows you how to build it.',
+    body: 'Press New automation and pick a ready-made one, like “Collect email, then answer”, or start empty. It opens in the editor, where a second short tour shows you how to change it.',
   },
   {
     target: 'flow-list',
@@ -85,7 +86,7 @@ export function AutomationsPage({
   onDelete,
 }: {
   flows: FlowItem[];
-  onCreate: (channels: string[]) => void;
+  onCreate: (channels: string[], template: { id: string; name: string } | null) => Promise<boolean>;
   onOpen: (id: number) => void;
   onDelete: (flow: FlowItem) => void;
 }) {
@@ -94,6 +95,8 @@ export function AutomationsPage({
     const saved = sessionStorage.getItem(TAB_KEY);
     return CHANNEL_TABS.find((t) => t.id === saved) ?? CHANNEL_TABS[0];
   });
+  const [picking, setPicking] = useState(false);
+  const closePicker = useCallback(() => setPicking(false), []);
   const tour = useTour('flow-builder', true);
   const shown = tab.id === 'all' ? flows : flows.filter((f) => f.channels.includes(tab.id));
   return (
@@ -108,6 +111,13 @@ export function AutomationsPage({
           setPendingDelete(null);
         }}
       />
+      {picking && (
+        <TemplatePicker
+          channel={tab.id === 'all' ? null : tab.id}
+          onPick={(template) => onCreate(tab.id === 'all' ? [] : [tab.id], template)}
+          onClose={closePicker}
+        />
+      )}
       <PageTour steps={FLOWS_TOUR} open={tour.open} onClose={tour.close} />
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
@@ -116,7 +126,7 @@ export function AutomationsPage({
         </div>
         <button
           data-tour="flow-new"
-          onClick={() => onCreate(tab.id === 'all' ? [] : [tab.id])}
+          onClick={() => setPicking(true)}
           className="apple-press shrink-0 inline-flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm pl-3 pr-3.5 py-1.5 rounded-full"
         >
           <Plus className="w-4 h-4" /> New automation

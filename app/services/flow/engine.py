@@ -380,6 +380,7 @@ async def execute_from_node(
 
                 if not await bot_reply_allowed(project.id, lead.email or lead.subscriber_id):
                     trail.add(node, "Stopped: too many automatic emails to this person", "stop")
+                    await talk.needs_person(db, lead)  # they still expect an answer
                     break
             sent, waiting = await _send_chat_message(
                 db, project, lead, flow, current_id, data, now_ms

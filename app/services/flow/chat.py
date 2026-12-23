@@ -197,7 +197,8 @@ async def _start_matching(
     # A first message is checked twice (first message, then its words): one automation at most.
     if await _started_by(db, project, lead, now_ms):
         return False
-    for flow in flows:
+    # "Any message" (*) comes after the ones that look for certain words, or those would never run.
+    for flow in sorted(flows, key=lambda f: (f.keyword or "").strip() == "*"):
         if lead.channel not in flow_channels(flow):
             continue
         if trigger == "message_contains" and not matches_keyword(
@@ -222,17 +223,21 @@ async def run_chat_flows(
     text: str,
     now_ms: int,
     schedule_delay: ScheduleDelayFn | None = None,
+    new_topic: bool = False,
 ) -> bool:
     """Run this project's automations for a message or ticket. True if one answered, so the
-    simple rules and the bot don't answer too. A broken automation never loses the message."""
+    simple rules and the bot don't answer too. A broken automation never loses the message.
+    `new_topic`: a separate email, so not the answer to what an automation asked before."""
     if lead.status != "active":
         return False
     project_id, subscriber_id = project.id, lead.subscriber_id
     waiting = (lead.metadata_json or {}).get("flow_wait")
     waiting_for = waiting.get("flow_id") if isinstance(waiting, dict) else None
     try:
-        if trigger == "message_contains" and await continue_flow(
-            db, project, lead, text, now_ms, schedule_delay
+        if (
+            trigger == "message_contains"
+            and not new_topic
+            and await continue_flow(db, project, lead, text, now_ms, schedule_delay)
         ):
             return True
         return await _start_matching(db, project, lead, trigger, text, now_ms, schedule_delay)

@@ -564,8 +564,18 @@ def plain_text(text: str) -> str:
     return _BULLET.sub(r"\1• ", _ITALIC.sub(r"\1", _BOLD.sub(r"\1", text)))
 
 
+POWERED_BY = "Powered by HelpAssist"
+_POWERED_BY_HTML = (
+    '<div style="margin-top:18px;font-size:11px;color:#9ca3af">Powered by '
+    '<b style="font-weight:600;color:#8b909c">HelpAssist</b></div>'
+)
+
+
 def _html_body(
-    text: str, wrap_link: Callable[[str], str] | None = None, pixel: str = ""
+    text: str,
+    wrap_link: Callable[[str], str] | None = None,
+    pixel: str = "",
+    powered_by: bool = False,
 ) -> str:
     """The reply as simple HTML. `wrap_link` routes links through click tracking, and
     `pixel` is the "opened" image's address (both only when tracking is on)."""
@@ -598,7 +608,8 @@ def _html_body(
     )
     return (
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;'
-        'color:#111">' + linked.replace("\n", "<br>") + image + "</div>"
+        'color:#111">' + linked.replace("\n", "<br>")
+        + (_POWERED_BY_HTML if powered_by else "") + image + "</div>"
     )
 
 
@@ -643,6 +654,7 @@ def build_reply(
     message_id: str = "",
     wrap_link: Callable[[str], str] | None = None,
     pixel: str = "",
+    powered_by: bool = False,
 ) -> EmailMessage:
     msg = EmailMessage()
     name = " ".join((cfg.from_name or "").split())[:80]
@@ -667,8 +679,8 @@ def build_reply(
     if automated:
         # Tells other mail robots this is an automatic answer, so they don't answer back.
         msg["Auto-Submitted"] = "auto-replied"
-    msg.set_content(plain_text(text))
-    msg.add_alternative(_html_body(text, wrap_link, pixel), subtype="html")
+    msg.set_content(plain_text(text) + (f"\n\n{POWERED_BY}" if powered_by else ""))
+    msg.add_alternative(_html_body(text, wrap_link, pixel, powered_by), subtype="html")
     return msg
 
 

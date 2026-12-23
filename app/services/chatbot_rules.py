@@ -158,12 +158,15 @@ async def apply_chatbot_rules(
     trigger: str,
     text: str,
     now_ms: int,
+    new_topic: bool = False,
 ) -> dict[str, Any]:
     """Run the visual automations, then the simple rules, for a message or ticket. When an
     automation answered, the rules still tag and assign but don't send a second reply."""
     from app.services.flow.chat import run_chat_flows
 
-    answered = await run_chat_flows(db, project, lead, trigger=trigger, text=text, now_ms=now_ms)
+    answered = await run_chat_flows(
+        db, project, lead, trigger=trigger, text=text, now_ms=now_ms, new_topic=new_topic
+    )
     result = await _apply_rules(
         db, project, lead, trigger=trigger, text=text, now_ms=now_ms, answered=answered
     )

@@ -643,21 +643,22 @@ export default function App() {
     }
   };
 
-  const handleCreateFlow = async (channels: string[]) => {
+  const handleCreateFlow = async (channels: string[], template: { id: string; name: string } | null) => {
     const res = await api('/api/flows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'New automation',
+        name: template?.name ?? 'New automation',
         trigger_type: 'message_contains',
         keyword: '',
         channels,
+        template: template?.id,
       }),
-    });
-    if (res.ok) {
-      const created = await res.json();
-      setEditingFlowId(created.id);
-    }
+    }).catch(() => null);
+    if (!res?.ok) return false;
+    const created = await res.json();
+    setEditingFlowId(created.id);
+    return true;
   };
 
   // Sound, desktop alert and tab-title count for new customer messages, on every page.

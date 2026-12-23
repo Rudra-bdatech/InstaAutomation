@@ -3125,7 +3125,7 @@ function WebsiteChatSetup({
           <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-1">
             <span className="flex items-center gap-1.5">
               <span>Show “Powered by HelpAssist” in reply emails</span>
-              <InfoTip text="A small grey line at the bottom of the emails visitors get when they miss a reply." />
+              <InfoTip text="A small grey line at the bottom of every email reply: the ones visitors get when they miss a reply, and the ones sent from your connected mailbox." />
             </span>
             <Switch
               checked={emailPoweredBy}

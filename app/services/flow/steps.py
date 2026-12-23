@@ -60,6 +60,14 @@ def render(text: str, lead: Lead, extra: dict[str, str] | None = None) -> str:
     )
 
 
+_SUBJECT_LINE = re.compile(r"^Subject: [^\n]*\n\n(?=\S)")
+
+
+def _said(text: str | None, lead: Lead) -> str:
+    """What they wrote. The inbox shows an email's subject above its text: leave it out."""
+    return _SUBJECT_LINE.sub("", text or "") if lead.channel == "email" else text or ""
+
+
 async def variables(
     db: AsyncSession, project: Project | None, lead: Lead, flow: Flow | None = None
 ) -> dict[str, str]:
@@ -95,8 +103,8 @@ async def variables(
         )
     ticket = await active_ticket(db, lead.project_id, lead.subscriber_id)
     out = {
-        "message": last or "",
-        "question": first or last or "",
+        "message": _said(last, lead),
+        "question": _said(first or last, lead),
         "ticket": f"#{display_id(ticket)}" if ticket else "",
     }
     if project is not None:

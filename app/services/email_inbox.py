@@ -201,7 +201,21 @@ async def import_email(
     # even if a teammate recently answered this person about something else.
     known_ids = set(thread.get("refs") or [])
     is_reply = bool(mail_in.in_reply_to and mail_in.in_reply_to in known_ids)
-    if new_subject and not is_reply and lead.subscriber_id and thread.get("refs"):
+    if new_subject and mail_in.in_reply_to and not is_reply:
+        # The thread only remembers its latest topic: this may answer an email from before it.
+        is_reply = (
+            await db.scalar(
+                select(Message.id)
+                .where(
+                    Message.project_id == project.id,
+                    Message.subscriber_id == subscriber_id,
+                    Message.mid == mail_in.in_reply_to[:256],
+                )
+                .limit(1)
+            )
+        ) is not None
+    new_topic = new_subject and not is_reply
+    if new_topic and lead.subscriber_id and thread.get("refs"):
         lead.bot_paused_at = None
         lead.needs_human = False
     if mail_in.message_id:
@@ -211,7 +225,7 @@ async def import_email(
         thread["refs"] = refs[-20:]
     # People the customer copied stay copied on our replies (a new topic starts afresh).
     copied = mail.clean_cc(mail_in.others, {mailbox, mail_in.from_email})
-    if new_subject and not is_reply:
+    if new_topic:
         thread["cc"] = copied
     else:
         thread["cc"] = mail.clean_cc(
@@ -283,7 +297,8 @@ async def import_email(
         skip_ai = bool(r_first.get("skip_ai"))
     if mail_in.text:
         r_kw = await apply_chatbot_rules(
-            db, project, lead, trigger="message_contains", text=mail_in.text, now_ms=now_ms
+            db, project, lead, trigger="message_contains", text=mail_in.text, now_ms=now_ms,
+            new_topic=new_topic,
         )
         skip_ai = skip_ai or bool(r_kw.get("skip_ai"))
     if (
@@ -401,6 +416,7 @@ async def send_email_reply(
             else None
         ),
         pixel=email_tracking.open_url(project.id, message_id) if tracked else "",
+        powered_by=(project.widget_settings or {}).get("email_powered_by") is not False,
     )
     try:
         await mail.send(cfg, msg)

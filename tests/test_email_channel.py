@@ -10,12 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.flow import Flow
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
 from app.services import email_channel as mail
 from app.services import email_inbox
 from app.services.bot.respond import deliver_bot_message
+from tests.test_chat_flows import _graph, _msg
 
 SUPPORT = "support@shop.example.com"
 
@@ -475,3 +477,56 @@ async def test_composer_details_and_bcc(
     # People already on To or Cc are never hidden copies too.
     assert first["Bcc"] == "boss@shop.in" and first["Cc"] == "ravi@gmail.com"
     assert second["Bcc"] is None
+
+
+async def test_a_new_topic_is_not_the_answer_to_an_automation(
+    db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    """An automation asked for an order number. A separate email goes to the bot; a reply in
+    that conversation is still taken as the answer."""
+    p = await _project(db_session, bot=True)
+    graph = _graph(
+        [{"id": "q", "type": "ask", "data": {"text": "Order number?", "save": ""}},
+         _msg("m", "Thanks, {{message}}")],
+        [("t", "next", "q"), ("q", "next", "m")],
+        channels=["email"],
+    )
+    db_session.add(
+        Flow(project_id=p.id, name="Refund", trigger_type="message_contains", keyword="refund",
+             status="published", enabled=True, draft_graph=graph, published_graph=graph)
+    )
+    await db_session.commit()
+    sent: list[Any] = []
+
+    def _texts() -> list[str]:
+        return [m.get_body(preferencelist=("plain",)).get_content().strip() for m in sent]
+
+    async def _receive(**raw: str) -> None:
+        email = mail.parse_email(_raw(**raw))
+        assert email is not None
+        await email_inbox.import_email(db_session, p, email, bot_on=True)
+
+    with (
+        patch("app.services.bot.respond.run_bot", new=AsyncMock()) as bot,
+        patch.object(mail, "send", new=AsyncMock(side_effect=lambda cfg, msg: sent.append(msg))),
+    ):
+        await _receive(subject="Refund", body="I want a refund", msg_id="<a@x>")
+        assert (_texts(), bot.await_count) == (["Order number?\n\nPowered by HelpAssist"], 0)
+        p.widget_settings = {**(p.widget_settings or {}), "email_powered_by": False}
+        await _receive(subject="Course", body="What does it cost?", msg_id="<b@x>")
+        assert (len(sent), bot.await_count) == (1, 1)
+        await _receive(
+            subject="Re: Refund", body="1234", msg_id="<c@x>", In_Reply_To=sent[0]["Message-ID"]
+        )
+        assert (_texts()[-1], bot.await_count) == ("Thanks, 1234", 1)
+        # Too many automatic emails: it stays quiet, and the team is told to answer.
+        lead = await db_session.scalar(select(Lead).where(Lead.channel == "email"))
+        assert lead is not None and lead.needs_human is False
+        flow = await db_session.scalar(select(Flow))
+        assert flow is not None
+        again = {"id": "t", "type": "trigger", "data": {"channels": ["email"], "repeat": True}}
+        flow.published_graph = {**graph, "nodes": [again, *graph["nodes"][1:]]}
+        await db_session.commit()
+        with patch("app.services.email_inbox.bot_reply_allowed", new=AsyncMock(return_value=False)):
+            await _receive(subject="Again", body="refund please", msg_id="<d@x>")
+        assert (len(sent), lead.needs_human) == (2, True)
