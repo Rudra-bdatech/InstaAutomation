@@ -42,6 +42,22 @@ export function mediaPlaceholder(type) {
   return `(Sent ${kinds[type] || 'something'} on WhatsApp. Open WhatsApp on the phone to see it.)`;
 }
 
+/**
+ * The wait before trying a linked number again: 15 s, 30 s, 1, 2, 4 and then every 5 minutes.
+ * Growing, so an outage isn't answered with a burst of logins, which looks bad to WhatsApp.
+ */
+export function retryDelayMs(attempt) {
+  return Math.min(300_000, 15_000 * 2 ** Math.min(10, Math.max(0, attempt)));
+}
+
+/** Why a start failed, for people: network trouble in plain words, anything else as it is. */
+export function startProblem(err) {
+  const text = String(err?.message || err);
+  return /net::ERR_|EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|Couldn't load version|timed out/i.test(text)
+    ? "WhatsApp can't be reached right now."
+    : `Could not open WhatsApp Web (${text.slice(0, 120)}).`;
+}
+
 /** Constant-time compare for the shared secret. */
 export function sameSecret(a, b) {
   const x = Buffer.from(String(a ?? ''));

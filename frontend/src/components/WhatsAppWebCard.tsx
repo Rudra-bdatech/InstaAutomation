@@ -110,6 +110,8 @@ export function WhatsAppWebCard({
   };
 
   const status = state?.status ?? 'off';
+  // A number that was linked and is coming back by itself, after a restart or lost internet.
+  const reconnecting = Boolean(state?.self_number) && (status === 'starting' || status === 'connecting');
 
   return (
     <div className={`${tile} space-y-4`} data-testid="whatsapp-web-card">
@@ -145,6 +147,8 @@ export function WhatsAppWebCard({
                   : 'Connected'
                 : status === 'error'
                   ? 'Problem'
+                  : reconnecting
+                    ? 'Reconnecting'
                   : WORKING.has(status)
                     ? 'Linking'
                     : 'Not connected'}
@@ -164,7 +168,8 @@ export function WhatsAppWebCard({
       {!linked && (
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
           <p className={`text-[12px] leading-relaxed ${status === 'error' && state?.error ? 'text-rose-300' : 'text-zinc-500'}`}>
-            {(status === 'error' && state?.error) ||
+            {((status === 'error' || status === 'connecting') && state?.error) ||
+              (reconnecting && 'Reconnecting your number. This can take a minute.') ||
               'Chats land in the Live Inbox and the bot answers first. Each number warms up to a daily send limit.'}
           </p>
           <button
@@ -493,7 +498,7 @@ function ConnectWhatsAppDialog({
           ) : waiting ? (
             <div className="flex flex-col items-center gap-2.5 py-10 text-center text-[13px] text-zinc-300">
               <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
-              {status === 'connecting' ? 'Linking your phone…' : 'Opening WhatsApp Web… (the first time can take up to 2 minutes)'}
+              {status === 'connecting' ? state?.error || 'Linking your phone…' : 'Opening WhatsApp Web… (the first time can take up to 2 minutes)'}
             </div>
           ) : (
             <>

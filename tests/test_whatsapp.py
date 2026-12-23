@@ -240,6 +240,25 @@ async def test_raising_the_limit_needs_the_risk_box(
     assert r.status_code == 422
 
 
+async def test_an_old_error_is_gone_once_it_starts_again(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    wa_project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _login(api_client, wa_project)
+    wa_project.whatsapp_settings = {"status": "error", "error": "Could not open WhatsApp Web."}
+    await db_session.commit()
+    live: dict[str, Any] = {"status": "qr", "qr": "data:x", "error": None}
+    monkeypatch.setattr(wa, "service_configured", lambda: True)
+    monkeypatch.setattr(wa, "service_status", AsyncMock(side_effect=lambda _pid: live))
+    assert (await api_client.get("/api/whatsapp")).json()["error"] == ""
+    live = {"status": "connecting", "error": "Trying again by itself…"}
+    assert (await api_client.get("/api/whatsapp")).json()["error"] == "Trying again by itself…"
+    live = {"status": "off", "error": None}  # the service forgot, we still know why
+    assert "Could not open" in (await api_client.get("/api/whatsapp")).json()["error"]
+
+
 async def test_one_follow_up_until_they_write_again(
     db_session: AsyncSession, wa_project: Project
 ) -> None:

@@ -26,6 +26,9 @@ async def _view(
     s = wa.wa_settings(project)
     now_ms = int(time.time() * 1000)
     state = (live or {}).get("status") or s.get("status") or "off"
+    error = (live or {}).get("error") or ""
+    if not error and (live is None or state in ("off", "error")):
+        error = s.get("error") or ""  # a start that works again leaves the old reason behind
     earned = await wa.earned_day(db, project, now_ms)
     return {
         "configured": wa.service_configured(),
@@ -34,7 +37,7 @@ async def _view(
         "pairing_code": (live or {}).get("pairing_code"),
         "self_number": (live or {}).get("self_number") or s.get("self_number") or "",
         "self_name": (live or {}).get("self_name") or s.get("self_name") or "",
-        "error": (live or {}).get("error") or s.get("error") or "",
+        "error": error,
         "bot_enabled": bool(s.get("bot_enabled", True)),
         "paused": bool(s.get("paused")),
         "sent_today": await wa.sent_today(project.id, now_ms),

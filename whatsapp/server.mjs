@@ -19,6 +19,8 @@ import {
   projectIdFrom,
   sameSecret,
   typingDelayMs,
+  retryDelayMs,
+  startProblem,
 } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
@@ -106,11 +108,24 @@ function session(pid) {
       sending: new Map(), // "chat\ntext" -> count: sends in flight (WhatsApp echoes them first)
       expectNumber: '', // the number typed in the Connect dialog: a scan by another phone is refused
       photoAt: new Map(), // chat -> when its profile photo was last looked up
+      saved: false, // has a saved login: a failed start is tried again without anyone asking
+      retries: 0,
+      retryTimer: null,
       importContacts: false, // on first link, report existing chats so the bot leaves them alone
     };
     sessions.set(pid, s);
   }
   return s;
+}
+
+/** Start again a bit later, longer each time. Connecting or disconnecting by hand cancels it. */
+function retryLater(s, error) {
+  const wait = retryDelayMs(s.retries);
+  s.retries += 1;
+  setStatus(s, 'connecting', { error });
+  log('trying project', s.pid, 'again in', wait / 1000, 's');
+  clearTimeout(s.retryTimer);
+  s.retryTimer = setTimeout(() => void startSession(s.pid), wait);
 }
 
 async function stopClient(s) {
@@ -247,14 +262,18 @@ async function relay(s, msg, fromMe) {
 async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {}) {
   const s = session(pid);
   if (s.client) return view(s);
+  clearTimeout(s.retryTimer);
   if (digits(phone)) s.expectNumber = digits(phone);
   if (importContacts !== undefined) s.importContacts = Boolean(importContacts);
   if (!existsSync(CHROME_PATH)) {
     setStatus(s, 'error', { error: 'Chrome is missing on the WhatsApp server.' });
     return view(s);
   }
-  s.error = null;
-  setStatus(s, 'starting');
+  // While trying again by itself it stays "connecting", with the reason, instead of flickering.
+  if (!(s.status === 'connecting' && s.error)) {
+    s.error = null;
+    setStatus(s, 'starting');
+  }
   // Chrome's "profile in use" locks survive a container restart and block the next launch.
   // Only this service opens these folders, and never twice at once, so they are stale.
   const profile = path.join(DATA_DIR, `session-p${pid}`);
@@ -286,16 +305,20 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
 
   client.on('qr', async (qr) => {
     if (!mine() || wantsCode) return;
+    s.saved = false; // asked to link: there is no login (any more)
+    s.error = null;
     const dataUrl = await QRCode.toDataURL(String(qr), { width: 320, margin: 1 });
     if (mine()) setStatus(s, 'qr', { qr: dataUrl });
   });
   client.on('code', (code) => {
-    if (mine()) setStatus(s, 'code', { pairingCode: String(code) });
+    if (!mine()) return;
+    s.saved = false;
+    setStatus(s, 'code', { pairingCode: String(code), error: null });
   });
   client.on('authenticated', () => {
     if (!mine()) return;
     log('authenticated project', pid);
-    setStatus(s, 'connecting');
+    setStatus(s, 'connecting', { error: null });
   });
   // If Chrome itself dies (crash, out of memory), reconnect with the saved login.
   let watching = false;
@@ -306,8 +329,7 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
       if (!mine()) return;
       log('chrome closed for project', pid);
       s.client = null;
-      setStatus(s, 'connecting', { error: 'Connection lost. Reconnecting…' });
-      setTimeout(() => void startSession(pid), 15_000);
+      retryLater(s, 'Connection lost. Reconnecting…');
     });
   };
   for (const ev of ['qr', 'code', 'authenticated', 'ready']) client.on(ev, watchBrowser);
@@ -325,6 +347,8 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
       return;
     }
     s.expectNumber = '';
+    s.saved = true;
+    s.retries = 0;
     setStatus(s, 'linked', {
       selfNumber: self,
       selfName: String(client.info?.pushname || '').trim(),
@@ -338,6 +362,7 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
   });
   client.on('auth_failure', async () => {
     if (!mine()) return;
+    s.saved = false; // refused is not a network problem: never keep knocking
     await stopClient(s);
     setStatus(s, 'error', { error: 'WhatsApp refused the login. Connect again.' });
   });
@@ -347,12 +372,12 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
     await stopClient(s);
     if (String(reason).toUpperCase().includes('LOGOUT')) {
       // Removed from the phone's Linked devices: forget the login.
+      s.saved = false;
       await rm(path.join(DATA_DIR, `session-p${pid}`), { recursive: true, force: true });
       setStatus(s, 'off', { selfNumber: '', selfName: '', error: 'Unlinked from the phone.' });
       return;
     }
-    setStatus(s, 'connecting', { error: 'Connection lost. Reconnecting…' });
-    setTimeout(() => void startSession(pid), 15_000);
+    retryLater(s, 'Connection lost. Reconnecting…');
   });
   client.on('message', (msg) => {
     if (mine()) void relay(s, msg, false).catch((e) => log('relay failed', String(e)));
@@ -374,7 +399,9 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
     if (!mine()) return;
     log('start failed project', pid, String(err?.message || err));
     await stopClient(s);
-    setStatus(s, 'error', { error: `Could not open WhatsApp Web (${String(err?.message || err).slice(0, 120)}).` });
+    if (s.client || s.status === 'off') return; // connected or disconnected by hand meanwhile
+    if (s.saved) retryLater(s, `${startProblem(err)} Trying again by itself…`);
+    else setStatus(s, 'error', { error: `${startProblem(err)} Try again in a minute.` });
   };
   // One Chrome launch at a time keeps a small server from running out of memory. The next
   // launch waits until this one shows a QR / code or links, not until someone scans.
@@ -392,13 +419,16 @@ async function startSession(pid, { phone = '', mode = 'qr', importContacts } = {
     });
     const first = await Promise.race([shown, init, timedOut]);
     clearTimeout(timer);
-    if (first === 'timeout' && mine() && s.status === 'starting') await fail(new Error('timed out'));
+    if (first === 'timeout' && mine()) await fail(new Error('timed out'));
   });
   return view(s);
 }
 
 async function logout(pid) {
   const s = session(pid);
+  clearTimeout(s.retryTimer);
+  s.saved = false;
+  s.retries = 0;
   try {
     if (s.client) await s.client.logout();
   } catch {
@@ -449,7 +479,9 @@ function restoreSessions() {
   if (!existsSync(DATA_DIR)) return;
   for (const name of readdirSync(DATA_DIR)) {
     const pid = projectIdFrom(name.match(/^session-p(\d+)$/)?.[1]);
-    if (pid) void startSession(pid);
+    if (!pid) continue;
+    session(pid).saved = true; // until WhatsApp asks for a QR code, assume it has a login
+    void startSession(pid);
   }
 }
 
@@ -493,6 +525,7 @@ const server = createServer(async (req, res) => {
       const s = session(pid);
       // "Get a new QR code": start over if the last attempt failed or timed out.
       if (s.client && (s.status === 'error' || body.restart)) await stopClient(s);
+      if (!s.client) s.error = null; // a person is waiting: show this start from the beginning
       return reply(
         res,
         200,
