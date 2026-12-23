@@ -164,6 +164,29 @@ def _by_email(m: Message) -> bool:
     return bool(m.mid) and m.subscriber_id.startswith(("web:", "email:"))
 
 
+async def _now_on_email(db: AsyncSession, project_id: int, leads: list[Lead]) -> set[str]:
+    """Website chats whose visitor was last reached, or last wrote, by email. A reply that
+    hasn't been emailed says nothing about where they are, so it doesn't count."""
+    subs = [
+        ld.subscriber_id
+        for ld in leads
+        if ld.channel == "web" and (ld.metadata_json or {}).get("email_sent_at_ms")
+    ]
+    if not subs:
+        return set()
+    latest = (
+        select(func.max(Message.id))
+        .where(
+            Message.project_id == project_id,
+            Message.subscriber_id.in_(subs),
+            or_(Message.role == "lead", Message.emailed_at_ms.is_not(None)),
+        )
+        .group_by(Message.subscriber_id)
+    )
+    rows = await db.scalars(select(Message).where(Message.id.in_(latest)))
+    return {m.subscriber_id for m in rows if _by_email(m)}
+
+
 def _normalize_attachments(
     attachments: list[dict[str, Any]] | None,
     cached: MediaCache | None = None,
@@ -450,6 +473,7 @@ async def list_threads(
         m.subscriber_id: m
         for m in (await db.scalars(select(Message).where(Message.id.in_(last_ids)))).all()
     } if subs else {}
+    on_email = await _now_on_email(db, project.id, leads)
     waiting = await waiting_since_many(db, project, leads, now_ms)
     unread = await _unread_counts(db, project.id, subs, str(user.get("sub") or ""))
     reply_target_min = int(ticket_settings(project)["reply_target_min"])
@@ -481,6 +505,8 @@ async def list_threads(
                 "identity_verified": lead.identity_verified,
                 "profile_pic_url": lead.profile_pic_url,
                 "channel": lead.channel,
+                # A website chat that has moved to email (the list's channel mark turns over).
+                "on_email": lead.subscriber_id in on_email,
                 "status": lead.status,
                 "stage": lead.stage,
                 "needs_human": lead.needs_human,
@@ -762,6 +788,7 @@ async def get_thread(
             else [],
             # Website chats: a reply they miss reaches them by email.
             "emails_missed_replies": can_email(project, lead),
+            "used_email": lead.channel == "web" and bool(meta.get("email_sent_at_ms")),
             "email_compose": _email_compose(project, lead) if lead.channel == "email" else None,
             "conversation_status": lead.conversation_status,
             "snoozed_until": lead.snoozed_until,

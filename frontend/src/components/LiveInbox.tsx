@@ -203,6 +203,8 @@ interface HelpArticleChoice {
 type EmailBounce = { at_ms: number; reason: string; to?: string };
 
 interface ThreadItem {
+  /** A website chat that has moved to email: its channel mark shows the mail icon. */
+  on_email?: boolean;
   subscriber_id: string;
   username: string | null;
   first_name: string | null;
@@ -327,6 +329,8 @@ interface LeadDetails {
   email_cc?: string[];
   /** Website chats: a reply they don't see in the chat is emailed to them. */
   emails_missed_replies?: boolean;
+  /** Website chats: something in this chat was emailed. */
+  used_email?: boolean;
   // Email only: the fixed sender and the subject the reply goes out with.
   email_compose?: { from_address: string; from_name: string; to: string; subject: string } | null;
   username: string | null;
@@ -3963,7 +3967,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                 )}
                 <div className="relative w-9 h-9 shrink-0">
                   <ListAvatar key={t.profile_pic_url || ''} url={t.profile_pic_url} initials={initials} tint={tint} />
-                  {channelFilter === 'all' && <ChannelDot channel={ch} />}
+                  {channelFilter === 'all' && <ChannelDot channel={ch === 'web' && t.on_email ? 'email' : ch} />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
@@ -4336,7 +4340,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, initialContac
                   </div>
                   <div className="flex items-center gap-1.5 text-[12px] text-zinc-500 truncate mt-px">
                     {who?.channel === 'web' ? (
-                      <BotGlyph className="w-3 h-3 shrink-0" />
+                      <>
+                        <BotGlyph className="w-3 h-3 shrink-0" />
+                        {leadDetails?.used_email && (
+                          <span title="This chat also used email" className="inline-flex shrink-0">
+                            <Mail className="w-3 h-3" style={{ color: '#007aff' }} strokeWidth={2.25} />
+                          </span>
+                        )}
+                      </>
                     ) : who?.channel === 'email' ? (
                       <Mail className="w-3 h-3 text-sky-400 shrink-0" />
                     ) : who?.channel === 'whatsapp' ? (

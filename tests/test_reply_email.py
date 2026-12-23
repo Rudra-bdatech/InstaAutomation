@@ -1,6 +1,7 @@
 """A teammate reply the visitor didn't read reaches them by email, with a link back to the chat."""
 
 import re
+import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -534,3 +535,40 @@ async def test_opening_the_email_turns_the_ticks_blue(
     # The image itself is served.
     r = await api_client.get(f"/e/o/{found.group(1)}.gif", headers={"user-agent": browser})
     assert r.status_code == 200 and r.headers["content-type"] == "image/gif"
+
+
+async def test_the_list_shows_when_a_chat_moves_to_email_and_back(
+    api_client: AsyncClient, db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    p, chats, _ = await _emailed_chats(db_session, monkeypatch)
+    s = get_settings()
+    await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    api_client.headers["X-Project-Id"] = str(p.id)
+    db_session.add(Lead(project_id=p.id, subscriber_id="web:new", channel="web"))
+    await db_session.commit()
+
+    async def says(role: str, text: str) -> None:
+        db_session.add(Message(project_id=p.id, subscriber_id="web:asha", role=role, text=text,
+                               created_at_ms=int(time.time() * 1000)))
+        await db_session.commit()
+
+    async def on_email() -> dict[str, bool]:
+        rows = (await api_client.get("/api/inbox/threads")).json()
+        return {r["subscriber_id"]: r["on_email"] for r in rows}
+
+    assert await on_email() == {"web:asha": True, "web:ravi": True, "web:new": False}
+    await says("lead", "Back on the website")
+    assert (await on_email())["web:asha"] is False
+    # A reply only counts once it has really been emailed.
+    await says("agent", "Hello again")
+    assert (await on_email())["web:asha"] is False
+    await db_session.refresh(chats["asha"])
+    assert await reply_email.email_missed_replies(db_session, p, chats["asha"])
+    assert (await on_email())["web:asha"] is True
+    await says("agent", "One more thing")  # not emailed yet: no flicker back
+    assert (await on_email())["web:asha"] is True
+    lead = (await api_client.get("/api/inbox/threads/web:asha")).json()["lead"]
+    assert lead["used_email"] is True
