@@ -20,10 +20,13 @@ from app.services import whatsapp as wa
 router = APIRouter(tags=["whatsapp"])
 
 
-async def _view(project: Project, live: dict[str, Any] | None) -> dict[str, Any]:
+async def _view(
+    db: AsyncSession, project: Project, live: dict[str, Any] | None
+) -> dict[str, Any]:
     s = wa.wa_settings(project)
     now_ms = int(time.time() * 1000)
     state = (live or {}).get("status") or s.get("status") or "off"
+    earned = await wa.earned_day(db, project, now_ms)
     return {
         "configured": wa.service_configured(),
         "status": state,
@@ -35,21 +38,34 @@ async def _view(project: Project, live: dict[str, Any] | None) -> dict[str, Any]
         "bot_enabled": bool(s.get("bot_enabled", True)),
         "paused": bool(s.get("paused")),
         "sent_today": await wa.sent_today(project.id, now_ms),
-        "daily_limit": wa.daily_limit(project, now_ms),
+        "daily_limit": await wa.daily_limit(db, project, now_ms),
+        "warmup": {
+            "day": wa.warm_day(project, earned),
+            "earned_day": earned,
+            "limits": [wa.limit_on_day(d) for d in range(1, wa.WARMUP_DAYS + 1)],
+            "max_per_day": int(s.get("max_per_day") or wa.DAILY_MAX),
+            "own_risk_max": wa.OWN_RISK_MAX,
+        },
+        "followups": bool(s.get("followups", True)),
+        "keyword_only": bool(s.get("keyword_only")),
+        "keywords": str(s.get("keywords") or ""),
+        "warnings": await wa.warnings(db, project, str(state), now_ms),
         "linked_at_ms": s.get("linked_at_ms"),
         "known_contacts": len(s.get("known_numbers") or []),
     }
 
 
 @router.get("/api/whatsapp")
-async def get_whatsapp(project: Project = Depends(get_project)) -> dict[str, Any]:
+async def get_whatsapp(
+    project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
     live: dict[str, Any] | None = None
     if wa.service_configured():
         try:
             live = await wa.service_status(project.id)
         except wa.WhatsAppError:
             live = None  # show the last known state
-    return await _view(project, live)
+    return await _view(db, project, live)
 
 
 class ConnectIn(BaseModel):
@@ -61,7 +77,9 @@ class ConnectIn(BaseModel):
 
 @router.post("/api/whatsapp/connect")
 async def connect_whatsapp(
-    body: ConnectIn, project: Project = Depends(get_project)
+    body: ConnectIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Start linking: the service opens WhatsApp Web and makes a QR code (or a phone code)."""
     phone = "".join(ch for ch in body.phone if ch.isdigit())
@@ -80,7 +98,7 @@ async def connect_whatsapp(
         )
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-    return await _view(project, live)
+    return await _view(db, project, live)
 
 
 @router.post("/api/whatsapp/disconnect")
@@ -92,12 +110,15 @@ async def disconnect_whatsapp(
     except wa.WhatsAppError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     await wa.apply_status(db, project, {"status": "off", "error": ""})
-    return await _view(project, live)
+    return await _view(db, project, live)
 
 
 class WhatsAppSettingsIn(BaseModel):
     bot_enabled: bool | None = None
     paused: bool | None = None
+    followups: bool | None = None
+    keyword_only: bool | None = None
+    keywords: str | None = Field(default=None, max_length=300)
 
 
 @router.patch("/api/whatsapp/settings")
@@ -111,9 +132,62 @@ async def update_whatsapp_settings(
         s["bot_enabled"] = body.bot_enabled
     if body.paused is not None:
         s["paused"] = body.paused
+    if body.followups is not None:
+        s["followups"] = body.followups
+    if body.keywords is not None:
+        s["keywords"] = ", ".join(w.strip() for w in body.keywords.split(",") if w.strip())
+    if body.keyword_only is not None:
+        s["keyword_only"] = body.keyword_only
+    if s.get("keyword_only") and not s.get("keywords"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Add at least one keyword first, or nobody new would reach your inbox.",
+        )
     project.whatsapp_settings = s
     await db.commit()
-    return await _view(project, None)
+    return await _view(db, project, None)
+
+
+class LimitIn(BaseModel):
+    day: int | None = Field(default=None, ge=1, le=wa.WARMUP_DAYS)
+    max_per_day: int | None = Field(default=None, ge=wa.DAILY_MAX, le=wa.OWN_RISK_MAX)
+    accept_risk: bool = False
+
+
+@router.post("/api/whatsapp/limit")
+async def change_daily_limit(
+    body: LimitIn,
+    project: Project = Depends(get_project),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Move the warm-up forward or back, or go above the usual maximum once it is finished.
+
+    Sending more than now needs `accept_risk`; lowering never does."""
+    now_ms = int(time.time() * 1000)
+    before = await wa.daily_limit(db, project, now_ms)
+    old = wa.wa_settings(project)
+    s = dict(old)
+    earned = await wa.earned_day(db, project, now_ms)
+    if body.day is not None:
+        s["warm_shift"] = body.day - earned
+    if body.max_per_day is not None:
+        if earned < wa.WARMUP_DAYS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"More than {wa.DAILY_MAX} a day is possible once the warm-up is finished.",
+            )
+        s["max_per_day"] = body.max_per_day
+    project.whatsapp_settings = s
+    if await wa.daily_limit(db, project, now_ms) > before:
+        if not body.accept_risk:
+            await db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tick the box first: sending more can get the number blocked.",
+            )
+        project.whatsapp_settings = {**s, "risk_accepted_at_ms": now_ms}
+    await db.commit()
+    return await _view(db, project, None)
 
 
 # --- Called by the WhatsApp service only ----------------------------------------------------------

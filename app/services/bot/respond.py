@@ -109,7 +109,7 @@ async def deliver_bot_message(
         from app.services import whatsapp as wa
 
         try:
-            mid = await wa.send_text(project, lead, text, now_ms)
+            mid = await wa.send_text(db, project, lead, text, now_ms)
         except wa.WhatsAppError as exc:
             db.add(
                 ErrorLog(

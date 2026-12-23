@@ -288,7 +288,7 @@ async def test_ask_on_whatsapp(
 ) -> None:
     texts: list[str] = []
 
-    async def _send(project: Any, lead: Lead, text: str, now_ms: int) -> str:
+    async def _send(_db: Any, project: Any, lead: Lead, text: str, now_ms: int) -> str:
         texts.append(text)
         return f"mid{len(texts)}"
 

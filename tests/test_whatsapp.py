@@ -179,12 +179,153 @@ async def test_status_events_track_the_linked_number(
     assert "self_number" not in wa_project.whatsapp_settings
 
 
-def test_daily_limit_warms_up() -> None:
+async def _used_on(db: AsyncSession, p: Project, days_ago: list[int], role: str = "agent") -> None:
     now = int(time.time() * 1000)
-    p = Project(name="x", whatsapp_settings={"linked_at_ms": now})
-    assert wa.daily_limit(p, now) == wa.WARMUP_START
-    assert wa.daily_limit(p, now + 3 * wa.DAY_MS) == wa.WARMUP_START + 3 * wa.WARMUP_STEP
-    assert wa.daily_limit(p, now + 60 * wa.DAY_MS) == wa.DAILY_MAX
+    if await db.get(Lead, (p.id, "wa:1")) is None:
+        db.add(Lead(project_id=p.id, subscriber_id="wa:1", channel="whatsapp"))
+        await db.flush()
+    for d in days_ago:
+        db.add(
+            Message(
+                project_id=p.id, subscriber_id="wa:1", role=role, text="hi",
+                created_at_ms=now - d * wa.DAY_MS,
+            )
+        )
+    await db.commit()
+
+
+async def test_daily_limit_grows_only_with_days_the_number_was_used(
+    db_session: AsyncSession, wa_project: Project
+) -> None:
+    now = int(time.time() * 1000)
+    assert await wa.daily_limit(db_session, wa_project, now) == wa.WARMUP_START
+    wa_project.whatsapp_settings = {
+        **wa_project.whatsapp_settings, "linked_at_ms": now - 30 * wa.DAY_MS,
+    }
+    # Linked a month ago but never used: still day 1. Customers writing doesn't count either.
+    await _used_on(db_session, wa_project, [3, 4], role="lead")
+    assert await wa.daily_limit(db_session, wa_project, now) == wa.WARMUP_START
+    await _used_on(db_session, wa_project, [2, 2, 5, 9])  # three different days
+    assert await wa.earned_day(db_session, wa_project, now) == 4
+    assert await wa.daily_limit(db_session, wa_project, now) == wa.WARMUP_START + 3 * wa.WARMUP_STEP
+    await _used_on(db_session, wa_project, [40])  # before this number was linked
+    assert await wa.earned_day(db_session, wa_project, now) == 4
+    await _used_on(db_session, wa_project, list(range(1, 25)))
+    assert await wa.daily_limit(db_session, wa_project, now) == wa.DAILY_MAX
+
+
+async def test_raising_the_limit_needs_the_risk_box(
+    api_client: AsyncClient, db_session: AsyncSession, wa_project: Project
+) -> None:
+    await _login(api_client, wa_project)
+    r = await api_client.post("/api/whatsapp/limit", json={"day": 6})
+    assert r.status_code == 422 and "blocked" in r.json()["detail"]
+    assert (await api_client.get("/api/whatsapp")).json()["warmup"]["day"] == 1
+    r = await api_client.post("/api/whatsapp/limit", json={"day": 6, "accept_risk": True})
+    assert r.json()["daily_limit"] == wa.limit_on_day(6)
+    # Above the usual maximum only after the number finished its warm-up by itself.
+    r = await api_client.post("/api/whatsapp/limit", json={"max_per_day": 400, "accept_risk": True})
+    assert r.status_code == 422
+    r = await api_client.post("/api/whatsapp/limit", json={"day": 1})  # lowering: no box
+    assert r.status_code == 200 and r.json()["daily_limit"] == wa.WARMUP_START
+    await db_session.refresh(wa_project)
+    wa_project.whatsapp_settings = {
+        **wa_project.whatsapp_settings, "warm_shift": 0,
+        "linked_at_ms": int(time.time() * 1000) - 30 * wa.DAY_MS,
+    }
+    await _used_on(db_session, wa_project, list(range(1, 20)))
+    r = await api_client.post("/api/whatsapp/limit", json={"max_per_day": 400, "accept_risk": True})
+    assert r.json()["daily_limit"] == 400
+    r = await api_client.post("/api/whatsapp/limit", json={"max_per_day": 501, "accept_risk": True})
+    assert r.status_code == 422
+
+
+async def test_one_follow_up_until_they_write_again(
+    db_session: AsyncSession, wa_project: Project
+) -> None:
+    now = int(time.time() * 1000)
+    lead = Lead(
+        project_id=wa_project.id, subscriber_id="wa:7", channel="whatsapp",
+        last_inbound_at=now - 3 * wa.DAY_MS,
+    )
+    db_session.add(lead)
+    await db_session.commit()
+
+    async def blocked() -> str | None:
+        return await wa.followup_block(db_session, wa_project, lead, now)
+
+    assert await blocked() is None
+    db_session.add(
+        Message(
+            project_id=wa_project.id, subscriber_id="wa:7", role="bot", text="Still interested?",
+            created_at_ms=now - wa.DAY_MS,
+        )
+    )
+    await db_session.commit()
+    assert "haven't answered" in str(await blocked())
+    lead.last_inbound_at = now - 1000  # they wrote: ordinary replies are never held back
+    assert await blocked() is None
+    wa_project.whatsapp_settings = {**wa_project.whatsapp_settings, "followups": False}
+    assert await blocked() is None
+    lead.last_inbound_at = now - 2 * wa.DAY_MS
+    assert "switched off" in str(await blocked())
+
+
+async def test_only_chats_with_a_keyword_are_saved(
+    api_client: AsyncClient, db_session: AsyncSession, wa_project: Project, arq_pool: MagicMock
+) -> None:
+    await _login(api_client, wa_project)
+    r = await api_client.patch("/api/whatsapp/settings", json={"keyword_only": True})
+    assert r.status_code == 422  # nobody new could ever get in
+    r = await api_client.patch(
+        "/api/whatsapp/settings", json={"keyword_only": True, "keywords": "price , demo,,"}
+    )
+    assert r.json()["keywords"] == "price, demo"
+    h = {"x-whatsapp-secret": SECRET}
+    private = _msg(wa_project, id="p1", number="91900", chat="91900@c.us", text="Dinner at 8?")
+    await api_client.post(EVENT, json=private, headers=h)
+    assert (await db_session.scalars(select(Lead))).all() == []
+    assert (await db_session.scalars(select(Message))).all() == []
+    await api_client.post(EVENT, json=_msg(wa_project), headers=h)  # "What are your prices?"
+    await api_client.post(EVENT, json=_msg(wa_project, id="w2", text="Thanks!"), headers=h)
+    texts = (await db_session.scalars(select(Message.text).order_by(Message.id))).all()
+    assert texts == ["What are your prices?", "Thanks!"]  # once in, everything they write is kept
+
+
+async def test_warnings_say_what_could_get_the_number_blocked(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    wa_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    await _login(api_client, wa_project)
+
+    async def titles() -> list[str]:
+        return [w["title"] for w in (await api_client.get("/api/whatsapp")).json()["warnings"]]
+
+    now = int(time.time() * 1000)
+    assert await titles() == []
+    for i in range(5):
+        db_session.add(
+            Lead(project_id=wa_project.id, subscriber_id=f"wa:{i}", channel="whatsapp")
+        )
+        await db_session.flush()
+        db_session.add(
+            Message(
+                project_id=wa_project.id, subscriber_id=f"wa:{i}", role="agent",
+                text="Big sale today, 50% off everything!", created_at_ms=now,
+            )
+        )
+    await db_session.commit()
+    assert await titles() == ["The same message went to 5 people"]
+    await fake_redis.set(wa._day_key(wa_project.id, now), wa.WARMUP_START - 3)
+    assert (await titles())[0] == "Only 3 messages left today"
+    await fake_redis.set(wa._day_key(wa_project.id, now), wa.WARMUP_START)
+    assert (await titles())[0] == "Today's limit is reached"
+    await db_session.refresh(wa_project)
+    wa_project.whatsapp_settings = {"status": "off", "error": "Unlinked from the phone."}
+    await db_session.commit()
+    assert await titles() == ["WhatsApp unlinked this number"]
 
 
 async def test_send_stops_at_the_daily_limit(
@@ -202,9 +343,9 @@ async def test_send_stops_at_the_daily_limit(
     call = AsyncMock(return_value={"ok": True, "id": "sent-1"})
     with patch.object(wa, "_call", call):
         for _ in range(wa.WARMUP_START):
-            assert await wa.send_text(wa_project, lead, "hi", now) == "sent-1"
+            assert await wa.send_text(db_session, wa_project, lead, "hi", now) == "sent-1"
         with pytest.raises(wa.WhatsAppError, match="limit"):
-            await wa.send_text(wa_project, lead, "one more", now)
+            await wa.send_text(db_session, wa_project, lead, "one more", now)
     assert call.await_count == wa.WARMUP_START
     assert await wa.sent_today(wa_project.id, now) == wa.WARMUP_START
 
@@ -218,7 +359,7 @@ async def test_send_refuses_when_not_linked(
     lead = Lead(project_id=p.id, subscriber_id="wa:1", channel="whatsapp",
                 metadata_json={"wa_chat": "1@c.us"})
     with pytest.raises(wa.WhatsAppError, match="not connected"):
-        await wa.send_text(p, lead, "hi", int(time.time() * 1000))
+        await wa.send_text(db_session, p, lead, "hi", int(time.time() * 1000))
 
 
 async def test_agent_reply_goes_out_on_whatsapp(

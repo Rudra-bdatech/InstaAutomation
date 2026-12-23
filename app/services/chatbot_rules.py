@@ -85,7 +85,7 @@ def _has_word(text: str, term: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)", text) is not None
 
 
-def _matches_keywords(text: str, keywords_raw: str, match_mode: str) -> bool:
+def matches_keywords(text: str, keywords_raw: str, match_mode: str) -> bool:
     terms = [t.strip().lower() for t in keywords_raw.split(",") if t.strip()]
     if not terms:
         return False
@@ -214,7 +214,7 @@ async def _apply_rules(
             continue
         if rule["channel"] != "both" and rule["channel"] != lead.channel:
             continue
-        if trigger == "message_contains" and not _matches_keywords(text, rule["keywords"], rule["match_mode"]):
+        if trigger == "message_contains" and not matches_keywords(text, rule["keywords"], rule["match_mode"]):
             continue
         if rule["id"] in fired:
             continue

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project
-from app.services.chatbot_rules import _matches_keywords, apply_chatbot_rules
+from app.services.chatbot_rules import matches_keywords, apply_chatbot_rules
 from app.services.conversations import CLOSED, OPEN, apply_status
 
 NOW = 1_700_000_000_000
@@ -47,13 +47,13 @@ async def _bot_replies(db: AsyncSession) -> int:
 
 
 def test_keywords_match_whole_words() -> None:
-    assert _matches_keywords("I want a refund", "refund", "any")
-    assert _matches_keywords("Two refunds please!", "refund", "any")  # plurals count
-    assert _matches_keywords("Can I get my MONEY BACK?", "money back", "any")
-    assert not _matches_keywords("This is priceless", "price", "any")
-    assert not _matches_keywords("Nice costume", "cost", "any")
-    assert _matches_keywords("price and cost", "price, cost", "all")
-    assert not _matches_keywords("price only", "price, cost", "all")
+    assert matches_keywords("I want a refund", "refund", "any")
+    assert matches_keywords("Two refunds please!", "refund", "any")  # plurals count
+    assert matches_keywords("Can I get my MONEY BACK?", "money back", "any")
+    assert not matches_keywords("This is priceless", "price", "any")
+    assert not matches_keywords("Nice costume", "cost", "any")
+    assert matches_keywords("price and cost", "price, cost", "all")
+    assert not matches_keywords("price only", "price, cost", "all")
 
 
 async def test_rule_acts_once_per_conversation(db_session: AsyncSession, fake_redis: Any) -> None:

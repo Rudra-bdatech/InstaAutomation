@@ -1283,7 +1283,7 @@ async def send_manual_reply(
             link = f"{label}: {body.attachment_url}"
             wa_text = f"{sent_text}\n{link}" if sent_text else link
         try:
-            mid = await wa.send_text(project, lead, wa_text, now_ms)
+            mid = await wa.send_text(db, project, lead, wa_text, now_ms)
         except wa.WhatsAppError as exc:
             raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     elif lead.channel == "telegram":

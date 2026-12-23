@@ -6,7 +6,7 @@ replies. Only this module calls it.
 
 Safety: this is not WhatsApp's official API, so numbers that look like spam can be banned. We
 only ever answer people who wrote first (no new chats can be started from here), cap replies
-per day with a slow warm-up for newly linked numbers, and the service types for a moment and
+per day with a slow warm-up for newly linked numbers, hold back repeated follow-ups, and the service types for a moment and
 spaces messages out before each send.
 """
 
@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -40,11 +40,17 @@ logger = logging.getLogger(__name__)
 SUBSCRIBER_PREFIX = "wa:"
 DAY_MS = 86_400_000
 
-# Warm-up: a freshly linked number may send WARMUP_START replies a day, WARMUP_STEP more each
-# day after, up to DAILY_MAX. Real conversations rarely need more; spam-like bursts get banned.
+# Warm-up: a freshly linked number may send WARMUP_START replies a day, WARMUP_STEP more after
+# each day it was used, up to DAILY_MAX. Real conversations rarely need more; spam-like bursts
+# get banned. The owner can move ahead of it, or above DAILY_MAX afterwards, at their own risk.
 WARMUP_START = 40
 WARMUP_STEP = 20
 DAILY_MAX = 250
+OWN_RISK_MAX = 500
+WARMUP_DAYS = 1 + -(-(DAILY_MAX - WARMUP_START) // WARMUP_STEP)
+
+# The same words typed to this many people in a day look like a broadcast.
+SAME_TEXT_PEOPLE = 5
 
 
 class WhatsAppError(Exception):
@@ -67,10 +73,41 @@ def bot_enabled(project: Project) -> bool:
     return bool(s.get("bot_enabled", True)) and not s.get("paused")
 
 
-def daily_limit(project: Project, now_ms: int) -> int:
-    linked_at = int(wa_settings(project).get("linked_at_ms") or now_ms)
-    days = max(0, (now_ms - linked_at) // DAY_MS)
-    return min(DAILY_MAX, WARMUP_START + WARMUP_STEP * days)
+def limit_on_day(day: int) -> int:
+    return min(DAILY_MAX, WARMUP_START + WARMUP_STEP * (max(1, day) - 1))
+
+
+async def earned_day(db: AsyncSession, project: Project, now_ms: int) -> int:
+    """The warm-up day this number got to by itself: 1, plus every earlier day it was used.
+
+    Days without a message don't count: a number left alone isn't getting established."""
+    since = int(wa_settings(project).get("linked_at_ms") or now_ms)
+    today = now_ms - now_ms % DAY_MS
+    used = await db.scalar(
+        select(func.count(distinct(Message.created_at_ms // DAY_MS))).where(
+            Message.project_id == project.id,
+            Message.subscriber_id.startswith(SUBSCRIBER_PREFIX),
+            Message.role != "lead",
+            Message.created_at_ms >= since,
+            Message.created_at_ms < today,
+        )
+    )
+    return min(WARMUP_DAYS, 1 + int(used or 0))
+
+
+def warm_day(project: Project, earned: int) -> int:
+    """The day whose limit applies: the earned one, moved by the owner's own choice."""
+    shift = int(wa_settings(project).get("warm_shift") or 0)
+    return max(1, min(WARMUP_DAYS, earned + shift))
+
+
+async def daily_limit(db: AsyncSession, project: Project, now_ms: int) -> int:
+    earned = await earned_day(db, project, now_ms)
+    day = warm_day(project, earned)
+    if earned >= WARMUP_DAYS and day >= WARMUP_DAYS:
+        chosen = int(wa_settings(project).get("max_per_day") or DAILY_MAX)
+        return max(DAILY_MAX, min(OWN_RISK_MAX, chosen))
+    return limit_on_day(day)
 
 
 def _day_key(project_id: int, now_ms: int) -> str:
@@ -82,16 +119,110 @@ async def sent_today(project_id: int, now_ms: int) -> int:
     return int(await get_redis().get(_day_key(project_id, now_ms)) or 0)
 
 
-async def take_send_slot(project: Project, now_ms: int) -> bool:
+async def take_send_slot(db: AsyncSession, project: Project, now_ms: int) -> bool:
     """Count one outgoing message; False once today's limit is reached."""
     key = _day_key(project.id, now_ms)
     count = int(await get_redis().incr(key))
     if count == 1:
         await get_redis().expire(key, 2 * 86_400)
-    if count > daily_limit(project, now_ms):
+    if count > await daily_limit(db, project, now_ms):
         await get_redis().decr(key)
         return False
     return True
+
+
+async def followup_block(
+    db: AsyncSession, project: Project, lead: Lead, now_ms: int
+) -> str | None:
+    """Why an automatic message may not go to someone who went quiet a day or more ago.
+
+    Unasked messages are what people report, and reports are what gets a number banned: one
+    follow-up at most, until they write again. None = fine to send."""
+    quiet_from = int(lead.last_inbound_at or 0) + DAY_MS
+    if now_ms < quiet_from:
+        return None
+    if not wa_settings(project).get("followups", True):
+        return "automatic WhatsApp follow-ups are switched off"
+    already = await db.scalar(
+        select(Message.id)
+        .where(
+            Message.project_id == project.id,
+            Message.subscriber_id == lead.subscriber_id,
+            Message.role == "bot",
+            Message.created_at_ms >= quiet_from,
+        )
+        .limit(1)
+    )
+    return "they haven't answered the last follow-up" if already is not None else None
+
+
+async def warnings(
+    db: AsyncSession, project: Project, state: str, now_ms: int
+) -> list[dict[str, str]]:
+    """What could get this number restricted right now, in plain words, most serious first."""
+    s = wa_settings(project)
+    out: list[dict[str, str]] = []
+    if state == "off" and s.get("error"):
+        out.append(
+            {
+                "level": "high",
+                "title": "WhatsApp unlinked this number",
+                "text": "If you didn't do this yourself, open WhatsApp on the phone and look for "
+                "a warning there first. Connecting again and again makes a restriction worse.",
+            }
+        )
+    if state != "linked":
+        return out
+    sent, limit = await sent_today(project.id, now_ms), await daily_limit(db, project, now_ms)
+    if sent >= limit:
+        out.append(
+            {
+                "level": "high",
+                "title": "Today's limit is reached",
+                "text": "Nothing more goes out from here today. New chats still arrive and wait "
+                "for a person. You can answer them on the phone.",
+            }
+        )
+    elif sent >= limit * 0.8:
+        out.append(
+            {
+                "level": "medium",
+                "title": f"Only {limit - sent} messages left today",
+                "text": "When they run out, the bot and the Inbox stop sending until tomorrow.",
+            }
+        )
+    repeated = await db.scalar(
+        select(func.count(distinct(Message.subscriber_id)))
+        .where(
+            Message.project_id == project.id,
+            Message.subscriber_id.startswith(SUBSCRIBER_PREFIX),
+            Message.role == "agent",
+            func.length(Message.text) >= 20,
+            Message.created_at_ms >= now_ms - DAY_MS,
+        )
+        .group_by(Message.text)
+        .order_by(func.count(distinct(Message.subscriber_id)).desc())
+        .limit(1)
+    )
+    if repeated and repeated >= SAME_TEXT_PEOPLE:
+        out.append(
+            {
+                "level": "high",
+                "title": f"The same message went to {repeated} people",
+                "text": "WhatsApp treats copies of one message as spam. Change the words for "
+                "each person, or wait for them to write to you.",
+            }
+        )
+    if int(s.get("warm_shift") or 0) > 0 and await earned_day(db, project, now_ms) < WARMUP_DAYS:
+        out.append(
+            {
+                "level": "medium",
+                "title": "You are ahead of the safe schedule",
+                "text": "You raised the limit yourself. Lower it if replies slow down or anyone "
+                "says they didn't expect your message.",
+            }
+        )
+    return out
 
 
 # --- The service --------------------------------------------------------------------------------
@@ -146,16 +277,18 @@ async def service_logout(project_id: int) -> dict[str, Any]:
     return await _call("POST", f"/sessions/{project_id}/logout")
 
 
-async def send_text(project: Project, lead: Lead, text: str, now_ms: int) -> str | None:
+async def send_text(
+    db: AsyncSession, project: Project, lead: Lead, text: str, now_ms: int
+) -> str | None:
     """Send a reply to this chat. Returns WhatsApp's message id. Raises WhatsAppError."""
     chat = str((lead.metadata_json or {}).get("wa_chat") or "")
     if not chat:
         raise WhatsAppError("This contact has no WhatsApp chat to reply to.")
     if not is_linked(project):
         raise WhatsAppError("WhatsApp is not connected. Connect it in Settings → Channels.")
-    if not await take_send_slot(project, now_ms):
+    if not await take_send_slot(db, project, now_ms):
         raise WhatsAppError(
-            f"Today's WhatsApp limit ({daily_limit(project, now_ms)} messages) is reached. It "
+            f"Today's WhatsApp limit ({await daily_limit(db, project, now_ms)} messages) is reached. It "
             "protects your number from being flagged as spam. Reply from the phone, or wait "
             "until tomorrow."
         )
@@ -179,6 +312,8 @@ async def apply_status(db: AsyncSession, project: Project, event: dict[str, Any]
         number = str(event.get("self_number") or "")
         if s.get("self_number") != number or not s.get("linked_at_ms"):
             s["linked_at_ms"] = now_ms  # a new number starts its warm-up again
+            s.pop("warm_shift", None)
+            s.pop("max_per_day", None)
         s["self_number"] = number
         s["self_name"] = str(event.get("self_name") or "")[:120]
         s["error"] = ""
@@ -186,6 +321,8 @@ async def apply_status(db: AsyncSession, project: Project, event: dict[str, Any]
         s.pop("self_number", None)
         s.pop("self_name", None)
         s.pop("linked_at_ms", None)
+        s.pop("warm_shift", None)
+        s.pop("max_per_day", None)
         s.pop("known_numbers", None)  # a new phone has its own contacts
     if status in ("linked", "off", "error", "connecting"):
         s["status"] = status
@@ -235,6 +372,14 @@ async def save_known_contacts(db: AsyncSession, project: Project, numbers: list[
 
 def is_known_contact(project: Project, number: str) -> bool:
     return bool(number) and number in set(wa_settings(project).get("known_numbers") or [])
+
+
+def is_wanted(project: Project, text: str) -> bool:
+    """False for a new person's message to leave out: "only save chats with a keyword"."""
+    from app.services.chatbot_rules import matches_keywords
+
+    s = wa_settings(project)
+    return not s.get("keyword_only") or matches_keywords(text, str(s.get("keywords") or ""), "any")
 
 
 def subscriber_id_for(number: str, chat: str) -> str:
@@ -338,6 +483,8 @@ async def import_message(
         )
         return None
 
+    if lead is None and not is_wanted(project, text):
+        return None  # someone private: nothing about them is kept
     name = str(event.get("name") or "").strip()[:256]
     prior_lead_missing = lead is None
     if lead is None:

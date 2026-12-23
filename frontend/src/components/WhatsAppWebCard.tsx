@@ -6,6 +6,7 @@ import { WhatsAppAppIcon, WhatsAppGlyph } from './brandIcons';
 import { StatusPill, TileHeader, tile } from './channelUi';
 import { Switch } from './SettingsUi';
 import OverlayScrollbar from './OverlayScrollbar';
+import { DailyLimit, RiskBox, RiskWarnings } from './WhatsAppSafety';
 
 /** What GET /api/whatsapp returns. */
 export interface WhatsAppState {
@@ -22,6 +23,19 @@ export interface WhatsAppState {
   daily_limit: number;
   linked_at_ms: number | null;
   known_contacts: number;
+  warmup: {
+    /** The day whose limit applies now, and the one the number got to by itself. */
+    day: number;
+    earned_day: number;
+    /** Messages a day on each warm-up day. */
+    limits: number[];
+    max_per_day: number;
+    own_risk_max: number;
+  };
+  followups: boolean;
+  keyword_only: boolean;
+  keywords: string;
+  warnings: { level: 'high' | 'medium'; title: string; text: string }[];
 }
 
 const greenBtn =
@@ -69,11 +83,15 @@ export function WhatsAppWebCard({
     if (state) onLinkedChange?.(linked);
   }, [linked, state, onLinkedChange]);
 
-  const patch = async (data: { bot_enabled?: boolean; paused?: boolean }) => {
+  const patch = async (data: Partial<Pick<WhatsAppState, 'bot_enabled' | 'paused' | 'followups' | 'keyword_only' | 'keywords'>>) => {
     setError(null);
     const r = await api('/api/whatsapp/settings', { method: 'PATCH', ...jsonBody(data) });
     if (r.ok) setState((await r.json()) as WhatsAppState);
-    else setError('Could not save. Try again.');
+    else {
+      const d = await r.json().catch(() => null);
+      setError(typeof d?.detail === 'string' ? d.detail : 'Could not save. Try again.');
+    }
+    return r.ok;
   };
 
   const disconnect = async () => {
@@ -91,7 +109,6 @@ export function WhatsAppWebCard({
   };
 
   const status = state?.status ?? 'off';
-  const limitPct = state ? Math.min(100, Math.round((state.sent_today / Math.max(1, state.daily_limit)) * 100)) : 0;
 
   return (
     <div className={`${tile} space-y-4`} data-testid="whatsapp-web-card">
@@ -141,6 +158,8 @@ export function WhatsAppWebCard({
         </div>
       )}
 
+      {state && state.warnings.length > 0 && <RiskWarnings list={state.warnings} />}
+
       {!linked && (
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/[0.06]">
           <p className={`text-[12px] leading-relaxed ${status === 'error' && state?.error ? 'text-rose-300' : 'text-zinc-500'}`}>
@@ -163,24 +182,7 @@ export function WhatsAppWebCard({
 
       {linked && state && (
         <div className="space-y-3.5 pt-4 border-t border-white/[0.06]">
-          <div>
-            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1.5">
-              <span>Today's replies</span>
-              <span className="normal-case tracking-normal font-medium text-zinc-400">
-                {state.sent_today} / {state.daily_limit}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
-              <div
-                className={`h-full rounded-full ${limitPct >= 90 ? 'bg-amber-400' : 'bg-emerald-500'}`}
-                style={{ width: `${limitPct}%` }}
-              />
-            </div>
-            <p className="text-[11px] text-zinc-500 mt-1.5">
-              The limit starts low for a newly linked number and grows each day, up to 250. It keeps the number from
-              looking like spam.
-            </p>
-          </div>
+          <DailyLimit state={state} onChange={setState} />
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] text-zinc-100">Bot answers first</div>
@@ -195,6 +197,16 @@ export function WhatsAppWebCard({
             </div>
             <Switch checked={state.paused} onChange={(v) => void patch({ paused: v })} label="Pause WhatsApp automatic replies" />
           </div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[13px] text-zinc-100">Automatic follow-ups</div>
+              <div className="text-[11px] text-zinc-500">
+                Automations may write to someone who has been quiet for a day: once, then not again until they answer.
+              </div>
+            </div>
+            <Switch checked={state.followups} onChange={(v) => void patch({ followups: v })} label="Automatic WhatsApp follow-ups" />
+          </div>
+          <KeywordOnly key={state.keywords} state={state} onSave={patch} />
           <p className="flex items-start gap-1.5 text-[11px] text-zinc-500">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-400/80" />
             Only people who message you first get replies, and the bot never answers group chats.
@@ -248,6 +260,69 @@ export function WhatsAppWebCard({
   );
 }
 
+/** For a number that is also used privately: chats without a keyword never reach HelpAssist. */
+function KeywordOnly({
+  state,
+  onSave,
+}: {
+  state: WhatsAppState;
+  onSave: (data: { keyword_only?: boolean; keywords?: string }) => Promise<boolean>;
+}) {
+  const [words, setWords] = useState(state.keywords);
+  const [asking, setAsking] = useState(false); // switched on, but no keyword yet
+  const open = state.keyword_only || asking;
+  const changed = words.trim() !== state.keywords;
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[13px] text-zinc-100">Only save chats that mention a keyword</div>
+          <div className="text-[11px] text-zinc-500">
+            For a number you also use privately. New people whose first message has none of your keywords are left out: no
+            contact, no chat, no bot answer.
+          </div>
+        </div>
+        <Switch
+          checked={open}
+          onChange={(v) => {
+            if (v && !state.keywords) setAsking(true);
+            else {
+              setAsking(false);
+              if (v !== state.keyword_only) void onSave({ keyword_only: v });
+            }
+          }}
+          label="Only save WhatsApp chats that mention a keyword"
+        />
+      </div>
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onSave({ keyword_only: true, keywords: words });
+          }}
+          className="arrive flex items-center gap-2"
+        >
+          <input
+            value={words}
+            onChange={(e) => setWords(e.target.value)}
+            maxLength={300}
+            autoFocus={asking}
+            aria-label="Keywords, separated by commas"
+            placeholder="price, demo, order"
+            className="flex-1 min-w-0 h-9 bg-black/20 border border-white/[0.1] rounded-xl px-3 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.25]"
+          />
+          <button type="submit" disabled={!words.trim() || (!changed && state.keyword_only)} className={greenBtn}>
+            {state.keyword_only && !changed ? 'Saved' : 'Save'}
+          </button>
+        </form>
+      )}
+      {asking && !state.keyword_only && (
+        <p className="text-[11px] text-amber-300">Not on yet: add your keywords, separated by commas, and press Save.</p>
+      )}
+    </div>
+  );
+}
+
 /** Countries offered in the number picker (dial code without "+"). */
 export const COUNTRIES: { iso: string; dial: string }[] = [
   { iso: 'IN', dial: '91' },
@@ -279,6 +354,7 @@ function ConnectWhatsAppDialog({
   const [country, setCountry] = useState('IN');
   const [national, setNational] = useState('');
   const [importContacts, setImportContacts] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [state, setState] = useState<WhatsAppState | null>(initial);
   const [started, setStarted] = useState(Boolean(initial && WORKING.has(initial.status)));
   const [error, setError] = useState<string | null>(null);
@@ -465,10 +541,23 @@ function ConnectWhatsAppDialog({
                 <Switch checked={importContacts} onChange={setImportContacts} label="Import existing contacts" />
               </div>
 
+              <div className="space-y-3 rounded-2xl bg-amber-500/[0.08] border border-amber-500/25 px-4 py-3.5">
+                <p className="flex items-start gap-2 text-[12.5px] text-amber-300 leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    This is free, but not WhatsApp's official way for businesses. WhatsApp can restrict or block a number
+                    linked like this. Don't use a number you can't afford to lose.
+                  </span>
+                </p>
+                <RiskBox checked={accepted} onChange={setAccepted}>
+                  I understand, and I want to link this number.
+                </RiskBox>
+              </div>
+
               <div className="space-y-3 pt-1">
                 <button
                   type="button"
-                  disabled={requesting || !numberOk}
+                  disabled={requesting || !numberOk || !accepted}
                   onClick={() => void start(status === 'error' || WORKING.has(status))}
                   className={`${greenBtn} min-h-[40px] px-5 text-[13px]`}
                 >

@@ -375,6 +375,13 @@ async def execute_from_node(
             ):
                 trail.add(node, _quiet_reason(lead), "stop")
                 break
+            if lead.channel == "whatsapp":
+                from app.services import whatsapp as wa
+
+                blocked = await wa.followup_block(db, project, lead, now_ms)
+                if blocked:
+                    trail.add(node, f"Stopped: {blocked}", "stop")
+                    break
             if lead.channel == "email":
                 from app.services.email_inbox import bot_reply_allowed
 
