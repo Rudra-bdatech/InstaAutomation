@@ -106,7 +106,7 @@ import {
 import { Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
-import { MobileBottomSheet } from './MobileBottomSheet';
+import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
@@ -7572,43 +7572,6 @@ function FaceImg({ url }: { url?: string | null }) {
       onError={() => setBroken(true)}
       className="absolute inset-0 w-full h-full rounded-full object-cover"
     />
-  );
-}
-
-/** A rounded group of rows in a phone's bottom sheet, like iOS. */
-function SheetGroup({ title, children }: { title?: string; children: ReactNode }) {
-  return (
-    <div>
-      {title && <div className="px-4 pb-1.5 text-[12px] text-zinc-500">{title}</div>}
-      <div className="rounded-[14px] overflow-hidden bg-white/[0.06] divide-y divide-white/[0.07]">{children}</div>
-    </div>
-  );
-}
-
-function SheetRow({
-  icon,
-  label,
-  detail,
-  disabled,
-  onClick,
-}: {
-  icon: ReactNode;
-  label: string;
-  detail?: string;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[16px] text-zinc-100 active:bg-white/[0.08] disabled:opacity-50 transition-colors"
-    >
-      <span className="shrink-0">{icon}</span>
-      <span className="flex-1 min-w-0 truncate">{label}</span>
-      {detail && <span className="shrink-0 text-[13px] text-zinc-500">{detail}</span>}
-    </button>
   );
 }
 

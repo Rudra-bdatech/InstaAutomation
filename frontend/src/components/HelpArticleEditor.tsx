@@ -49,6 +49,7 @@ import {
   X,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { SWIPE_ROW } from './swipeRow';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DarkSelect } from './DarkSelect';
@@ -188,7 +189,7 @@ function Toolbar({
   const c = () => editor.chain().focus();
   const sep = <span className="w-px h-5 bg-white/[0.08] mx-1 shrink-0" />;
   return (
-    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 [&>*]:shrink-0">
+    <div className={`flex flex-wrap items-center gap-0.5 px-2 py-1.5 [&>*]:shrink-0 ${SWIPE_ROW}`}>
       {ai}
       {ai && sep}
       <button type="button" title="Undo" disabled={!s.canUndo} className={`${toolBtn(false)} disabled:opacity-30`} onClick={() => c().undo().run()}><Undo2 size={15} /></button>
@@ -870,10 +871,10 @@ export function HelpArticleEditor({
               type="button"
               disabled={busy !== null || (published && !changed && saveState === 'saved')}
               onClick={() => void action('publish')}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
+              className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 md:px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
             >
               {busy === 'publish' ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-              {!published ? 'Publish' : 'Publish changes'}
+              {!published ? 'Publish' : <span>Publish<span className="max-md:sr-only"> changes</span></span>}
             </button>
           </div>
         </div>

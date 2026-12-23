@@ -38,6 +38,7 @@ import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SWIPE_ROW, useShowActive } from './swipeRow';
 import {
   api,
   jsonBody,
@@ -99,14 +100,16 @@ export function SettingsTabs({
     ['chat-editor', 'Chat Editor', MessageSquare],
   ];
   if (showBanners) tabs.push(['banners', 'Banners', Megaphone]);
+  const bar = useShowActive<HTMLDivElement>(section);
   return (
-    <div className="flex md:hidden flex-wrap items-center gap-2 border-b border-white/[0.06] pb-3">
+    <div ref={bar} className={`flex md:hidden items-center gap-1 border-b border-white/[0.06] pb-3 ${SWIPE_ROW}`}>
       {tabs.map(([id, label, Icon]) => (
         <button
           key={id}
           type="button"
           onClick={() => onChange(id)}
-          className={`apple-press inline-flex items-center gap-2 text-xs font-medium px-3.5 py-2 rounded-full transition-colors ${
+          data-active={section === id}
+          className={`apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-2 rounded-full transition-colors ${
             section === id ? 'bg-white text-[#0a0a0a]' : 'bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]'
           }`}
         >

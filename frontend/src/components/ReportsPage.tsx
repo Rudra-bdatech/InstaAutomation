@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BarChart3, Bot, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
+import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, Star, Users, UsersRound } from 'lucide-react';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
 import { BotHealthCard } from './BotHealthCard';
 import { DarkSelect } from './DarkSelect';
@@ -188,10 +188,10 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           onClick={() => void exportChats()}
           disabled={exporting}
           title="Download every chat from this period as a CSV file for Excel"
-          className="apple-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
+          className="apple-press inline-flex items-center justify-center gap-1.5 h-8 max-md:w-8 md:px-3.5 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
         >
           {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-          Export chats
+          <span className="max-md:sr-only">Export chats</span>
         </button>
         <div className="relative inline-flex rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
           <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
@@ -225,7 +225,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           </button>
         </div>
       )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 md:gap-3.5 max-md:*:p-4">
         <div className={card}>
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span>Conversations</span>
@@ -386,7 +386,39 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           <p className="text-[11px] text-zinc-500 mb-3">
             Each chat counts for the team it’s given to now. Click a team to see the whole report for it.
           </p>
-          <div className="overflow-x-auto">
+          {/* Phones: one row per team, because eight columns don't fit. */}
+          <div className="md:hidden divide-y divide-white/[0.05]">
+            {data.teams.map((t) => (
+              <button
+                key={t.team_id ?? 'none'}
+                type="button"
+                onClick={() => setTeam(t.team_id === null ? 'none' : String(t.team_id))}
+                className="w-full py-3 text-left flex items-center gap-2"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className={`truncate text-sm font-medium ${t.team_id === null ? 'text-zinc-400' : 'text-zinc-100'}`}>
+                      {t.name}
+                    </span>
+                    <span className="shrink-0 text-xs tabular-nums text-zinc-200">
+                      {t.conversations} {t.conversations === 1 ? 'chat' : 'chats'}
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[11px] tabular-nums text-zinc-400">
+                    {t.open} open · {t.closed} closed · {t.human_replies} {t.human_replies === 1 ? 'reply' : 'replies'}
+                    {t.csat_average !== null && ` · ${t.csat_average.toFixed(1)} ★ (${t.csat_count})`}
+                  </span>
+                  {(t.median_human_reply_ms !== null || t.median_close_ms !== null) && (
+                    <span className="mt-0.5 block text-[11px] tabular-nums text-zinc-500">
+                      First reply {formatDuration(t.median_human_reply_ms)} · Time to close {formatDuration(t.median_close_ms)}
+                    </span>
+                  )}
+                </span>
+                <ChevronRight className="w-4 h-4 text-zinc-600 shrink-0" aria-hidden />
+              </button>
+            ))}
+          </div>
+          <div className="max-md:hidden overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="text-[11px] text-zinc-500 border-b border-white/[0.06]">
@@ -442,14 +474,14 @@ export function ReportsPage({ projectId }: { projectId: number }) {
             <p className="text-xs text-zinc-500 py-6 text-center">No teammate activity in this period.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs max-md:[&_th+th]:pl-2 max-md:[&_td+td]:pl-2">
                 <thead>
                   <tr className="text-[11px] text-zinc-500 border-b border-white/[0.06]">
                     <th className="pb-2 font-medium">Teammate</th>
                     <th className="pb-2 font-medium text-right">Replies</th>
                     <th className="pb-2 font-medium text-right">Chats</th>
                     <th className="pb-2 font-medium text-right">Closed</th>
-                    <th className="pb-2 font-medium text-right">Reply speed</th>
+                    <th className="pb-2 font-medium text-right"><span className="max-md:hidden">Reply speed</span><span className="md:hidden">Speed</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.05]">

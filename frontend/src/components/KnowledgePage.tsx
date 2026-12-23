@@ -822,13 +822,13 @@ export function KnowledgePage({
               )}
             </button>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5">
             <label className="flex items-center gap-2 text-[12px] text-zinc-300 cursor-pointer select-none w-fit">
               <input
                 type="checkbox"
                 checked={wholeSite}
                 onChange={(e) => setWholeSite(e.target.checked)}
-                className="accent-sky-500 w-3.5 h-3.5"
+                className="accent-sky-500 w-3.5 h-3.5 shrink-0"
               />
               Include every page under this link (for help sites and docs)
             </label>

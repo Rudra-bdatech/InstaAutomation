@@ -22,6 +22,7 @@ import {
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import { useInboxTeams } from './InboxTeams';
+import { SWIPE_ROW } from './swipeRow';
 import { ago } from './tickets';
 
 const AUTOMATIONS_TOUR: TourStep[] = [
@@ -371,10 +372,10 @@ export function ChatbotAutomationsPage({
       <AutomationsTabs section={section} onChange={onSectionChange} />
 
       <PageTour steps={AUTOMATIONS_TOUR} open={tour.open} onClose={tour.close} />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex md:flex-wrap items-center justify-between gap-2 md:gap-3">
+        <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-xl font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
+            <h2 className="text-lg md:text-xl whitespace-nowrap font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
             <TourButton compact={tour.seen} onClick={tour.start} />
           </div>
         </div>
@@ -382,7 +383,7 @@ export function ChatbotAutomationsPage({
           type="button"
           data-tour="add-rule"
           onClick={() => setRules((cur) => [...cur, newRule()])}
-          className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-4 py-2 text-xs hover:bg-zinc-200"
+          className="apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-3 md:px-4 py-2 text-xs hover:bg-zinc-200"
         >
           <Plus className="w-3.5 h-3.5" /> Add rule
         </button>
@@ -400,14 +401,14 @@ export function ChatbotAutomationsPage({
         title="Routing & Auto-reply Rules"
         info="Runs the moment a customer sends a message on website chat or email (not Instagram), or when the bot raises a ticket"
       />
-      <div className="flex flex-wrap items-center gap-1.5" data-tour="examples">
-        <span className="text-xs text-zinc-500 mr-1">Add an example:</span>
+      <div className={`flex flex-wrap items-center gap-1.5 ${SWIPE_ROW}`} data-tour="examples">
+        <span className="max-md:hidden text-xs text-zinc-500 mr-1">Add an example:</span>
         {EXAMPLE_RULES.map((ex) => (
           <button
             key={ex.label}
             type="button"
             onClick={() => addExample(ex.rule)}
-            className="apple-press inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.1]"
+            className="apple-press shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.1]"
           >
             <Plus className="w-3 h-3" /> {ex.label}
           </button>

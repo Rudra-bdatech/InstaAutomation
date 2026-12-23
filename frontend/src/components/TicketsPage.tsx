@@ -21,6 +21,7 @@ import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './Ticke
 import { TicketReportCard } from './TicketReportCard';
 import { CATEGORIES, STATUS_LABEL, dueLabel, statusPill, type Ticket, type TrendingGroup } from './tickets';
 import { SlidingPill } from './SlidingPill';
+import { SWIPE_ROW, useShowActive } from './swipeRow';
 import OverlayScrollbar from './OverlayScrollbar';
 
 const FILTERS = [
@@ -307,6 +308,8 @@ export function TicketsPage({
     if (view !== 'list') chooseView('list');
   };
 
+  const filterBar = useShowActive<HTMLDivElement>(`${view} ${filter}`);
+
   return (
     // Same shape as the Inbox: a full-height side card and a card whose list scrolls on its own.
     <div className="flex-1 flex min-w-0 min-h-0 h-full gap-1.5 overflow-hidden">
@@ -507,7 +510,7 @@ export function TicketsPage({
           {view === 'list' && (
             <div className="flex flex-wrap items-center gap-2">
               {/* Narrow screens: the side list folds into one picker. */}
-              <div className="lg:hidden">
+              <div className="lg:hidden max-md:order-1">
                 <DarkSelect
                   ariaLabel="Show tickets"
                   value={folder}
@@ -525,7 +528,10 @@ export function TicketsPage({
                   ]}
                 />
               </div>
-              <div className="relative flex flex-wrap sm:flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 sm:overflow-x-auto max-w-full no-scrollbar">
+              <div
+                ref={filterBar}
+                className={`relative flex flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 overflow-x-auto max-w-full max-md:w-full max-md:order-none ${SWIPE_ROW}`}
+              >
                 <SlidingPill activeKey={filter} className="bg-white/[0.13] shadow-sm" />
                 {FILTERS.map((f) => (
                   <button
@@ -540,10 +546,11 @@ export function TicketsPage({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={toggle(overdue)}>
+              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`max-md:order-2 max-md:h-8 ${toggle(overdue)}`}>
                 Overdue
               </button>
               <DarkSelect
+                className="max-md:order-1"
                 ariaLabel="Filter by category"
                 value={category}
                 onChange={setCategory}
@@ -552,7 +559,7 @@ export function TicketsPage({
                   ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
                 ]}
               />
-              <label className="relative order-first sm:order-none w-full sm:w-auto sm:flex-1 sm:min-w-[180px] sm:max-w-xs sm:ml-auto">
+              <label className="relative max-md:-order-1 max-md:w-full w-auto md:flex-1 md:min-w-[180px] md:max-w-xs md:ml-auto">
                 <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   value={q}
@@ -604,12 +611,13 @@ export function TicketsPage({
                         data-zoom-id={`t:${t.id}`}
                         onPointerDown={(e) => e.button === 0 && preloadChat(t.subscriber_id)}
                         onClick={() => openChat(t, `t:${t.id}`)}
-                        className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-1 md:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem] md:items-center md:gap-4"
+                        className="w-full text-left px-4 py-3 hover:bg-white/[0.02] grid gap-x-3 gap-y-1 grid-cols-[minmax(0,1fr)_auto] items-center md:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem] md:items-center md:gap-4"
                       >
                         <span className="text-xs font-semibold text-white">#{t.number}</span>
-                        <span className="min-w-0">
+                        {/* Phones: number and due time, then the subject, then status and who has it. */}
+                        <span className="min-w-0 max-md:order-2 max-md:col-span-2">
                           <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
-                          <span className="flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
+                          <span className="max-md:mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-500 min-w-0">
                             {t.channel === 'web' ? (
                               <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-px rounded-full bg-sky-950 border border-sky-900 text-[9px] font-medium text-sky-300">
                                 <Globe className="w-2.5 h-2.5" /> Chatbot
@@ -623,7 +631,7 @@ export function TicketsPage({
                             <span>· {t.category}</span>
                           </span>
                         </span>
-                        <span>
+                        <span className="max-md:order-3">
                           <span className={`text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
                             {STATUS_LABEL[t.status]}
                           </span>
@@ -633,10 +641,10 @@ export function TicketsPage({
                             </span>
                           )}
                         </span>
-                        <span className={`text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
+                        <span className={`max-md:order-1 max-md:text-right text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
                           {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
                         </span>
-                        <span className="min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        <span className="max-md:order-4 max-md:justify-end min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
                           {(() => {
                             const team = teamOf(t.team_id);
                             if (!team) return null;

@@ -118,6 +118,10 @@ export function AutomationsPage({
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium text-white truncate">{f.name}</span>
                     <span className="block text-xs text-zinc-500 truncate">
+                      <span className="md:hidden text-zinc-300">
+                        <span className={`inline-block align-middle w-1.5 h-1.5 mr-1 rounded-full ${status.dot}`} />
+                        {status.label} ·{' '}
+                      </span>
                       {trigger.label}
                       {f.keyword ? ` · keyword “${f.keyword}”` : ''}
                     </span>
@@ -125,7 +129,7 @@ export function AutomationsPage({
                   <span className="hidden sm:inline text-xs text-zinc-500 tabular-nums shrink-0">
                     {f.runs} {f.runs === 1 ? 'run' : 'runs'}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-xs text-zinc-300 shrink-0 w-[5.5rem]">
+                  <span className="max-md:hidden inline-flex items-center gap-1.5 text-xs text-zinc-300 shrink-0 w-[5.5rem]">
                     <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                     {status.label}
                   </span>

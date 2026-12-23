@@ -4,6 +4,7 @@ import {
   BookOpen,
   Box,
   Check,
+  Compass,
   CreditCard,
   Download,
   EyeOff,
@@ -16,6 +17,7 @@ import {
   Loader2,
   Lock,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Phone,
   Plus,
@@ -44,6 +46,7 @@ import {
   type HelpCollection,
   type HelpSection,
 } from './HelpArticleEditor';
+import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
@@ -270,6 +273,7 @@ export function HelpCenterPage({
   const [deleteCollection, setDeleteCollection] = useState<HelpCollection | null>(null);
   const [creating, setCreating] = useState(false);
   const [siteOpen, setSiteOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -533,7 +537,7 @@ export function HelpCenterPage({
           }
         }}
         onClick={() => setEditingId(a.id)}
-        className={`group flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
+        className={`group flex max-md:flex-wrap items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
       >
         <button
           type="button"
@@ -547,7 +551,7 @@ export function HelpCenterPage({
           className={`shrink-0 h-[18px] w-[18px] rounded-md border flex items-center justify-center transition-colors ${
             selected.has(a.id)
               ? 'bg-white border-white text-[#0a0a0a]'
-              : `border-white/25 hover:border-white/60 ${chosen.length ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`
+              : `border-white/25 hover:border-white/60 ${chosen.length ? '' : 'md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100'}`
           }`}
         >
           {selected.has(a.id) && <Check size={12} strokeWidth={3} />}
@@ -565,27 +569,30 @@ export function HelpCenterPage({
             {rated ? `${Math.round((a.helpful / rated) * 100)}%` : a.status === 'published' ? '—' : ''}
           </span>
         </div>
-        <span
-          className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-            a.status === 'draft'
-              ? 'bg-white/[0.07] text-zinc-300'
-              : a.has_unpublished_changes
-                ? 'bg-amber-500/15 text-amber-300'
-                : 'bg-emerald-500/15 text-emerald-300'
-          }`}
-        >
-          {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
-        </span>
-        {a.internal && (
-          <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
-            <Lock size={10} /> Internal
+        {/* Phones: the badges go under the title, so the title has the whole line. */}
+        <div className="md:contents max-md:w-full max-md:pl-[30px] max-md:-mt-1.5 flex items-center gap-1.5">
+          <span
+            className={`shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+              a.status === 'draft'
+                ? 'bg-white/[0.07] text-zinc-300'
+                : a.has_unpublished_changes
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {a.status === 'draft' ? 'Draft' : a.has_unpublished_changes ? 'Changes' : 'Published'}
           </span>
-        )}
-        {a.audience === 'signed_in' && (
-          <span title="Only customers signed in on your website can read it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
-            <UserCheck size={10} /> Signed-in
-          </span>
-        )}
+          {a.internal && (
+            <span title="Internal: only your team can see it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300">
+              <Lock size={10} /> Internal
+            </span>
+          )}
+          {a.audience === 'signed_in' && (
+            <span title="Only customers signed in on your website can read it" className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300">
+              <UserCheck size={10} /> Signed-in
+            </span>
+          )}
+        </div>
       </div>
     );
   };
@@ -664,12 +671,13 @@ export function HelpCenterPage({
   return (
     <div className="space-y-4">
       <PageTour steps={HELP_CENTER_TOUR} open={tour.open} onClose={tour.close} />
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[200px] flex items-center gap-2">
-          <h2 className="text-lg md:text-xl font-bold text-white">
-            Help Center{projectName && <span className="text-zinc-500 font-normal"> · {projectName}</span>}
+      <div className="flex md:flex-wrap items-center gap-2 md:gap-3">
+        <div className="flex-1 min-w-0 md:min-w-[200px] flex items-center gap-2">
+          <h2 className="text-lg md:text-xl font-bold text-white whitespace-nowrap">
+            Help Center{projectName && <span className="max-md:hidden text-zinc-500 font-normal"> · {projectName}</span>}
           </h2>
           <TourButton
+            className="max-md:hidden"
             onClick={() => {
               setView('articles');
               tour.start();
@@ -682,7 +690,7 @@ export function HelpCenterPage({
             target="_blank"
             rel="noreferrer"
             data-tour="view-site"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
+            className="max-md:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
           >
             <ExternalLink size={14} /> View help site
           </a>
@@ -691,7 +699,7 @@ export function HelpCenterPage({
           type="button"
           onClick={() => setSiteOpen(true)}
           data-tour="site-settings"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
+          className="max-md:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1]"
         >
           <Settings size={14} /> Site settings
         </button>
@@ -700,7 +708,7 @@ export function HelpCenterPage({
           onClick={() => setImportOpen(true)}
           data-tour="import"
           disabled={!data}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50"
+          className="max-md:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm text-zinc-200 bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-50"
         >
           <Download size={14} /> Import
         </button>
@@ -709,10 +717,70 @@ export function HelpCenterPage({
           onClick={() => void newArticle()}
           disabled={creating || !data}
           data-tour="new-article"
-          className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50"
+          className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-4 md:px-5 py-2 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50"
         >
           {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />} New article
         </button>
+        {/* Phones: the other actions live in one menu. The tour points at it for them. */}
+        <span data-tour="view-site" className="md:hidden shrink-0 inline-flex">
+          <span data-tour="site-settings" className="inline-flex">
+            <span data-tour="import" className="inline-flex">
+              <button
+                type="button"
+                onClick={() => setMoreOpen(true)}
+                aria-label="More Help Center options"
+                aria-haspopup="dialog"
+                className="apple-press w-9 h-9 rounded-full inline-flex items-center justify-center text-zinc-200 bg-white/[0.06]"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+            </span>
+          </span>
+        </span>
+        <MobileBottomSheet open={moreOpen} onClose={() => setMoreOpen(false)}>
+          <div className="px-2 pt-1 pb-2 space-y-3">
+            <SheetGroup>
+              {data?.help_url && (
+                <SheetRow
+                  icon={<ExternalLink size={18} className="text-zinc-400" />}
+                  label="View help site"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    window.open(data.help_url ?? '', '_blank', 'noopener,noreferrer');
+                  }}
+                />
+              )}
+              <SheetRow
+                icon={<Settings size={18} className="text-zinc-400" />}
+                label="Site settings"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setSiteOpen(true);
+                }}
+              />
+              <SheetRow
+                icon={<Download size={18} className="text-zinc-400" />}
+                label="Import articles"
+                disabled={!data}
+                onClick={() => {
+                  setMoreOpen(false);
+                  setImportOpen(true);
+                }}
+              />
+            </SheetGroup>
+            <SheetGroup>
+              <SheetRow
+                icon={<Compass size={18} className="text-zinc-400" />}
+                label="Take a tour"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setView('articles');
+                  tour.start();
+                }}
+              />
+            </SheetGroup>
+          </div>
+        </MobileBottomSheet>
       </div>
 
       {bulkNote && (
@@ -870,13 +938,13 @@ export function HelpCenterPage({
                   </button>
                 ))}
               </div>
-              <div className="relative">
+              <div className="relative max-md:w-full">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search articles"
-                  className="w-48 bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+                  className="w-48 max-md:w-full bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
                 />
               </div>
             </div>
