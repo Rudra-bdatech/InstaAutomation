@@ -300,7 +300,20 @@ export default function App() {
     () => parsePath().automationsSection,
   );
   const [automationsMenuOpen, setAutomationsMenuOpen] = useState<boolean>(() => parsePath().tab === 'flows');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try {
+      return localStorage.getItem('instaflow_sidebar') === 'open';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('instaflow_sidebar', sidebarOpen ? 'open' : 'closed');
+    } catch {
+      /* storage blocked: it starts closed */
+    }
+  }, [sidebarOpen]);
   const rail = useRef<RailPopsHandle>(null);
   const projectBtnRef = useRef<HTMLButtonElement>(null);
   const quietFocus = useRef(false);
@@ -1824,6 +1837,15 @@ export default function App() {
                 }),
               );
             }}
+            onTagRenamed={(from, to) =>
+              setContacts((cur) =>
+                cur.map((c) => {
+                  if (!c.tags?.includes(from)) return c;
+                  const tags = c.tags.flatMap((t) => (t !== from ? [t] : to ? [to] : []));
+                  return { ...c, tags: [...new Set(tags)] };
+                }),
+              )
+            }
             contacts={contacts}
             loading={contactsOf !== projectId}
             search={contactSearch}

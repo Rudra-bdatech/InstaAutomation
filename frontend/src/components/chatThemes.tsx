@@ -742,7 +742,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
     </div>
   );
 
-  const ease = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  const ease = 'var(--pop)';
   return createPortal(
     <div
       className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center p-0 sm:p-6"
@@ -842,7 +842,7 @@ function ChatThemePicker({ open, chat }: { open: boolean; chat: PickerChat }) {
                 >
                   <span
                     className={`absolute top-[3px] left-[3px] w-5 h-5 rounded-full bg-white shadow transition-[translate] duration-300 ${allChats ? 'translate-x-4' : 'translate-x-0'}`}
-                    style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+                    style={{ transitionTimingFunction: 'var(--pop)' }}
                   />
                 </button>
               </label>

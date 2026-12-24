@@ -170,7 +170,7 @@ export function RailIcon({
 }
 
 // iOS-like spring: a quick overshoot that settles.
-const SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+const SPRING = 'var(--bounce)';
 
 const CSS = `
 .ri { display: inline-flex; transition: transform .38s ${SPRING} }
@@ -217,7 +217,7 @@ button:active > .ri { transform: scale(.86); transition-duration: .12s }
 
 /* Live Inbox: the chat bubble pops up from its tail */
 .ri-play.ri-inbox svg { animation: ri-bubble .55s ${SPRING}; transform-origin: 15% 85% }
-@keyframes ri-bubble { 0% { transform: scale(.55) rotate(-14deg) } 60% { transform: scale(1.1) rotate(3deg) } 100% { transform: none } }
+@keyframes ri-bubble { 0% { transform: scale(.55) rotate(-14deg) } 100% { transform: none } }
 
 /* Tickets: a quick tilt, like a ticket being torn */
 .ri-play.ri-tickets svg { animation: ri-tilt .55s ease-out }
@@ -234,7 +234,7 @@ button:active > .ri { transform: scale(.86); transition-duration: .12s }
 .ri-play.ri-contacts svg { animation: none }
 .ri-play.ri-contacts svg > * { animation: ri-hop .5s ${SPRING} both, ri-fill .3s ease-out }
 .ri-play.ri-contacts svg > .ri-b { animation-delay: .09s }
-@keyframes ri-hop { 0% { transform: none } 40% { transform: translateY(-3px) } 100% { transform: none } }
+@keyframes ri-hop { 0% { transform: none; animation-timing-function: ease-out } 30% { transform: translateY(-3px) } 100% { transform: none } }
 
 /* Knowledge: the book opens */
 .ri-play.ri-knowledge svg { animation: ri-book .55s ${SPRING} }
@@ -246,7 +246,7 @@ button:active > .ri { transform: scale(.86); transition-duration: .12s }
 
 /* Projects: the folder drops in and settles */
 .ri-play.ri-projects svg { animation: ri-drop .5s ${SPRING} }
-@keyframes ri-drop { 0% { transform: translateY(-5px) scale(.85) } 55% { transform: translateY(1px) scale(1.06, .94) } 100% { transform: none } }
+@keyframes ri-drop { 0% { transform: translateY(-6px) scale(.8) } 100% { transform: none } }
 
 /* Team: only the small gear turns */
 .ri-play.ri-team svg { animation: none }

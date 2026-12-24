@@ -92,33 +92,64 @@
 
 :root {
   color-scheme: dark;
-  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  /* How everything moves (also from code: springs.ts). */
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --pop: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fold: cubic-bezier(0.22, 1, 0.36, 1);
+  --sheet: cubic-bezier(0.36, 0.36, 0.1, 1);
+  --ease-apple: var(--glide);
+}
+/* Real springs, drawn as curves. The time given with one is until it has settled; it is nearly
+   there in half of that. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* Things that travel: 1.5% too far, then back. */
+    --glide: linear(0, 0.0176, 0.0633, 0.1279, 0.2041, 0.2862, 0.37, 0.452, 0.5302, 0.6028, 0.669, 0.7283, 0.7806, 0.8261, 0.865, 0.8979, 0.9253, 0.9477, 0.9658, 0.9802, 0.9913, 0.9997, 1.0058, 1.01, 1.0128, 1.0144, 1.0151, 1.0151, 1.0146, 1.0137, 1.0126, 1.0114, 1.0102, 1.0089, 1.0077, 1.0065, 1.0055, 1.0045, 1.0037, 1.0029, 1);
+    /* Things that appear: 4.5%. */
+    --pop: linear(0, 0.0199, 0.0718, 0.1457, 0.2332, 0.3275, 0.4233, 0.5166, 0.6045, 0.6851, 0.7571, 0.82, 0.8737, 0.9186, 0.9551, 0.9841, 1.0063, 1.0226, 1.0339, 1.0411, 1.0449, 1.046, 1.0451, 1.0427, 1.0393, 1.0353, 1.0309, 1.0265, 1.0222, 1.0182, 1.0145, 1.0112, 1.0083, 1.0058, 1.0038, 1.0021, 1.0007, 0.9997, 0.999, 0.9984, 1);
+    /* Icons, ticks and badges: 15%. */
+    --bounce: linear(0, 0.018, 0.0668, 0.139, 0.2278, 0.327, 0.4313, 0.5361, 0.6377, 0.7331, 0.8202, 0.8974, 0.9639, 1.0194, 1.064, 1.0981, 1.1225, 1.1382, 1.1461, 1.1475, 1.1435, 1.1353, 1.1239, 1.1102, 1.0953, 1.0798, 1.0644, 1.0496, 1.0358, 1.0234, 1.0124, 1.003, 0.9952, 0.989, 0.9844, 0.9812, 0.9792, 0.9783, 0.9783, 0.9791, 0.9804, 0.9822, 0.9843, 0.9865, 0.9888, 0.9911, 0.9932, 0.9952, 0.997, 0.9986, 1);
+    /* The phone's sheets: a long way, so only a hair too far. */
+    --sheet: linear(0, 0.0158, 0.0566, 0.1141, 0.1819, 0.2551, 0.33, 0.4039, 0.4748, 0.5415, 0.6031, 0.6593, 0.7099, 0.7549, 0.7946, 0.8292, 0.8592, 0.885, 0.907, 0.9256, 0.9411, 0.9541, 0.9648, 0.9735, 0.9806, 0.9862, 0.9907, 0.9942, 0.9969, 0.9989, 1.0004, 1.0015, 1.0022, 1.0026, 1.0029, 1.003, 1.0029, 1.0028, 1.0027, 1.0025, 1.0023, 1.002, 1.0018, 1.0016, 1);
+    /* Heights and widths that push other things along: never too far. */
+    --fold: linear(0, 0.0256, 0.0874, 0.1685, 0.2575, 0.3472, 0.433, 0.5123, 0.584, 0.6476, 0.7032, 0.7513, 0.7925, 0.8276, 0.8572, 0.8821, 0.9029, 0.9203, 0.9347, 0.9466, 0.9564, 0.9645, 0.9711, 0.9765, 0.9809, 0.9846, 0.9875, 0.9899, 0.9918, 0.9934, 0.9947, 0.9957, 1);
+  }
 }
 
 .apple-press {
   transition:
-    transform 120ms var(--ease-apple),
+    transform 340ms var(--bounce), /* let go */
     background-color 140ms ease,
     border-color 140ms ease,
     color 140ms ease;
 }
 
 .apple-press:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
+  transition-duration: 90ms, 90ms, 90ms, 90ms;
+  transition-timing-function: ease-out;
 }
 
 .apple-enter {
   opacity: 1;
   translate: 0 0;
   transition:
-    opacity 180ms var(--ease-apple),
-    translate 180ms var(--ease-apple);
+    opacity 130ms ease-out,
+    translate 300ms var(--glide),
+    scale 340ms var(--pop);
 }
 
 @starting-style {
   .apple-enter {
     opacity: 0;
-    translate: 0 6px;
+    translate: 0 8px;
+  }
+  /* A window grows a little as it comes. */
+  .apple-backdrop > .apple-enter,
+  .apple-enter[aria-modal='true'],
+  .tour-card.apple-enter {
+    scale: 0.94;
   }
 }
 
@@ -137,14 +168,14 @@
   opacity: 1;
   translate: 0 0;
   transition:
-    opacity 200ms var(--ease-apple),
-    translate 200ms var(--ease-apple);
+    opacity 130ms ease-out,
+    translate 360ms var(--glide);
 }
 
 @starting-style {
   .apple-drawer-right {
     opacity: 0;
-    translate: 24px 0;
+    translate: 56px 0;
   }
 }
 
@@ -152,8 +183,8 @@
   opacity: 1;
   translate: 0 0;
   transition:
-    opacity 200ms var(--ease-apple),
-    translate 200ms var(--ease-apple);
+    opacity 130ms ease-out,
+    translate 360ms var(--glide);
 }
 
 @starting-style {
@@ -171,6 +202,7 @@
   .apple-drawer-right,
   .apple-sheet-up {
     translate: none;
+    scale: none !important;
     transition: opacity 100ms ease-out;
   }
     @starting-style {
@@ -435,7 +467,7 @@
 }
 .rail-pop {
   transform: translate(0, -50%);
-  animation: rail-pop 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: rail-pop 0.26s var(--pop);
   transition: opacity 0.12s ease-out;
 }
 .rail-pop[data-leaving] { opacity: 0; }
@@ -443,38 +475,38 @@
 /* The sidebar opens and closes. Its width moves the page too, which is laid out again on the way:
    cards stretch and what sits on the right travels along. */
 .side {
-  --side-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --side-ease: var(--fold);
   width: 56px;
-  transition: width 380ms var(--side-ease);
+  transition: width 320ms var(--side-ease);
 }
 .side[data-open='true'] { width: 208px; }
 .side-word {
   opacity: 0;
   visibility: hidden;
   translate: -10px 0;
-  transition: opacity 110ms ease, translate 260ms var(--side-ease), visibility 0s 110ms;
+  transition: opacity 90ms ease, translate 200ms var(--side-ease), visibility 0s 90ms;
 }
 .side[data-open='true'] .side-word {
-  --wait: calc(50ms + var(--at, 0) * 16ms);
+  --wait: calc(20ms + var(--at, 0) * 9ms);
   opacity: 1;
   visibility: visible;
   translate: 0 0;
-  transition: opacity 240ms ease var(--wait), translate 420ms var(--side-ease) var(--wait), visibility 0s;
+  transition: opacity 160ms ease var(--wait), translate 360ms var(--pop) var(--wait), visibility 0s;
 }
 .side-letter { transition: opacity 200ms ease 120ms; }
 .side[data-open='true'] .side-letter { opacity: 0; transition: opacity 70ms ease; }
 .side-over { opacity: 0; visibility: hidden; transition: opacity 160ms ease, visibility 0s 160ms; }
 .side[data-open='true'] .side-over { opacity: 1; visibility: visible; transition: opacity 200ms ease 40ms, visibility 0s; }
-.side-arrow { transform-box: view-box; transform-origin: 15.5px 12px; transition: transform 380ms var(--side-ease); }
+.side-arrow { transform-box: view-box; transform-origin: 15.5px 12px; transition: transform 380ms var(--pop); }
 .side[data-open='true'] .side-arrow { transform: rotate(-180deg); }
-.side-turn { transition: rotate 300ms var(--side-ease); }
+.side-turn { transition: rotate 320ms var(--pop); }
 /* The rows under Automations and Settings. */
 .side-sub {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
-  transition: grid-template-rows 320ms var(--side-ease), opacity 160ms ease, visibility 0s 320ms;
+  transition: grid-template-rows 280ms var(--side-ease), opacity 140ms ease, visibility 0s 280ms;
 }
 .side-sub > * { min-height: 0; min-width: 0; overflow: hidden; }
 .side-sub[data-open='true'] { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
@@ -482,7 +514,8 @@
   .side, .side-word, .side-letter, .side-over, .side-arrow, .side-turn, .side-sub,
   .side[data-open='true'] :is(.side-word, .side-letter, .side-over) { transition: none; }
 }
-aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
+aside .apple-press:hover { transition-duration: 340ms, 0s, 0s, 0s; }
+aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 /* Opens downwards from the top of its button. */
 @keyframes rail-pop-top {
   from { opacity: 0; transform: translateX(-6px); }
@@ -644,11 +677,11 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   overflow: hidden;
   /* A gap in the sidebar's own colour keeps the number and the bell apart. */
   box-shadow: 0 0 0 2px var(--nb-gap, #141416);
-  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 160ms ease;
+  transition: transform 440ms var(--bounce), opacity 140ms ease;
 }
 .nb-in-row { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; font-size: 12px; line-height: 20px; box-shadow: none }
 .nb-none { transform: scale(0); opacity: 0; transition: transform 200ms ease-in, opacity 200ms ease-in }
-.nb-number { display: block; animation: nb-roll 340ms cubic-bezier(0.22, 0.9, 0.3, 1) }
+.nb-number { display: block; animation: nb-roll 340ms var(--pop) }
 @keyframes nb-roll { from { transform: translateY(100%); opacity: 0 } }
 .nb-lit { color: #fff !important }
 :root[data-theme="light"] { --nb-gap: #ffffff }
@@ -664,7 +697,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 .ios-notif-row {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: grid-template-rows 280ms var(--fold);
 }
 .ios-notif-row-out {
   grid-template-rows: 0fr;
@@ -684,7 +717,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   }
 }
 .ios-notif-card-out {
-  animation: iosNotifSwipeOut 240ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: iosNotifSwipeOut 180ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
   pointer-events: none;
 }
 @keyframes iosNotifEmptyIn {
@@ -698,7 +731,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   }
 }
 .empty-state {
-  animation: iosNotifEmptyIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: iosNotifEmptyIn 320ms var(--glide) both;
 }
 @media (prefers-reduced-motion: reduce) { .empty-state { animation: none; } }
 :root[data-theme="light"] .ios-notif-header {
@@ -786,24 +819,24 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 .apple-empty-stage { --empty-wait: 60ms; }
 .ios-notif-panel .empty-state,
 .sheet-top .empty-state { --empty-wait: 200ms; }
-.apple-empty-tile { animation: empty-tile 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--empty-wait) backwards; }
-.apple-empty-icon > * { animation: empty-draw 620ms cubic-bezier(0.45, 0.1, 0.25, 1) calc(var(--empty-wait) + 90ms) backwards; }
+.apple-empty-tile { animation: empty-tile 460ms var(--pop) var(--empty-wait) backwards; }
+.apple-empty-icon > * { animation: empty-draw 480ms cubic-bezier(0.45, 0.1, 0.25, 1) calc(var(--empty-wait) + 90ms) backwards; }
 .apple-empty-icon > :nth-child(n + 2) { animation-delay: calc(var(--empty-wait) + 160ms); }
 .apple-empty-icon {
   transform-origin: 50% 50%;
-  animation: empty-nod 520ms ease-in-out calc(var(--empty-wait) + 680ms);
+  animation: empty-nod 520ms ease-in-out calc(var(--empty-wait) + 540ms);
 }
 .apple-empty-icon.lucide-bell { transform-origin: 50% 10%; animation-name: empty-ring; animation-duration: 800ms; }
 .apple-empty-icon.lucide-ticket { animation-name: empty-tilt; }
 .apple-empty-icon.lucide-book-open { animation-name: empty-book; }
 .empty-state > :nth-child(n + 2),
 .apple-empty-stage > div > :nth-child(n + 2) {
-  animation: empty-words 420ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--empty-wait) + 140ms) backwards;
+  animation: empty-words 360ms var(--glide) calc(var(--empty-wait) + 90ms) backwards;
 }
 .empty-state > :nth-child(n + 3),
-.apple-empty-stage > div > :nth-child(n + 3) { animation-delay: calc(var(--empty-wait) + 200ms); }
+.apple-empty-stage > div > :nth-child(n + 3) { animation-delay: calc(var(--empty-wait) + 130ms); }
 .empty-state > :nth-child(n + 4),
-.apple-empty-stage > div > :nth-child(n + 4) { animation-delay: calc(var(--empty-wait) + 260ms); }
+.apple-empty-stage > div > :nth-child(n + 4) { animation-delay: calc(var(--empty-wait) + 170ms); }
 @keyframes empty-tile { from { opacity: 0; transform: scale(0.88); } }
 @keyframes empty-draw {
   0% { opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; }
@@ -979,12 +1012,12 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 }
 .ios-popover-enter {
   transform-origin: bottom right;
-  animation: ios-popover-in 0.2s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: ios-popover-in 0.32s var(--pop) forwards;
 }
 .ios-popover-exit {
   transform-origin: bottom right;
   pointer-events: none;
-  animation: ios-popover-out 0.15s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: ios-popover-out 0.13s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 /* Real Apple iOS/macOS context-menu open & close for downward top-right menus (e.g., 3-dots) */
 @keyframes ios-menu-in {
@@ -1010,13 +1043,13 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 .ios-menu-enter {
   transform-origin: top right;
   will-change: transform, opacity;
-  animation: ios-menu-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: ios-menu-in 0.32s var(--pop) forwards;
 }
 .ios-menu-exit {
   transform-origin: top right;
   will-change: transform, opacity;
   pointer-events: none;
-  animation: ios-menu-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: ios-menu-out 0.13s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 /* Apple / iOS inset rounded hover pills (concentric: 16px card - 6px inset = 10px item radius) */
 .ios-menu-list > div {
@@ -1026,7 +1059,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   border-radius: 10px;
   padding-left: 10px;
   padding-right: 10px;
-  transition: background-color 140ms ease, color 140ms ease, transform 120ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: background-color 140ms ease, color 140ms ease, transform 300ms var(--bounce);
 }
 .ios-menu-list button[role="menuitem"]:hover {
   background-color: rgba(255, 255, 255, 0.1);
@@ -1061,13 +1094,13 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 .ios-up-enter {
   transform-origin: bottom left;
   will-change: transform, opacity;
-  animation: ios-up-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: ios-up-in 0.32s var(--pop) forwards;
 }
 .ios-up-exit {
   transform-origin: bottom left;
   will-change: transform, opacity;
   pointer-events: none;
-  animation: ios-up-out 0.18s cubic-bezier(0.4, 0, 1, 1) forwards;
+  animation: ios-up-out 0.13s cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 @keyframes ios-view-push {
   from { opacity: 0; transform: translateX(16px); }
@@ -1078,10 +1111,10 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   to { opacity: 1; transform: translateX(0); }
 }
 .ios-view-push {
-  animation: ios-view-push 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: ios-view-push 0.3s var(--glide);
 }
 .ios-view-pop {
-  animation: ios-view-pop 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: ios-view-pop 0.3s var(--glide);
 }
 @media (prefers-reduced-motion: reduce) {
   .ios-view-push, .ios-view-pop { animation: none; }
@@ -1092,7 +1125,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 :root[data-theme="light"] .team-dot { box-shadow: 0 0 0 2.5px #fff; }
 .team-menu {
   transform-origin: top right;
-  animation: team-menu-in 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+  animation: team-menu-in 0.32s var(--pop);
 }
 @keyframes team-menu-in { from { opacity: 0; transform: scale(0.92); } }
 @media (prefers-reduced-motion: reduce) { .team-menu { animation: none; } }
@@ -1144,7 +1177,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 
 /* Channels page live graphs: the line glides to new values; the "now" dot pulses. */
 .live-graph-path {
-  transition: d 600ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: d 460ms var(--fold);
 }
 .live-dot {
   pointer-events: none;
@@ -1162,7 +1195,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 }
 .apple-number-in {
   display: inline-block;
-  animation: apple-number-in 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: apple-number-in 380ms var(--pop);
 }
 @keyframes apple-number-in {
   from { opacity: 0.35; transform: translateY(6px); }
@@ -1191,7 +1224,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: rgba(244, 244, 245, 0.96);
-  animation: ios-infotip-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: ios-infotip-in 0.28s var(--pop);
 }
 :root[data-theme="light"] .ios-infotip {
   background-color: rgba(255, 255, 255, 0.78);
@@ -1215,7 +1248,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   grid-template-columns: 0fr;
   opacity: 0;
   visibility: hidden; /* closed: its buttons can't be reached with Tab */
-  transition: grid-template-columns 380ms var(--ease-apple), opacity 200ms ease, visibility 380ms;
+  transition: grid-template-columns 320ms var(--glide), opacity 160ms ease, visibility 320ms;
 }
 .pick-reveal > * {
   min-width: 0;
@@ -1226,28 +1259,46 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   opacity: 1;
   visibility: visible;
 }
-/* The row of choices under the filters: opens downwards, in step with the ticks. */
+/* The row of choices under the filters: the list slides down for it (see PickDrop.tsx). */
 .pick-drop {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transition: grid-template-rows 380ms var(--ease-apple), opacity 200ms ease, visibility 380ms;
+  position: relative;
+  z-index: 5; /* its menus open over the list */
+  flex: none;
+  height: 0;
 }
 .pick-drop > * {
-  min-height: 0;
-  overflow: hidden;
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  visibility: hidden;
+  translate: 0 -10px;
+  transition: opacity 160ms ease, translate 320ms var(--glide), visibility 320ms;
 }
-.pick-drop[data-open='true'] {
-  grid-template-rows: 1fr;
+.pick-drop[data-open='true'] > * {
   opacity: 1;
   visibility: visible;
+  translate: 0 0;
 }
-/* Clipped only while it moves: the menus hang out of it. */
-.pick-drop[data-open='true'] > * {
-  overflow: visible;
-  transition: overflow 0s 380ms allow-discrete;
+/* Keeps the round bottom corners in place while the list slides down behind them. */
+.pick-clip { position: relative; overflow: hidden; border-radius: 22px; }
+/* The card's lower edge, which slides out of sight with the list. */
+.pick-clip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 0.03);
+  border-radius: inherit;
+  mask: linear-gradient(to top, #000 22px, transparent 22px);
+  pointer-events: none;
 }
+:root[data-theme='light'] .pick-clip { box-shadow: 0 12px 16px -12px rgb(0 0 0 / 0.09); } /* only below: it doesn't slide */
+:root[data-theme='light'] .pick-clip::after { border-color: rgb(0 0 0 / 0.06); }
+.pick-down { transition: translate 320ms var(--glide); }
+[data-pick-open='true'] .pick-down { translate: 0 var(--drop, 0px); }
+/* The last row can still be scrolled into view. */
+.pick-clip > .pick-down { scroll-padding-bottom: var(--drop, 0px); }
+.pick-clip > .pick-down > .arrive { transition: padding-bottom 0s 320ms; }
+[data-pick-open='true'] .pick-clip > .pick-down > .arrive { padding-bottom: var(--drop, 0px); transition-delay: 0s; }
 /* Blocks of rows far outside the list aren't drawn (see ListBlocks.tsx). */
 .list-block {
   content-visibility: auto;
@@ -1255,7 +1306,8 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   overflow-clip-margin: 400px; /* rows slide in from the block above */
 }
 /* Back from a chat the list is new, and not yet drawn rows can't be zoomed to. */
-.list-block:has(.zoom-row) { content-visibility: visible; }
+.list-block:has(.zoom-row),
+.list-block:has(.zoom-row) .contact-row { content-visibility: visible; }
 .ticket-list { --row: 64px; }
 .contact-list { --row: 61px; }
 @media (max-width: 767px) {
@@ -1265,19 +1317,29 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 /* Contacts, as in the Inbox: the line starts under the name (and moves with it while selecting)
    and stops where the row's content does. */
 .contact-list .contact-row > button { position: relative; padding-top: 1px; }
-.contact-words::before {
+/* Two pieces: only the first 30px goes away while selecting. */
+.contact-list .contact-row > button::before,
+.contact-list .contact-row > button::after {
   content: '';
   position: absolute;
   top: 0;
-  left: 64px;
+  left: 94px;
   right: 16px;
-  transition: left 380ms var(--ease-apple); /* as .pick-slot */
   border-top: 1px solid rgb(255 255 255 / 0.06); /* a border: equally thick on every row at 125% */
 }
-[data-selecting='true'] .contact-words::before { left: 94px; }
-:root[data-theme='light'] .contact-words::before { border-color: rgb(0 0 0 / 0.08); }
+.contact-list .contact-row > button::after {
+  left: 64px;
+  right: auto;
+  width: 30px;
+  transform-origin: 100% 0;
+  transition: scale 320ms var(--glide); /* as .pick-move */
+}
+[data-selecting='true'] .contact-row > button::after { scale: 0 1; }
+:root[data-theme='light'] .contact-list .contact-row > button::before,
+:root[data-theme='light'] .contact-list .contact-row > button::after { border-color: rgb(0 0 0 / 0.08); }
 .contact-list .list-block:first-child > .contact-row:first-child > button { padding-top: 0; }
-.list-block:first-child > .contact-row:first-child .contact-words::before { content: none; }
+.contact-list .list-block:first-child > .contact-row:first-child > button::before,
+.contact-list .list-block:first-child > .contact-row:first-child > button::after { content: none; }
 /* The same colour as its see-through white, but solid: the browser then moves it without repainting. */
 :root:not([data-theme='light']) :is(.ticket-list, .contact-list) { background-color: #1d1d1f; }
 .pick-mark {
@@ -1288,7 +1350,7 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   border-radius: 999px;
   color: #fff;
   box-shadow: inset 0 0 0 1.5px rgb(142 142 147 / 0.75);
-  transition: background-color 180ms ease, box-shadow 180ms ease, scale 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 180ms ease, box-shadow 180ms ease, scale 400ms var(--bounce);
 }
 .pick-mark path {
   stroke-dasharray: 1;
@@ -1319,26 +1381,36 @@ button:active > .pick-slot > .pick-mark {
 :root[data-theme='light'] .pick-card[data-open='false'] .pick-mark {
   color: #3f3f46;
 }
-/* Closed: takes no room (the negative margin cancels the row's gap). */
+/* The ticks slide in on the graphics card alone: a tick never takes room in its row (the negative
+   margin cancels its width and the row's gap), and what starts the row moves aside for it. Making
+   room instead laid out every row again on every frame, and it stuttered. */
 .pick-slot {
   flex: none;
-  width: 0;
-  margin-right: -12px;
+  width: 18px;
+  margin-right: -30px;
   opacity: 0;
   scale: 0.4;
-  transition: width 380ms var(--ease-apple), margin-right 380ms var(--ease-apple), opacity 200ms ease,
-    scale 380ms var(--ease-apple);
+  transition: opacity 160ms ease, scale 320ms var(--pop);
 }
 [data-selecting='true'] .pick-slot {
-  width: 18px;
-  margin-right: 0;
   opacity: 1;
   scale: 1;
+}
+.pick-move { transition: translate 320ms var(--glide); }
+[data-selecting='true'] .pick-move { translate: 30px 0; }
+/* Long words end 30px sooner while moved aside. Changed once, not on every frame. */
+.pick-room { transition: translate 320ms var(--glide), padding-right 0s 320ms; }
+[data-selecting='true'] .pick-room {
+  padding-right: 30px;
+  transition: translate 320ms var(--glide), padding-right 0s;
 }
 .contact-row {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows 340ms var(--ease-apple), opacity 220ms ease, translate 340ms var(--ease-apple);
+  /* Selecting, or the page changing width: only the rows on screen take part. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto var(--row);
+  transition: grid-template-rows 320ms var(--fold), opacity 180ms ease, translate 320ms var(--glide);
 }
 .contact-row[data-leaving='true'] {
   grid-template-rows: 0fr;
@@ -1351,11 +1423,14 @@ button:active > .pick-slot > .pick-mark {
 }
 @media (prefers-reduced-motion: reduce) {
   .pick-reveal,
-  .pick-drop,
+  .pick-drop > *,
+  .pick-down,
   .pick-slot,
   .pick-mark,
   .pick-mark path,
-  .contact-words::before,
+  .pick-move,
+  .pick-room,
+  .contact-list .contact-row > button::after,
   .contact-row {
     transition: none;
   }
@@ -1363,7 +1438,7 @@ button:active > .pick-slot > .pick-mark {
 
 /* What isn't known until the chat has loaded fades in then, rather than flipping. */
 .chat-late {
-  transition: opacity 180ms ease, background-color 140ms ease, transform 120ms var(--ease-apple);
+  transition: opacity 180ms ease, background-color 140ms ease, transform 340ms var(--bounce);
 }
 [data-vt='chat'][data-loaded='false'] .chat-late {
   opacity: 0;
@@ -1372,7 +1447,7 @@ button:active > .pick-slot > .pick-mark {
 /* Details slides in, or fills in where its empty card already waits. */
 .details-card,
 .details-card > * {
-  transition: opacity 200ms var(--ease-apple), translate 200ms var(--ease-apple);
+  transition: opacity 130ms ease-out, translate 300ms var(--glide);
 }
 @starting-style {
   .details-card[data-held='false'] {
@@ -1412,8 +1487,10 @@ button:active > .pick-slot > .pick-mark {
 
 /* Zoom: a contact's or ticket's row grows into the chat, and back (see zoomTransition.ts). */
 html {
-  /* An iOS spring (response 0.19, damping 0.97): quick to answer, soft to settle. */
-  --spring: linear(0, 0.0351, 0.1169, 0.2201, 0.3288, 0.4338, 0.5299, 0.6148, 0.6878, 0.7495, 0.8007, 0.8427, 0.8768, 0.9041, 0.9259, 0.9431, 0.9567, 0.9672, 0.9754, 0.9817, 0.9866, 0.9903, 0.9931, 0.9952, 0.9968, 0.998, 0.9989, 0.9995, 1);
+  /* The zoom's own (response 0.25, damping 0.78): there in 150ms, then 2% past it and softly back.
+     It needs the whole 340ms to settle. */
+  --zoom-spring: linear(0, 0.017, 0.0615, 0.1248, 0.1999, 0.2814, 0.3648, 0.4471, 0.5258, 0.5993, 0.6666, 0.7271, 0.7807, 0.8273, 0.8674, 0.9013, 0.9295, 0.9527, 0.9713, 0.986, 0.9973, 1.0057, 1.0118, 1.0159, 1.0184, 1.0196, 1.0199, 1.0195, 1.0185, 1.0172, 1.0157, 1.0141, 1.0124, 1.0108, 1.0092, 1.0078, 1.0065, 1.0053, 1.0042, 1.0033, 1.0025, 1.0019, 1.0013, 1.0009, 1);
+  --zoom-time: 340ms;
   --zoom-row: #1d1d1f; /* a row as it looks on its list */
   --zoom-chat: #0f1012;
   --zoom-shadow: 0 24px 70px rgb(0 0 0 / 0.5);
@@ -1444,8 +1521,8 @@ html[data-zoom] [data-vt='chat'][data-loaded] { border-color: transparent !impor
 
 ::view-transition { pointer-events: none; }
 html[data-zoom]::view-transition-group(*) {
-  animation-duration: 250ms;
-  animation-timing-function: var(--spring);
+  animation-duration: var(--zoom-time);
+  animation-timing-function: var(--zoom-spring);
 }
 html[data-zoom]::view-transition-old(root) { display: none; }
 html[data-zoom]::view-transition-new(root) { animation: none; }
@@ -1455,7 +1532,7 @@ html[data-zoom]::view-transition-new(root) { animation: none; }
 html[data-zoom]::view-transition-group(zoom-chat) { z-index: 2; }
 html[data-zoom]::view-transition-image-pair(zoom-chat) {
   overflow: clip;
-  animation: zoom-card 250ms linear both;
+  animation: zoom-card var(--zoom-time) linear both;
 }
 html[data-zoom='back']::view-transition-image-pair(zoom-chat) { animation-name: zoom-card-back; }
 html[data-zoom]::view-transition-old(zoom-chat),
@@ -1468,8 +1545,8 @@ html[data-zoom]::view-transition-new(zoom-chat) {
 }
 html[data-zoom]::view-transition-old(zoom-chat) { animation: zoom-fade-out 70ms ease both; }
 html[data-zoom]::view-transition-new(zoom-chat) { animation: zoom-fade-in 120ms ease 20ms both; }
-html[data-zoom='back']::view-transition-old(zoom-chat) { animation-duration: 115ms; }
-html[data-zoom='back']::view-transition-new(zoom-chat) { animation-delay: 75ms; }
+html[data-zoom='back']::view-transition-old(zoom-chat) { animation-duration: 90ms; }
+html[data-zoom='back']::view-transition-new(zoom-chat) { animation-duration: 100ms; animation-delay: 50ms; }
 
 html[data-zoom]::view-transition-group(zoom-face),
 html[data-zoom]::view-transition-group(zoom-name) { z-index: 3; }
@@ -1483,13 +1560,13 @@ html[data-zoom]::view-transition-new(zoom-name) {
 /* What's behind steps back, and the Inbox's columns glide in from the side once it's gone. */
 html[data-zoom]::view-transition-old(zoom-page) { animation: zoom-away 90ms ease-out both; }
 html[data-zoom]::view-transition-new(zoom-page) {
-  animation: zoom-return 250ms var(--spring) both, zoom-fade-in 140ms ease 50ms both;
+  animation: zoom-return var(--zoom-time) var(--zoom-spring) both, zoom-fade-in 120ms ease 20ms both;
 }
 html[data-zoom]::view-transition-new(zoom-side),
 html[data-zoom]::view-transition-new(zoom-folders),
 html[data-zoom]::view-transition-new(zoom-list),
 html[data-zoom]::view-transition-new(zoom-details) {
-  animation: zoom-slide 240ms var(--spring) 20ms both, zoom-fade-in 115ms ease 50ms both;
+  animation: zoom-slide var(--zoom-time) var(--zoom-spring) both, zoom-fade-in 115ms ease 30ms both;
 }
 html[data-zoom]::view-transition-old(zoom-side),
 html[data-zoom]::view-transition-old(zoom-folders),
@@ -1504,14 +1581,14 @@ html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 13
 
 @keyframes zoom-card {
   0% { background: var(--zoom-row); border-radius: 0; }
-  20% { background: var(--zoom-chat); }
-  35% { border-radius: 16px; box-shadow: var(--zoom-shadow); }
+  15% { background: var(--zoom-chat); }
+  26% { border-radius: 16px; box-shadow: var(--zoom-shadow); }
   100% { background: var(--zoom-chat); border-radius: var(--zoom-corner, 12px); }
 }
 @keyframes zoom-card-back {
   0% { background: var(--zoom-chat); border-radius: var(--zoom-corner, 12px); }
-  25% { background: var(--zoom-chat); border-radius: 16px; box-shadow: var(--zoom-shadow); }
-  65% { background: var(--zoom-row); }
+  14% { background: var(--zoom-chat); border-radius: 16px; box-shadow: var(--zoom-shadow); }
+  44% { background: var(--zoom-row); }
   100% { background: var(--zoom-row); border-radius: 0; }
 }
 @keyframes zoom-fade-in { from { opacity: 0; } }
@@ -1536,8 +1613,8 @@ html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 13
 /* A new card or line stays out of sight for the moment until its own animation starts. */
 .flow-arriving { opacity: 0; }
 /* After a card is deleted, the ones behind it close the gap and their lines stretch along. */
-.flow-gliding .react-flow__node { transition: transform 360ms cubic-bezier(0.32, 0.72, 0, 1); }
-.flow-gliding .react-flow__edge-path { transition: d 360ms cubic-bezier(0.32, 0.72, 0, 1); }
+.flow-gliding .react-flow__node { transition: transform 360ms var(--glide); }
+.flow-gliding .react-flow__edge-path { transition: d 360ms var(--glide); }
 .flow-trail {
   position: absolute;
   top: 0;
@@ -1564,7 +1641,7 @@ html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 13
 @keyframes flow-say {
   from { opacity: 0; transform: translateY(8px) scale(0.97); }
 }
-.flow-say { animation: flow-say 240ms cubic-bezier(0.32, 0.72, 0, 1); }
+.flow-say { animation: flow-say 320ms var(--pop); }
 /* Computers: the side panels come in from the side, not from below. */
 @media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
   @starting-style {
@@ -1587,7 +1664,7 @@ html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 13
   0%, 50% { transform: perspective(60px) rotateY(-90deg); }
   100% { transform: perspective(60px) rotateY(0deg); }
 }
-.channel-flip { animation: channel-pop 600ms cubic-bezier(0.32, 0.72, 0, 1); }
+.channel-flip { animation: channel-pop 600ms var(--glide); }
 .channel-flip-out { animation: channel-out 600ms ease-in-out both; }
 .channel-flip-in { animation: channel-in 600ms ease-in-out both; }
 @media (prefers-reduced-motion: reduce) {
@@ -1598,19 +1675,19 @@ html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 13
 /* The account card on computers grows out of the sidebar photo. */
 /* It moves as one piece, with everything already in it, and is solid almost at once: rows arriving
    one by one looked like slow loading, and a slow fade mixed its text with the page behind. */
-.profile-pop { transform-origin: -34px calc(100% - 20px); will-change: transform; animation: profile-pop 0.2s cubic-bezier(0.2, 0.9, 0.25, 1), profile-solid 0.05s linear; }
+.profile-pop { transform-origin: -34px calc(100% - 20px); will-change: transform; animation: profile-pop 0.32s var(--pop), profile-solid 0.05s linear; }
 @keyframes profile-pop { from { transform: scale(0.94); } }
 @keyframes profile-solid { from { opacity: 0; } }
 .profile-pop.is-closing { pointer-events: none; animation: profile-close 0.11s cubic-bezier(0.4, 0, 1, 1) forwards; }
 @keyframes profile-close { 40% { opacity: 1; } to { opacity: 0; transform: scale(0.95); } }
 /* One small movement when a switch changes. */
-.profile-bump { animation: profile-bump 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes profile-bump { from { transform: scale(0.6); } 55% { transform: scale(1.18); } }
+.profile-bump { animation: profile-bump 0.42s var(--bounce); }
+@keyframes profile-bump { from { transform: scale(0.6); } }
 .profile-ring { transform-origin: 50% 10%; animation: profile-ring 0.45s ease-out; }
 @keyframes profile-ring { 20% { transform: rotate(16deg); } 45% { transform: rotate(-12deg); } 70% { transform: rotate(6deg); } }
-.profile-swap { display: inline-block; animation: profile-swap 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.profile-swap { display: inline-block; animation: profile-swap 0.3s var(--pop); }
 @keyframes profile-swap { from { opacity: 0; transform: translateY(6px); } }
-.pi-palette, .pi-key, .pi-out { transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pi-palette, .pi-key, .pi-out { transition: transform 0.32s var(--bounce); }
 button:hover > .pi-palette { transform: rotate(-18deg); }
 button:hover > .pi-key { transform: rotate(-14deg); }
 button:hover > .pi-out { transform: translateX(3px); }
@@ -1619,11 +1696,13 @@ button:hover > .pi-out { transform: translateX(3px); }
 /* A soft light behind the photo, in the photo's own main colour (green without a photo). */
 .profile-wash { position: absolute; inset: 0 0 auto; height: 88px; border-radius: 19px 19px 0 0; pointer-events: none; background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 60% / 0.2), transparent 72%); }
 :root[data-theme="light"] .profile-wash { background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 50% / 0.2), transparent 72%); }
-.profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 0.32s var(--bounce); }
 :root[data-theme="light"] .profile-thumb { background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
 @media (prefers-reduced-motion: reduce) { .profile-pop, .profile-pop * { animation: none !important; transition: none !important; } }
 /* The same light at the top of the phone's account sheet. */
 .sheet-top { --profile-bg: #16171b; }
+/* Its spring lifts it a hair too far: no gap below it. */
+.sheet-top::after { content: ''; position: absolute; inset: 100% 0 auto; height: 12px; background: inherit; }
 :root[data-theme="light"] .sheet-top { --profile-bg: #f8fafc; }
 .sheet-top > .profile-wash { height: 130px; border-radius: 25px 25px 0 0; }
 button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
@@ -1656,7 +1735,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   min-width: 0;
   overflow: hidden;
   border-radius: 14px;
-  transition: flex-grow 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 120ms;
+  transition: flex-grow 260ms var(--fold), filter 120ms;
 }
 .chat-swipe-tiles > button:active {
   filter: brightness(0.86);
@@ -1680,7 +1759,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   transform: translateX(-50%) scale(calc(0.6 + var(--p) * 0.4));
 }
 .chat-swipe-lead .chat-swipe-face > svg {
-  transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 400ms var(--bounce);
 }
 .chat-swipe-lead[data-armed] .chat-swipe-face > svg {
   transform: scale(1.25);
@@ -1710,7 +1789,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
     color: #a1a1aa;
   }
   .inbox-tools > button {
-    transition: width 280ms cubic-bezier(0.32, 0.72, 0, 1), background-color 150ms;
+    transition: width 280ms var(--fold), background-color 150ms;
   }
   .inbox-tools > button[aria-label="Done selecting"] {
     width: 58px;
@@ -1746,7 +1825,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   opacity: 0;
   visibility: hidden;
   transform: translateY(8px) scale(0.85);
-  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.32, 0.72, 0, 1), visibility 220ms;
+  transition: opacity 150ms ease, transform 320ms var(--pop), visibility 220ms;
 }
 .jump-latest[data-show='true'] {
   opacity: 1;
@@ -1803,10 +1882,10 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 .pick-panel {
   display: grid;
   grid-template-rows: 1fr;
-  animation: pick-open 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: pick-open 280ms var(--fold);
 }
 .pick-panel-out {
-  animation: pick-shut 240ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: pick-shut 240ms var(--fold) forwards;
   pointer-events: none;
 }
 .pick-panel-in {
@@ -1847,31 +1926,44 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 }
 .pick {
   flex-shrink: 0;
-  width: 0;
-  margin-right: -10px; /* takes back the row's gap while hidden */
+  width: 20px;
+  margin-right: -30px; /* takes no room: what follows moves aside for it, as with .pick-slot */
   opacity: 0;
   visibility: hidden;
-  scale: 0.5;
-  transform-origin: 0 50%;
-  transition: width 280ms cubic-bezier(0.32, 0.72, 0, 1), margin 280ms cubic-bezier(0.32, 0.72, 0, 1),
-    scale 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms, visibility 280ms;
+  scale: 0.4;
+  transition: scale 320ms var(--pop), opacity 160ms ease, visibility 320ms;
 }
 .pick[data-on] {
-  width: 20px;
-  margin-right: 0;
   opacity: 1;
   visibility: visible;
   scale: 1;
 }
-.pick-line {
-  left: 52px;
-  transition: left 280ms cubic-bezier(0.32, 0.72, 0, 1);
+.pick-go { transition: translate 320ms var(--glide), padding-right 0s 320ms; }
+.pick[data-on] ~ .pick-go { translate: 30px 0; }
+.pick[data-on] ~ .pick-go.pick-end {
+  padding-right: 30px; /* once, not on every frame */
+  transition: translate 320ms var(--glide), padding-right 0s;
 }
-.pick-line[data-on] {
-  left: 82px;
+.pick-line { left: 82px; }
+/* Its first 30px, gone while selecting. */
+.pick-line::before {
+  content: '';
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 30px;
+  background: inherit;
+  transform-origin: 100% 0;
+  transition: scale 320ms var(--fold);
 }
+.pick-line[data-on]::before { scale: 0 1; }
+/* The panel above pushes the list down: each row is placed, never laid out again. */
+[data-vt='list'] [data-thread] { contain: layout style; }
+/* Rows out of sight change at once: moving them too is work nobody sees. */
+[data-still] *,
+[data-still] *::before,
+[data-still] *::after { transition: none !important; }
 .pick-tick {
-  animation: pick-tick 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: pick-tick 380ms var(--bounce);
 }
 .pick-done {
   animation: pick-done 240ms ease-out;
@@ -1890,7 +1982,8 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   .pick-panel,
   .pick-panel-in,
   .pick,
-  .pick-line,
+  .pick-go,
+  .pick-line::before,
   .pick-tick,
   .pick-done,
   .inbox-tools > button {
@@ -1911,10 +2004,10 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   grid-area: 1 / 1;
 }
 .search-hint-in {
-  animation: hint-in 460ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: hint-in 460ms var(--glide) both;
 }
 .search-hint-out {
-  animation: hint-out 460ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: hint-out 460ms var(--glide) both;
 }
 @keyframes hint-in {
   from {
@@ -1966,7 +2059,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   align-items: flex-start;
   padding: 14vh 16px 16px;
   background: rgba(0, 0, 0, 0.45);
-  animation: quick-fade 160ms ease-out;
+  animation: quick-fade 130ms ease-out;
 }
 .quick-back-out {
   opacity: 0;
@@ -1981,7 +2074,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: #1a1a1d;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), 0 4px 16px rgba(0, 0, 0, 0.3);
-  animation: quick-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: quick-in 340ms var(--pop);
 }
 .quick-back-out .quick-card {
   scale: 0.97;
@@ -2001,7 +2094,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 .quick-list {
   overflow-y: auto;
   border-top: 1px solid rgba(255, 255, 255, 0.07);
-  transition: height 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: height 260ms var(--fold);
 }
 .quick-title {
   padding: 8px 10px 4px;
@@ -2075,7 +2168,7 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 }
 
 /* Tickets: its pickers are round like the buttons beside them. */
-.tag-menu { transform-origin: 100% 0; animation: tag-menu 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.tag-menu { transform-origin: 100% 0; animation: tag-menu 320ms var(--pop); }
 :root[data-theme='light'] .tag-menu { box-shadow: 0 12px 36px rgb(15 23 42 / 0.16), 0 2px 8px rgb(15 23 42 / 0.08); }
 @keyframes tag-menu { from { opacity: 0; scale: 0.95; translate: 0 -4px; } }
 @media (prefers-reduced-motion: reduce) { .tag-menu { animation: none; } }
@@ -2098,4 +2191,32 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 }
 .bar-picking [data-bar]:not([data-picked]) {
   opacity: 0.35;
+}
+
+/* Switches: the knob slides over with a little spring. */
+[role='switch'] > span {
+  transition-duration: 340ms;
+  transition-timing-function: var(--pop);
+}
+@media (prefers-reduced-motion: reduce) { [role='switch'] > span { transition: none; } }
+
+/* Opens in the page (Unfold.tsx). */
+.unfold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 300ms var(--fold), opacity 180ms ease, margin 300ms var(--fold);
+}
+.unfold > div { min-height: 0; overflow: hidden; }
+.unfold[data-open='false'] { grid-template-rows: 0fr; opacity: 0; margin-block: 0 !important; }
+@starting-style {
+  .unfold { grid-template-rows: 0fr; opacity: 0; margin-block: 0 !important; }
+}
+@media (prefers-reduced-motion: reduce) { .unfold { transition: none; } }
+
+/* Less motion asked for: menus and hints simply appear. */
+@media (prefers-reduced-motion: reduce) {
+  .ios-menu-enter, .ios-menu-exit,
+  .ios-up-enter, .ios-up-exit,
+  .ios-popover-enter, .ios-popover-exit,
+  .ios-infotip, .flow-say, .empty-state { animation-duration: 1ms; }
 }

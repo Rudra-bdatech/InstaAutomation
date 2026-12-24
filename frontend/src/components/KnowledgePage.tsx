@@ -12,6 +12,7 @@ import { FormattedText } from './FormattedText';
 import { InfoTip } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import { ConfirmDialog } from './ConfirmDialog';
+import { Unfold } from './Unfold';
 import OverlayScrollbar from './OverlayScrollbar';
 
 interface QA {
@@ -576,7 +577,7 @@ export function KnowledgePage({
           )}
         </div>
 
-        {bulkOpen && (
+        <Unfold open={bulkOpen}>
           <form onSubmit={saveBulk} className="space-y-3 border border-white/[0.06] rounded-xl p-3">
             <div className="text-xs text-zinc-400">
               Paste multiple Q&amp;As at once—supports <span className="text-zinc-200">Q: / Also: / A:</span> blocks,
@@ -647,9 +648,9 @@ export function KnowledgePage({
               </button>
             </div>
           </form>
-        )}
+        </Unfold>
 
-        {editingId !== null && (
+        <Unfold open={editingId !== null}>
           <form onSubmit={saveQa} className="space-y-2 border border-white/[0.06] rounded-xl p-3">
             <input value={question} onChange={(e) => setQuestion(e.target.value)} onPaste={handleQuestionPaste} placeholder="Question, e.g. What are your opening hours? (or paste multiple Q&As)" maxLength={500} required className={input} />
             <textarea value={alts} onChange={(e) => setAlts(e.target.value)} rows={3} placeholder={'Other ways people ask it (one per line), e.g.\nwhen are you open\naap kab khulte ho'} className={input} />
@@ -686,7 +687,7 @@ export function KnowledgePage({
               </button>
             </div>
           </form>
-        )}
+        </Unfold>
 
         {qas.length > 0 && (() => {
           const isOpen = qasExpanded || typeof editingId === 'number';
@@ -702,7 +703,7 @@ export function KnowledgePage({
           return (
             <div
               aria-hidden={!isOpen}
-              style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+              style={{ transitionTimingFunction: 'var(--fold)' }}
               className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
                 isOpen ? 'grid-rows-[1fr] opacity-100 pt-3' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
               }`}

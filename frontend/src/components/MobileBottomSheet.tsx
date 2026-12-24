@@ -139,7 +139,7 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
         aria-hidden="true"
         onClick={open ? onClose : undefined}
         className={`fixed inset-0 bg-black/60 transition-opacity ease-out ${
-          shown ? 'opacity-100 duration-[420ms]' : 'opacity-0 duration-300'
+          shown ? 'opacity-100 duration-[260ms]' : 'opacity-0 duration-[240ms]'
         }`}
       />
       <div
@@ -150,13 +150,13 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           ...(keyboard ? { marginBottom: keyboard, maxHeight: `calc(96dvh - ${keyboard}px)` } : {}),
-          // Opening starts softly and takes a little longer: with a fast start most of the way was
-          // gone in the first frames, which a phone drops while it draws the sheet.
-          transitionTimingFunction: shown ? 'cubic-bezier(0.36, 0.36, 0.1, 1)' : 'cubic-bezier(0.32, 0.72, 0, 1)',
+          // A spring starts softly, so a phone that drops the first frames while it draws the sheet
+          // loses little of the way.
+          transitionTimingFunction: shown ? 'var(--sheet)' : 'cubic-bezier(0.32, 0.72, 0, 1)',
           ...(pulled ? { translate: `0 ${pulled}px`, transitionDuration: '0ms' } : {}),
         }}
         className={`relative z-10 w-full max-h-[82dvh] sheet-top flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b] shadow-2xl transition-[translate] will-change-[translate] motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
-          shown ? 'translate-y-0 opacity-100 duration-[420ms]' : 'translate-y-full duration-300 motion-reduce:opacity-0'
+          shown ? 'translate-y-0 opacity-100 duration-[460ms]' : 'translate-y-full duration-[260ms] motion-reduce:opacity-0'
         } ${
           // Sliding away: a second tap lands on the dimmed page, not on a button again.
           open ? '' : 'pointer-events-none'

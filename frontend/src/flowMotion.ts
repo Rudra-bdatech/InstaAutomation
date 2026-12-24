@@ -1,4 +1,5 @@
 import type { Edge, Node, ReactFlowInstance } from '@xyflow/react';
+import { spring } from './springs';
 
 /* Motion for the automation editor. It only animates what is already on screen: the cards, lines
    and positions that get saved are never touched here. */
@@ -62,7 +63,7 @@ export class FlowMotion {
     this.root?.querySelector<SVGPathElement>(`.react-flow__edge[data-id="${CSS.escape(id)}"] .react-flow__edge-path`) ?? null;
 
   /** The line draws itself from its start to its end. */
-  draw(edgeId: string, duration = 380, delay = 0) {
+  draw(edgeId: string, duration = 340, delay = 0) {
     const path = this.line(edgeId);
     if (!path || still()) return;
     const length = path.getTotalLength();
@@ -71,7 +72,7 @@ export class FlowMotion {
         { strokeDasharray: `${length} ${length}`, strokeDashoffset: length },
         { strokeDasharray: `${length} ${length}`, strokeDashoffset: 0 },
       ],
-      { duration, delay, easing: SOFT, fill: 'backwards' },
+      { duration, delay, easing: spring('glide'), fill: 'backwards' },
     );
   }
 
@@ -86,26 +87,26 @@ export class FlowMotion {
     (card as HTMLElement).style.transformOrigin = 'left center';
     card.animate(
       { transform: [`translate(${dx}px, ${dy}px) scale(0.3)`, 'none'] },
-      { duration: 620, easing: SPRING, fill: 'backwards' },
+      { duration: 520, easing: SPRING, fill: 'backwards' },
     );
     card.animate({ opacity: [0, 1] }, { duration: 140, easing: 'ease-out', fill: 'backwards' });
-    if (edgeId) this.draw(edgeId, 420, 30);
+    if (edgeId) this.draw(edgeId, 360, 20);
   }
 
   /** Opening an automation: its cards appear in order, and the lines follow. */
   enter(nodes: Node[], edges: Edge[]) {
     if (still()) return;
     const order = [...nodes].sort((a, b) => a.position.x - b.position.x || a.position.y - b.position.y);
-    const gap = Math.min(55, 420 / Math.max(1, order.length));
+    const gap = Math.min(38, 300 / Math.max(1, order.length));
     const startsAt = new Map(order.map((n, i) => [n.id, i * gap]));
     for (const n of order) {
       // The whole box moves, never scales: React Flow measures where the dots are inside it.
       this.box(n.id)?.animate(
         { opacity: [0, 1], translate: ['0 14px', '0 0'] },
-        { duration: 340, delay: startsAt.get(n.id), easing: SOFT, fill: 'backwards' },
+        { duration: 320, delay: startsAt.get(n.id), easing: spring('glide'), fill: 'backwards' },
       );
     }
-    for (const e of edges) this.draw(e.id, 360, (startsAt.get(e.target) ?? 0) + 60);
+    for (const e of edges) this.draw(e.id, 320, (startsAt.get(e.target) ?? 0) + 60);
   }
 
   /** Cards and lines leave. Resolves when they are out of sight. */

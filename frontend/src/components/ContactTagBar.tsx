@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus, Search, Tag, X } from 'lucide-react';
 import { tagDot } from './LiveInbox';
 import { MobileBottomSheet } from './MobileBottomSheet';
+import { PickDrop } from './PickDrop';
 import { usePhone } from './SwipeChatRow';
 
 export interface TagCount {
@@ -161,9 +162,8 @@ export function ContactTagBar({
   onRemove: (tag: string) => void;
 }) {
   return (
-    // The gap above is inside the part that slides, so the list below never jumps by it.
-    <div className="pick-drop -mt-3 lg:-mt-4" data-open={open}>
-      <div>
+    // The negative margin cancels the page's gap: closed, it takes no room at all.
+    <PickDrop open={open} className="-mt-3 lg:-mt-4">
         <div className="pt-3 lg:pt-4 flex items-center md:justify-end gap-2">
           <TagMenu
             label="Add tag"
@@ -183,7 +183,6 @@ export function ContactTagBar({
             onPick={onRemove}
           />
         </div>
-      </div>
-    </div>
+    </PickDrop>
   );
 }

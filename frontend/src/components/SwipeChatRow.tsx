@@ -48,13 +48,20 @@ interface Props {
   actions: SwipeAction[];
   className: string;
   onClick: () => void;
+  /** The mouse button went down: a moment before the click. */
+  onPress?: () => void;
   children: ReactNode;
 }
 
 export function SwipeChatRow(props: Props) {
   if (props.swipe) return <SwipeRow {...props} />;
   return (
-    <div data-thread={props.id} onClick={props.onClick} className={props.className}>
+    <div
+      data-thread={props.id}
+      onPointerDown={(e) => e.button === 0 && props.onPress?.()}
+      onClick={props.onClick}
+      className={props.className}
+    >
       {props.children}
     </div>
   );

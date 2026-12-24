@@ -1,13 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Tag, Ticket, Users, X } from 'lucide-react';
+import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Pencil, Search, Tag, Ticket, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContactTagBar, type TagCount } from './ContactTagBar';
 import { DarkSelect } from './DarkSelect';
+import { ManageTags } from './ManageTags';
 import { Toast } from './Toast';
 import { EmptyState } from './EmptyState';
 import { useKeptState } from '../reloadMemory';
 import { isComingBack, preloadChat } from '../zoomTransition';
+import { useStillRows } from '../stillRows';
 import { BoneRows } from './Skeleton';
 import { avatarTint, formatListTime, tagDot } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
@@ -21,6 +23,9 @@ import OverlayScrollbar from './OverlayScrollbar';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { SideList, type SideRow } from './SideList';
 import { SearchHints } from './SearchHints';
+
+/** Not a tag: tags never start with a space. */
+const MANAGE_TAGS = ' manage';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -145,7 +150,7 @@ const PAGE = 100; // rows added at a time while scrolling
 const DELETE_BATCH = 50; // the server's limit per request
 const TAG_BATCH = 500; // the same, for tags
 const NOTE_MS = 6000;
-const LEAVE_MS = 360; // matches .contact-row in index.css
+const LEAVE_MS = 320; // matches .contact-row in index.css
 
 const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
 
@@ -245,12 +250,12 @@ const ContactRow = memo(function ContactRow({
         </span>
         <span
           data-vt="face"
-          className={`relative my-3 w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(c.subscriber_id)}`}
+          className={`pick-move relative my-3 w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(c.subscriber_id)}`}
         >
           {initials(name)}
           <ContactPic url={c.profile_pic_url} />
         </span>
-        <span className="contact-words min-w-0 flex-1">
+        <span className="pick-move pick-room min-w-0 flex-1">
           <span data-vt="name" className="block w-fit max-w-full text-sm leading-[1.5] font-semibold tracking-tight text-white truncate">{name}</span>
           <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
         </span>
@@ -302,11 +307,14 @@ export function ContactsPage({
   projectId,
   onDeleted,
   onTagged,
+  onTagRenamed,
 }: {
   projectId: number | null;
   onDeleted: (subscriberIds: string[]) => void;
   /** These contacts got the tag, or lost it. */
   onTagged: (subscriberIds: string[], tag: string, removed: boolean) => void;
+  /** Everyone's `from` is now called `to`, or gone. */
+  onTagRenamed: (from: string, to: string | null) => void;
   contacts: ContactItem[];
   /** Not known yet whether there are any. */
   loading: boolean;
@@ -319,6 +327,7 @@ export function ContactsPage({
   const [channel, setChannel] = useKeptState<ChannelId>('contacts.channel', was?.channel ?? 'all');
   const [tag, setTag] = useKeptState('contacts.tag', was?.tag ?? '');
   const [tagging, setTagging] = useState(false);
+  const [managingTags, setManagingTags] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dateFilter, setDateFilter] = useKeptState<DateFilterState>(
@@ -331,6 +340,7 @@ export function ContactsPage({
   const [viewMonth, setViewMonth] = useState(now.getMonth());
   const dateRef = useRef<HTMLDivElement | null>(null);
   const [selecting, setSelecting] = useState(false);
+  useStillRows(selecting);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -559,6 +569,7 @@ export function ContactsPage({
     });
   };
   const chosenIds = () => chosen.map((c) => c.subscriber_id);
+  const closeTags = useCallback(() => setManagingTags(false), []);
   const isDateActive = dateFilter.mode !== 'all';
   // The calendar picks by the day someone was added, so then that is the date to show.
   const whenOf = (c: ContactItem) =>
@@ -600,13 +611,19 @@ export function ContactsPage({
           {!search && <SearchHints words={SEARCH_HINTS} className="left-[37px] text-[14px]" />}
         </label>
   );
+  const tagRenamed = (from: string, to: string | null) => {
+    setNote(null); // its Undo would bring the old name back
+    everyTag.current = everyTag.current.filter((t) => t.tag !== from);
+    if (tag === from) setTag(to ?? '');
+    onTagRenamed(from, to);
+  };
   const tagPicker = tagRows.length > 0 && (
     <DarkSelect
       className="filter-round beside-search shrink-0 max-md:max-w-[42%] md:max-w-[180px]"
       ariaLabel="Filter by tag"
       align="right"
       value={tag}
-      onChange={setTag}
+      onChange={(v) => (v === MANAGE_TAGS ? setManagingTags(true) : setTag(v))}
       options={[
         { value: '', label: 'All tags', icon: <Tag className="w-3.5 h-3.5 shrink-0 text-zinc-400" /> },
         ...tagRows.map((t) => ({
@@ -614,6 +631,7 @@ export function ContactsPage({
           label: t.tag,
           icon: <span className={`w-2 h-2 rounded-full shrink-0 ${tagDot(t.tag)}`} />,
         })),
+        { value: MANAGE_TAGS, label: 'Manage tags…', icon: <Pencil className="w-3.5 h-3.5 shrink-0 text-zinc-400" /> },
       ]}
     />
   );
@@ -914,7 +932,7 @@ export function ContactsPage({
   );
 
   return (
-    <div className="apple-enter flex-1 min-h-0 flex flex-col gap-3 lg:gap-4">
+    <div data-pick-page data-pick-open={selecting} className="apple-enter flex-1 min-h-0 flex flex-col gap-3 lg:gap-4">
       {phone ? (
         <>
           <div className="flex items-center gap-2">
@@ -979,10 +997,11 @@ export function ContactsPage({
         onConfirm={() => void deleteChosen()}
         onCancel={() => setConfirming(false)}
       />
+      <ManageTags open={managingTags} onClose={closeTags} onChanged={tagRenamed} />
 
       {/* Same sizes as General & Setup. */}
       <div className="flex-1 min-h-0 flex gap-5">
-      <div className="hidden lg:block w-60 shrink-0 min-h-0 overflow-y-auto no-scrollbar">
+      <div className="pick-down hidden lg:block w-60 shrink-0 min-h-0 overflow-y-auto no-scrollbar">
         <SideList
           label="Channels"
           groups={[
@@ -1000,10 +1019,11 @@ export function ContactsPage({
           onOpen={setChannel}
         />
       </div>
+      <div className="pick-clip flex-1 min-w-0 min-h-0 flex flex-col">
       <div
         ref={scrollRef}
         data-zoom-scroll
-        className="contact-list flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative bg-white/[0.04] border border-white/[0.03] rounded-[22px]"
+        className="pick-down contact-list flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative bg-white/[0.04] border border-white/[0.03] rounded-[22px]"
       >
       {loading ? (
         <BoneRows count={8} boxed={false} label="Loading contacts" />
@@ -1051,7 +1071,8 @@ export function ContactsPage({
           Showing the latest 5,000 contacts. Use search or Export for older ones.
         </p>
       )}
-      <OverlayScrollbar keep="contacts" topInset={16} bottomInset={16} />
+      <OverlayScrollbar keep="contacts" topInset={16} bottomInset={selecting ? 64 : 16} />
+      </div>
       </div>
       </div>
     </div>

@@ -21,14 +21,14 @@ let list: { project: number | null; at: number; data: Promise<unknown> } | null 
 const keyOf = (id: string) => `${getProjectId()}:${id}`;
 
 /** Start loading a chat as the row is pressed. Not yet "seen": the Inbox does that on opening. */
-export function preloadChat(id: string) {
+export function preloadChat(id: string, withList = true) {
   const load = (path: string): Promise<unknown> =>
     api(path)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
   const at = Date.now();
   preload = { key: keyOf(id), at, data: load(`/api/inbox/threads/${id}?limit=100&seen=false`) };
-  list = { project: getProjectId(), at, data: load('/api/inbox/threads') };
+  if (withList) list = { project: getProjectId(), at, data: load('/api/inbox/threads') };
 }
 
 /** The Inbox's chat list, asked for along with the chat. */
@@ -79,6 +79,10 @@ let latest: ViewTransition | null = null;
 /** Once nothing is zooming any more (at once, if nothing is). */
 export const zoomLanded = (): Promise<unknown> =>
   document.documentElement.dataset.zoom && latest ? latest.finished.catch(() => undefined) : Promise.resolve();
+
+/** How far down the list that is being landed on was scrolled; null when not coming back. */
+export const landingAt = () => (landing ? left.top : null);
+let landing = false;
 
 let left = { row: '', top: 0 }; // how far the list was scrolled when a row was opened
 
@@ -142,10 +146,12 @@ export function zoomBackToRow(chatId: string | null, rowId: string, show: () => 
   const target = current === chatId ? rowId : rowId.startsWith('c:') ? `c:${current}` : '';
   document.documentElement.dataset.zoomParts = target.startsWith('c:') ? 'face name' : target.startsWith('f:') ? 'name' : '';
   document.documentElement.dataset.zoomTo = rowId.startsWith('f:') ? 'editor' : 'chat';
+  if (left.row !== rowId) left = { row: '', top: 0 };
   const land = () => {
     comingBack = true;
+    landing = left.row === target; // someone else can be anywhere in the list
     flushSync(show);
-    comingBack = false;
+    comingBack = landing = false;
     const row = target ? rowOf(target) : null;
     const list = scroller();
     if (row && list) {

@@ -53,6 +53,21 @@ const EMOJI_CATS: { title: string; items: [string, string][] }[] = [
   },
 ];
 
+/**
+ * The first emoji a page draws makes the computer load its emoji font, which froze the panel for a
+ * moment as it opened. Drawn once out of sight, in a quiet moment, that is already done.
+ */
+export function warmEmoji() {
+  const warm = () => {
+    const pen = document.createElement('canvas').getContext('2d');
+    if (!pen) return;
+    pen.font = `19px ${getComputedStyle(document.body).fontFamily}`;
+    pen.fillText('😀👍❤️', 0, 20);
+  };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(warm, { timeout: 4000 });
+  else setTimeout(warm, 1500);
+}
+
 /** A small searchable emoji panel that opens above the reply box. */
 export default function EmojiPicker({
   onPick,

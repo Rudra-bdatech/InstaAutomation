@@ -22,7 +22,7 @@ def _clean_tags(tags: list[str] | None) -> list[str] | None:
         return None
     seen: list[str] = []
     for raw in tags:
-        t = str(raw).strip()[:32]
+        t = str(raw).strip()[:48]
         if t and t not in seen:
             seen.append(t)
         if len(seen) >= 10:

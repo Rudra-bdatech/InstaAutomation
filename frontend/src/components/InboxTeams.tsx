@@ -338,7 +338,7 @@ export function InboxTeamsCard() {
       <div
         ref={formWrapRef}
         aria-hidden={!draft}
-        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        style={{ transitionTimingFunction: 'var(--fold)' }}
         className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
           draft ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}

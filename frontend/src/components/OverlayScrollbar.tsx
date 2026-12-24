@@ -140,7 +140,26 @@ export default function OverlayScrollbar({
     el.addEventListener('pointerleave', leave);
     el.addEventListener('pointermove', move, { passive: true });
     // Content opening or closing (folded groups) changes the scroll height.
-    const ro = new ResizeObserver(measure);
+    // While the area or its content is changing size bit by bit, only once that is done: measuring
+    // on every frame lays the list out each time.
+    let settle: number | undefined;
+    let lastGrew = -1000;
+    const highs = new WeakMap<Element, number>();
+    const ro = new ResizeObserver((changes) => {
+      window.clearTimeout(settle);
+      const inside = changes.filter((c) => c.target !== el);
+      const shorter = inside.some((c) => c.contentRect.height < (highs.get(c.target) ?? 0));
+      inside.forEach((c) => highs.set(c.target, c.contentRect.height));
+      const now = performance.now();
+      const once = inside.length > 0 && now - lastGrew > 100;
+      if (inside.length) lastGrew = now;
+      if (once) {
+        measure();
+        return;
+      }
+      if (shorter) thumb.style.display = 'none'; // it would hold the shrinking content open
+      settle = window.setTimeout(measure, 90);
+    });
     // Never the bar itself: placing it would report a change, placing it again, on every frame.
     const watch = () => Array.from(el.children).forEach((c) => c !== thumb && ro.observe(c));
     ro.observe(el);
@@ -152,6 +171,7 @@ export default function OverlayScrollbar({
     mo.observe(el, { childList: true });
     return () => {
       window.clearTimeout(hideTimer);
+      window.clearTimeout(settle);
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('pointerenter', enter);
       el.removeEventListener('pointerleave', leave);

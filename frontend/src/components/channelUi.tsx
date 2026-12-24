@@ -123,7 +123,7 @@ export function Segmented<T extends string>({
     >
       <span
         aria-hidden="true"
-        className="absolute top-0.5 bottom-0.5 left-0.5 rounded-[8px] bg-white/[0.16] shadow-[0_1px_3px_rgba(0,0,0,0.35)] transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
+        className="absolute top-0.5 bottom-0.5 left-0.5 rounded-[8px] bg-white/[0.16] shadow-[0_1px_3px_rgba(0,0,0,0.35)] transition-transform duration-300 ease-(--pop)"
         style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${idx * 100}%)` }}
       />
       {options.map((o) => (

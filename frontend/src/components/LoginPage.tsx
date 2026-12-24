@@ -193,11 +193,11 @@ export default function LoginPage({ username, setUsername, password, setPassword
       <div
         className="relative w-full max-w-[380px] pt-14 ha-anim"
         style={{
-          animation: leaving ? undefined : 'ha-rise .5s cubic-bezier(.32,.72,0,1)',
+          animation: leaving ? undefined : 'ha-rise .5s var(--glide)',
           transform: leaving ? 'scale(0.84) translateY(-8px)' : 'scale(1) translateY(0)',
           opacity: leaving ? 0 : 1,
           filter: leaving ? 'blur(8px)' : 'none',
-          transition: 'transform .4s cubic-bezier(.32,.72,0,1), opacity .36s ease, filter .36s ease',
+          transition: 'transform .4s var(--glide), opacity .36s ease, filter .36s ease',
         }}
       >
         {/* Antenna */}

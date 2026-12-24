@@ -41,6 +41,7 @@ from app.api.routes import (
     projects,
     push,
     saved_replies,
+    tags,
     team,
     # telegram,  # Telegram switched off for now
     tickets,
@@ -167,6 +168,7 @@ def create_app() -> FastAPI:
     app.include_router(team.router)
     app.include_router(knowledge.router)
     app.include_router(saved_replies.router)
+    app.include_router(tags.router)
     app.include_router(inbox_views.router)
     app.include_router(custom_fields.router)
     app.include_router(inbox_teams.router)

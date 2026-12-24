@@ -596,7 +596,7 @@ export function HelpCenterPage({
         >
           <PickMark on={selected.has(a.id)} />
         </button>
-        <div className="flex-1 min-w-0">
+        <div className="pick-move pick-room flex-1 min-w-0">
           <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
           <p className="text-xs text-zinc-500 truncate mt-0.5">
             {filter === 'all' && <span>{colName(a.collection_id)} · </span>}

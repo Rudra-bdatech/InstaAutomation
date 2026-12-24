@@ -89,7 +89,7 @@ export function SwipeToRemove({
 
   const rest = removing ? -(boxRef.current?.offsetWidth || 400) - GAP : open ? -BUTTON : peek ? -56 : 0;
   const x = drag ?? rest;
-  const ease = drag === null ? '240ms cubic-bezier(0.32, 0.72, 0, 1)' : '0ms';
+  const ease = drag === null ? '300ms var(--glide)' : '0ms';
   return (
     <div ref={boxRef} className={`swipe-box relative overflow-hidden rounded-[16px] ${className}`}>
       <button

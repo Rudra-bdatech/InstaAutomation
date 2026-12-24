@@ -505,13 +505,13 @@ export function NotificationBell({
           ref={panelRef}
           role="menu"
           aria-hidden={!open}
-          style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+          style={{ transitionTimingFunction: 'var(--glide)' }}
           className={`${panelClass} ios-notif-panel z-50 w-[356px] max-w-[calc(100vw-24px)] rounded-[24px] border border-[#262629] bg-[#141416]/95 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden transition-opacity duration-300 motion-reduce:transition-none ${
             shown ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
         >
           <div
-            style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+            style={{ transitionTimingFunction: 'var(--fold)' }}
             className={`grid transition-[grid-template-rows] duration-300 motion-reduce:transition-none ${
               shown ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
             }`}

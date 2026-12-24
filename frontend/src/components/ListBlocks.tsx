@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { landingAt, zoomLanded } from '../zoomTransition';
 
 /** Long lists in blocks: far from the screen only a block's height is left (Tickets, Contacts). */
 
@@ -41,30 +42,42 @@ function toBlocks<T>(items: T[], idOf: (item: T) => string | number, cur: Block<
   return out;
 }
 
-function ListBlock<T>({ items, row, name }: { items: T[]; row: (item: T) => ReactNode; name: string }) {
+function ListBlock<T>({ items, row, name, before }: { items: T[]; row: (item: T) => ReactNode; name: string; /** Rows above it. */ before: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(true);
+  // Back from a chat: only the rows that will be on screen, so the chat starts moving at once.
+  const [near, setNear] = useState(() => {
+    const [at, high] = [landingAt(), seenRows.get(sizeName(name))];
+    if (at === null || !high) return true;
+    return before * high < at + window.innerHeight && (before + items.length) * high > at;
+  });
   const count = useRef(items.length);
   count.current = items.length;
-  const rowHeight = useRef(0);
+  const rowHeight = useRef(near ? 0 : (seenRows.get(sizeName(name)) ?? 0));
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const guess = parseFloat(getComputedStyle(el).getPropertyValue('--row'));
+    let inside = false;
     const seen = new IntersectionObserver(
       (entries) => {
         const e = entries[entries.length - 1];
         if (!e.isIntersecting && el.childElementCount) {
           rowHeight.current = e.boundingClientRect.height / count.current;
-          // Never on screen: still the guess, nothing learned.
-          if (Math.abs(rowHeight.current - guess) > 0.01) seenRows.set(sizeName(name), rowHeight.current);
+          // Never on screen: still the guess, which must not replace a height really seen.
+          if (Math.abs(rowHeight.current - guess) > 0.01 || !seenRows.has(sizeName(name))) seenRows.set(sizeName(name), rowHeight.current);
         }
-        setNear(e.isIntersecting);
+        inside = e.isIntersecting;
+        // Building rows in the middle of a zoom would make it stutter.
+        if (inside) void zoomLanded().then(() => inside && setNear(true));
+        else setNear(false);
       },
       { root: el.closest('[data-zoom-scroll]'), rootMargin: `${NEAR_PX}px 0px` },
     );
     seen.observe(el);
-    return () => seen.disconnect();
+    return () => {
+      inside = false;
+      seen.disconnect();
+    };
   }, [name]);
   const known = seenRows.get(sizeName(name));
   return (
@@ -111,11 +124,14 @@ export function ListBlocks<T>({
   useEffect(() => {
     kept.current = { of: list, blocks };
   }, [blocks, list]);
+  let above = 0;
   return (
     <>
-      {blocks.map((b) => (
-        <ListBlock key={b.key} name={name} items={b.items} row={row} />
-      ))}
+      {blocks.map((b) => {
+        const before = above;
+        above += b.items.length;
+        return <ListBlock key={b.key} name={name} items={b.items} row={row} before={before} />;
+      })}
     </>
   );
 }

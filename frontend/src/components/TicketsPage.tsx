@@ -176,7 +176,7 @@ const TicketRow = memo(function TicketRow({
     </span>
   );
   const from = (
-    <span className="flex items-center gap-1.5 text-[11.5px] text-zinc-500 min-w-0">
+    <span className={`${phone ? 'pick-move pick-room ' : ''}flex items-center gap-1.5 text-[11.5px] text-zinc-500 min-w-0`}>
       <ChannelLogo channel={channelId(t.channel)} />
       <span className="truncate">
         {who} · {capital(t.category)}
@@ -216,12 +216,12 @@ const TicketRow = memo(function TicketRow({
       {phone ? (
         <>
           <span className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate text-[11px] text-zinc-500">
+            <span className="pick-move pick-room min-w-0 truncate text-[11px] text-zinc-500">
               <span className="text-xs font-semibold text-white">#{t.number}</span> · {t.assignee || 'Unassigned'}
             </span>
             {when}
           </span>
-          <span className="block mt-0.5 text-sm text-zinc-200 truncate">{t.subject}</span>
+          <span className="pick-move pick-room block mt-0.5 text-sm text-zinc-200 truncate">{t.subject}</span>
           <span className="mt-1 flex items-center justify-between gap-2">
             {from}
             <span className="shrink-0 flex items-center gap-1.5">
@@ -233,8 +233,8 @@ const TicketRow = memo(function TicketRow({
         </>
       ) : (
         <>
-          <span className="text-xs font-semibold text-white">#{t.number}</span>
-          <span className="min-w-0">
+          <span className="pick-move text-xs font-semibold text-white">#{t.number}</span>
+          <span className="pick-move pick-room min-w-0">
             <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
             <span className="block mt-0.5">{from}</span>
           </span>
@@ -799,7 +799,7 @@ export function TicketsPage({
       {peek && <TeamPeek data={peek.data} top={peek.top} left={peek.left} />}
 
       {/* <main> so the light theme styles its cards the same as on other pages. */}
-      <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
+      <main data-vt="page" data-pick-page data-pick-open={selecting} className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
         {/* As on the Contacts page: search, filters, and the tick button last. */}
         <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
@@ -962,11 +962,12 @@ export function TicketsPage({
 
         {/* Only this part scrolls: the reports, or the ticket list inside its own rounded box. */}
         <div className={`flex-1 min-h-0 flex flex-col ${view === 'list' ? 'px-3 md:px-4 pb-3 md:pb-4' : ''}`}>
+        <div className={`${view === 'list' ? 'pick-clip ' : ''}flex-1 min-h-0 flex flex-col`}>
         <div
           ref={scrollRef}
           data-zoom-scroll
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative ${
-            view === 'list' ? 'ticket-list bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
+            view === 'list' ? 'pick-down ticket-list bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
           }`}
         >
           {view === 'reports' ? (
@@ -1049,7 +1050,8 @@ export function TicketsPage({
               )}
             </>
           )}
-          <OverlayScrollbar keep="tickets" bottomInset={16} topInset={view === 'list' ? 16 : 0} />
+          <OverlayScrollbar keep="tickets" bottomInset={selecting ? 64 : 16} topInset={view === 'list' ? 16 : 0} />
+        </div>
         </div>
         </div>
       </main>

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
+import { spring } from './springs';
 
 /**
  * How reports move: bars grow one after another, big numbers count up, and picking other dates
@@ -8,12 +9,11 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
  * for, or the tab in the background, the result is simply shown.
  */
 
-const EASE = 'cubic-bezier(0.22, 0.8, 0.24, 1)';
-const GROW_MS = 560;
-const GLIDE_MS = 520;
-const COUNT_MS = 750;
+const GROW_MS = 460;
+const GLIDE_MS = 400;
+const COUNT_MS = 520;
 /** The last bar starts this long after the first, however many there are. */
-const WAVE_MS = 320;
+const WAVE_MS = 200;
 
 const still = () => document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -92,7 +92,7 @@ export function Meter({ percent, order = 0, className }: { percent: number; orde
     return whenSeen(el, () => {
       running.current = el.animate(
         { width: [`${from}%`, `${percent}%`] },
-        { duration: first ? GROW_MS : GLIDE_MS, delay: first ? order * 45 : 0, easing: EASE, fill: 'backwards' },
+        { duration: first ? GROW_MS : GLIDE_MS, delay: first ? order * 30 : 0, easing: spring('glide'), fill: 'backwards' },
       );
     });
     // `order` only matters the first time.
@@ -132,7 +132,7 @@ function growBars(bars: HTMLElement[]) {
   bars.forEach((el, i) => {
     el.animate(
       { transform: ['scaleY(0)', 'none'], transformOrigin: ['bottom', 'bottom'] },
-      { duration: GROW_MS, delay: (i / Math.max(1, bars.length - 1)) * WAVE_MS, easing: EASE, fill: 'backwards' },
+      { duration: GROW_MS, delay: (i / Math.max(1, bars.length - 1)) * WAVE_MS, easing: spring('glide'), fill: 'backwards' },
     );
   });
 }
@@ -156,7 +156,7 @@ function glideBars(box: HTMLElement, before: Map<string, Spot>) {
     if (Math.abs(dx) + Math.abs(dy) > 0.5 || Math.abs(sx - 1) + Math.abs(sy - 1) > 0.01) {
       now.el.animate(
         { transform: [`translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, 'none'], transformOrigin: ['0 0', '0 0'] },
-        { duration: GLIDE_MS, easing: EASE },
+        { duration: GLIDE_MS, easing: spring('glide') },
       );
     }
     now.el.querySelectorAll<HTMLElement>('[data-part]').forEach((part) => {
@@ -168,7 +168,7 @@ function glideBars(box: HTMLElement, before: Map<string, Spot>) {
           transform: [`translateY(${(old[0] - cur[0]) * now.height}px) scaleY(${old[1] / cur[1]})`, 'none'],
           transformOrigin: ['top', 'top'],
         },
-        { duration: GLIDE_MS, easing: EASE },
+        { duration: GLIDE_MS, easing: spring('glide') },
       );
     });
   });

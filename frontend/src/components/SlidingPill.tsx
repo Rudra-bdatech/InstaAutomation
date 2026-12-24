@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Box = { x: number; y: number; w: number; h: number };
 
-const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const EASE = 'var(--glide)';
 
 /**
  * iOS segmented-control thumb for pill tab bars whose options have different widths.
@@ -70,7 +70,7 @@ export function SlidingPill({ activeKey, className = '' }: { activeKey: unknown;
         transform: `translate3d(${box?.x ?? 0}px, ${box?.y ?? 0}px, 0)`,
         transition:
           animate && !reduce
-            ? `transform 380ms ${EASE}, width 380ms ${EASE}, height 380ms ${EASE}, opacity 200ms ease`
+            ? `transform 340ms ${EASE}, width 340ms ${EASE}, height 340ms ${EASE}, opacity 160ms ease`
             : 'none',
       }}
     />

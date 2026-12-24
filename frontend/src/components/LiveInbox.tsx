@@ -24,7 +24,8 @@ import { useAnimatedOpen } from './useAnimatedOpen';
 import { SearchHints } from './SearchHints';
 import { QUICK_KEYS, openQuickSearch } from './QuickSearch';
 import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
-import { takePreloadedChat, takePreloadedList } from '../zoomTransition';
+import { useChatCards } from '../chatCards';
+import { preloadChat, takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
@@ -121,9 +122,10 @@ import OverlayScrollbar from './OverlayScrollbar';
 import { JumpToLatest, type LatestHandle } from './JumpToLatest';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
-import EmojiPicker from './EmojiPicker';
+import EmojiPicker, { warmEmoji } from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
 import { smallPhoto } from '../smallPhoto';
+import { useStillRows } from '../stillRows';
 
 interface EntrySource {
   type: string;
@@ -899,6 +901,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const [searching, setSearching] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const selectAnim = useAnimatedOpen(selectMode, 240);
+  useStillRows(selectMode);
+  useEffect(warmEmoji, []);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [activeSubId, setActiveSubId] = useState<string | null>(initialSubscriberId);
@@ -1092,6 +1096,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const detailsHeldRef = useRef(false);
   if (detailsLoading) detailsHeldRef.current = window.innerWidth >= 1024;
   else if (!showDetails) detailsHeldRef.current = false;
+  const cardsWillMove = useChatCards(activeSubId, showDetails, leadDetails !== null);
+  const toggleDetails = (on: boolean) => {
+    cardsWillMove();
+    setShowDetails(on);
+  };
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const messagesBoxRef = useRef<HTMLDivElement | null>(null);
   const filtersColRef = useRef<HTMLDivElement | null>(null);
@@ -1329,6 +1338,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
 
   const openThread = async (subId: string) => {
     if (activeSubId !== subId) {
+      if (!activeSubId) cardsWillMove();
       // Each chat keeps its own half-written reply, so a draft never goes to the wrong person.
       if (activeSubId) draftsRef.current[activeSubId] = replyText;
       setReplyText(draftsRef.current[subId] ?? '');
@@ -2816,6 +2826,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     setConfirmAction(null);
     if (!res.ok) setSuggestNote(await refusal(res, "Couldn't delete this conversation."));
     if (res.ok) {
+      cardsWillMove();
       setActiveSubId(null);
       setLeadDetails(null);
       setMessages([]);
@@ -2849,6 +2860,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     if (deleted.length > 0) {
       setSelectedSubs((cur) => cur.filter((id) => !deleted.includes(id)));
       if (activeSubId && deleted.includes(activeSubId)) {
+        cardsWillMove();
         setActiveSubId(null);
         setLeadDetails(null);
         setMessages([]);
@@ -4169,7 +4181,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                 id={t.subscriber_id}
                 swipe={phone}
                 locked={selectMode}
-                hint={rowNr === 0 && !tour.open && !activeSubId}
+                hint={rowNr === 0 && !tour.open && !activeSubId && !selectMode}
                 lead={{
                   label: isUnread ? 'Read' : 'Unread',
                   icon: isUnread ? <MailOpen className={icon} /> : <Mail className={icon} />,
@@ -4177,6 +4189,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   onPress: () => void setChatUnread(t.subscriber_id, !isUnread),
                 }}
                 actions={status === 'closed' ? [reopen] : status === 'snoozed' ? [reopen, close] : [snooze, close]}
+                onPress={() => {
+                  if (!selectMode && t.subscriber_id !== activeSubId) preloadChat(t.subscriber_id, false);
+                }}
                 onClick={() =>
                   selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
                 }
@@ -4206,11 +4221,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     {selectedSubs.includes(t.subscriber_id) && <Check className="pick-tick w-3 h-3" strokeWidth={2.75} />}
                   </button>
                 </span>
-                <div className="relative w-9 h-9 shrink-0">
+                <div className="pick-go relative w-9 h-9 shrink-0">
                   <ListAvatar key={t.profile_pic_url || ''} url={t.profile_pic_url} initials={initials} tint={tint} />
                   {channelFilter === 'all' && <ChannelDot channel={ch === 'web' && t.on_email ? 'email' : ch} />}
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="pick-go pick-end flex-1 min-w-0">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="flex items-baseline gap-1.5 min-w-0">
                       <span className={`text-[13.5px] leading-[18px] text-white truncate ${isUnread ? 'font-bold' : 'font-semibold'}`}>
@@ -4958,7 +4973,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                 <button
                   data-tour="details-toggle"
                   aria-label={showDetails ? 'Hide details' : 'Show details'}
-                  onClick={() => setShowDetails((v) => !v)}
+                  onClick={() => toggleDetails(!showDetails)}
                   className={`group relative apple-press w-8 h-8 rounded-full border shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center transition-colors ${
                     showDetails
                       ? 'bg-white/[0.14] border-white/[0.2] text-white'
@@ -6713,7 +6728,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   <button
                     type="button"
                     aria-label="Close details"
-                    onClick={() => setShowDetails(false)}
+                    onClick={() => toggleDetails(false)}
                     className="group relative apple-press w-7 h-7 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
                   >
                     <PanelRightClose className="w-3.5 h-3.5 hidden lg:block" />
@@ -6950,7 +6965,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                         <span>Activity stats</span>
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                        className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                           openSections.activity ? 'rotate-180' : ''
                         }`}
                       />
@@ -6993,7 +7008,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   >
                     <span>Actions</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.actions ? 'rotate-180' : ''
                       }`}
                     />
@@ -7116,7 +7131,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   >
                     <span>Information</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.info ? 'rotate-180' : ''
                       }`}
                     />
@@ -7275,7 +7290,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       )}
                     </span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.tags ? 'rotate-180' : ''
                       }`}
                     />
@@ -7350,7 +7365,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                           )}
                         </span>
                         <ChevronDown
-                          className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                          className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                             openSections.attachments ? 'rotate-180' : ''
                           }`}
                         />
@@ -7423,7 +7438,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   >
                     <span>Last visited pages</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.pages ? 'rotate-180' : ''
                       }`}
                     />
@@ -7461,7 +7476,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   >
                     <span>Notes</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.notes ? 'rotate-180' : ''
                       }`}
                     />
@@ -7597,7 +7612,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   >
                     <span>Conversations</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      className={`w-4 h-4 text-zinc-500 transition-transform duration-300 ease-(--pop) ${
                         openSections.conversations ? 'rotate-180' : ''
                       }`}
                     />
@@ -7926,7 +7941,7 @@ function Fold({
         cardRef.current = el?.parentElement ?? null;
       }}
       aria-hidden={!open}
-      style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+      style={{ transitionTimingFunction: 'var(--fold)' }}
       className={`grid transition-[grid-template-rows,opacity] duration-300 motion-reduce:transition-none ${
         shown ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
       }`}

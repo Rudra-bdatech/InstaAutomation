@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { spring } from './springs';
 
 /**
  * How the Inbox moves as things happen: a new message rises into the chat, a chat that gets one
@@ -8,8 +9,8 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
  * simply show the result, and so does everything for people who ask for less motion.
  */
 
-const MESSAGE_MS = 280;
-const LIST_MS = 320;
+const MESSAGE_MS = 340;
+const LIST_MS = 340;
 /** Catching up after a while away: more than this many at once just appear. */
 const MAX_NEW = 3;
 const MAX_LEAVING = 30;
@@ -18,12 +19,6 @@ const still = () =>
   document.hidden ||
   document.documentElement.dataset.zoom !== undefined ||
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** The same spring as the zoom from Contacts (index.css). */
-function spring(): string {
-  const curve = getComputedStyle(document.documentElement).getPropertyValue('--spring').trim();
-  return curve && CSS.supports('transition-timing-function', curve) ? curve : 'cubic-bezier(0.2, 0.9, 0.3, 1)';
-}
 
 /** What a chat last showed, to tell new messages from ones that were just loaded. */
 export interface ShownChat {
@@ -48,7 +43,7 @@ export function moveNewMessages(
   for (let i = items.length - 1; i >= 0 && !shown.keys.has(items[i].dataset.item ?? ''); i -= 1) fresh.push(items[i]);
   if (!fresh.length || fresh.length > MAX_NEW) return now;
 
-  const easing = spring();
+  const easing = spring('glide');
   // The chat glides up to make room, unless it was scrolled far back and has to jump.
   const glides = scrolled > 0 && scrolled < box.clientHeight * 0.75;
   if (glides) {
@@ -184,7 +179,7 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
       }
     }
 
-    const easing = spring();
+    const easing = spring('glide');
     const fellBack = placed.some((p) => p.was !== undefined && p.top > p.was + 1);
     const card = getComputedStyle(list.closest('[data-vt="list"]') ?? list).backgroundColor;
     for (const { row, was, top, height } of placed) {

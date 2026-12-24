@@ -156,7 +156,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
       {loaded && replies.length === 0 && (
         <div
           aria-hidden={adding}
-          style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+          style={{ transitionTimingFunction: 'var(--fold)' }}
           className={`grid transition-[grid-template-rows,opacity,margin] duration-300 motion-reduce:transition-none ${
             adding ? 'grid-rows-[0fr] opacity-0 invisible -mb-4' : 'grid-rows-[1fr] opacity-100'
           }`}
@@ -177,7 +177,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
       <div
         ref={addWrapRef}
         aria-hidden={!adding}
-        style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+        style={{ transitionTimingFunction: 'var(--fold)' }}
         className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
           adding ? 'grid-rows-[1fr] opacity-100 pt-2' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { PickDrop } from './PickDrop';
 import { DarkSelect } from './DarkSelect';
 import type { InboxTeam } from './InboxTeams';
 import { TeamIcon } from './teamIcons';
 import { Toast } from './Toast';
 import { CATEGORIES, STATUS_LABEL, type Ticket, type TicketStatus } from './tickets';
+import { useStillRows } from '../stillRows';
 
 /** What changes: exactly one of these. */
 type Change = Partial<Pick<Ticket, 'status' | 'assignee' | 'team_id' | 'category'>>;
@@ -13,7 +15,7 @@ type Change = Partial<Pick<Ticket, 'status' | 'assignee' | 'team_id' | 'category
 /** A change waits this long before it is saved, so Undo can stop it before a customer hears. */
 const HOLD_MS = 6000;
 /** A deleted row folds away before the list is read again (.contact-row). */
-const FOLD_MS = 340;
+const FOLD_MS = 320;
 /** The server changes at most this many at once. */
 export const MAX_PICKED = 200;
 
@@ -41,6 +43,7 @@ export function useBulkTickets({
   reload: () => Promise<void>;
 }) {
   const [selecting, setSelecting] = useState(false);
+  useStillRows(selecting);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [held, setHeld] = useState<Held | null>(null);
   const [asking, setAsking] = useState<{ change: Change; done: string; title: string; message: string; verb: string } | null>(null);
@@ -300,9 +303,8 @@ export function TicketBulkBar({
   const name = (username: string) =>
     username === me ? 'you' : (people.find((p) => p.username === username)?.display_name ?? username);
   return (
-    // The gap above is inside the part that slides, so the list below never jumps by it.
-    <div className="pick-drop -mt-3" data-open={selecting}>
-      <div>
+    // The negative margin cancels the page's gap: closed, it takes no room at all.
+    <PickDrop open={selecting} className="-mt-3">
       <div className="pt-3 flex flex-wrap items-center gap-2">
         <DarkSelect
           className={pick}
@@ -356,7 +358,6 @@ export function TicketBulkBar({
           options={CATEGORIES.map((c) => ({ value: c, label: c[0].toUpperCase() + c.slice(1) }))}
         />
       </div>
-      </div>
-    </div>
+    </PickDrop>
   );
 }
