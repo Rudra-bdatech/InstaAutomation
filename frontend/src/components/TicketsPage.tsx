@@ -804,7 +804,7 @@ export function TicketsPage({
         {/* As on the Contacts page: search, filters, and the tick button last. */}
         <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
           <div className="flex items-center gap-3">
-            <h2 className="page-title lg:hidden text-white max-md:flex-1 max-md:min-w-0 truncate">Tickets</h2>
+            <h2 className="page-title lg:hidden text-white max-md:flex-1 max-md:min-w-0 md:shrink-0 truncate">Tickets</h2>
             {/* Phones: folds away while selecting, so the title and the count both fit. */}
             <div className={phone ? 'pick-reveal' : 'contents'} data-open={!selecting}>
               <div className="relative shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
@@ -837,7 +837,7 @@ export function TicketsPage({
             {view === 'list' && (
               <div className="md:ml-auto min-w-0 flex items-center justify-end gap-2">
                 {!phone && searchBox}
-                <div className="hidden lg:block">{categoryPicker}</div>
+                {!phone && <div className="shrink-0">{categoryPicker}</div>}
                 <PickCard
                   selecting={selecting}
                   all={bulk.all}
@@ -911,10 +911,10 @@ export function TicketsPage({
             </div>
           )}
           {view === 'list' && (
-            <div className="lg:hidden flex flex-wrap items-center gap-2">
+            <div className="lg:hidden flex max-md:flex-wrap items-center gap-2">
               {phone && <div className="w-full -order-1">{searchBox}</div>}
               {/* Narrow screens: the side list folds into one picker. */}
-              <div className="lg:hidden max-md:order-1">
+              <div className="lg:hidden shrink-0 max-md:order-1">
                 <DarkSelect
                   className="filter-round"
                   ariaLabel="Show tickets"
@@ -935,7 +935,7 @@ export function TicketsPage({
               </div>
               <div
                 ref={filterBar}
-                className={`lg:hidden relative flex flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 overflow-x-auto max-w-full max-md:w-full max-md:order-none ${SWIPE_ROW}`}
+                className={`lg:hidden relative flex flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 overflow-x-auto min-w-0 max-w-full max-md:w-full max-md:order-none ${SWIPE_ROW}`}
               >
                 <SlidingPill activeKey={filter} className="bg-white/[0.13] shadow-sm" />
                 {FILTERS.map((f) => (
@@ -951,10 +951,10 @@ export function TicketsPage({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`lg:hidden max-md:order-2 ${toggle(overdue)}`}>
+              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`lg:hidden shrink-0 max-md:order-2 ${toggle(overdue)}`}>
                 Overdue
               </button>
-              <div className="lg:hidden max-md:order-1">{categoryPicker}</div>
+              {phone && <div className="order-1">{categoryPicker}</div>}
             </div>
           )}
           {view === 'list' && <TicketBulkBar bulk={bulk} teams={teams} me={me} />}

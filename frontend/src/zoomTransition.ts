@@ -101,6 +101,7 @@ function run(direction: 'open' | 'back', update: () => void | Promise<void>, ins
       delete root.dataset.zoom;
       delete root.dataset.zoomParts;
       delete root.dataset.zoomTo;
+      delete root.dataset.zoomLost;
       document.querySelectorAll(`.${ROW}`).forEach((el) => el.classList.remove(ROW));
     });
 }
@@ -157,7 +158,10 @@ export function zoomBackToRow(chatId: string | null, rowId: string, show: () => 
   run(
     'back',
     () => {
-      land()?.classList.add(ROW);
+      const row = land();
+      row?.classList.add(ROW);
+      // Its row isn't in the list any more, like a ticket closed meanwhile: the chat just fades.
+      document.documentElement.toggleAttribute('data-zoom-lost', !row);
     },
     () => {
       land();

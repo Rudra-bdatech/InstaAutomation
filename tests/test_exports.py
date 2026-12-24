@@ -80,6 +80,9 @@ async def test_exports(api_client: AsyncClient, db_session: AsyncSession) -> Non
     for channel, name in (("whatsapp", "Udo"), ("web", "रिया")):
         only = _rows((await api_client.get(f"/api/exports/contacts.csv?channel={channel}")).text)
         assert [r[0] for r in only[1:]] == [name]
+    for tag, found in (("refund", ["रिया"]), ("nobody", [])):
+        only = _rows((await api_client.get(f"/api/exports/contacts.csv?tag={tag}")).text)
+        assert [r[0] for r in only[1:]] == found
     listed = (await api_client.get("/api/contacts", headers={"X-Project-Id": str(shop.id)})).json()
     assert {c["channel"]: c["phone"] for c in listed}["whatsapp"] == "+910000000003"
 

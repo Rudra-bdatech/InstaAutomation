@@ -99,11 +99,12 @@ def _rating(lead: Lead) -> tuple[Any, Any]:
 async def export_contacts(
     q: str = "",
     channel: Literal["all", "web", "instagram", "email", "whatsapp", "telegram"] = "all",
+    tag: str = "",
     tz_offset_min: int = Query(default=330, ge=-720, le=840),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> Response:
-    """Every contact matching the Contacts page's search and channel tab."""
+    """Every contact matching the Contacts page's search, channel and tag."""
     stmt = select(Lead).where(Lead.project_id == project.id)
     if q.strip():
         pattern = f"%{q.strip()}%"
@@ -118,6 +119,14 @@ async def export_contacts(
         stmt = stmt.where(Lead.channel.not_in(["instagram", "email", "whatsapp", "telegram"]))
     elif channel != "all":
         stmt = stmt.where(Lead.channel == channel)
+    if tag:
+        stmt = stmt.where(
+            Lead.subscriber_id.in_(
+                select(LeadTag.subscriber_id).where(
+                    LeadTag.project_id == project.id, LeadTag.tag == tag
+                )
+            )
+        )
     leads = (await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(MAX_CONTACTS))).all()
     tags = await _tags(db, project.id)
     rows = [

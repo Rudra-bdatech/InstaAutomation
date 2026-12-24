@@ -1,7 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Ticket, Users, X } from 'lucide-react';
+import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Tag, Ticket, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { ContactTagBar, type TagCount } from './ContactTagBar';
+import { DarkSelect } from './DarkSelect';
+import { Toast } from './Toast';
 import { EmptyState } from './EmptyState';
 import { useKeptState } from '../reloadMemory';
 import { isComingBack, preloadChat } from '../zoomTransition';
@@ -140,11 +143,20 @@ function initials(name: string): string {
 
 const PAGE = 100; // rows added at a time while scrolling
 const DELETE_BATCH = 50; // the server's limit per request
+const TAG_BATCH = 500; // the same, for tags
+const NOTE_MS = 6000;
 const LEAVE_MS = 360; // matches .contact-row in index.css
 
 const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
 
 const MAX_TAGS = 2; // shown in a row; the rest are counted
+
+/** How many of these contacts have each tag, most used first. */
+function countTags(contacts: ContactItem[]): TagCount[] {
+  const n = new Map<string, number>();
+  for (const c of contacts) for (const t of c.tags ?? []) n.set(t, (n.get(t) ?? 0) + 1);
+  return [...n].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
 
 /** The person's tickets and tags. Phones have room for one of them: a ticket matters more. */
 function ContactChips({ tags, tickets, paused }: { tags: string[]; tickets: number; paused: boolean }) {
@@ -190,6 +202,7 @@ const ContactRow = memo(function ContactRow({
   leaving,
   busy,
   when,
+  first,
   onPress,
 }: {
   c: ContactItem;
@@ -199,9 +212,12 @@ const ContactRow = memo(function ContactRow({
   busy: boolean;
   /** The date at the end of the row. */
   when: string;
+  /** The tag the list is filtered by: always seen, never in the "+2". */
+  first: string;
   onPress: (subscriberId: string) => void;
 }) {
   const name = displayName(c);
+  const tags = c.tags ?? [];
   return (
     <div
       role="listitem"
@@ -243,7 +259,7 @@ const ContactRow = memo(function ContactRow({
             {c.status}
           </span>
         )}
-        <ContactChips tags={c.tags ?? []} tickets={c.active_tickets ?? 0} paused={c.status !== 'active'} />
+        <ContactChips tags={tags.includes(first) ? [first, ...tags.filter((t) => t !== first)] : tags} tickets={c.active_tickets ?? 0} paused={c.status !== 'active'} />
         <span
           title={`${c.last_message_at ? `Last message ${formatContactDate(new Date(c.last_message_at).toISOString())}, a` : 'A'}dded ${formatContactDate(c.created_at)}`}
           className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-24 text-right"
@@ -274,7 +290,7 @@ const SEARCH_HINTS = ['Names', 'Email addresses', 'Usernames'];
 const contactId = (c: ContactItem) => c.subscriber_id;
 
 /** What was on screen when a chat was opened, for coming back from it. */
-let left: { projectId: number | null; channel: ChannelId; date: DateFilterState; rows: number } | null = null;
+let left: { projectId: number | null; channel: ChannelId; tag: string; date: DateFilterState; rows: number } | null = null;
 
 /** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
 export function ContactsPage({
@@ -285,9 +301,12 @@ export function ContactsPage({
   onOpen,
   projectId,
   onDeleted,
+  onTagged,
 }: {
   projectId: number | null;
   onDeleted: (subscriberIds: string[]) => void;
+  /** These contacts got the tag, or lost it. */
+  onTagged: (subscriberIds: string[], tag: string, removed: boolean) => void;
   contacts: ContactItem[];
   /** Not known yet whether there are any. */
   loading: boolean;
@@ -298,6 +317,9 @@ export function ContactsPage({
   const now = useMemo(() => new Date(), []);
   const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
   const [channel, setChannel] = useKeptState<ChannelId>('contacts.channel', was?.channel ?? 'all');
+  const [tag, setTag] = useKeptState('contacts.tag', was?.tag ?? '');
+  const [tagging, setTagging] = useState(false);
+  const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   const [exporting, setExporting] = useState(false);
   const [dateFilter, setDateFilter] = useKeptState<DateFilterState>(
     'contacts.date',
@@ -330,9 +352,16 @@ export function ContactsPage({
   };
 
   useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+
+  useEffect(() => {
     if (!selecting || confirming || progress || dateOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') stopSelecting();
+      // Escape first closes an open menu.
+      if (e.key === 'Escape' && !document.querySelector('[aria-haspopup][aria-expanded="true"]')) stopSelecting();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -373,7 +402,7 @@ export function ContactsPage({
 
   const exportCsv = async () => {
     setExporting(true);
-    const params = new URLSearchParams({ q: search, channel, tz_offset_min: String(TZ_OFFSET_MIN) });
+    const params = new URLSearchParams({ q: search, channel, tag, tz_offset_min: String(TZ_OFFSET_MIN) });
     const error = await downloadFile(`/api/exports/contacts.csv?${params}`);
     setExporting(false);
     if (error) window.alert(error);
@@ -387,21 +416,39 @@ export function ContactsPage({
             .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
     [contacts, dateFilter],
   );
+  // The channels count what the tag leaves.
+  const tagMatched = useMemo(
+    () => (tag ? dateMatched.filter((c) => c.tags?.includes(tag)) : dateMatched),
+    [dateMatched, tag],
+  );
   const counts = {
-    all: dateMatched.length,
+    all: tagMatched.length,
     web: 0,
     instagram: 0,
     email: 0,
     whatsapp: 0,
     telegram: 0,
   };
-  for (const c of dateMatched) counts[channelOf(c)] += 1;
+  for (const c of tagMatched) counts[channelOf(c)] += 1;
   const shown = useMemo(
-    () => (channel === 'all' ? dateMatched : dateMatched.filter((c) => channelOf(c) === channel)),
-    [dateMatched, channel],
+    () => (channel === 'all' ? tagMatched : tagMatched.filter((c) => channelOf(c) === channel)),
+    [tagMatched, channel],
   );
+  // A search doesn't take tags out of the menu.
+  const everyTag = useRef<TagCount[]>([]);
+  const allTags = useMemo(() => {
+    const now = countTags(contacts);
+    if (!search) everyTag.current = now;
+    else {
+      const known = new Set(everyTag.current.map((t) => t.tag));
+      everyTag.current = [...everyTag.current, ...now.filter((t) => !known.has(t.tag))];
+    }
+    return everyTag.current;
+  }, [contacts, search]);
+  const tagRows = tag && !allTags.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...allTags] : allTags;
+  const usedChannels = useMemo(() => new Set(contacts.map(channelOf)), [contacts]);
   // The first 100, and 100 more each time the end comes near. Another list starts over.
-  const list = JSON.stringify([projectId, channel, dateFilter, search]);
+  const list = JSON.stringify([projectId, channel, tag, dateFilter, search]);
   const [grown, setGrown] = useKeptState('contacts.rows', { list, rows: was?.rows ?? PAGE });
   const rows = grown.list === list ? grown.rows : PAGE;
   const drawn = useMemo(() => shown.slice(0, rows), [shown, rows]);
@@ -417,6 +464,7 @@ export function ContactsPage({
   // Only what the search and filters show right now can be deleted, never a hidden pick.
   const chosen = shown.filter((c) => picked.has(c.subscriber_id));
   const allChosen = shown.length > 0 && chosen.length === shown.length;
+  const chosenTags = selecting ? countTags(chosen) : [];
   const blockedChosen = chosen.filter((c) => c.status === 'blocked').length;
   const toggle = (id: string) =>
     setPicked((cur) => {
@@ -430,7 +478,7 @@ export function ContactsPage({
       toggle(id);
       return;
     }
-    left = { projectId, channel, date: dateFilter, rows };
+    left = { projectId, channel, tag, date: dateFilter, rows };
     onOpen(id);
   };
   const onPress = useCallback((id: string) => pressRef.current(id), []);
@@ -469,6 +517,48 @@ export function ContactsPage({
     setDeleteError(error);
     if (!error) stopSelecting();
   };
+  const changeTag = async (ids: string[], name: string, remove: boolean, undoing = false) => {
+    setNote(null);
+    setTagging(true);
+    const changed: string[] = [];
+    let failed = false;
+    for (let i = 0; i < ids.length && !failed; i += TAG_BATCH) {
+      try {
+        // Not api(): as with deleting, the project must stay the one these contacts are from.
+        const res = await fetch('/api/contacts/tags', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Project-Id': String(projectId) },
+          body: JSON.stringify({ subscriber_ids: ids.slice(i, i + TAG_BATCH), tag: name, remove }),
+        });
+        if (!res.ok) throw new Error();
+        changed.push(...((await res.json()) as { changed: string[] }).changed);
+      } catch {
+        failed = true;
+      }
+    }
+    if (!mounted.current) return;
+    if (remove && name === tag) {
+      // They no longer belong in this list: their rows fold away.
+      setLeaving(new Set(changed));
+      await new Promise((r) => window.setTimeout(r, LEAVE_MS));
+      if (!mounted.current) return;
+    }
+    onTagged(changed, name, remove);
+    setLeaving(new Set());
+    setTagging(false);
+    if (!undoing && !failed) stopSelecting();
+    setNote({
+      text: failed
+        ? `Something went wrong. “${name}” was ${remove ? 'removed from' : 'added to'} ${changed.length.toLocaleString()} of ${people(ids.length)}.`
+        : undoing
+          ? 'Undone'
+          : changed.length
+            ? `“${name}” ${remove ? 'removed from' : 'added to'} ${people(changed.length)}`
+            : `They already had “${name}”`,
+      undo: changed.length && !undoing ? () => void changeTag(changed, name, !remove, true) : undefined,
+    });
+  };
+  const chosenIds = () => chosen.map((c) => c.subscriber_id);
   const isDateActive = dateFilter.mode !== 'all';
   // The calendar picks by the day someone was added, so then that is the date to show.
   const whenOf = (c: ContactItem) =>
@@ -489,7 +579,8 @@ export function ContactsPage({
     { id: 'web', label: 'Chatbot' },
     { id: 'instagram', label: 'Instagram' },
     ...(['email', 'whatsapp', 'telegram'] as const)
-      .filter((id) => counts[id] > 0 || channel === id)
+      // Not by what the tag leaves: a channel would come and go with every tag.
+      .filter((id) => usedChannels.has(id) || channel === id)
       .map((id) => ({ id, label: channelName(id) })),
   ];
 
@@ -509,12 +600,29 @@ export function ContactsPage({
           {!search && <SearchHints words={SEARCH_HINTS} className="left-[37px] text-[14px]" />}
         </label>
   );
+  const tagPicker = tagRows.length > 0 && (
+    <DarkSelect
+      className="filter-round beside-search shrink-0 max-md:max-w-[42%] md:max-w-[180px]"
+      ariaLabel="Filter by tag"
+      align="right"
+      value={tag}
+      onChange={setTag}
+      options={[
+        { value: '', label: 'All tags', icon: <Tag className="w-3.5 h-3.5 shrink-0 text-zinc-400" /> },
+        ...tagRows.map((t) => ({
+          value: t.tag,
+          label: t.tag,
+          icon: <span className={`w-2 h-2 rounded-full shrink-0 ${tagDot(t.tag)}`} />,
+        })),
+      ]}
+    />
+  );
   const exportButton = (
         <button
           type="button"
           onClick={() => void exportCsv()}
           disabled={exporting}
-          title="Download the contacts shown (search and channel apply) as a CSV file for Excel"
+          title="Download the contacts shown (search, channel and tag apply) as a CSV file for Excel"
           className="apple-press inline-flex items-center gap-1.5 h-9 md:px-3.5 max-md:w-[34px] max-md:h-[34px] max-md:justify-center rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white disabled:opacity-50 shrink-0"
         >
           {exporting ? <Loader2 className="w-3.5 h-3.5 max-md:w-4 max-md:h-4 animate-spin" /> : <Download className="w-3.5 h-3.5 max-md:w-4 max-md:h-4" />}
@@ -789,7 +897,13 @@ export function ContactsPage({
       all={allChosen}
       count={chosen.length}
       disabled={shown.length === 0}
-      busy={progress ? `Deleting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}` : undefined}
+      busy={
+        progress
+          ? `Deleting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
+          : tagging && selecting
+            ? 'Saving…'
+            : undefined
+      }
       what="contacts"
       allLabel={`Select all ${shown.length}`}
       onStart={() => setSelecting(true)}
@@ -816,7 +930,10 @@ export function ContactsPage({
             </div>
             {pickCard}
           </div>
-          {searchBox}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">{searchBox}</div>
+            {tagPicker}
+          </div>
           {channelTabs}
         </>
       ) : (
@@ -825,15 +942,28 @@ export function ContactsPage({
             <h2 className="page-title text-white">Contacts</h2>
             <div className="min-w-0 flex items-center justify-end gap-2">
               {searchBox}
+              <div className="hidden lg:block shrink-0">{tagPicker}</div>
               {dateButton}
               {exportButton}
               {pickCard}
             </div>
           </header>
           {/* Wide screens have them in the card on the left. */}
-          <div className="lg:hidden">{channelTabs}</div>
+          <div className="lg:hidden flex items-center justify-between gap-3">
+            {channelTabs}
+            {tagPicker}
+          </div>
         </>
       )}
+      <ContactTagBar
+        open={selecting}
+        disabled={!chosen.length || tagging || progress !== null}
+        all={allTags}
+        onChosen={chosenTags}
+        onAdd={(name) => void changeTag(chosenIds(), name, false)}
+        onRemove={(name) => void changeTag(chosenIds(), name, true)}
+      />
+      {note && <Toast text={note.text} action={note.undo && 'Undo'} onAction={note.undo} />}
 
       {deleteError && (
         <p role="alert" className="apple-enter text-xs text-rose-300 text-right">{deleteError}</p>
@@ -880,15 +1010,17 @@ export function ContactsPage({
       ) : shown.length === 0 ? (
         <EmptyState
           icon={Users}
-          title={isDateActive ? 'No contacts in this period' : search ? 'No contacts match' : 'No contacts yet'}
+          title={tag ? `Nobody here is tagged “${tag}”` : isDateActive ? 'No contacts in this period' : search ? 'No contacts match' : 'No contacts yet'}
           text={
-            isDateActive
+            tag
+              ? 'Another channel, period or search may have them.'
+              : isDateActive
               ? `Nobody matched ${dateFilterLabel(dateFilter)}.`
               : search
                 ? 'Try a different name, @username or email.'
                 : 'People show up here once they write to you on any channel.'
           }
-          action={isDateActive ? { label: 'Show all time', onClick: resetDate } : undefined}
+          action={tag ? { label: 'Show all tags', onClick: () => setTag('') } : isDateActive ? { label: 'Show all time', onClick: resetDate } : undefined}
         />
       ) : (
         <div role="list" data-selecting={selecting} className="arrive">
@@ -904,8 +1036,9 @@ export function ContactsPage({
                 selecting={selecting}
                 on={picked.has(c.subscriber_id)}
                 leaving={leaving.has(c.subscriber_id)}
-                busy={progress !== null}
+                busy={progress !== null || tagging}
                 when={whenOf(c)}
+                first={tag}
                 onPress={onPress}
               />
             )}

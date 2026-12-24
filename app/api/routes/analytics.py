@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
@@ -206,6 +207,44 @@ async def delete_contacts(
         media = await delete_conversation(db, project_id, subscriber_id)
         await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return {"deleted": len(found)}
+
+
+class TagContactsRequest(BaseModel):
+    subscriber_ids: list[str] = Field(min_length=1, max_length=500)
+    tag: str = Field(min_length=1, max_length=128)
+    remove: bool = False
+
+
+@router.post("/contacts/tags")
+async def tag_contacts(
+    body: TagContactsRequest,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, list[str]]:
+    """Give several contacts a tag, or take it away. Returns who really changed, so that Undo
+    leaves everyone else as they were."""
+    tag = body.tag.strip()
+    if not tag:
+        raise HTTPException(status_code=400, detail="Type a tag first.")
+    found = select(Lead.subscriber_id).where(
+        Lead.project_id == project.id, Lead.subscriber_id.in_(body.subscriber_ids)
+    )
+    tagged = (
+        LeadTag.project_id == project.id,
+        LeadTag.tag == tag,
+        LeadTag.subscriber_id.in_(body.subscriber_ids),
+    )
+    have = set((await db.scalars(select(LeadTag.subscriber_id).where(*tagged))).all())
+    if body.remove:
+        changed = sorted(have)
+        await db.execute(delete(LeadTag).where(*tagged))
+    else:
+        changed = [sid for sid in (await db.scalars(found)).all() if sid not in have]
+        if changed:
+            rows = [{"project_id": project.id, "subscriber_id": sid, "tag": tag} for sid in changed]
+            await db.execute(pg_insert(LeadTag).values(rows).on_conflict_do_nothing())
+    await db.commit()
+    return {"changed": changed}
 
 
 @router.get("/reports")

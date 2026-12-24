@@ -440,6 +440,48 @@
 }
 .rail-pop[data-leaving] { opacity: 0; }
 /* The icon under the mouse lights up at once and fades after it, so fast moves don't lag behind. */
+/* The sidebar opens and closes. Its width moves the page too, which is laid out again on the way:
+   cards stretch and what sits on the right travels along. */
+.side {
+  --side-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  width: 56px;
+  transition: width 380ms var(--side-ease);
+}
+.side[data-open='true'] { width: 208px; }
+.side-word {
+  opacity: 0;
+  visibility: hidden;
+  translate: -10px 0;
+  transition: opacity 110ms ease, translate 260ms var(--side-ease), visibility 0s 110ms;
+}
+.side[data-open='true'] .side-word {
+  --wait: calc(50ms + var(--at, 0) * 16ms);
+  opacity: 1;
+  visibility: visible;
+  translate: 0 0;
+  transition: opacity 240ms ease var(--wait), translate 420ms var(--side-ease) var(--wait), visibility 0s;
+}
+.side-letter { transition: opacity 200ms ease 120ms; }
+.side[data-open='true'] .side-letter { opacity: 0; transition: opacity 70ms ease; }
+.side-over { opacity: 0; visibility: hidden; transition: opacity 160ms ease, visibility 0s 160ms; }
+.side[data-open='true'] .side-over { opacity: 1; visibility: visible; transition: opacity 200ms ease 40ms, visibility 0s; }
+.side-arrow { transform-box: view-box; transform-origin: 15.5px 12px; transition: transform 380ms var(--side-ease); }
+.side[data-open='true'] .side-arrow { transform: rotate(-180deg); }
+.side-turn { transition: rotate 300ms var(--side-ease); }
+/* The rows under Automations and Settings. */
+.side-sub {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows 320ms var(--side-ease), opacity 160ms ease, visibility 0s 320ms;
+}
+.side-sub > * { min-height: 0; min-width: 0; overflow: hidden; }
+.side-sub[data-open='true'] { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) {
+  .side, .side-word, .side-letter, .side-over, .side-arrow, .side-turn, .side-sub,
+  .side[data-open='true'] :is(.side-word, .side-letter, .side-over) { transition: none; }
+}
 aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 /* Opens downwards from the top of its button. */
 @keyframes rail-pop-top {
@@ -1212,6 +1254,8 @@ aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
   contain-intrinsic-height: auto calc(var(--rows) * var(--row));
   overflow-clip-margin: 400px; /* rows slide in from the block above */
 }
+/* Back from a chat the list is new, and not yet drawn rows can't be zoomed to. */
+.list-block:has(.zoom-row) { content-visibility: visible; }
 .ticket-list { --row: 64px; }
 .contact-list { --row: 61px; }
 @media (max-width: 767px) {
@@ -1453,6 +1497,10 @@ html[data-zoom]::view-transition-old(zoom-list),
 html[data-zoom]::view-transition-old(zoom-details) { animation: zoom-slide-out 70ms ease-out both; }
 html[data-zoom]::view-transition-new(zoom-details),
 html[data-zoom]::view-transition-old(zoom-details) { --from: 40px; }
+
+html[data-zoom-lost]::view-transition-group(zoom-chat),
+html[data-zoom-lost]::view-transition-group(zoom-face),
+html[data-zoom-lost]::view-transition-group(zoom-name) { animation: zoom-away 130ms ease-out both; }
 
 @keyframes zoom-card {
   0% { background: var(--zoom-row); border-radius: 0; }
@@ -2027,11 +2075,17 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
 }
 
 /* Tickets: its pickers are round like the buttons beside them. */
+.tag-menu { transform-origin: 100% 0; animation: tag-menu 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+:root[data-theme='light'] .tag-menu { box-shadow: 0 12px 36px rgb(15 23 42 / 0.16), 0 2px 8px rgb(15 23 42 / 0.08); }
+@keyframes tag-menu { from { opacity: 0; scale: 0.95; translate: 0 -4px; } }
+@media (prefers-reduced-motion: reduce) { .tag-menu { animation: none; } }
 .filter-round > button {
   height: 32px;
   padding-inline: 12px;
   border-radius: 999px;
 }
+.filter-round.beside-search > button { height: 36px; }
+@media (max-width: 767px) { .filter-round.beside-search > button { height: 34px; } }
 
 /* Charts: the bar being read stays, the others step back (ChartPicker). */
 .bar-pick {

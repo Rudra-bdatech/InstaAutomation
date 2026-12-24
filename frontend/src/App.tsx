@@ -26,8 +26,6 @@ import {
   Settings as SettingsIcon,
   LogOut,
   KeyRound,
-  PanelLeftOpen,
-  PanelLeftClose,
   FolderKanban,
   BookOpen,
   LifeBuoy,
@@ -41,7 +39,6 @@ import {
   Camera,
   Megaphone,
   Radio,
-  ChevronDown,
   ChevronRight,
   Download,
   MessageSquare,
@@ -1339,6 +1336,7 @@ export default function App() {
     sidebarOpen
       ? {}
       : {
+          'aria-label': label,
           onMouseEnter: (e: ReactMouseEvent<HTMLElement>) => rail.current?.hover(e, id, label),
           onMouseLeave: () => rail.current?.leave(),
           onFocus: (e: { currentTarget: HTMLElement }) => rail.current?.show(e.currentTarget, id, label),
@@ -1402,50 +1400,43 @@ export default function App() {
       </header>
 
       {/* Apple-style Smooth Expand/Collapse Sidebar (Desktop) */}
+      {/* Only its edge moves: every icon has one place, open or closed, and the names come in
+          beside them (index.css, "side"). The page beside it stretches along. */}
       <aside
-        style={{ transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' }}
-        className={`hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col py-3 justify-between transition-[width] duration-200 overflow-visible relative z-30 ${sidebarOpen ? 'w-52 px-2.5' : 'w-14 px-2'
-          }`}
+        data-open={sidebarOpen}
+        className="side hidden md:flex shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col px-2 py-3 justify-between overflow-visible relative z-30"
       >
         {/* Compact rows so open submenus fit; it still scrolls on very short screens. */}
         <div
           className="flex flex-col gap-1 w-full flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar pb-3 [&>*]:shrink-0"
         >
-          <div className="flex items-center justify-between mb-2 h-9 shrink-0">
-            <div
-              className={`flex items-center gap-2.5 overflow-hidden transition-all duration-200 ${sidebarOpen ? 'px-1.5 w-auto opacity-100' : 'w-0 opacity-0'
-                }`}
-            >
+          <div className="relative flex items-center mb-2 h-9 shrink-0">
+            <div className="side-word absolute left-1.5 flex items-center gap-2.5" aria-hidden={!sidebarOpen}>
               <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-400" />
               <span className="font-bold text-sm text-white whitespace-nowrap">HelpAssist</span>
             </div>
             <button
               title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen((v) => !v)}
-              className={`${sidebarOpen ? 'w-10' : 'w-full'} h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white apple-press`}
+              className="relative ml-auto w-[38px] h-9 shrink-0 rounded-lg bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] flex items-center justify-center text-zinc-400 hover:text-white apple-press"
             >
-              {sidebarOpen ? (
-                <PanelLeftClose className="w-4 h-4" />
-              ) : (
-                <PanelLeftOpen className="w-4 h-4" />
-              )}
+              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+                <path d="M9 3v18" />
+                <path className="side-arrow" d="m14 9 3 3-3 3" />
+              </svg>
             </button>
           </div>
 
-          {sidebarOpen ? (
-            <DarkSelect
-              ariaLabel="Project"
-              className="mb-2 w-full"
-              value={String(projectId)}
-              onChange={(val) => selectProject(Number(val))}
-              options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
-            />
-          ) : (
+          <div className="relative mb-2 shrink-0">
             <button
               ref={projectBtnRef}
               type="button"
               aria-label={`Project: ${currentProject?.name ?? ''}`}
               aria-haspopup={projects.length > 1 ? 'menu' : undefined}
+              aria-hidden={sidebarOpen}
+              tabIndex={sidebarOpen ? -1 : undefined}
               onMouseEnter={(e) => rail.current?.hover(e, PROJECT_POP, currentProject?.name ?? '')}
               onMouseLeave={() => rail.current?.leave()}
               onFocus={() => {
@@ -1463,20 +1454,30 @@ export default function App() {
                   rail.current?.focusProject();
                 } else if (e.key === 'Escape') rail.current?.close();
               }}
-              className="mb-2 w-full h-9 shrink-0 rounded-lg border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press bg-[#1c1c1f] hover:bg-[#262629] aria-expanded:bg-[#262629]"
+              className="w-full h-9 rounded-lg border border-[#262629] flex items-center text-xs font-bold text-white uppercase apple-press bg-[#1c1c1f] hover:bg-[#262629] aria-expanded:bg-[#262629]"
             >
-              {(currentProject?.name ?? '?').charAt(0)}
+              <span className="side-letter w-9 text-center">{(currentProject?.name ?? '?').charAt(0)}</span>
             </button>
-          )}
+            {/* Open, the picker lies over the letter. */}
+            <div className="side-over absolute inset-0">
+              <DarkSelect
+                ariaLabel="Project"
+                className="w-full [&>button]:h-9"
+                value={String(projectId)}
+                onChange={(val) => selectProject(Number(val))}
+                options={projects.map((p) => ({ value: String(p.id), label: p.name }))}
+              />
+            </div>
+          </div>
 
           <RailIconStyles />
           <ChatThemePickerHost />
-          {navItems.map((item) => {
+          {navItems.map((item, at) => {
             const Icon = item.icon;
             const active = tab === item.id;
             if (item.id === 'flows') {
               return (
-                <div key={item.id} className="space-y-0.5">
+                <div key={item.id} style={{ ['--at' as string]: at }}>
                   <button
                     {...railHoverProps(item.id, item.label)}
                     onClick={() => {
@@ -1495,34 +1496,21 @@ export default function App() {
                       }
                     }}
                     aria-expanded={sidebarOpen ? automationsMenuOpen : undefined}
-                    className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
-                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
-                    } ${
+                    className={`w-full h-9 rounded-xl flex items-center px-[11px] gap-2.5 apple-press overflow-hidden ${
                       active
                         ? 'bg-white/[0.08] text-white font-medium rail-on'
                         : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                     }`}
                   >
                     <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
-                    <span
-                      className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
-                        sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
-                      }`}
-                    >
-                      {item.label}
+                    <span className="side-word text-sm whitespace-nowrap">{item.label}</span>
+                    <span className="side-word ml-auto text-zinc-400">
+                      <ChevronRight className={`side-turn w-4 h-4 ${automationsMenuOpen ? 'rotate-90' : ''}`} />
                     </span>
-                    {sidebarOpen && (
-                      <span className="ml-auto text-zinc-400">
-                        {automationsMenuOpen ? (
-                          <ChevronDown className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </span>
-                    )}
                   </button>
-                  {sidebarOpen && automationsMenuOpen && (
-                    <div className="pl-2 space-y-0.5">
+                  <div className="side-sub" data-open={sidebarOpen && automationsMenuOpen}>
+                    <div>
+                    <div className="pl-2 pt-0.5 space-y-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1556,13 +1544,14 @@ export default function App() {
                         <span className="whitespace-nowrap">Flow builder</span>
                       </button>
                     </div>
-                  )}
+                    </div>
+                  </div>
                 </div>
               );
             }
             if (item.id === 'settings' && role === 'admin') {
               return (
-                <div key={item.id} className="space-y-0.5">
+                <div key={item.id} style={{ ['--at' as string]: at }}>
                   <button
                     {...railHoverProps(item.id, item.label)}
                     onClick={() => {
@@ -1579,34 +1568,21 @@ export default function App() {
                       }
                     }}
                     aria-expanded={sidebarOpen ? settingsMenuOpen : undefined}
-                    className={`w-full h-9 rounded-xl flex items-center apple-press overflow-hidden ${
-                      sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
-                    } ${
+                    className={`w-full h-9 rounded-xl flex items-center px-[11px] gap-2.5 apple-press overflow-hidden ${
                       active
                         ? 'bg-white/[0.08] text-white font-medium rail-on'
                         : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                     }`}
                   >
                     <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
-                    <span
-                      className={`text-sm whitespace-nowrap transition-opacity duration-150 ${
-                        sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
-                      }`}
-                    >
-                      {item.label}
+                    <span className="side-word text-sm whitespace-nowrap">{item.label}</span>
+                    <span className="side-word ml-auto text-zinc-400">
+                      <ChevronRight className={`side-turn w-4 h-4 ${settingsMenuOpen ? 'rotate-90' : ''}`} />
                     </span>
-                    {sidebarOpen && (
-                      <span className="ml-auto text-zinc-400">
-                        {settingsMenuOpen ? (
-                          <ChevronDown className="w-4 h-4" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4" />
-                        )}
-                      </span>
-                    )}
                   </button>
-                  {sidebarOpen && settingsMenuOpen && (
-                    <div className="pl-2 space-y-0.5">
+                  <div className="side-sub" data-open={sidebarOpen && settingsMenuOpen}>
+                    <div>
+                    <div className="pl-2 pt-0.5 space-y-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1670,13 +1646,15 @@ export default function App() {
                         </button>
                       )}
                     </div>
-                  )}
+                    </div>
+                  </div>
                 </div>
               );
             }
             return (
               <button
                 key={item.id}
+                style={{ ['--at' as string]: at }}
                 {...railHoverProps(item.id, item.label)}
                 onClick={() => {
                   rail.current?.close();
@@ -1685,8 +1663,7 @@ export default function App() {
                   }
                   setTab(item.id as Tab);
                 }}
-                className={`h-9 rounded-xl flex items-center apple-press overflow-hidden ${sidebarOpen ? 'px-3 gap-2.5 justify-start' : 'w-full justify-center'
-                  } ${active
+                className={`h-9 rounded-xl flex items-center px-[11px] gap-2.5 apple-press overflow-hidden ${active
                     ? 'bg-white/[0.08] text-white font-medium rail-on'
                     : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                   } relative`}
@@ -1695,12 +1672,7 @@ export default function App() {
                 {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
                   <span aria-label="Unread messages" className="absolute top-1.5 left-6 w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
                 )}
-                <span
-                  className={`text-sm whitespace-nowrap transition-opacity duration-150 ${sidebarOpen ? 'opacity-100' : 'opacity-0 w-0 hidden'
-                    }`}
-                >
-                  {item.label}
-                </span>
+                <span className="side-word text-sm whitespace-nowrap">{item.label}</span>
               </button>
             );
           })}
@@ -1710,8 +1682,9 @@ export default function App() {
         <div className="w-full">
           <NotificationBell
             panelClass="absolute left-full ml-2.5 bottom-0"
-            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors ${sidebarOpen ? 'w-full px-3 gap-2.5 justify-start' : 'w-full justify-center'}`}
-            label={sidebarOpen ? 'Notifications' : undefined}
+            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors w-full px-[9px] gap-2 overflow-hidden`}
+            label="Notifications"
+            folded={!sidebarOpen}
             showProjectName={projects.length > 1}
             onOpen={openFromBell}
             onUnreadMessages={setInboxUnread}
@@ -1729,7 +1702,7 @@ export default function App() {
             aria-expanded={profileOpen}
             title={sidebarOpen ? undefined : `${username} · Account & Theme`}
             className={`apple-press w-full h-10 rounded-xl flex items-center gap-2.5 transition-colors overflow-hidden ${profileOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
-              } ${sidebarOpen ? 'px-2 justify-start' : 'justify-center'}`}
+              } px-[3px]`}
           >
             <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
               {avatarUrl ? (
@@ -1739,9 +1712,7 @@ export default function App() {
               )}
               <span className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ${statusDot} border-2 border-[#141416]`} />
             </div>
-            {sidebarOpen && (
-              <span className="text-xs font-medium text-zinc-200 truncate">{username}</span>
-            )}
+            <span className="side-word text-xs font-medium text-zinc-200 truncate">{username}</span>
           </button>
         </div>
         </div>
@@ -1842,6 +1813,16 @@ export default function App() {
               const gone = new Set(ids);
               setContacts((cur) => cur.filter((c) => !gone.has(c.subscriber_id)));
               setSelectedContactId((cur) => (cur && gone.has(cur) ? null : cur));
+            }}
+            onTagged={(ids, tag, removed) => {
+              const changed = new Set(ids);
+              setContacts((cur) =>
+                cur.map((c) => {
+                  if (!changed.has(c.subscriber_id)) return c;
+                  const others = (c.tags ?? []).filter((t) => t !== tag);
+                  return { ...c, tags: removed ? others : [...others, tag] };
+                }),
+              );
             }}
             contacts={contacts}
             loading={contactsOf !== projectId}

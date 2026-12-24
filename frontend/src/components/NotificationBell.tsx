@@ -140,6 +140,7 @@ export function NotificationBell({
   buttonClass,
   showProjectName,
   label,
+  folded = false,
   sheet = false,
   onOpen,
   onUnreadMessages,
@@ -151,6 +152,8 @@ export function NotificationBell({
   buttonClass: string;
   showProjectName: boolean;
   label?: string;
+  /** The sidebar is closed: the name is hidden, and the count sits on the bell. */
+  folded?: boolean;
   onUnreadMessages?: (count: number) => void;
   onOpen: (projectId: number, subscriberId: string, kind: string) => void;
 }) {
@@ -468,9 +471,9 @@ export function NotificationBell({
         title="Notifications"
         className={`${buttonClass} relative ${open ? 'bg-white/[0.08]' : ''} ${open || unread > 0 ? 'nb-lit' : ''}`}
       >
-        <RingingBell ref={bellRef} count={unread} active={open} hideCount={Boolean(label)} />
-        {label && <span className="text-sm whitespace-nowrap">{label}</span>}
-        {label && <BellCount count={unread} inRow />}
+        <RingingBell ref={bellRef} count={unread} active={open} hideCount={Boolean(label) && !folded} />
+        {label && <span className="side-word text-sm whitespace-nowrap">{label}</span>}
+        {label && !folded && <BellCount count={unread} inRow />}
       </button>
 
       {sheet && (
