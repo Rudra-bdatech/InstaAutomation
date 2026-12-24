@@ -429,13 +429,26 @@
 
 /* Collapsed-sidebar hover label / menu: a quick macOS-style pop from the icon. */
 @keyframes rail-pop {
-  from { opacity: 0; transform: translate(-6px, -50%) scale(0.96); }
-  to { opacity: 1; transform: translate(0, -50%) scale(1); }
+  from { opacity: 0; transform: translate(-6px, -50%); }
+  to { opacity: 1; transform: translate(0, -50%); }
 }
 .rail-pop {
   transform: translate(0, -50%);
   animation: rail-pop 0.18s cubic-bezier(0.32, 0.72, 0, 1);
-  transform-origin: left center;
+  transition: opacity 0.12s ease-out;
+}
+.rail-pop[data-leaving] { opacity: 0; }
+/* Opens downwards from the top of its button. */
+@keyframes rail-pop-top {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.rail-pop-top {
+  transform: none;
+  animation-name: rail-pop-top;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-pop { animation: none; }
 }
 
 /* ---- Help Center article body (editor + previews) ---- */
