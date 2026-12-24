@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Search, Trash2, Users, X } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Trash2, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EmptyState } from './EmptyState';
 import { useKeptState } from '../reloadMemory';
-import { preloadChat } from '../zoomTransition';
+import { isComingBack, preloadChat } from '../zoomTransition';
 import { BoneRows } from './Skeleton';
 import { avatarTint } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
@@ -12,6 +12,10 @@ import { ChannelLogo, channelId, channelName, type ChannelId } from './ChannelDo
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { usePhone } from './SwipeChatRow';
 import { PickMark } from './PickMark';
+import { ListBlocks, useNearEnd } from './ListBlocks';
+import OverlayScrollbar from './OverlayScrollbar';
+import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
+import { SideList, type SideRow } from './SideList';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -127,11 +131,102 @@ function initials(name: string): string {
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();
 }
 
-const PAGE = 200; // rows drawn at a time
+const PAGE = 100; // rows added at a time while scrolling
 const DELETE_BATCH = 50; // the server's limit per request
 const LEAVE_MS = 360; // matches .contact-row in index.css
 
 const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
+
+/** One contact. Drawn again only when something in it changes: there can be thousands. */
+const ContactRow = memo(function ContactRow({
+  c,
+  selecting,
+  on,
+  leaving,
+  busy,
+  onPress,
+}: {
+  c: ContactItem;
+  selecting: boolean;
+  on: boolean;
+  leaving: boolean;
+  busy: boolean;
+  onPress: (subscriberId: string) => void;
+}) {
+  const name = displayName(c);
+  const addedDate = formatContactDate(c.created_at);
+  return (
+    <div
+      role="listitem"
+      data-zoom-id={`c:${c.subscriber_id}`}
+      data-leaving={leaving}
+      className="contact-row"
+    >
+      <button
+        type="button"
+        role={selecting ? 'checkbox' : undefined}
+        aria-checked={selecting ? on : undefined}
+        disabled={busy}
+        onPointerDown={(e) => {
+          if (!selecting && e.button === 0) preloadChat(c.subscriber_id);
+        }}
+        onClick={() => onPress(c.subscriber_id)}
+        className={`group min-h-0 overflow-hidden w-full flex items-center gap-3 px-4 text-left transition-colors ${
+          selecting && on
+            ? 'bg-[#0a84ff]/[0.09]'
+            : 'hover:bg-white/[0.04] active:bg-white/[0.06]'
+        }`}
+      >
+        <span className="pick-slot">
+          <PickMark on={on} />
+        </span>
+        <span
+          data-vt="face"
+          className={`relative my-3 w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(c.subscriber_id)}`}
+        >
+          {initials(name)}
+          <ContactPic url={c.profile_pic_url} />
+        </span>
+        <span className="contact-words min-w-0 flex-1">
+          <span data-vt="name" className="block w-fit max-w-full text-sm leading-[1.5] font-semibold tracking-tight text-white truncate">{name}</span>
+          <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
+        </span>
+        {c.status !== 'active' && (
+          <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 capitalize shrink-0">
+            {c.status}
+          </span>
+        )}
+        <span className="hidden sm:inline text-xs text-zinc-500 capitalize shrink-0 w-16 text-right">
+          {c.stage}
+        </span>
+        {addedDate && (
+          <span className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-20 text-right">
+            {addedDate}
+          </span>
+        )}
+        <ChannelLogo channel={channelOf(c)} className="w-6 justify-center" />
+        <ChevronRight
+          className={`w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-opacity ${selecting ? 'opacity-0' : ''}`}
+        />
+      </button>
+    </div>
+  );
+});
+
+/** How each channel looks in the card on the left. */
+const CHANNEL_LOOK: Record<ChannelId, Pick<SideRow<ChannelId>, 'icon' | 'tint'>> = {
+  all: { icon: Users, tint: 'bg-violet-500/15 text-violet-300' },
+  web: { icon: Bot, tint: 'bg-emerald-500/15 text-emerald-300' },
+  instagram: { icon: InstagramGlyph, tint: 'bg-pink-500/15 text-pink-300' },
+  email: { icon: Mail, tint: 'bg-sky-500/15 text-sky-300' },
+  whatsapp: { icon: WhatsAppGlyph, tint: 'bg-emerald-500/15 text-emerald-300' },
+  telegram: { icon: TelegramGlyph, tint: 'bg-sky-500/15 text-sky-300' },
+};
+
+const contactId = (c: ContactItem) => c.subscriber_id;
+
+/** What was on screen when a chat was opened, for coming back from it. */
+let left: { projectId: number | null; channel: ChannelId; date: DateFilterState; rows: number } | null = null;
 
 /** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
 export function ContactsPage({
@@ -153,14 +248,13 @@ export function ContactsPage({
   onOpen: (subscriberId: string) => void;
 }) {
   const now = useMemo(() => new Date(), []);
-  const [channel, setChannel] = useKeptState<ChannelId>('contacts.channel', 'all');
+  const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
+  const [channel, setChannel] = useKeptState<ChannelId>('contacts.channel', was?.channel ?? 'all');
   const [exporting, setExporting] = useState(false);
-  const [dateFilter, setDateFilter] = useKeptState<DateFilterState>('contacts.date', {
-    mode: 'all',
-    year: now.getFullYear(),
-    month: now.getMonth(),
-    day: now.getDate(),
-  });
+  const [dateFilter, setDateFilter] = useKeptState<DateFilterState>(
+    'contacts.date',
+    was?.date ?? { mode: 'all', year: now.getFullYear(), month: now.getMonth(), day: now.getDate() },
+  );
   const [dateOpen, setDateOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState<PickerTab>('day');
   const [viewYear, setViewYear] = useState(now.getFullYear());
@@ -172,7 +266,6 @@ export function ContactsPage({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
   const [deleteError, setDeleteError] = useState('');
-  const [rows, setRows] = useState(PAGE);
   const mounted = useRef(true);
   const phone = usePhone();
 
@@ -250,7 +343,24 @@ export function ContactsPage({
     telegram: 0,
   };
   for (const c of dateMatched) counts[channelOf(c)] += 1;
-  const shown = dateMatched.filter((c) => channel === 'all' || channelOf(c) === channel);
+  const shown = useMemo(
+    () => (channel === 'all' ? dateMatched : dateMatched.filter((c) => channelOf(c) === channel)),
+    [dateMatched, channel],
+  );
+  // The first 100, and 100 more each time the end comes near. Another list starts over.
+  const list = JSON.stringify([projectId, channel, dateFilter, search]);
+  const [grown, setGrown] = useKeptState('contacts.rows', { list, rows: was?.rows ?? PAGE });
+  const rows = grown.list === list ? grown.rows : PAGE;
+  const drawn = useMemo(() => shown.slice(0, rows), [shown, rows]);
+  // Another list starts at its top.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const shownList = useRef(list);
+  useEffect(() => {
+    if (shownList.current === list) return;
+    shownList.current = list;
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [list]);
+  const endRef = useNearEnd<HTMLDivElement>(() => setGrown({ list, rows: rows + PAGE }), shown.length > rows, drawn);
   // Only what the search and filters show right now can be deleted, never a hidden pick.
   const chosen = shown.filter((c) => picked.has(c.subscriber_id));
   const allChosen = shown.length > 0 && chosen.length === shown.length;
@@ -261,6 +371,16 @@ export function ContactsPage({
       if (!next.delete(id)) next.add(id);
       return next;
     });
+  const pressRef = useRef<(id: string) => void>(() => undefined);
+  pressRef.current = (id) => {
+    if (selecting) {
+      toggle(id);
+      return;
+    }
+    left = { projectId, channel, date: dateFilter, rows };
+    onOpen(id);
+  };
+  const onPress = useCallback((id: string) => pressRef.current(id), []);
   const toggleAll = () => setPicked(allChosen ? new Set() : new Set(shown.map((c) => c.subscriber_id)));
 
   const deleteChosen = async () => {
@@ -318,7 +438,7 @@ export function ContactsPage({
   // Phones: a round calendar button, with the period beside it only when one is chosen.
   const showDate = !phone || isDateActive;
   const searchBox = (
-        <label className="relative block w-full md:w-72">
+        <label className="relative block w-full md:w-72 md:min-w-0 md:shrink">
           <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             id="contacts-search"
@@ -661,7 +781,7 @@ export function ContactsPage({
   );
 
   return (
-    <div className="space-y-3 md:space-y-5">
+    <div className="apple-enter flex-1 min-h-0 flex flex-col gap-3 lg:gap-4">
       {phone ? (
         <>
           <div className="flex items-center gap-2">
@@ -682,20 +802,17 @@ export function ContactsPage({
         </>
       ) : (
         <>
-          <header className="flex items-end justify-between gap-3">
+          <header className="flex items-center justify-between gap-4">
             <h2 className="page-title text-white">Contacts</h2>
-            <div className="flex items-center gap-2">
+            <div className="min-w-0 flex items-center justify-end gap-2">
               {searchBox}
-              {exportButton}
-            </div>
-          </header>
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {channelTabs}
-            <div className="flex items-center justify-end gap-2">
               {dateButton}
+              {exportButton}
               {pickCard}
             </div>
-          </div>
+          </header>
+          {/* Wide screens have them in the card on the left. */}
+          <div className="lg:hidden">{channelTabs}</div>
         </>
       )}
 
@@ -714,11 +831,35 @@ export function ContactsPage({
         onCancel={() => setConfirming(false)}
       />
 
+      {/* Same sizes as General & Setup. */}
+      <div className="flex-1 min-h-0 flex gap-5">
+      <div className="hidden lg:block w-60 shrink-0 min-h-0 overflow-y-auto no-scrollbar">
+        <SideList
+          label="Channels"
+          groups={[
+            {
+              title: 'Channels',
+              rows: filters.map((f) => ({
+                id: f.id,
+                title: f.id === 'all' ? 'All contacts' : f.label,
+                detail: loading ? undefined : counts[f.id].toLocaleString(),
+                ...CHANNEL_LOOK[f.id],
+              })),
+            },
+          ]}
+          page={channel}
+          onOpen={setChannel}
+        />
+      </div>
+      <div
+        ref={scrollRef}
+        data-zoom-scroll
+        className="contact-list flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative bg-white/[0.04] border border-white/[0.03] rounded-[22px]"
+      >
       {loading ? (
-        <BoneRows count={8} label="Loading contacts" />
+        <BoneRows count={8} boxed={false} label="Loading contacts" />
       ) : shown.length === 0 ? (
         <EmptyState
-          boxed
           icon={Users}
           title={isDateActive ? 'No contacts in this period' : search ? 'No contacts match' : 'No contacts yet'}
           text={
@@ -731,85 +872,35 @@ export function ContactsPage({
           action={isDateActive ? { label: 'Show all time', onClick: resetDate } : undefined}
         />
       ) : (
-        <ul data-selecting={selecting} className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-          {shown.slice(0, rows).map((c) => {
-            const name = displayName(c);
-            const addedDate = formatContactDate(c.created_at);
-            return (
-              <li
+        <div role="list" data-selecting={selecting} className="arrive">
+          <ListBlocks
+            name="contacts"
+            items={drawn}
+            idOf={contactId}
+            list={list}
+            row={(c) => (
+              <ContactRow
                 key={c.subscriber_id}
-                data-zoom-id={`c:${c.subscriber_id}`}
-                data-leaving={leaving.has(c.subscriber_id)}
-                className="contact-row border-t border-white/[0.05] first:border-t-0"
-              >
-                <button
-                  type="button"
-                  role={selecting ? 'checkbox' : undefined}
-                  aria-checked={selecting ? picked.has(c.subscriber_id) : undefined}
-                  disabled={progress !== null}
-                  onPointerDown={(e) => {
-                    if (!selecting && e.button === 0) preloadChat(c.subscriber_id);
-                  }}
-                  onClick={() => (selecting ? toggle(c.subscriber_id) : onOpen(c.subscriber_id))}
-                  className={`group min-h-0 overflow-hidden w-full flex items-center gap-3 px-4 text-left transition-colors ${
-                    selecting && picked.has(c.subscriber_id)
-                      ? 'bg-[#0a84ff]/[0.09]'
-                      : 'hover:bg-white/[0.04] active:bg-white/[0.06]'
-                  }`}
-                >
-                  <span className="pick-slot">
-                    <PickMark on={picked.has(c.subscriber_id)} />
-                  </span>
-                  <span
-                    data-vt="face"
-                    className={`relative my-3 w-9 h-9 rounded-full border flex items-center justify-center text-[13px] font-semibold shrink-0 ${avatarTint(c.subscriber_id)}`}
-                  >
-                    {initials(name)}
-                    <ContactPic url={c.profile_pic_url} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span data-vt="name" className="block w-fit max-w-full text-sm leading-[1.5] font-semibold tracking-tight text-white truncate">{name}</span>
-                    <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
-                  </span>
-                  {c.status !== 'active' && (
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 capitalize shrink-0">
-                      {c.status}
-                    </span>
-                  )}
-                  <span className="hidden sm:inline text-xs text-zinc-500 capitalize shrink-0 w-16 text-right">
-                    {c.stage}
-                  </span>
-                  {addedDate && (
-                    <span className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-20 text-right">
-                      {addedDate}
-                    </span>
-                  )}
-                  <ChannelLogo channel={channelOf(c)} className="w-6 justify-center" />
-                  <ChevronRight
-                    className={`w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-opacity ${selecting ? 'opacity-0' : ''}`}
-                  />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {shown.length > rows && (
-        <div className="text-center">
-          <button
-            type="button"
-            onClick={() => setRows((n) => n + PAGE)}
-            className="apple-press h-9 px-4 rounded-full text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200"
-          >
-            Show more ({(shown.length - rows).toLocaleString()} left)
-          </button>
+                c={c}
+                selecting={selecting}
+                on={picked.has(c.subscriber_id)}
+                leaving={leaving.has(c.subscriber_id)}
+                busy={progress !== null}
+                onPress={onPress}
+              />
+            )}
+          />
         </div>
       )}
+      {shown.length > rows && <div ref={endRef} aria-hidden className="h-px" />}
       {contacts.length >= 5000 && (
-        <p className="text-xs text-zinc-500 text-center">
+        <p className="px-4 py-3 text-xs text-zinc-500 text-center">
           Showing the latest 5,000 contacts. Use search or Export for older ones.
         </p>
       )}
+      <OverlayScrollbar keep="contacts" topInset={16} bottomInset={16} />
+      </div>
+      </div>
     </div>
   );
 }

@@ -168,7 +168,7 @@ export function SectionTitle({
 }) {
   return (
     <div className="flex items-center gap-2.5 pt-6">
-      <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${tint}`}>{icon}</span>
+      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 [&>svg]:w-5 [&>svg]:h-5 ${tint}`}>{icon}</span>
       <div className="min-w-0">
         <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.01em] text-white">
           <span>{title}</span>

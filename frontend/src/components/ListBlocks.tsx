@@ -1,0 +1,139 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+
+/** Long lists in blocks: far from the screen only a block's height is left (Tickets, Contacts). */
+
+interface Block<T> {
+  key: number;
+  items: T[];
+}
+
+const SIZE = 25;
+/** Rows are built this far above and below the screen. */
+const NEAR_PX = 2000;
+/** More is asked for this far before the end, so scrolling normally never has to wait. */
+const EARLY_PX = 1600;
+let lastBlock = 0;
+
+/** Real row heights seen, to the fraction: coming back to a long list lands on the same row. */
+const seenRows = new Map<string, number>();
+const sizeName = (name: string) => `${name} ${window.innerWidth}`;
+
+/**
+ * An item stays in its block when others come or go, so no row is built again; a new one joins the
+ * block of the item below it.
+ */
+function toBlocks<T>(items: T[], idOf: (item: T) => string | number, cur: Block<T>[]): Block<T>[] {
+  const at = new Map<string | number, number>();
+  for (const b of cur) for (const item of b.items) at.set(idOf(item), b.key);
+  const out: Block<T>[] = [];
+  let next: number | null = null; // the block of the item below
+  for (let i = items.length - 1; i >= 0; i--) {
+    const known = at.get(idOf(items[i]));
+    if (known !== undefined) next = known;
+    const last: Block<T> | undefined = out[out.length - 1];
+    if (next !== null) {
+      if (last?.key === next) last.items.push(items[i]);
+      else out.push({ key: next, items: [items[i]] });
+    } else if (last && (i + 1) % SIZE) last.items.push(items[i]);
+    else out.push({ key: ++lastBlock, items: [items[i]] });
+  }
+  out.reverse().forEach((b) => b.items.reverse());
+  return out;
+}
+
+function ListBlock<T>({ items, row, name }: { items: T[]; row: (item: T) => ReactNode; name: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(true);
+  const count = useRef(items.length);
+  count.current = items.length;
+  const rowHeight = useRef(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const guess = parseFloat(getComputedStyle(el).getPropertyValue('--row'));
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        if (!e.isIntersecting && el.childElementCount) {
+          rowHeight.current = e.boundingClientRect.height / count.current;
+          // Never on screen: still the guess, nothing learned.
+          if (Math.abs(rowHeight.current - guess) > 0.01) seenRows.set(sizeName(name), rowHeight.current);
+        }
+        setNear(e.isIntersecting);
+      },
+      { root: el.closest('[data-zoom-scroll]'), rootMargin: `${NEAR_PX}px 0px` },
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [name]);
+  const known = seenRows.get(sizeName(name));
+  return (
+    <div
+      ref={ref}
+      role="presentation"
+      className="list-block"
+      style={
+        {
+          '--rows': items.length,
+          ...(known ? { '--row': `${known}px` } : null),
+          height: near ? undefined : rowHeight.current * items.length,
+        } as CSSProperties
+      }
+    >
+      {near && items.map(row)}
+    </div>
+  );
+}
+
+/**
+ * The rows of a list, inside a scroller marked `data-zoom-scroll`. `list` says which list it is
+ * (its filters): another list gets blocks of its own. The parent sets --row, a row's usual height.
+ */
+export function ListBlocks<T>({
+  name,
+  items,
+  idOf,
+  list,
+  row,
+}: {
+  /** Whose rows: "tickets", "contacts". */
+  name: string;
+  items: T[];
+  idOf: (item: T) => string | number;
+  list: string;
+  row: (item: T) => ReactNode;
+}) {
+  const kept = useRef<{ of: string; blocks: Block<T>[] }>({ of: '', blocks: [] });
+  const blocks = useMemo(
+    () => toBlocks(items, idOf, kept.current.of === list ? kept.current.blocks : []),
+    [items, idOf, list],
+  );
+  useEffect(() => {
+    kept.current = { of: list, blocks };
+  }, [blocks, list]);
+  return (
+    <>
+      {blocks.map((b) => (
+        <ListBlock key={b.key} name={name} items={b.items} row={row} />
+      ))}
+    </>
+  );
+}
+
+/** Put the ref on the last thing in the list: `more` is called while that is nearly in view. */
+export function useNearEnd<E extends HTMLElement>(more: () => void, on: boolean, again: unknown) {
+  const ref = useRef<E>(null);
+  const moreRef = useRef(more);
+  moreRef.current = more;
+  useEffect(() => {
+    const end = ref.current;
+    if (!end || !on) return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && moreRef.current(), {
+      root: end.closest('[data-zoom-scroll]'),
+      rootMargin: `${EARLY_PX}px 0px`,
+    });
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, [on, again]);
+  return ref;
+}

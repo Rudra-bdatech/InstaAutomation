@@ -37,7 +37,6 @@ import {
   SettingsBack,
   SettingsGroup,
   SettingsPhoneList,
-  SettingsSideList,
   useGeneralPage,
   type GeneralRow,
 } from './SettingsPhoneList';
@@ -48,6 +47,7 @@ import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SideList } from './SideList';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import {
   api,
@@ -397,7 +397,7 @@ export function ProjectSettings({
                 {nav.phone ? (
                   <SettingsPhoneList groups={topics} cameBack={nav.cameBack} onOpen={nav.open} />
                 ) : (
-                  <SettingsSideList groups={topics} page={nav.page} onOpen={nav.open} />
+                  <SideList label="General settings" groups={topics} page={nav.page} onOpen={nav.open} />
                 )}
               </div>
 
@@ -465,8 +465,8 @@ export function ProjectSettings({
 
                 <SettingsGroup id="replies" nav={nav}>
                   <div className="flex items-center gap-2.5 pt-6">
-                    <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15">
-                      <MessageSquare className="w-4 h-4 text-emerald-300" />
+                    <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-emerald-500/15">
+                      <MessageSquare className="w-5 h-5 text-emerald-300" />
                     </span>
                     <div>
                       <h2 className="flex items-center gap-1.5 text-[15px] font-semibold tracking-[-0.01em] text-white">

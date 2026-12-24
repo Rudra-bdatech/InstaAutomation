@@ -1033,10 +1033,11 @@
     border-radius: 22px;
   }
   .settings-topic > :first-child {
-    padding: 12px 20px !important;
+    padding: 16px !important; /* the same gap on every side of the icon */
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
   .settings-topic > :not(:first-child) {
+    padding-inline: 16px;
     background: none !important;
     border: 0 !important;
     box-shadow: none !important;
@@ -1155,19 +1156,36 @@
   overflow: visible;
   transition: overflow 0s 380ms allow-discrete;
 }
-/* Blocks of tickets far outside the list aren't drawn, so a long list stays quick. In blocks,
-   because the browser checks each one on every scroll step. */
-.ticket-block {
+/* Blocks of rows far outside the list aren't drawn (see ListBlocks.tsx). */
+.list-block {
   content-visibility: auto;
-  contain-intrinsic-height: auto calc(var(--rows) * 64px);
+  contain-intrinsic-height: auto calc(var(--rows) * var(--row));
   overflow-clip-margin: 400px; /* rows slide in from the block above */
 }
+.ticket-list { --row: 64px; }
+.contact-list { --row: 61px; }
 @media (max-width: 767px) {
-  .ticket-block { contain-intrinsic-height: auto calc(var(--rows) * 82px); }
+  .ticket-list { --row: 82px; }
 }
-.ticket-block:first-child > .contact-row:first-child > button { border-top-width: 0; }
+.list-block:first-child > .contact-row:first-child > button { border-top-width: 0; }
+/* Contacts, as in the Inbox: the line starts under the name (and moves with it while selecting)
+   and stops where the row's content does. */
+.contact-list .contact-row > button { position: relative; padding-top: 1px; }
+.contact-words::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 64px;
+  right: 16px;
+  transition: left 380ms var(--ease-apple); /* as .pick-slot */
+  border-top: 1px solid rgb(255 255 255 / 0.06); /* a border: equally thick on every row at 125% */
+}
+[data-selecting='true'] .contact-words::before { left: 94px; }
+:root[data-theme='light'] .contact-words::before { border-color: rgb(0 0 0 / 0.08); }
+.contact-list .list-block:first-child > .contact-row:first-child > button { padding-top: 0; }
+.list-block:first-child > .contact-row:first-child .contact-words::before { content: none; }
 /* The same colour as its see-through white, but solid: the browser then moves it without repainting. */
-:root:not([data-theme='light']) .ticket-list { background-color: #1d1d1f; }
+:root:not([data-theme='light']) :is(.ticket-list, .contact-list) { background-color: #1d1d1f; }
 .pick-mark {
   display: block;
   flex: none;
@@ -1243,6 +1261,7 @@ button:active > .pick-slot > .pick-mark {
   .pick-slot,
   .pick-mark,
   .pick-mark path,
+  .contact-words::before,
   .contact-row {
     transition: none;
   }

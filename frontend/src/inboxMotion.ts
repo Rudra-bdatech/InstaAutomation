@@ -90,14 +90,14 @@ interface Snapshot {
 const rowsOf = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[data-thread]'));
 
 /**
- * Where a row is. The rows of a block that is far outside the list (see .ticket-block) all count as
+ * Where a row is. The rows of a block that is far outside the list (see .list-block) all count as
  * being where their block is: asking each one would make the browser lay them all out.
  */
 function measurer(area: DOMRect) {
   const blocks = new Map<Element, DOMRect | null>();
   return (row: HTMLElement): DOMRect => {
     const block = row.parentElement;
-    if (!block?.classList.contains('ticket-block')) return row.getBoundingClientRect();
+    if (!block?.classList.contains('list-block')) return row.getBoundingClientRect();
     let far = blocks.get(block);
     if (far === undefined) {
       const r = block.getBoundingClientRect();

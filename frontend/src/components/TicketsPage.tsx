@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   CircleCheck,
@@ -35,19 +35,37 @@ import { ChannelLogo, channelId } from './ChannelDot';
 import { usePhone } from './SwipeChatRow';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import OverlayScrollbar from './OverlayScrollbar';
+import { ListBlocks, useNearEnd } from './ListBlocks';
 import { TICKET_EVENT } from '../inboxNotify';
 import { useListMotion } from '../inboxMotion';
 import { PickMark } from './PickMark';
 import { MAX_PICKED, TicketBulkBar, useBulkTickets } from './TicketBulk';
 
+/** The colours of the status pills in the list; grey where nothing is left to do. */
+const TINT = {
+  todo: 'bg-sky-500/15 text-sky-300',
+  waiting: 'bg-amber-500/15 text-amber-300',
+  done: 'bg-emerald-500/15 text-emerald-300',
+  late: 'bg-orange-500/15 text-orange-300',
+  people: 'bg-violet-500/15 text-violet-300',
+  quiet: 'bg-zinc-500/15 text-zinc-400',
+};
+
 const FILTERS = [
-  { id: 'active', label: 'Active', Icon: Inbox },
-  { id: 'open', label: 'Open', Icon: CircleDot },
-  { id: 'pending', label: 'Waiting on customer', Icon: Hourglass },
-  { id: 'resolved', label: 'Resolved', Icon: CircleCheck },
-  { id: 'closed', label: 'Closed', Icon: CircleX },
-  { id: '', label: 'All', Icon: Layers },
+  { id: 'active', label: 'Active', Icon: Inbox, tint: TINT.todo },
+  { id: 'open', label: 'Open', Icon: CircleDot, tint: TINT.todo },
+  { id: 'pending', label: 'Waiting on customer', Icon: Hourglass, tint: TINT.waiting },
+  { id: 'resolved', label: 'Resolved', Icon: CircleCheck, tint: TINT.done },
+  { id: 'closed', label: 'Closed', Icon: CircleX, tint: TINT.quiet },
+  { id: '', label: 'All', Icon: Layers, tint: TINT.quiet },
 ] as const;
+
+/** An icon on its small coloured square, as in the General & Setup list. */
+const Tile = ({ tint, children }: { tint: string; children: ReactNode }) => (
+  <span className={`w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4 ${tint}`}>
+    {children}
+  </span>
+);
 
 const toggle = (active: boolean) =>
   `apple-press text-[13px] px-3.5 h-9 max-md:h-8 max-md:px-3 rounded-full border whitespace-nowrap transition-colors ${
@@ -80,37 +98,6 @@ function keepSame(cur: Ticket[] | null, next: Ticket[]): Ticket[] {
     const old = had.get(t.id);
     return old && JSON.stringify(old) === JSON.stringify(t) ? old : t;
   });
-}
-
-interface Block {
-  key: number;
-  tickets: Ticket[];
-}
-
-const BLOCK = 25;
-let lastBlock = 0;
-
-/**
- * The list in blocks (see .ticket-block). A ticket stays in its block when others come or go, so
- * no row is built again; a new one joins the block of the ticket below it.
- */
-function toBlocks(tickets: Ticket[], cur: Block[]): Block[] {
-  const at = new Map<number, number>();
-  for (const b of cur) for (const t of b.tickets) at.set(t.id, b.key);
-  const out: Block[] = [];
-  let next: number | null = null; // the block of the ticket below
-  for (let i = tickets.length - 1; i >= 0; i--) {
-    const known = at.get(tickets[i].id);
-    if (known !== undefined) next = known;
-    const last: Block | undefined = out[out.length - 1];
-    if (next !== null) {
-      if (last?.key === next) last.tickets.push(tickets[i]);
-      else out.push({ key: next, tickets: [tickets[i]] });
-    } else if (last && (i + 1) % BLOCK) last.tickets.push(tickets[i]);
-    else out.push({ key: ++lastBlock, tickets: [tickets[i]] });
-  }
-  out.reverse().forEach((b) => b.tickets.reverse());
-  return out;
 }
 
 const capital = (c: string) => c[0].toUpperCase() + c.slice(1);
@@ -273,43 +260,7 @@ const TicketRow = memo(function TicketRow({
   );
 });
 
-/** Rows are built this far above and below the screen. */
-const NEAR_PX = 2000;
-
-/**
- * One block of rows. Far from the screen only its height is left, so the page stays as quick with
- * thousands of tickets as with a hundred.
- */
-function TicketBlock({ tickets, row }: { tickets: Ticket[]; row: (t: Ticket) => ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(true);
-  const count = useRef(tickets.length);
-  count.current = tickets.length;
-  const rowHeight = useRef(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        const e = entries[entries.length - 1];
-        if (!e.isIntersecting && el.childElementCount) rowHeight.current = e.boundingClientRect.height / count.current;
-        setNear(e.isIntersecting);
-      },
-      { root: el.closest('.ticket-list'), rootMargin: `${NEAR_PX}px 0px` },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
-  return (
-    <div
-      ref={ref}
-      className="ticket-block"
-      style={{ '--rows': tickets.length, height: near ? undefined : rowHeight.current * tickets.length } as CSSProperties}
-    >
-      {near && tickets.map(row)}
-    </div>
-  );
-}
+const ticketId = (t: Ticket) => t.id;
 
 /** All tickets of the project, with filters; clicking one opens its chat in the Inbox. */
 export function TicketsPage({
@@ -607,11 +558,15 @@ export function TicketsPage({
   const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
 
   const sideHead = 'px-2 mt-5 mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500';
-  const sideCount = (n: number) => n > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{n}</span>;
+  /** `todo`: these need work, so their number stands out. */
+  const sideCount = (n: number, todo = false) =>
+    n > 0 && (
+      <span className={`text-[12px] tabular-nums ${todo ? 'font-semibold text-sky-300' : 'text-zinc-500'}`}>{n}</span>
+    );
 
   const sideRow = (active: boolean) =>
-    `w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
-      active ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+    `w-full flex items-center justify-between gap-2 pl-[5px] pr-2 py-[5px] rounded-lg transition-colors ${
+      active ? 'bg-white/[0.09] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
     }`;
 
   useEffect(() => {
@@ -646,28 +601,7 @@ export function TicketsPage({
     scrollRef.current?.scrollTo({ top: 0 });
   }, [folder, filter, category, overdue, q, view]);
 
-  // Another list gets blocks of its own.
-  const blocksRef = useRef<{ of: string; blocks: Block[] }>({ of: '', blocks: [] });
-  const blocks = useMemo(() => {
-    const cur = blocksRef.current.of === loadedFor ? blocksRef.current.blocks : [];
-    return toBlocks(tickets ?? [], cur);
-  }, [tickets, loadedFor]);
-  useEffect(() => {
-    blocksRef.current = { of: loadedFor, blocks };
-  }, [blocks, loadedFor]);
-
-  // Well before the end is reached, so scrolling normally never has to wait.
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || moreFailed) return;
-    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && void loadMoreRef.current(), {
-      root: scrollRef.current,
-      rootMargin: '1600px 0px',
-    });
-    seen.observe(end);
-    return () => seen.disconnect();
-  }, [tickets, loadedFor, hasMore, moreFailed, view]);
+  const endRef = useNearEnd<HTMLDivElement>(() => void loadMoreRef.current(), !moreFailed && hasMore && view === 'list', tickets);
 
   // "Select all" picks up to 200, so have that many here.
   useEffect(() => {
@@ -699,7 +633,7 @@ export function TicketsPage({
       <nav
         aria-label="Ticket folders"
         data-vt="side"
-        className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
+        className="hidden lg:flex w-56 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
       >
         <div className="flex items-center gap-2 pl-2 pr-1 pt-1.5 mb-2 min-h-[32px]">
           <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Tickets</span>
@@ -709,15 +643,15 @@ export function TicketsPage({
         </div>
         {/* One status and one person or team are picked at a time; Overdue narrows any of them. */}
         <div className="space-y-px text-[13px]" role="group" aria-label="Status">
-          {FILTERS.map(({ id, label, Icon }) => {
+          {FILTERS.map(({ id, label, Icon, tint }) => {
             const active = view === 'list' && filter === id;
             return (
               <button key={id || 'any'} type="button" onClick={() => pickStatus(id)} aria-pressed={active} className={sideRow(active)}>
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0 text-sky-400" />
+                  <Tile tint={tint}><Icon /></Tile>
                   <span className="truncate">{id ? label : 'Any status'}</span>
                 </span>
-                {sideCount(statusCount(id))}
+                {sideCount(statusCount(id), id === 'active' || id === 'open')}
               </button>
             );
           })}
@@ -732,14 +666,14 @@ export function TicketsPage({
             className={sideRow(view === 'list' && overdue)}
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <Clock className={`w-4 h-4 shrink-0 ${counts?.overdue ? 'text-amber-400' : 'text-sky-400'}`} />
+              <Tile tint={counts?.overdue ? TINT.late : TINT.quiet}><Clock /></Tile>
               <span className="truncate">Overdue only</span>
             </span>
             {view === 'list' && overdue ? (
               <X className="w-3.5 h-3.5 shrink-0 text-zinc-400" aria-hidden />
             ) : (
               Boolean(counts?.overdue) && (
-                <span className="text-[12px] tabular-nums text-amber-400 font-semibold">{counts?.overdue}</span>
+                <span className="text-[12px] tabular-nums text-orange-300 font-semibold">{counts?.overdue}</span>
               )
             )}
           </button>
@@ -749,7 +683,7 @@ export function TicketsPage({
           {folders.map((f) => (
             <button key={f.id} type="button" onClick={() => pickFolder(f.id)} className={sideRow(view === 'list' && folder === f.id)}>
               <span className="flex items-center gap-2.5 min-w-0">
-                <span className="text-sky-400">{f.id === 'all' ? <Users className="w-4 h-4" /> : f.icon}</span>
+                <Tile tint={TINT.people}>{f.id === 'all' ? <Users /> : f.icon}</Tile>
                 <span className="truncate">{f.id === 'all' ? 'Everyone' : f.label}</span>
               </span>
               {sideCount(f.count)}
@@ -794,9 +728,9 @@ export function TicketsPage({
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     {f.team ? (
-                      <TeamIcon team={f.team} />
+                      <TeamIcon team={f.team} className="!w-6 !h-6 !rounded-[6px] [&>svg]:w-4 [&>svg]:h-4" />
                     ) : (
-                      <UsersRound className="w-4 h-4 mx-0.5 shrink-0 text-zinc-500" />
+                      <Tile tint={TINT.quiet}><UsersRound /></Tile>
                     )}
                     <span className="truncate">{f.label}</span>
                     {f.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
@@ -1081,10 +1015,11 @@ export function TicketsPage({
                 />
               ) : (
                 <div className="arrive" data-selecting={selecting}>
-                  {blocks.map((block) => (
-                  <TicketBlock
-                    key={block.key}
-                    tickets={block.tickets}
+                  <ListBlocks
+                    name="tickets"
+                    items={tickets}
+                    idOf={ticketId}
+                    list={loadedFor}
                     row={(saved) => {
                     const t = bulk.preview(saved);
                     const due = dueLabel(t, now);
@@ -1104,7 +1039,6 @@ export function TicketsPage({
                     );
                     }}
                   />
-                  ))}
                   {hasMore && tickets.length < MOST ? (
                     <div ref={endRef} className="h-12 flex items-center justify-center text-xs text-zinc-500">
                       {moreFailed ? (

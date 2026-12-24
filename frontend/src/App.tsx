@@ -2003,6 +2003,31 @@ export default function App() {
           onSectionChange={setSettingsSection}
           onProjectChanged={loadProjects}
         />
+      ) : role === 'admin' && tab === 'contacts' ? (
+        // The list scrolls inside its own card, as on the Tickets page.
+        <main data-vt="page" className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#141416] border border-[#262629] rounded-xl p-3 md:p-6 overflow-hidden">
+          <ContactsPage
+            key={projectId ?? 0}
+            projectId={projectId}
+            onDeleted={(ids) => {
+              const gone = new Set(ids);
+              setContacts((cur) => cur.filter((c) => !gone.has(c.subscriber_id)));
+              setSelectedContactId((cur) => (cur && gone.has(cur) ? null : cur));
+            }}
+            contacts={contacts}
+            loading={contactsOf !== projectId}
+            search={contactSearch}
+            onSearch={setContactSearch}
+            onOpen={(id) =>
+              zoomIntoChat(id, `c:${id}`, () => {
+                setOpenedContact(contacts.find((c) => c.subscriber_id === id) ?? null);
+                setSelectedContactId(id);
+                setInboxBackTo({ tab: 'contacts', label: 'Contacts', row: `c:${id}` });
+                setTab('inbox');
+              })
+            }
+          />
+        </main>
       ) : (
         <main data-vt="page" data-zoom-scroll className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl p-4 md:p-6 overflow-y-auto overflow-x-hidden no-scrollbar relative">
           <div key={`${tab}-${projectId}`} className="apple-enter">
@@ -2055,30 +2080,6 @@ export default function App() {
                   }}
                 />
               </>
-            )}
-
-            {role === 'admin' && tab === 'contacts' && (
-              <ContactsPage
-                key={projectId ?? 0}
-                projectId={projectId}
-                onDeleted={(ids) => {
-                  const gone = new Set(ids);
-                  setContacts((cur) => cur.filter((c) => !gone.has(c.subscriber_id)));
-                  setSelectedContactId((cur) => (cur && gone.has(cur) ? null : cur));
-                }}
-                contacts={contacts}
-                loading={contactsOf !== projectId}
-                search={contactSearch}
-                onSearch={setContactSearch}
-                onOpen={(id) =>
-                  zoomIntoChat(id, `c:${id}`, () => {
-                    setOpenedContact(contacts.find((c) => c.subscriber_id === id) ?? null);
-                    setSelectedContactId(id);
-                    setInboxBackTo({ tab: 'contacts', label: 'Contacts', row: `c:${id}` });
-                    setTab('inbox');
-                  })
-                }
-              />
             )}
 
             {tab === 'knowledge' && (
