@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   EditorContent,
   getHTMLFromFragment,
@@ -52,6 +52,8 @@ import { createPortal } from 'react-dom';
 import { SWIPE_ROW } from './swipeRow';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useSlideAway } from './PopUp';
 import { DarkSelect } from './DarkSelect';
 import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
 import OverlayScrollbar from './OverlayScrollbar';
@@ -370,33 +372,29 @@ function UrlPrompt({
 }) {
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const { phone, open, close } = useSlideAway(onClose);
   const typed = value.trim().toLowerCase();
   const looksLikeUrl = /^(https?:|mailto:|tel:|www\.)/.test(typed) || typed.includes('/');
   const picks = looksLikeUrl
     ? []
     : (articles ?? []).filter((a) => !typed || a.title.toLowerCase().includes(typed)).slice(0, 6);
-  return createPortal(
-    <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4" onClick={onClose}>
-      <form
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const err = onSubmit(value.trim());
-          if (err) setError(err);
-          else onClose();
-        }}
-        className="w-full max-w-md rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-5 space-y-3 shadow-2xl"
-      >
-        <p className="text-sm font-semibold text-white">{title}</p>
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const err = onSubmit(value.trim());
+    if (err) setError(err);
+    else close();
+  };
+  const fields = (
+    <>
         <input
-          autoFocus
+          autoFocus={!phone}
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
             setError(null);
           }}
           placeholder={placeholder}
-          className="w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+          className="w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
         />
         {error && <p className="text-xs text-rose-300">{error}</p>}
         {picks.length > 0 && (
@@ -412,9 +410,9 @@ function UrlPrompt({
                   onClick={() => {
                     const err = onSubmit(a.url);
                     if (err) setError(err);
-                    else onClose();
+                    else close();
                   }}
-                  className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-white/[0.05] truncate"
+                  className="w-full text-left px-3 py-2 text-sm text-zinc-200 hover:bg-white/[0.05] min-h-[44px] md:min-h-0 truncate"
                 >
                   {a.title}
                 </button>
@@ -425,13 +423,36 @@ function UrlPrompt({
         )}
         <div className="flex items-center justify-end gap-2">
           {onRemove && (
-            <button type="button" onClick={() => { onRemove(); onClose(); }} className="mr-auto text-xs text-rose-300 hover:text-rose-200">
+            <button type="button" onClick={() => { onRemove(); close(); }} className="mr-auto min-h-[44px] md:min-h-0 text-sm md:text-xs text-rose-300 hover:text-rose-200">
               Remove link
             </button>
           )}
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07]">Cancel</button>
-          <button type="submit" className="px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200">Done</button>
+          <button type="button" onClick={close} className={`px-5 md:px-4 py-1.5 min-h-[44px] md:min-h-0 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07] ${phone ? 'bg-white/[0.08]' : ''}`}>Cancel</button>
+          <button type="submit" className="px-5 md:px-4 py-1.5 min-h-[44px] md:min-h-0 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200">Done</button>
         </div>
+    </>
+  );
+  if (phone) {
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={close}
+        label={title}
+        header={<h2 className="px-5 pb-2 text-[17px] font-semibold tracking-tight text-white">{title}</h2>}
+      >
+        <form onSubmit={submit} className="px-3 pb-1 space-y-3">{fields}</form>
+      </MobileBottomSheet>
+    );
+  }
+  return createPortal(
+    <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4" onClick={onClose}>
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={submit}
+        className="w-full max-w-md rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-5 space-y-3 shadow-2xl"
+      >
+        <p className="text-sm font-semibold text-white">{title}</p>
+        {fields}
       </form>
     </div>,
     document.body,

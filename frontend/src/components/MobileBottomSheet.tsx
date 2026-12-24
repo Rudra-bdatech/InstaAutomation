@@ -96,7 +96,7 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
     <div className="fixed inset-0 z-[100] flex items-end justify-center md:hidden">
       <div
         aria-hidden="true"
-        onClick={onClose}
+        onClick={open ? onClose : undefined}
         className={`fixed inset-0 bg-black/60 backdrop-blur-[2px] transition-opacity duration-300 ease-out ${
           shown ? 'opacity-100' : 'opacity-0'
         }`}
@@ -113,6 +113,9 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
         }}
         className={`relative z-10 w-full max-h-[82dvh] sheet-top flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-[translate] duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
           shown ? 'translate-y-0 opacity-100' : 'translate-y-full motion-reduce:opacity-0'
+        } ${
+          // Sliding away: a second tap lands on the dimmed page, not on a button again.
+          open ? '' : 'pointer-events-none'
         }`}
       >
         {behind}

@@ -1,6 +1,23 @@
-import { useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { usePhone } from './SwipeChatRow';
+
+/** For a pop-up its parent removes as soon as it closes: on a phone it slides away first. */
+export function useSlideAway(onClose: () => void) {
+  const phone = usePhone();
+  const [open, setOpen] = useState(true);
+  const timer = useRef<number | undefined>(undefined);
+  const done = useRef(onClose);
+  done.current = onClose;
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const close = useCallback(() => {
+    if (!phone) return done.current();
+    setOpen(false);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => done.current(), 320);
+  }, [phone]);
+  return { phone, open, close };
+}
 
 /** A pop-up: a card in the middle on a computer, a sheet that slides up on a phone. */
 export function PopUp({

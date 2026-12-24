@@ -7986,14 +7986,55 @@ function ReplySheet({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
-  if (!reply) return null;
-  const failed = reply.status === 'failed';
+  const phone = usePhone();
+  // Keep the words while the sheet slides away.
+  const last = useRef(reply);
+  if (reply) last.current = reply;
+  const shown = reply ?? (phone ? last.current : null);
+  if (!shown) return null;
+  const failed = shown.status === 'failed';
   const choices: [string, string, (r: OutgoingReply) => void][] = [
-    ...(failed && !reply.final ? [['Try again', 'text-sky-400', onRetry] as [string, string, typeof onRetry]] : []),
-    ...(reply.media || reply.article ? [] : [['Edit', 'text-sky-400', onEdit] as [string, string, typeof onEdit]]),
+    ...(failed && !shown.final ? [['Try again', 'text-sky-400', onRetry] as [string, string, typeof onRetry]] : []),
+    ...(shown.media || shown.article ? [] : [['Edit', 'text-sky-400', onEdit] as [string, string, typeof onEdit]]),
     ['Delete', 'text-red-400', onDelete],
     ['Cancel', 'text-zinc-300', () => undefined],
   ];
+  const heading = failed ? 'Message not sent' : 'Waiting for the network';
+  const why = failed ? shown.error : 'It sends by itself as soon as you are back online.';
+  if (phone) {
+    const rows = choices.map(([label, tone, act]) => (
+      <button
+        key={label}
+        type="button"
+        onClick={() => {
+          onClose();
+          act(shown);
+        }}
+        className={`w-full min-h-[48px] text-[16px] active:bg-white/[0.08] ${tone}`}
+      >
+        {label}
+      </button>
+    ));
+    const cancel = rows.pop();
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={onClose}
+        label={heading}
+        header={
+          <div className="px-5 pb-2 text-center">
+            <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-white">{heading}</h2>
+            <p className="text-[13px] leading-snug text-zinc-400 mt-1">{why}</p>
+          </div>
+        }
+      >
+        <div className="px-2 pb-1 space-y-2">
+          <SheetGroup>{rows}</SheetGroup>
+          <SheetGroup>{cancel}</SheetGroup>
+        </div>
+      </MobileBottomSheet>
+    );
+  }
   return createPortal(
     <div
       onClick={onClose}
@@ -8008,10 +8049,10 @@ function ReplySheet({
       >
         <div className="px-5 pt-5 pb-4">
           <h2 id="reply-sheet-title" className="text-[15px] font-semibold tracking-[-0.01em] text-white">
-            {failed ? 'Message not sent' : 'Waiting for the network'}
+            {heading}
           </h2>
           <p className="text-[13px] leading-snug text-zinc-400 mt-1.5">
-            {failed ? reply.error : 'It sends by itself as soon as you are back online.'}
+            {why}
           </p>
         </div>
         {choices.map(([label, tone, act], i) => (
@@ -8021,7 +8062,7 @@ function ReplySheet({
             type="button"
             onClick={() => {
               onClose();
-              act(reply);
+              act(shown);
             }}
             className={`w-full h-11 border-t border-white/[0.08] text-[15px] ${i === 0 ? 'font-semibold' : ''} ${tone} hover:bg-white/[0.06] focus:outline-none focus-visible:bg-white/[0.08]`}
           >

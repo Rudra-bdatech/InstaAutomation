@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useKeptState } from '../reloadMemory';
 import { EmptyState } from './EmptyState';
 import { BoneRows } from './Skeleton';
@@ -50,6 +50,7 @@ import {
   type HelpSection,
 } from './HelpArticleEditor';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
+import { useSlideAway } from './PopUp';
 import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
@@ -115,9 +116,10 @@ function CollectionDialog({
   const [icon, setIcon] = useState(initial?.icon ?? 'book');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { phone, open, close } = useSlideAway(onClose);
 
   const save = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || saving) return;
     setSaving(true);
     const res = await api(initial ? `/api/help/collections/${initial.id}` : '/api/help/collections', {
       method: initial ? 'PATCH' : 'POST',
@@ -129,29 +131,25 @@ function CollectionDialog({
       return;
     }
     onSaved();
-    onClose();
+    close();
   };
 
-  return (
-    <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4 apple-backdrop" onClick={onClose}>
-      <form
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-        className="w-full max-w-md rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-5 space-y-4 shadow-2xl apple-enter"
-      >
-        <p className="text-base font-semibold text-white">{initial ? 'Edit collection' : 'New collection'}</p>
+  const heading = initial ? 'Edit collection' : 'New collection';
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void save();
+  };
+  const fields = (
+    <>
         <div className="space-y-1.5">
           <label className="text-xs text-zinc-400">Name</label>
           <input
-            autoFocus
+            autoFocus={!phone}
             value={title}
             maxLength={120}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Shipping & delivery"
-            className="w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+            className="w-full bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
           />
         </div>
         <div className="space-y-1.5">
@@ -162,19 +160,19 @@ function CollectionDialog({
             rows={2}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="One line about what's inside"
-            className="w-full resize-none bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+            className="w-full resize-none bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
           />
         </div>
         <div className="space-y-1.5">
           <label className="text-xs text-zinc-400">Icon</label>
-          <div className="grid grid-cols-10 gap-1">
+          <div className="grid grid-cols-7 md:grid-cols-10 gap-1">
             {Object.entries(COLLECTION_ICONS).map(([key, Icon]) => (
               <button
                 key={key}
                 type="button"
                 title={key}
                 onClick={() => setIcon(key)}
-                className={`h-8 rounded-lg flex items-center justify-center ${
+                className={`h-10 md:h-8 rounded-lg flex items-center justify-center ${
                   icon === key ? 'bg-white text-[#0a0a0a]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
                 }`}
               >
@@ -184,19 +182,43 @@ function CollectionDialog({
           </div>
         </div>
         {error && <p className="text-xs text-rose-300">{error}</p>}
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07]">
+        <div className="grid grid-cols-2 md:flex md:justify-end gap-2 pt-1">
+          <button type="button" onClick={close} className={`px-4 py-1.5 min-h-[44px] md:min-h-0 rounded-full text-sm text-zinc-300 hover:bg-white/[0.07] ${phone ? 'bg-white/[0.08]' : ''}`}>
             Cancel
           </button>
           <button
             type="submit"
             disabled={saving || !title.trim()}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 min-h-[44px] md:min-h-0 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-40"
           >
             {saving && <Loader2 size={14} className="animate-spin" />}
             {initial ? 'Save' : 'Create'}
           </button>
         </div>
+    </>
+  );
+
+  if (phone) {
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={close}
+        label={heading}
+        header={<h2 className="px-5 pb-2 text-[17px] font-semibold tracking-tight text-white">{heading}</h2>}
+      >
+        <form onSubmit={submit} className="px-3 pb-1 space-y-4">{fields}</form>
+      </MobileBottomSheet>
+    );
+  }
+  return (
+    <div className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px] flex items-center justify-center p-4 apple-backdrop" onClick={onClose}>
+      <form
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={submit}
+        className="w-full max-w-md rounded-[22px] bg-[#1c1d22] border border-white/[0.08] p-5 space-y-4 shadow-2xl apple-enter"
+      >
+        <p className="text-base font-semibold text-white">{heading}</p>
+        {fields}
       </form>
     </div>
   );

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useSlideAway } from './PopUp';
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-lg px-3 pr-10 py-2 text-base md:text-sm text-white placeholder-zinc-500 outline-none focus:border-zinc-500';
@@ -50,6 +52,7 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const { phone, open, close } = useSlideAway(onClose);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +73,61 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
     setError(typeof data?.detail === 'string' ? data.detail : 'Could not change the password.');
   };
 
+  const body = done ? (
+          <div className="space-y-4">
+            <p className="text-sm text-emerald-300">Password changed. Use the new one next time you sign in.</p>
+            <button
+              type="button"
+              onClick={close}
+              className="w-full min-h-[44px] md:min-h-0 rounded-full md:rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200"
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <PasswordInput
+              value={current}
+              onChange={setCurrent}
+              placeholder="Current password"
+              autoComplete="current-password"
+              autoFocus={!phone}
+            />
+            <PasswordInput
+              value={next}
+              onChange={setNext}
+              placeholder="New password (8+ characters)"
+              autoComplete="new-password"
+            />
+            <PasswordInput
+              value={again}
+              onChange={setAgain}
+              placeholder="New password again"
+              autoComplete="new-password"
+            />
+            {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full min-h-[44px] md:min-h-0 rounded-full md:rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-60"
+            >
+              {busy ? 'Saving…' : 'Change password'}
+            </button>
+          </form>
+        );
+
+  if (phone) {
+    return (
+      <MobileBottomSheet
+        open={open}
+        onClose={close}
+        label="Change password"
+        header={<h2 className="px-5 pb-2 text-[17px] font-semibold tracking-tight text-white">Change password</h2>}
+      >
+        <div className="px-3 pb-1">{body}</div>
+      </MobileBottomSheet>
+    );
+  }
   return (
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
@@ -92,48 +150,7 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
             <X className="w-4 h-4" />
           </button>
         </div>
-        {done ? (
-          <div className="space-y-4">
-            <p className="text-sm text-emerald-300">Password changed. Use the new one next time you sign in.</p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200"
-            >
-              Done
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={submit} className="space-y-3">
-            <PasswordInput
-              value={current}
-              onChange={setCurrent}
-              placeholder="Current password"
-              autoComplete="current-password"
-              autoFocus
-            />
-            <PasswordInput
-              value={next}
-              onChange={setNext}
-              placeholder="New password (8+ characters)"
-              autoComplete="new-password"
-            />
-            <PasswordInput
-              value={again}
-              onChange={setAgain}
-              placeholder="New password again"
-              autoComplete="new-password"
-            />
-            {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-lg bg-white py-2 text-sm font-semibold text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-60"
-            >
-              {busy ? 'Saving…' : 'Change password'}
-            </button>
-          </form>
-        )}
+        {body}
       </div>
     </div>
   );

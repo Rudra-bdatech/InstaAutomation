@@ -9,6 +9,7 @@ import {
 // Coming soon section switched off for now:
 // import { KeyRound, Link2, MessageCircle } from 'lucide-react';
 // import { AndroidSmsAppIcon, LineAppIcon, SkoolAppIcon, TwilioAppIcon, ViberAppIcon, WhatsAppAppIcon } from './brandIcons';
+import { ConfirmDialog } from './ConfirmDialog';
 import { WhatsAppWebCard } from './WhatsAppWebCard';
 // Telegram switched off for now: import { TelegramCard } from './TelegramCard';
 import { EmailSettingsCard } from './EmailSettingsCard';
@@ -168,9 +169,10 @@ export function ChannelsPage({
     }
   };
 
+  const [askDisconnect, setAskDisconnect] = useState(false);
   const disconnectIg = async () => {
+    setAskDisconnect(false);
     if (!project || disconnecting) return;
-    if (!window.confirm('Disconnect Instagram from this project?')) return;
     setDisconnecting(true);
     try {
       const r = await api(`/api/projects/${projectId}/disconnect-instagram`, { method: 'POST' });
@@ -226,6 +228,14 @@ export function ChannelsPage({
 
   return (
     <div className="w-full space-y-6 max-md:space-y-5">
+      <ConfirmDialog
+        open={askDisconnect}
+        title="Disconnect Instagram?"
+        message="Instagram messages stop arriving in this project. You can connect it again any time."
+        confirmLabel="Disconnect"
+        onConfirm={() => void disconnectIg()}
+        onCancel={() => setAskDisconnect(false)}
+      />
       <SettingsTabs section="channels" onChange={onSectionChange} showBanners={showBanners} />
 
       <header className="flex items-end justify-between gap-4 flex-wrap">
@@ -377,7 +387,7 @@ export function ChannelsPage({
                     <button
                       type="button"
                       disabled={disconnecting}
-                      onClick={() => void disconnectIg()}
+                      onClick={() => setAskDisconnect(true)}
                       className="apple-press text-[13px] font-medium text-rose-400 hover:text-rose-300 disabled:opacity-50 px-2 py-1"
                     >
                       {disconnecting ? 'Disconnecting…' : 'Disconnect'}
