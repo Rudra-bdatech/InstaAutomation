@@ -71,6 +71,7 @@ import {
 } from '../api';
 import { CHAT_THEMES, useLightMode } from './chatThemes';
 import WidgetWallpaperPicker from './WidgetWallpaperPicker';
+import { imageTooBig } from '../smallPhoto';
 
 const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-black/20 border border-white/[0.08] rounded-xl px-3 py-2 text-base md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2] transition-colors';
@@ -1600,17 +1601,16 @@ function ChatEditorSettings({
   const uploadImage = async (
     file: File,
     opts: {
-      maxBytes?: number;
       setUploading: (v: boolean) => void;
       setErr: (msg: string | null) => void;
       inputRef: React.RefObject<HTMLInputElement>;
       onSuccess: (url: string) => Promise<void>;
     },
   ) => {
-    opts.setErr(null);
-    if (opts.maxBytes && file.size > opts.maxBytes) {
+    const tooBig = imageTooBig(file);
+    opts.setErr(tooBig);
+    if (tooBig) {
       if (opts.inputRef.current) opts.inputRef.current.value = '';
-      opts.setErr(`Image must be under ${Math.round(opts.maxBytes / (1024 * 1024))} MB.`);
       return;
     }
     opts.setUploading(true);
@@ -1641,7 +1641,6 @@ function ChatEditorSettings({
 
   const uploadLauncherLogo = (file: File) =>
     uploadImage(file, {
-      maxBytes: 5 * 1024 * 1024,
       setUploading: setUploadingLauncherLogo,
       setErr: setLauncherLogoError,
       inputRef: launcherLogoInputRef,

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { api } from '../api';
 import { TeamIcon } from './teamIcons';
+import { smallPhoto } from '../smallPhoto';
 
 /* Who is in a ticket team and how busy each of them is (Tickets page). */
 
@@ -69,7 +70,7 @@ function Avatar({ person, size = 'md' }: { person: TeamPerson; size?: 'sm' | 'md
       <span className="w-full h-full rounded-full overflow-hidden inline-flex items-center justify-center font-medium tracking-wide text-white bg-gradient-to-b from-[#a9aeb7] to-[#858a93]">
         {photo ? (
           <img
-            src={photo}
+            src={smallPhoto(photo)}
             alt=""
             referrerPolicy="no-referrer"
             onError={() => setBroken(true)}

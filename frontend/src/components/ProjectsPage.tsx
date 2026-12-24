@@ -15,6 +15,7 @@ import {
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SlidingPill } from './SlidingPill';
+import { smallPhoto } from '../smallPhoto';
 
 interface ProjectOverview extends ProjectSummary {
   contacts: number;
@@ -79,7 +80,7 @@ function ProjectIcon({ p, size }: { p: ProjectOverview; size: 'md' | 'sm' }) {
   if (p.avatar_url && !broken) {
     return (
       <img
-        src={p.avatar_url}
+        src={smallPhoto(p.avatar_url)}
         alt=""
         onError={() => setBroken(true)}
         className={`${box} object-cover shrink-0`}

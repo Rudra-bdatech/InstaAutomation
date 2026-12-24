@@ -56,6 +56,7 @@ import { DarkSelect } from './DarkSelect';
 import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
 import OverlayScrollbar from './OverlayScrollbar';
 import { BonePage } from './Skeleton';
+import { imageTooBig } from '../smallPhoto';
 
 export type Audience = 'everyone' | 'signed_in' | 'team';
 
@@ -675,8 +676,10 @@ export function HelpArticleEditor({
 
   const uploadImage = async (file: File, pos?: number) => {
     if (!editor) return;
+    const tooBig = imageTooBig(file);
+    setError(tooBig);
+    if (tooBig) return;
     setUploading(true);
-    setError(null);
     const form = new FormData();
     form.append('file', file);
     const res = await api('/api/media/upload', { method: 'POST', body: form });

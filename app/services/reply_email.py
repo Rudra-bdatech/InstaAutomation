@@ -28,6 +28,7 @@ from app.services.bot.citations import strip_citations
 from app.services.conversations import lock_lead
 from app.services.email import domain_accepts_mail, email_configured, send_email
 from app.services.email_inbox import SENT_IDS_KEY, bot_reply_allowed, mailbox_connected
+from app.services.media.small_photo import small_photo
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +134,7 @@ def _short(text: str, limit: int = 280) -> str:
 def _avatar(sender: Sender, color: str, size: int = 36) -> str:
     if sender.avatar_url:
         return (
-            f'<img src="{html.escape(sender.avatar_url, quote=True)}" width="{size}" '
+            f'<img src="{html.escape(small_photo(sender.avatar_url), quote=True)}" width="{size}" '
             f'height="{size}" alt="" style="display:block;width:{size}px;height:{size}px;'
             f'border-radius:50%;object-fit:cover;border:0">'
         )

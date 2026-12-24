@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, getProjectId } from './api';
+import { imageTooBig } from './smallPhoto';
 
 /**
  * Replies on their way out, like WhatsApp. They show in the chat the moment Send is pressed and go
@@ -160,8 +161,9 @@ export function addReply(reply: Omit<OutgoingReply, 'cid' | 'status' | 'queuedAt
   const added: OutgoingReply = { ...reply, cid, status: 'sending', queuedAt: Date.now() };
   if (file) {
     files.set(cid, { file, preview: URL.createObjectURL(file) });
-    if (file.size > MAX_FILE_BYTES) {
-      Object.assign(added, { status: 'failed', final: true, error: 'This file is bigger than 15 MB.' });
+    const tooBig = imageTooBig(file) ?? (file.size > MAX_FILE_BYTES ? 'This file is bigger than 15 MB.' : null);
+    if (tooBig) {
+      Object.assign(added, { status: 'failed', final: true, error: tooBig });
     }
   }
   change([...replies, added]);

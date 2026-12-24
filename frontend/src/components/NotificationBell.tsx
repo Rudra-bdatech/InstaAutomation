@@ -7,6 +7,7 @@ import { BellCount, RingingBell, type BellHandle } from './RingingBell';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { SwipeToRemove } from './SwipeToRemove';
+import { smallPhoto } from '../smallPhoto';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
 /** Rings the bell this moment, together with the sound; the new entry is loaded a bit later. */
@@ -94,7 +95,7 @@ function NotificationAvatar({ item }: { item: BellItem }) {
     <span className="relative w-9 h-9 shrink-0 block">
       {showImg ? (
         <img
-          src={item.avatar_url!}
+          src={smallPhoto(item.avatar_url!)}
           alt={label}
           onError={() => setImgFailed(true)}
           className="w-9 h-9 rounded-full object-cover ring-1 ring-white/[0.12]"

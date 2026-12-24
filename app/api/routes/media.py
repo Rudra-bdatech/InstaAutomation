@@ -10,6 +10,7 @@ from app.services.media.attachments import AttachmentError, store_attachment
 router = APIRouter(prefix="/api/media", tags=["media"])
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB
+MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB, the same as in frontend/src/smallPhoto.ts
 
 
 @router.post("/upload")
@@ -23,6 +24,11 @@ async def upload_media(
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail="File exceeds 15MB limit",
+        )
+    if (file.content_type or "").startswith("image/") and len(content) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="This image is bigger than 5 MB. Please pick a smaller one.",
         )
     try:
         return await store_attachment(

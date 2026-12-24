@@ -37,6 +37,7 @@ import {
   type QuickReply,
   type StepType,
 } from './FlowSteps';
+import { imageTooBig } from '../smallPhoto';
 
 const EDITOR_TOUR: TourStep[] = [
   {
@@ -592,13 +593,21 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
     setPublishedSnapshot(currentSnapshot);
   };
 
+  const [uploadError, setUploadError] = useState<{ node?: string; text: string } | null>(null);
   const handleCloudinaryUpload = async (file: File) => {
+    const node = selectedNode?.id;
+    const tooBig = imageTooBig(file);
+    setUploadError(tooBig ? { node, text: tooBig } : null);
+    if (tooBig) return;
     const formData = new FormData();
     formData.append('file', file);
     const res = await api('/api/media/upload', { method: 'POST', body: formData });
     if (res.ok) {
       const data = await res.json();
       updateSelectedNodeData({ mediaUrl: data.url, mediaType: data.media_type });
+    } else {
+      const data = await res.json().catch(() => null);
+      setUploadError({ node, text: typeof data?.detail === 'string' ? data.detail : 'Upload failed. Please try again.' });
     }
   };
 
@@ -1093,10 +1102,14 @@ export function FlowEditor({ flowId, onBack, onOpenChat }: FlowEditorProps) {
                       className="hidden"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = '';
                         if (file) void handleCloudinaryUpload(file);
                       }}
                     />
                   </label>
+                  {uploadError && uploadError.node === selectedNode.id && (
+                    <p role="alert" className="text-xs text-rose-400 mt-1.5">{uploadError.text}</p>
+                  )}
                   {Boolean(selectedNode.data.mediaUrl) && (
                     <p className="text-[11px] text-emerald-400 mt-1 truncate">
                       Attached: {String(selectedNode.data.mediaUrl)}

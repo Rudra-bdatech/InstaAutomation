@@ -79,6 +79,7 @@ from app.services.conversations import (
 )
 from app.services.media.attachments import AttachmentError, store_attachment
 from app.services.media.cleanup import asset_of
+from app.services.media.small_photo import small_photo
 
 router = APIRouter(tags=["widget"])
 
@@ -288,6 +289,11 @@ def _clean_avatar_url(value: Any) -> str:
     if len(url) <= 1000 and (url.startswith("https://") or url.startswith("http://")):
         return url
     return ""
+
+
+def _face_url(value: Any) -> str:
+    """A photo or logo as the chatbot shows it: a small copy, light on the visitor's data."""
+    return small_photo(_clean_avatar_url(value))
 
 
 def _asks_for_contact(project: Project) -> bool:
@@ -673,7 +679,7 @@ async def _author_cards(db: AsyncSession, usernames: set[str]) -> dict[str, dict
         cards[admin] = {
             "name": label,
             "initials": _initials(label),
-            "avatar_url": _clean_avatar_url(setting.value) if setting and setting.value else None,
+            "avatar_url": _face_url(setting.value) if setting and setting.value else None,
         }
     others = usernames - {admin}
     if others:
@@ -681,7 +687,7 @@ async def _author_cards(db: AsyncSession, usernames: set[str]) -> dict[str, dict
             cards[tm.username] = {
                 "name": tm.display_name,
                 "initials": _initials(tm.display_name),
-                "avatar_url": _clean_avatar_url(tm.avatar_url) or None,
+                "avatar_url": _face_url(tm.avatar_url) or None,
             }
     return cards
 
@@ -721,7 +727,7 @@ async def widget_config(
         {
             "name": m.display_name,
             "initials": _initials(m.display_name),
-            "avatar_url": _clean_avatar_url(m.avatar_url),
+            "avatar_url": _face_url(m.avatar_url),
             "online": m.username in online,
         }
         for m in members
@@ -731,7 +737,7 @@ async def widget_config(
         admin_setting = await db.scalar(
             select(AppSetting).where(AppSetting.key == f"user_avatar:{admin_username}")
         )
-        admin_avatar = _clean_avatar_url(admin_setting.value) if admin_setting and admin_setting.value else None
+        admin_avatar = _face_url(admin_setting.value) if admin_setting and admin_setting.value else None
         if admin_avatar:
             admin_label = "Team" if admin_username.lower() == "admin" else admin_username
             team_avatars.append(
@@ -777,7 +783,7 @@ async def widget_config(
         "title": str(ws.get("title") or project.name),
         "color": str(ws.get("color") or "#111827"),
         "greeting": str(ws.get("greeting") or "Hi! How can we help you today?"),
-        "avatar_url": _clean_avatar_url(ws.get("avatar_url")),
+        "avatar_url": _face_url(ws.get("avatar_url")),
         "team_avatars": team_avatars[:3],
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "ask_contact": _asks_for_contact(project),
@@ -789,7 +795,7 @@ async def widget_config(
         "launcher_style": "pill" if ws.get("launcher_style") == "pill" else "circle",
         "launcher_label": str(ws.get("launcher_label") or "Chat with us")[:30],
         "launcher_icon": ws.get("launcher_icon") if ws.get("launcher_icon") in {"robot", "chat", "sparkles", "logo"} else "robot",
-        "launcher_logo_url": _clean_avatar_url(ws.get("launcher_logo_url")),
+        "launcher_logo_url": _face_url(ws.get("launcher_logo_url")),
         "header_style": ws.get("header_style") if ws.get("header_style") in {"default", "solid", "gradient"} else "default",
         "header_color": _clean_hex(ws.get("header_color")),
         "header_color_2": _clean_hex(ws.get("header_color_2")),
@@ -942,7 +948,7 @@ async def widget_session(
             assigned_agent = {
                 "name": lbl,
                 "initials": _initials(lbl),
-                "avatar_url": _clean_avatar_url(s.value) if s and s.value else None,
+                "avatar_url": _face_url(s.value) if s and s.value else None,
             }
         else:
             tm = await db.scalar(select(TeamUser).where(TeamUser.username == assigned_to))
@@ -950,7 +956,7 @@ async def widget_session(
                 assigned_agent = {
                     "name": tm.display_name,
                     "initials": _initials(tm.display_name),
-                    "avatar_url": _clean_avatar_url(tm.avatar_url),
+                    "avatar_url": _face_url(tm.avatar_url),
                 }
     from app.services.bot.respond import BOT_PAUSE_MS
 
@@ -1498,7 +1504,7 @@ async def widget_socket(websocket: WebSocket) -> None:
                 {
                     "name": raw_agent.get("name"),
                     "initials": raw_agent.get("initials"),
-                    "avatar_url": _clean_avatar_url(raw_agent.get("avatar_url")),
+                    "avatar_url": _face_url(raw_agent.get("avatar_url")),
                 }
                 if isinstance(raw_agent, dict)
                 else None
@@ -1519,7 +1525,7 @@ async def widget_socket(websocket: WebSocket) -> None:
                 {
                     "type": "typing",
                     "name": data.get("name") or "Someone from the team",
-                    "avatar_url": _clean_avatar_url(data.get("avatar_url")),
+                    "avatar_url": _face_url(data.get("avatar_url")),
                 }
             )
             return
@@ -1529,7 +1535,7 @@ async def widget_socket(websocket: WebSocket) -> None:
                 {
                     "name": raw_agent.get("name"),
                     "initials": raw_agent.get("initials"),
-                    "avatar_url": _clean_avatar_url(raw_agent.get("avatar_url")),
+                    "avatar_url": _face_url(raw_agent.get("avatar_url")),
                 }
                 if isinstance(raw_agent, dict)
                 else None

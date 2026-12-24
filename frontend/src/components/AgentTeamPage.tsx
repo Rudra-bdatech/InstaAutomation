@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MessageCircle, ShieldCheck, Ticket as TicketIcon, Users } from 'lucide-react';
 import { BoneRows } from './Skeleton';
 import { api } from '../api';
+import { smallPhoto } from '../smallPhoto';
 
 interface ProjectTeammate {
   username: string;
@@ -84,7 +85,7 @@ export function AgentTeamPage({
                   <div className="relative w-10 h-10 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-sm font-semibold text-emerald-300 uppercase">
                     {m.avatar_url && !brokenPhotos.has(m.username) ? (
                       <img
-                        src={m.avatar_url}
+                        src={smallPhoto(m.avatar_url)}
                         alt={m.display_name}
                         onError={() => setBrokenPhotos((prev) => new Set(prev).add(m.username))}
                         className="w-full h-full rounded-full object-cover"

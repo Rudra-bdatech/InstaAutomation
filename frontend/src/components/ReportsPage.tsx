@@ -11,6 +11,7 @@ import { DarkSelect } from './DarkSelect';
 import { SlidingPill } from './SlidingPill';
 import { usePhone } from './SwipeChatRow';
 import OverlayScrollbar from './OverlayScrollbar';
+import { smallPhoto } from '../smallPhoto';
 
 interface ReportData {
   days: number;
@@ -564,7 +565,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
                         <div className="flex items-center gap-2 min-w-0">
                           {m.avatar_url ? (
                             <img
-                              src={m.avatar_url}
+                              src={smallPhoto(m.avatar_url)}
                               alt=""
                               className="w-6 h-6 rounded-full object-cover shrink-0 border border-white/[0.1]"
                             />

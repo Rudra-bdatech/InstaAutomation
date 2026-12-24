@@ -3,6 +3,7 @@ import { BoneRows } from './Skeleton';
 import { Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { useRevealScroll } from './revealScroll';
+import { imageTooBig, smallPhoto } from '../smallPhoto';
 
 interface TeamMember {
   id: number;
@@ -131,8 +132,13 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
   };
 
   const uploadAvatar = async (file: File) => {
+    const tooBig = imageTooBig(file);
+    setError(tooBig);
+    if (tooBig) {
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+      return;
+    }
     setUploadingAvatar(true);
-    setError(null);
     const form = new FormData();
     form.append('file', file);
     const res = await api('/api/media/upload', { method: 'POST', body: form });
@@ -307,7 +313,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               <div className="flex items-center gap-3">
                 {avatarUrl ? (
                   <img
-                    src={avatarUrl}
+                    src={smallPhoto(avatarUrl)}
                     alt="Avatar preview"
                     className="w-11 h-11 rounded-full object-cover border border-[#262629] shrink-0"
                   />
@@ -513,7 +519,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
               <div className="flex items-start gap-3 min-w-0">
                 {m.avatar_url && !brokenPhotos.has(m.id) ? (
                   <img
-                    src={m.avatar_url}
+                    src={smallPhoto(m.avatar_url)}
                     alt={m.display_name}
                     onError={() => setBrokenPhotos((prev) => new Set(prev).add(m.id))}
                     className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0 mt-0.5"

@@ -119,6 +119,7 @@ import { LiveInbox, type InboxFilter, type OpenedContact } from './components/Li
 import { QuickSearch, type QuickPage } from './components/QuickSearch';
 import OverlayScrollbar from './components/OverlayScrollbar';
 import { SlidingPill } from './components/SlidingPill';
+import { imageTooBig, smallPhoto } from './smallPhoto';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
 import { ChannelsPage } from './components/ChannelsPage';
@@ -268,11 +269,13 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('admin');
   const [username, setUsername] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const photoColour = usePhotoColour(avatarUrl);
+  const avatarSmall = smallPhoto(avatarUrl) ?? null;
+  const photoColour = usePhotoColour(avatarSmall);
   // Away: no new chats come to you, and you don't show as online on the website.
   const [away, setAway] = useState(false);
   const [awayBusy, setAwayBusy] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -860,19 +863,28 @@ export default function App() {
       onChange={async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        const tooBig = imageTooBig(file);
+        setAvatarError(tooBig);
+        if (tooBig) {
+          e.target.value = '';
+          return;
+        }
         setUploadingAvatar(true);
         const form = new FormData();
         form.append('file', file);
         const up = await api('/api/media/upload', { method: 'POST', body: form });
         if (avatarInputRef.current) avatarInputRef.current.value = '';
-        if (up.ok) {
-          const d = await up.json().catch(() => null);
+        const d = await up.json().catch(() => null);
+        if (!up.ok) {
+          setAvatarError(typeof d?.detail === 'string' ? d.detail : 'Could not upload the photo. Please try again.');
+        } else {
           if (d?.url) {
             const saved = await api('/api/auth/me/avatar', {
               method: 'PATCH',
               ...jsonBody({ avatar_url: d.url }),
             });
             if (saved.ok) setAvatarUrl(String(d.url));
+            else setAvatarError('Could not save the photo. Please try again.');
           }
         }
         setUploadingAvatar(false);
@@ -914,6 +926,7 @@ export default function App() {
   const closeAccount = () => {
     setProfileOpen(false);
     setMobileProfileOpen(false);
+    setAvatarError(null);
   };
   /** The small one-time movement of the switch that was just used. */
   const moved = (name: string, on: boolean, how: string) =>
@@ -931,7 +944,7 @@ export default function App() {
           className={`group relative ${phone ? 'w-14 h-14' : 'w-12 h-12'} shrink-0 rounded-full bg-emerald-500/15 flex items-center justify-center text-lg font-semibold text-emerald-300 uppercase focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 disabled:opacity-60`}
         >
           {avatarUrl ? (
-            <img src={avatarUrl} alt="" className="w-full h-full rounded-full object-cover" />
+            <img src={avatarSmall ?? ''} alt="" className="w-full h-full rounded-full object-cover" />
           ) : (
             username.charAt(0)
           )}
@@ -960,6 +973,11 @@ export default function App() {
               </>
             )}
           </div>
+          {avatarError && (
+            <p role="alert" className="mt-1 text-xs leading-4 text-rose-400">
+              {avatarError}
+            </p>
+          )}
         </div>
         {phone ? (
           <button
@@ -1346,7 +1364,7 @@ export default function App() {
             className={`relative w-8 h-8 rounded-full bg-emerald-900/60 border flex items-center justify-center text-[11px] font-semibold text-emerald-300 uppercase transition-colors ${mobileProfileOpen ? 'border-emerald-400 ring-2 ring-emerald-400/20' : 'border-emerald-700/60'}`}
           >
             {avatarUrl ? (
-              <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+              <img src={avatarSmall ?? ''} alt={username} className="w-full h-full rounded-full object-cover" />
             ) : (
               username.charAt(0)
             )}
@@ -1677,7 +1695,7 @@ export default function App() {
           >
             <div className="relative w-8 h-8 shrink-0 rounded-full bg-emerald-900/60 border border-emerald-700/60 flex items-center justify-center text-xs font-semibold text-emerald-300 uppercase">
               {avatarUrl ? (
-                <img src={avatarUrl} alt={username} className="w-full h-full rounded-full object-cover" />
+                <img src={avatarSmall ?? ''} alt={username} className="w-full h-full rounded-full object-cover" />
               ) : (
                 username.charAt(0)
               )}

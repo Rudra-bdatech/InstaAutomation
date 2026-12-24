@@ -118,6 +118,7 @@ import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
 import EmojiPicker from './EmojiPicker';
 import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
+import { smallPhoto } from '../smallPhoto';
 
 interface EntrySource {
   type: string;
@@ -7869,7 +7870,7 @@ function FaceImg({ url }: { url?: string | null }) {
   if (!url || broken) return null;
   return (
     <img
-      src={url}
+      src={smallPhoto(url)}
       alt=""
       referrerPolicy="no-referrer"
       onError={() => setBroken(true)}
