@@ -23,6 +23,7 @@ from app.api.routes import (
     email_track,
     exports,
     flows,
+    handover,
     health,
     help_admin,
     help_public,
@@ -169,6 +170,7 @@ def create_app() -> FastAPI:
     app.include_router(inbox_views.router)
     app.include_router(custom_fields.router)
     app.include_router(inbox_teams.router)
+    app.include_router(handover.router)
     app.include_router(inbox_scheduled.router)
     app.include_router(banners.router)
     app.include_router(notifications.router)

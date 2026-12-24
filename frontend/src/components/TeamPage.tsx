@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { smallBtn, useHandOver, workText } from './HandOver';
 import { BoneRows } from './Skeleton';
 import { KeyRound, Mail, Pencil, Plus, Trash2, Upload, UsersRound, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
@@ -68,6 +69,7 @@ export function TeamPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { people, load: loadPeople } = useProjectPeople(currentUsername);
+  const handOver = useHandOver({ people, reload: loadPeople, currentUsername });
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   // Keep the form's last contents on screen while it slides closed.
   const lastEditingRef = useRef<number | 'new' | null>(null);
@@ -249,6 +251,24 @@ export function TeamPage({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Someone about to be removed may still have open work, also in other projects.
+  const [leftOpen, setLeftOpen] = useState<
+    { project_id: number; project_name: string; chats: number; tickets: number }[]
+  >([]);
+  const leaving = members.find((m) => m.id === confirmDeleteId)?.username;
+  useEffect(() => {
+    setLeftOpen([]);
+    if (!leaving) return;
+    let gone = false;
+    void api(`/api/inbox/handover/everywhere?username=${encodeURIComponent(leaving)}`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((list) => !gone && setLeftOpen(list))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+    // Counted again after some of it was handed over.
+  }, [leaving, handOver.overview]);
 
   const remove = async (m: TeamMember) => {
     setDeleting(true);
@@ -270,6 +290,14 @@ export function TeamPage({
   // The main admin account isn't a teammate that can be edited here, so only the project's list has it.
   const mainAdmin = people?.find((p) => p.role === 'admin' && !members.some((m) => m.username === p.username));
 
+  // Removed people whose name is still on open chats: nobody would answer those.
+  const gone =
+    loaded && !error && people
+      ? Object.keys(handOver.overview?.work ?? {}).filter(
+          (u) => !members.some((m) => m.username === u) && !people.some((p) => p.username === u),
+        )
+      : [];
+
   const teammate = (m: TeamMember) => {
     const person = people?.find((p) => p.username === m.username);
     const status: CardStatus = !m.is_active ? 'disabled' : m.invite_pending ? 'invited' : statusOf(person);
@@ -277,6 +305,7 @@ export function TeamPage({
     const mail = Boolean(m.email && m.is_active);
     const actions: CardAction[] = [
       { label: 'Edit', icon: Pencil, onClick: () => openEdit(m) },
+      ...handOver.action(m.username, m.display_name),
       ...(mail && !m.invite_pending
         ? [{ label: 'Send password reset link', icon: KeyRound, onClick: () => void sendLink(m) }]
         : []),
@@ -293,7 +322,18 @@ export function TeamPage({
           <p className="text-[13px] leading-[18px] text-zinc-300">
             Remove {m.display_name}? They won’t be able to sign in anymore.
           </p>
-          <div className="flex gap-2">
+          {leftOpen.length > 0 && (
+            <p className="text-[13px] leading-[18px] text-amber-400">
+              They still have {leftOpen.map((p) => `${workText(p, true)} in ${p.project_name}`).join(', and ')}.
+              {!handOver.action(m.username, m.display_name).length && ' Switch to that project to hand them over.'}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {handOver.action(m.username, m.display_name).map((a) => (
+              <button key={a.label} type="button" disabled={deleting} onClick={a.onClick} className={smallBtn}>
+                Hand over first
+              </button>
+            ))}
             <button
               type="button"
               disabled={deleting}
@@ -333,6 +373,19 @@ export function TeamPage({
     } else if (outside) {
       body = <p className="text-[13px] text-zinc-400">Not in {projectName ? `“${projectName}”` : 'this project'}.</p>;
     }
+    // Can't answer here any more, but customers may still be waiting on them.
+    const stuck = handOver.overview?.work[m.username];
+    if (body && confirmDeleteId !== m.id && status !== 'invited' && stuck) {
+      body = (
+        <div className="space-y-2.5">
+          {body}
+          <p className="text-[13px] leading-[18px] text-amber-400">Still has {workText(stuck, true)}.</p>
+          <button type="button" onClick={() => handOver.open(m.username, m.display_name)} className={smallBtn}>
+            Hand over
+          </button>
+        </div>
+      );
+    }
     return (
       <TeammateCard
         key={m.id}
@@ -364,7 +417,7 @@ export function TeamPage({
           )
         }
       >
-        {body}
+        {body ?? handOver.lentNote(m.username, m.display_name)}
       </TeammateCard>
     );
   };
@@ -636,6 +689,21 @@ export function TeamPage({
         </div>
       </div>
 
+      {gone.map((username) => (
+        <div
+          key={username}
+          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[22px] bg-white/[0.04] border border-white/[0.03] px-4 py-3"
+        >
+          <p className="text-[13px] leading-[18px] text-zinc-300">
+            @{username} was removed but still has{' '}
+            <span className="text-amber-400">{workText(handOver.overview!.work[username], true)}</span>.
+          </p>
+          <button type="button" onClick={() => handOver.open(username, `@${username}`)} className={smallBtn}>
+            Hand over
+          </button>
+        </div>
+      ))}
+
       {!loaded ? (
         <BoneRows count={4} label="Loading teammates" />
       ) : (
@@ -657,11 +725,15 @@ export function TeamPage({
               }
               teams={mainAdmin.teams}
               chips={<span className={chipCls}>All projects</span>}
-            />
+              actions={handOver.action(mainAdmin.username, mainAdmin.display_name)}
+            >
+              {handOver.lentNote(mainAdmin.username, mainAdmin.display_name)}
+            </TeammateCard>
           )}
           {members.map(teammate)}
         </div>
       )}
+      {handOver.ui}
       {loaded && !error && members.length === 0 && (
         <EmptyState
           icon={UsersRound}

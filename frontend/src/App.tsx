@@ -338,12 +338,12 @@ export default function App() {
   // A Dashboard card was clicked: the list it counts, until that page is left.
   const [startList, setStartList] = useState<InboxFilter | 'tickets' | null>(null);
   // A number on a teammate's card was clicked: whose chats or tickets, also until then.
-  const [startWork, setStartWork] = useState<{ tab: 'inbox' | 'tickets'; person: PersonRef } | null>(null);
+  const [startWork, setStartWork] = useState<{ tab: 'inbox' | 'tickets'; person: PersonRef; at: number } | null>(null);
   const openWork: OpenWork = (list, person) => {
     const next = list === 'tickets' ? 'tickets' : 'inbox';
     setSelectedContactId(null);
     setOpenedContact(null);
-    setStartWork({ tab: next, person });
+    setStartWork({ tab: next, person, at: Date.now() });
     setStartList(list === 'tickets' ? 'tickets' : null);
     setTab(next);
   };
@@ -570,13 +570,18 @@ export default function App() {
   const statusDot = away ? 'bg-amber-400' : 'bg-emerald-400';
 
   const openFromBell = useCallback(
-    (pid: number, subId: string) => {
+    (pid: number, subId: string, kind: string) => {
       if (pid !== projectId) selectProject(pid);
+      // Work someone handed you: your list of chats or tickets, not one chat.
+      if (kind === 'handover_chats' || kind === 'handover_tickets') {
+        openWork(kind === 'handover_chats' ? 'chats' : 'tickets', { username, name: username, you: true });
+        return;
+      }
       setSelectedContactId(null);
       setTab('inbox');
-      window.setTimeout(() => setSelectedContactId(subId), 0);
+      if (subId) window.setTimeout(() => setSelectedContactId(subId), 0);
     },
-    [projectId, selectProject],
+    [projectId, selectProject, username],
   );
 
   const loadProjects = useCallback(async () => {
@@ -1782,7 +1787,7 @@ export default function App() {
       {/* Main Content Area */}
       {tab === 'inbox' ? (
         <LiveInbox
-          key={projectId}
+          key={`${projectId}-${startWork?.at ?? 0}`}
           projectId={projectId}
           initialSubscriberId={selectedContactId ?? keptValue<string>('inbox.chat') ?? null}
           startList={startList === 'tickets' ? null : startList}
@@ -1810,7 +1815,7 @@ export default function App() {
       ) : tab === 'tickets' ? (
         // Like the Inbox: its own full-height cards, not one scrolling page.
         <TicketsPage
-          key={projectId}
+          key={`${projectId}-${startWork?.at ?? 0}`}
           projectId={projectId}
           startOnList={startList === 'tickets'}
           startPerson={startWork?.tab === 'tickets' ? startWork.person : null}

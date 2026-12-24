@@ -13,6 +13,7 @@ from app.api.deps import get_current_admin
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
+from app.models.handover import HandedOver
 from app.models.notification import Notification
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
@@ -188,6 +189,8 @@ async def create_teammate(
     )
     db.add(user)
     await db.flush()
+    # Work handed over by someone who used this username before isn't theirs to take back.
+    await db.execute(delete(HandedOver).where(HandedOver.owner == uname))
     for pid in await _valid_project_ids(db, body.project_ids):
         db.add(
             ProjectMember(
@@ -313,6 +316,7 @@ async def delete_teammate(
         )
     # A future account with the same username must not inherit these.
     await db.execute(delete(Notification).where(Notification.username == user.username))
+    await db.execute(delete(HandedOver).where(HandedOver.owner == user.username))
     await db.delete(user)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

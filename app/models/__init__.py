@@ -4,6 +4,7 @@ from app.models.banner import BannerSignup, WebsiteBanner
 from app.models.chatbot_rule_stat import ChatbotRuleStat
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowLog, FlowRun, FlowSend, FlowStart, FlowTap
+from app.models.handover import HandedOver
 from app.models.help import (
     HelpArticle,
     HelpArticleVersion,
@@ -42,6 +43,7 @@ __all__ = [
     "FlowSend",
     "FlowStart",
     "FlowTap",
+    "HandedOver",
     "HelpArticle",
     "HelpArticleVersion",
     "HelpCollection",

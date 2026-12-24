@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
+import { ArrowRightLeft, AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 import { inboxView } from '../inboxNotify';
 import { EmptyState } from './EmptyState';
@@ -44,6 +44,7 @@ const KIND_ICON = {
   mention: { Icon: AtSign, cls: 'text-amber-300 bg-amber-500/20', badge: 'bg-amber-500 text-zinc-950' },
   chat: { Icon: UserCheck, cls: 'text-emerald-300 bg-emerald-500/20', badge: 'bg-emerald-500 text-white' },
   ticket: { Icon: Ticket, cls: 'text-violet-300 bg-violet-500/20', badge: 'bg-violet-500 text-white' },
+  handover: { Icon: ArrowRightLeft, cls: 'text-emerald-300 bg-emerald-500/20', badge: 'bg-emerald-500 text-white' },
   overdue: { Icon: Clock, cls: 'text-rose-300 bg-rose-500/20', badge: 'bg-rose-500 text-white' },
 } as const;
 
@@ -72,7 +73,8 @@ function getInitials(name: string): string {
 
 function NotificationAvatar({ item }: { item: BellItem }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const { Icon, cls, badge } = KIND_ICON[item.kind as keyof typeof KIND_ICON] ?? KIND_ICON.message;
+  const { Icon, cls, badge } =
+    KIND_ICON[(item.kind.startsWith('handover') ? 'handover' : item.kind) as keyof typeof KIND_ICON] ?? KIND_ICON.message;
   const channelMeta =
     item.kind === 'message' && item.channel
       ? CHANNEL_BADGE[item.channel as keyof typeof CHANNEL_BADGE]
@@ -148,7 +150,7 @@ export function NotificationBell({
   showProjectName: boolean;
   label?: string;
   onUnreadMessages?: (count: number) => void;
-  onOpen: (projectId: number, subscriberId: string) => void;
+  onOpen: (projectId: number, subscriberId: string, kind: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   // Opens and closes like the Knowledge page's Q&A card: height and fade on one 300ms iOS
@@ -277,7 +279,7 @@ export function NotificationBell({
       setUnread((u) => Math.max(0, u - 1));
       void api(`/api/notifications/${n.id}/read`, { method: 'POST' });
     }
-    onOpen(n.project_id, n.subscriber_id);
+    onOpen(n.project_id, n.subscriber_id, n.kind);
   };
 
   const readAll = () => {

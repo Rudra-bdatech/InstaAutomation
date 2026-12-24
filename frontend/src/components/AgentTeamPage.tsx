@@ -1,7 +1,8 @@
+import { useHandOver } from './HandOver';
 import { BoneRows } from './Skeleton';
 import { TEAM_GRID, TeamCount, TeammateCard, statusOf, useProjectPeople, type OpenWork } from './TeammateCard';
 
-/** What agents see: the same cards as admins, without the actions. */
+/** What agents see: the same cards as admins. They can only hand over their own work. */
 export function AgentTeamPage({
   projectName,
   currentUsername,
@@ -11,7 +12,8 @@ export function AgentTeamPage({
   currentUsername: string;
   onOpenWork: OpenWork;
 }) {
-  const { people, failed } = useProjectPeople(currentUsername);
+  const { people, failed, load } = useProjectPeople(currentUsername);
+  const handOver = useHandOver({ people, reload: load, currentUsername });
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-x-3 flex-wrap">
@@ -45,12 +47,16 @@ export function AgentTeamPage({
                   : undefined
               }
               teams={p.teams}
-            />
+              actions={p.username === currentUsername ? handOver.action(p.username, p.display_name) : []}
+            >
+              {p.username === currentUsername && handOver.lentNote(p.username, p.display_name)}
+            </TeammateCard>
           ))}
         </div>
       ) : (
         !failed && <BoneRows count={4} label="Loading team" />
       )}
+      {handOver.ui}
     </div>
   );
 }
