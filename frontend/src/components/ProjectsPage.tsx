@@ -158,13 +158,14 @@ function Stat({
       }}
       aria-label={opens}
       title={opens}
-      // Bigger to tap than it looks, without moving the number out of line.
-      className="apple-press group/stat min-w-0 text-left -mx-2 -my-2 px-2 py-2 rounded-xl hover:bg-white/[0.07] transition-colors"
+      // Bigger to tap than it looks, without moving the number out of line. No box on hover: it
+      // would crowd the numbers beside it, so the words light up and the arrow leans forward.
+      className="apple-press group/stat min-w-0 max-w-full justify-self-start text-left -m-2 p-2 rounded-xl"
     >
       <span className={number}>{value}</span>
-      <span className="flex items-center gap-0.5 text-[11px] text-zinc-500 group-hover/stat:text-zinc-300 transition-colors mt-1.5">
+      <span className="flex items-center gap-0.5 text-[11px] text-zinc-500 group-hover/stat:text-white transition-colors mt-1.5">
         <span className="truncate">{label}</span>
-        <ChevronRight aria-hidden className="w-3 h-3 shrink-0" />
+        <ChevronRight aria-hidden className="w-3 h-3 shrink-0 transition-transform duration-200 group-hover/stat:translate-x-0.5 motion-reduce:transform-none" />
       </span>
     </button>
   );

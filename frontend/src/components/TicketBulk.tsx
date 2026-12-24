@@ -12,6 +12,8 @@ type Change = Partial<Pick<Ticket, 'status' | 'assignee' | 'team_id' | 'category
 
 /** A change waits this long before it is saved, so Undo can stop it before a customer hears. */
 const HOLD_MS = 6000;
+/** A deleted row folds away before the list is read again (.contact-row). */
+const FOLD_MS = 340;
 /** The server changes at most this many at once. */
 export const MAX_PICKED = 200;
 
@@ -43,6 +45,9 @@ export function useBulkTickets({
   const [held, setHeld] = useState<Held | null>(null);
   const [asking, setAsking] = useState<{ change: Change; done: string; title: string; message: string; verb: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [gone, setGone] = useState<ReadonlySet<number>>(new Set());
   const waiting = useRef<{ held: Held; timer: number } | null>(null);
   const mounted = useRef(true);
   const reloadRef = useRef(reload);
@@ -50,7 +55,7 @@ export function useBulkTickets({
 
   const preview = (t: Ticket): Ticket => (held?.ids.has(t.id) ? { ...t, ...held.change } : t);
   /** The change takes this ticket out of the list on screen: its row folds away. */
-  const leaves = (t: Ticket) => Boolean(held?.ids.has(t.id)) && !belongs(preview(t));
+  const leaves = (t: Ticket) => gone.has(t.id) || (Boolean(held?.ids.has(t.id)) && !belongs(preview(t)));
   const shown = (tickets ?? []).filter((t) => !leaves(t));
   // Only what the filters show right now is changed, never a hidden pick.
   const chosen = shown.filter((t) => picked.has(t.id));
@@ -87,13 +92,13 @@ export function useBulkTickets({
   };
 
   /** Saves a waiting change now instead of when its time is up. */
-  const flush = () => {
+  const flush = async () => {
     const w = waiting.current;
     if (!w) return;
     window.clearTimeout(w.timer);
     waiting.current = null;
     if (mounted.current) setHeld((cur) => (cur?.ids === w.held.ids ? { ...cur, saving: true } : cur));
-    void save(w.held);
+    await save(w.held);
   };
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -101,12 +106,12 @@ export function useBulkTickets({
   useEffect(() => {
     mounted.current = true;
     // Leaving the page doesn't drop the change.
-    const onHide = () => flushRef.current();
+    const onHide = () => void flushRef.current();
     window.addEventListener('pagehide', onHide);
     return () => {
       window.removeEventListener('pagehide', onHide);
       mounted.current = false;
-      flushRef.current();
+      void flushRef.current();
     };
   }, []);
 
@@ -121,22 +126,22 @@ export function useBulkTickets({
     setPicked(new Set());
   };
   useEffect(() => {
-    if (!selecting || asking) return;
+    if (!selecting || asking || confirming || deleting) return;
     const onKey = (e: KeyboardEvent) => {
       // Escape first closes an open menu.
       if (e.key === 'Escape' && !document.querySelector('[aria-haspopup="listbox"][aria-expanded="true"]')) stop();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selecting, asking]);
+  }, [selecting, asking, confirming, deleting]);
 
   const apply = (change: Change, done: string) => {
     if (!chosen.length) return;
-    flush(); // one change waits at a time
+    void flush(); // one change waits at a time
     const work: Held = { ids: new Set(chosen.map((t) => t.id)), change, text: `${count(chosen.length, 'ticket')} ${done}` };
     setNote(null);
     setHeld(work);
-    waiting.current = { held: work, timer: window.setTimeout(() => flushRef.current(), HOLD_MS) };
+    waiting.current = { held: work, timer: window.setTimeout(() => void flushRef.current(), HOLD_MS) };
     stop();
   };
 
@@ -144,6 +149,38 @@ export function useBulkTickets({
     if (waiting.current) window.clearTimeout(waiting.current.timer);
     waiting.current = null;
     setHeld(null);
+  };
+
+  /** For good: no waiting and no Undo, so it is asked first. */
+  const remove = async () => {
+    const ids = chosen.map((t) => t.id);
+    setConfirming(false);
+    if (!ids.length) return;
+    setNote(null);
+    setDeleting(true);
+    await flush(); // a change still waiting goes first
+    try {
+      // Not api(): the project must stay the one these tickets are from, even if it's switched.
+      const res = await fetch('/api/tickets/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Project-Id': String(projectId) },
+        body: JSON.stringify({ ids }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      if (!mounted.current) return;
+      setDeleting(false);
+      setNote('Couldn’t delete the tickets. Try again.');
+      return;
+    }
+    if (!mounted.current) return;
+    setGone(new Set(ids));
+    setDeleting(false);
+    stop();
+    setNote(`${count(ids.length, 'ticket')} deleted`);
+    await new Promise((done) => window.setTimeout(done, FOLD_MS));
+    if (mounted.current) await reloadRef.current();
+    if (mounted.current) setGone(new Set());
   };
 
   const setStatus = (status: TicketStatus) => {
@@ -186,6 +223,13 @@ export function useBulkTickets({
           setAsking(null);
         }}
       />
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete ${count(chosen.length, 'ticket')}?`}
+        message="Notes and history are deleted too. The customers and their chats stay, and nobody gets a message. This can't be undone."
+        onConfirm={() => void remove()}
+        onCancel={() => setConfirming(false)}
+      />
       {held && !held.saving ? (
         <Toast text={held.text} action="Undo" onAction={undo} />
       ) : note ? (
@@ -223,6 +267,8 @@ export function useBulkTickets({
     leaves,
     apply,
     setStatus,
+    askDelete: () => setConfirming(true),
+    deleting,
     ui,
   };
 }
@@ -250,12 +296,12 @@ export function TicketBulkBar({
       .then(setPeople)
       .catch(() => undefined);
   }, [selecting]);
-  const off = bulk.chosen.length === 0;
+  const off = bulk.chosen.length === 0 || bulk.deleting;
   const name = (username: string) =>
     username === me ? 'you' : (people.find((p) => p.username === username)?.display_name ?? username);
   return (
     // The gap above is inside the part that slides, so the list below never jumps by it.
-    <div className="pick-drop -mt-3 lg:mt-0 lg:order-last lg:w-full" data-open={selecting}>
+    <div className="pick-drop -mt-3" data-open={selecting}>
       <div>
       <div className="pt-3 flex flex-wrap items-center gap-2">
         <DarkSelect

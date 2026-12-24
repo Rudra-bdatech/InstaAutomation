@@ -9,10 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.security import hash_password
+from app.models.handover import HandedOver
+from app.models.inbox_read import TicketLink
 from app.models.lead import Lead
 from app.models.message import Message
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
 from app.services import tickets as svc
 from app.services.bot import ticket_flow
@@ -222,3 +226,67 @@ async def test_only_tickets_you_can_see(
     done = await _bulk(api_client, [*ids, foreign.id], status="pending")
     assert done.json() == {"updated": 1, "skipped": []}
     assert await _statuses(db_session) == ["pending", "open", "open", "open"]
+
+
+async def test_admin_deletes_tickets_and_only_those(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    project, ids = await _shop(api_client, db_session)
+    other = Project(name="Other")
+    db_session.add(other)
+    await db_session.commit()
+    lead = Lead(project_id=other.id, subscriber_id="web:x", channel="web")
+    db_session.add(lead)
+    await db_session.commit()
+    theirs = await svc.create_ticket(
+        db_session, other, lead, subject="Theirs", source="agent", actor="agent:a",
+        at_ms=svc.now_ms(),
+    )
+    theirs_id = theirs.id
+    db_session.add_all([
+        HandedOver(
+            project_id=project.id, subscriber_id=f"web:{i}", ticket_id=ids[i], owner="sam", at_ms=1
+        )
+        for i in (0, 2)
+    ])
+    db_session.add(TicketLink(
+        project_id=project.id, subscriber_id="web:2", ticket_id=ids[0],
+        linked_by="sam", created_at_ms=1
+    ))
+    last = await db_session.get(Ticket, ids[2])
+    assert last is not None
+    last.previous_ticket_id = ids[0]
+    await db_session.commit()
+
+    done = await api_client.post("/api/tickets/delete", json={"ids": [*ids[:2], theirs_id, 99999]})
+    assert done.status_code == 200 and done.json() == {"deleted": 2}
+    db_session.expire_all()
+    assert set((await db_session.scalars(select(Ticket.id))).all()) == {ids[2], theirs_id}
+    assert set((await db_session.scalars(select(TicketEvent.ticket_id))).all()) == {
+        ids[2], theirs_id,
+    }
+    assert (await db_session.scalars(select(HandedOver.ticket_id))).all() == [ids[2]]
+    assert (await db_session.scalars(select(TicketLink.ticket_id))).all() == []
+    assert await db_session.scalar(
+        select(Ticket.previous_ticket_id).where(Ticket.id == ids[2])
+    ) is None
+    # The chats stay, and no customer hears about it.
+    assert len((await db_session.scalars(select(Lead.subscriber_id))).all()) == 4
+    assert await _bot(db_session) == []
+
+
+async def test_teammate_cannot_delete_tickets(
+    api_client: AsyncClient, db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis
+) -> None:
+    project, ids = await _shop(api_client, db_session)
+    sam = TeamUser(
+        username="sam", display_name="Sam", password_hash=hash_password(PW)
+    )
+    db_session.add(sam)
+    await db_session.commit()
+    db_session.add(ProjectMember(project_id=project.id, user_id=sam.id))
+    await db_session.commit()
+    await _login(api_client, "sam")
+    refused = await api_client.post("/api/tickets/delete", json={"ids": ids})
+    assert refused.status_code == 403
+    assert len(await _statuses(db_session)) == 3

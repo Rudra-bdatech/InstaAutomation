@@ -216,6 +216,7 @@
 :root[data-theme="light"] .bg-\[\#141518\]\/90 {
   background-color: #ffffff !important;
 }
+:root[data-theme="light"] .sheet-top,
 :root[data-theme="light"] .bg-\[\#16171b\]\/95,
 :root[data-theme="light"] .bg-\[\#18191d\],
 :root[data-theme="light"] .bg-\[\#191a1e\],
@@ -438,6 +439,8 @@
   transition: opacity 0.12s ease-out;
 }
 .rail-pop[data-leaving] { opacity: 0; }
+/* The icon under the mouse lights up at once and fades after it, so fast moves don't lag behind. */
+aside .apple-press:hover { transition-duration: 120ms, 0s, 0s, 0s; }
 /* Opens downwards from the top of its button. */
 @keyframes rail-pop-top {
   from { opacity: 0; transform: translateX(-6px); }
@@ -734,6 +737,53 @@
 }
 .apple-empty-hints {
   color: rgba(161, 161, 170, 0.85);
+}
+/* An empty card appears: the tile, the icon drawing itself, the words, and one small move of the
+   icon. Once, never in a loop. --empty-wait lets a panel or sheet finish opening first. */
+.empty-state,
+.apple-empty-stage { --empty-wait: 60ms; }
+.ios-notif-panel .empty-state,
+.sheet-top .empty-state { --empty-wait: 200ms; }
+.apple-empty-tile { animation: empty-tile 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--empty-wait) backwards; }
+.apple-empty-icon > * { animation: empty-draw 620ms cubic-bezier(0.45, 0.1, 0.25, 1) calc(var(--empty-wait) + 90ms) backwards; }
+.apple-empty-icon > :nth-child(n + 2) { animation-delay: calc(var(--empty-wait) + 160ms); }
+.apple-empty-icon {
+  transform-origin: 50% 50%;
+  animation: empty-nod 520ms ease-in-out calc(var(--empty-wait) + 680ms);
+}
+.apple-empty-icon.lucide-bell { transform-origin: 50% 10%; animation-name: empty-ring; animation-duration: 800ms; }
+.apple-empty-icon.lucide-ticket { animation-name: empty-tilt; }
+.apple-empty-icon.lucide-book-open { animation-name: empty-book; }
+.empty-state > :nth-child(n + 2),
+.apple-empty-stage > div > :nth-child(n + 2) {
+  animation: empty-words 420ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--empty-wait) + 140ms) backwards;
+}
+.empty-state > :nth-child(n + 3),
+.apple-empty-stage > div > :nth-child(n + 3) { animation-delay: calc(var(--empty-wait) + 200ms); }
+.empty-state > :nth-child(n + 4),
+.apple-empty-stage > div > :nth-child(n + 4) { animation-delay: calc(var(--empty-wait) + 260ms); }
+@keyframes empty-tile { from { opacity: 0; transform: scale(0.88); } }
+@keyframes empty-draw {
+  0% { opacity: 0; stroke-dasharray: 1; stroke-dashoffset: 1; }
+  15% { opacity: 1; }
+  99% { stroke-dasharray: 1; stroke-dashoffset: 0; }
+}
+@keyframes empty-words { from { opacity: 0; transform: translateY(6px); } }
+@keyframes empty-nod { 40% { transform: translateY(-2.5px); } 75% { transform: translateY(0.5px); } }
+@keyframes empty-tilt { 35% { transform: rotate(-9deg); } 72% { transform: rotate(4deg); } }
+@keyframes empty-book { 40% { transform: scaleX(0.86); } }
+@keyframes empty-ring {
+  18% { transform: rotate(13deg); }
+  38% { transform: rotate(-10deg); }
+  58% { transform: rotate(6deg); }
+  78% { transform: rotate(-3deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apple-empty-tile,
+  .apple-empty-icon,
+  .apple-empty-icon > *,
+  .empty-state > *,
+  .apple-empty-stage > div > * { animation: none !important; }
 }
 .apple-empty-kbd {
   display: inline-flex;

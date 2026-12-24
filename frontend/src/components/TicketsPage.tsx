@@ -11,10 +11,10 @@ import {
   Inbox,
   Search,
   ChevronDown,
-  X,
   Ticket as TicketIcon,
   User,
   Users,
+  X,
   UsersRound,
 } from 'lucide-react';
 import { api } from '../api';
@@ -38,8 +38,12 @@ import OverlayScrollbar from './OverlayScrollbar';
 import { ListBlocks, useNearEnd } from './ListBlocks';
 import { TICKET_EVENT } from '../inboxNotify';
 import { useListMotion } from '../inboxMotion';
+import { PickCard } from './PickCard';
 import { PickMark } from './PickMark';
 import { MAX_PICKED, TicketBulkBar, useBulkTickets } from './TicketBulk';
+import { SearchHints } from './SearchHints';
+
+const SEARCH_HINTS = ['Ticket numbers', 'Subjects', 'Customer names', 'Email addresses'];
 
 /** Plain icons as in the Inbox, in the colours of the status pills; grey where nothing is left to do. */
 const TINT = {
@@ -258,6 +262,7 @@ export function TicketsPage({
   projectId,
   onOpenChat,
   onEditTeams,
+  canDelete = false,
   startOnList = false,
   startPerson = null,
   startFolder,
@@ -267,6 +272,8 @@ export function TicketsPage({
   onOpenChat: (contact: OpenedContact, row: string) => void;
   /** Admins: open the team editor (Settings). */
   onEditTeams?: () => void;
+  /** Admins: delete tickets for good. */
+  canDelete?: boolean;
   /** Open on the ticket list, also when Reports was open last. */
   startOnList?: boolean;
   /** Open on this teammate's tickets (their number on the Team page was clicked). */
@@ -618,6 +625,31 @@ export function TicketsPage({
 
   const filterBar = useShowActive<HTMLDivElement>(`${view} ${filter}`);
 
+  const searchBox = (
+              <label className="relative block w-full md:w-72 md:min-w-0 md:shrink">
+                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  aria-label="Search tickets by number, subject, name or email"
+                  className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.18] transition-colors"
+                />
+                {!q && <SearchHints words={SEARCH_HINTS} className="left-[37px] text-[14px]" />}
+              </label>
+  );
+  const categoryPicker = (
+              <DarkSelect
+                className="filter-round"
+                ariaLabel="Filter by category"
+                value={category}
+                onChange={setCategory}
+                options={[
+                  { value: '', label: 'All categories' },
+                  ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
+                ]}
+              />
+  );
+
   return (
     // Same shape as the Inbox: a full-height side card and a card whose list scrolls on its own.
     <div className="flex-1 flex min-w-0 min-h-0 h-full gap-1.5 overflow-hidden">
@@ -701,10 +733,12 @@ export function TicketsPage({
                 <input
                   value={teamSearch}
                   onChange={(e) => setTeamSearch(e.target.value)}
-                  placeholder="Search teams…"
                   aria-label="Search teams"
-                  className="w-full h-8 rounded-lg bg-white/[0.05] border border-white/[0.06] pl-8 pr-2 text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18]"
+                  className="w-full h-8 rounded-lg bg-white/[0.05] border border-white/[0.06] pl-8 pr-2 text-[13px] text-white focus:outline-none focus:border-white/[0.18]"
                 />
+                {!teamSearch && (
+                  <SearchHints words={teams.slice(0, 6).map((t) => t.name)} className="left-[35px] right-3 text-[13px]" />
+                )}
               </label>
             )}
             {(() => {
@@ -767,20 +801,12 @@ export function TicketsPage({
       {/* <main> so the light theme styles its cards the same as on other pages. */}
       <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
-        {/* Wide screens have the statuses in the side list, so the rest fits on one line. */}
-        <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:gap-x-3">
-          <div className="flex items-center justify-between gap-3 lg:order-2 lg:ml-auto">
-            <h2 className="page-title lg:hidden text-white">Tickets</h2>
-            <div className="flex items-center gap-2 ml-auto">
-              {teamLive !== null && (
-                <span
-                  className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-zinc-400"
-                  title="What visitors see in the chatbot right now"
-                >
-                  <span className={`w-1.5 h-1.5 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
-                  {teamLive ? 'Team online' : 'Team away'}
-                </span>
-              )}
+        {/* As on the Contacts page: search, filters, and the tick button last. */}
+        <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
+          <div className="flex items-center gap-3">
+            <h2 className="page-title lg:hidden text-white max-md:flex-1 max-md:min-w-0 truncate">Tickets</h2>
+            {/* Phones: folds away while selecting, so the title and the count both fit. */}
+            <div className={phone ? 'pick-reveal' : 'contents'} data-open={!selecting}>
               <div className="relative shrink-0 flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5 text-xs" role="tablist">
                 <SlidingPill activeKey={view} className="bg-white/[0.14] shadow-sm" />
                 {(['list', 'reports'] as const).map((v) => (
@@ -799,9 +825,37 @@ export function TicketsPage({
                 ))}
               </div>
             </div>
+              {teamLive !== null && (
+                <span
+                  className="hidden lg:inline-flex items-center gap-1.5 text-[11px] text-zinc-400"
+                  title="What visitors see in the chatbot right now"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${teamLive ? 'bg-emerald-400' : 'bg-zinc-500'}`} />
+                  {teamLive ? 'Team online' : 'Team away'}
+                </span>
+              )}
+            {view === 'list' && (
+              <div className="md:ml-auto min-w-0 flex items-center justify-end gap-2">
+                {!phone && searchBox}
+                <div className="hidden lg:block">{categoryPicker}</div>
+                <PickCard
+                  selecting={selecting}
+                  all={bulk.all}
+                  count={bulk.chosen.length}
+                  disabled={!bulk.shown.length}
+                  busy={bulk.deleting ? 'Deleting…' : undefined}
+                  what="tickets"
+                  allLabel={`Select all ${bulk.most}`}
+                  onStart={bulk.start}
+                  onToggleAll={bulk.toggleAll}
+                  onDelete={canDelete ? bulk.askDelete : undefined}
+                  onStop={bulk.stop}
+                />
+              </div>
+            )}
           </div>
           {trending.map((g, i) => (
-            <div key={i} className="lg:order-3 lg:w-full lg:mt-3 bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
+            <div key={i} className="bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
               <div className="flex items-center gap-2 text-amber-100">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span className="flex-1 min-w-0 truncate" title={g.subject}>
@@ -837,7 +891,7 @@ export function TicketsPage({
           ))}
 
           {view === 'list' && folder.startsWith('team:') && (
-            <div className="lg:order-3 lg:w-full lg:mt-3">
+            <div>
             <TeamStrip
               teamId={Number(folder.slice(5))}
               refreshKey={tickets}
@@ -857,7 +911,8 @@ export function TicketsPage({
             </div>
           )}
           {view === 'list' && (
-            <div className="flex flex-wrap items-center gap-2 lg:order-1 lg:flex-1 lg:min-w-0">
+            <div className="lg:hidden flex flex-wrap items-center gap-2">
+              {phone && <div className="w-full -order-1">{searchBox}</div>}
               {/* Narrow screens: the side list folds into one picker. */}
               <div className="lg:hidden max-md:order-1">
                 <DarkSelect
@@ -899,65 +954,7 @@ export function TicketsPage({
               <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`lg:hidden max-md:order-2 ${toggle(overdue)}`}>
                 Overdue
               </button>
-              <DarkSelect
-                className="max-md:order-1 filter-round"
-                ariaLabel="Filter by category"
-                value={category}
-                onChange={setCategory}
-                options={[
-                  { value: '', label: 'All categories' },
-                  ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
-                ]}
-              />
-              <div className="max-md:-order-1 max-md:w-full flex items-center justify-end gap-2 md:flex-1 md:min-w-[220px] md:ml-auto lg:justify-start">
-              <label className="relative flex-1 min-w-0 md:max-w-xs">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search #TKT, name, email…"
-                  aria-label="Search tickets"
-                  className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base max-md:placeholder:text-[14px] md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
-                />
-              </label>
-              {/* One tap starts selecting, as on the Contacts page. */}
-              <div className="pick-card inline-flex items-center h-9 max-md:h-[34px] rounded-full border shrink-0" data-open={selecting}>
-                <button
-                  type="button"
-                  disabled={!selecting && !bulk.shown.length}
-                  onClick={() => (selecting ? bulk.toggleAll() : bulk.start())}
-                  aria-label={
-                    selecting ? (bulk.all ? 'Clear selection' : `Select all ${bulk.most}`) : 'Select tickets'
-                  }
-                  title={selecting ? undefined : 'Select tickets to change together'}
-                  className="apple-press inline-flex items-center h-full px-[8px] rounded-full text-[12.5px] font-medium text-zinc-200 disabled:opacity-40"
-                >
-                  <PickMark on={!selecting || bulk.all} some={selecting && !bulk.all && bulk.chosen.length > 0} />
-                  <span className="pick-reveal" data-open={selecting}>
-                    <span className="whitespace-nowrap tabular-nums">
-                      <span className="block pl-2">
-                        {bulk.chosen.length ? `${bulk.chosen.length} selected` : 'Select all'}
-                      </span>
-                    </span>
-                  </span>
-                </button>
-                <span className="pick-reveal" data-open={selecting}>
-                  <span>
-                    <span className="flex items-center pr-[3px]">
-                      <button
-                        type="button"
-                        onClick={bulk.stop}
-                        aria-label="Stop selecting"
-                        title="Done"
-                        className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-white/[0.08] hover:bg-white/[0.14] text-zinc-300"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                  </span>
-                </span>
-              </div>
-              </div>
+              <div className="lg:hidden max-md:order-1">{categoryPicker}</div>
             </div>
           )}
           {view === 'list' && <TicketBulkBar bulk={bulk} teams={teams} me={me} />}

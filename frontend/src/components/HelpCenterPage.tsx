@@ -55,6 +55,11 @@ import { HelpSiteSettings } from './HelpSiteSettings';
 import { HelpImport } from './HelpImport';
 import { HelpInsights } from './HelpInsights';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
+import { PickCard } from './PickCard';
+import { PickMark } from './PickMark';
+import { SearchHints } from './SearchHints';
+
+const SEARCH_HINTS = ['Article titles', 'Descriptions'];
 
 export const COLLECTION_ICONS: Record<string, LucideIcon> = {
   book: BookOpen,
@@ -305,6 +310,7 @@ export function HelpCenterPage({
   const [moreOpen, setMoreOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selecting, setSelecting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkNote, setBulkNote] = useState<string | null>(null);
   const [bulkDelete, setBulkDelete] = useState(false);
@@ -465,6 +471,11 @@ export function HelpCenterPage({
     });
   const toggleAll = () => setSelected(allChosen ? new Set() : new Set(visible.map((a) => a.id)));
 
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
   const runBulk = async (action: string, extra: Record<string, unknown> = {}) => {
     if (!chosen.length) return;
     setBulkBusy(true);
@@ -488,6 +499,7 @@ export function HelpCenterPage({
     }
     setBulkNote(note);
     setSelected(new Set(out.skipped.map((x) => x.id))); // what was skipped stays selected, to fix
+    if (!out.skipped.length) setSelecting(false);
     void load();
   };
 
@@ -546,7 +558,7 @@ export function HelpCenterPage({
     return (
       <div
         key={a.id}
-        draggable={typeof filter === 'number' || filter === 'none'}
+        draggable={!selecting && (typeof filter === 'number' || filter === 'none')}
         onDragStart={(e) => {
           setDragArticle(a.id);
           e.dataTransfer.effectAllowed = 'move';
@@ -565,25 +577,24 @@ export function HelpCenterPage({
             setDragArticle(null);
           }
         }}
-        onClick={() => setEditingId(a.id)}
+        onClick={() => (selecting ? toggleOne(a.id) : setEditingId(a.id))}
         className={`group flex max-md:flex-wrap items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
       >
         <button
           type="button"
           role="checkbox"
+          tabIndex={selecting ? 0 : -1}
+          aria-hidden={!selecting}
           aria-checked={selected.has(a.id)}
           aria-label={`Select ${a.title || 'Untitled article'}`}
           onClick={(e) => {
+            if (!selecting) return; // hidden: the tap is for the row
             e.stopPropagation();
             toggleOne(a.id);
           }}
-          className={`shrink-0 h-[18px] w-[18px] rounded-md border flex items-center justify-center transition-colors ${
-            selected.has(a.id)
-              ? 'bg-white border-white text-[#0a0a0a]'
-              : `border-white/25 hover:border-white/60 ${chosen.length ? '' : 'md:opacity-0 md:group-hover:opacity-100 md:focus:opacity-100'}`
-          }`}
+          className="pick-slot"
         >
-          {selected.has(a.id) && <Check size={12} strokeWidth={3} />}
+          <PickMark on={selected.has(a.id)} />
         </button>
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-white truncate">{a.title || 'Untitled article'}</p>
@@ -984,22 +995,7 @@ export function HelpCenterPage({
           {/* Articles */}
           <div data-tour="articles" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-4 border-b border-white/[0.05]">
-              {visible.length > 0 && (
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={allChosen}
-                  aria-label="Select all articles shown"
-                  title={allChosen ? 'Clear selection' : 'Select all shown'}
-                  onClick={toggleAll}
-                  className={`shrink-0 h-[18px] w-[18px] ml-0 mr-1 rounded-md border flex items-center justify-center ${
-                    allChosen ? 'bg-white border-white text-[#0a0a0a]' : chosen.length ? 'bg-white/30 border-white/60' : 'border-white/25 hover:border-white/60'
-                  }`}
-                >
-                  {allChosen ? <Check size={12} strokeWidth={3} /> : chosen.length ? <span className="h-0.5 w-2 bg-white rounded" /> : null}
-                </button>
-              )}
-              <p className="text-sm font-semibold text-white mr-auto">
+              <p className="text-sm font-semibold text-white mr-auto max-md:flex-1 max-md:min-w-0 truncate">
                 {heading}
                 <span className="ml-2 text-xs font-normal text-zinc-500">{published} published · {data.articles.length - published} draft</span>
               </p>
@@ -1016,19 +1012,29 @@ export function HelpCenterPage({
                       if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
                       if (e.key === 'Escape') setSectionDraft(null);
                     }}
-                    className="w-52 bg-black/20 border border-white/[0.12] rounded-full px-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
+                    className="max-md:order-3 w-52 bg-black/20 border border-white/[0.12] rounded-full px-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => setSectionDraft({ id: 'new', title: '' })}
                     title="Group this collection's articles under headings"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1]"
+                    className="max-md:order-3 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs text-zinc-300 bg-white/[0.06] hover:bg-white/[0.1]"
                   >
                     <Plus size={12} /> Add section
                   </button>
                 ))}
-              <div className="flex items-center gap-1 rounded-full bg-black/20 p-0.5">
+              <div className="relative max-md:order-2 max-md:w-full">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Search articles by title or description"
+                  className="w-48 max-md:w-full bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-sm text-white focus:outline-none focus:border-white/[0.2]"
+                />
+                {!query && <SearchHints words={SEARCH_HINTS} className="left-[33px] text-sm" />}
+              </div>
+              <div className="max-md:order-3 flex items-center gap-1 rounded-full bg-black/20 p-0.5">
                 {(['any', 'published', 'draft'] as const).map((s) => (
                   <button
                     key={s}
@@ -1040,15 +1046,19 @@ export function HelpCenterPage({
                   </button>
                 ))}
               </div>
-              <div className="relative max-md:w-full">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search articles"
-                  className="w-48 max-md:w-full bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
-                />
-              </div>
+              <PickCard
+                selecting={selecting}
+                all={allChosen}
+                count={chosen.length}
+                disabled={visible.length === 0}
+                busy={bulkBusy ? 'Working…' : undefined}
+                what="articles"
+                allLabel={`Select all ${visible.length}`}
+                onStart={() => setSelecting(true)}
+                onToggleAll={toggleAll}
+                onDelete={() => setBulkDelete(true)}
+                onStop={stopSelecting}
+              />
             </div>
 
             {visible.length === 0 ? (
@@ -1067,7 +1077,7 @@ export function HelpCenterPage({
                 }
               />
             ) : (
-              <div className="divide-y divide-white/[0.04]">
+              <div className="divide-y divide-white/[0.04]" data-selecting={selecting}>
                 {!grouped ? (
                   visible.map(renderRow)
                 ) : (
@@ -1093,8 +1103,7 @@ export function HelpCenterPage({
 
       {chosen.length > 0 && data &&
         createPortal(
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] flex flex-wrap items-center justify-center gap-2 max-w-[calc(100vw-24px)] rounded-2xl bg-[#1b1c21]/95 backdrop-blur-xl border border-white/[0.1] shadow-2xl px-3 py-2.5 apple-enter">
-            <span className="px-1.5 text-sm text-white font-medium whitespace-nowrap">{chosen.length} selected</span>
+          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 max-md:inset-x-3 max-md:translate-x-0 max-md:bottom-[calc(76px+env(safe-area-inset-bottom))] z-[70] flex flex-wrap items-center justify-center gap-2 md:max-w-[calc(100vw-24px)] rounded-2xl bg-[#1b1c21]/95 backdrop-blur-xl border border-white/[0.1] shadow-2xl px-3 py-2.5 apple-enter">
             <button type="button" disabled={bulkBusy} onClick={() => void runBulk('publish')} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200 disabled:opacity-50">
               {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Publish
             </button>
@@ -1123,10 +1132,6 @@ export function HelpCenterPage({
                 { value: 'team', label: 'Team only' },
               ]}
             />
-            <button type="button" disabled={bulkBusy} onClick={() => setBulkDelete(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm text-rose-300 hover:bg-rose-500/10 disabled:opacity-50">
-              <Trash2 size={13} /> Delete
-            </button>
-            <button type="button" onClick={() => setSelected(new Set())} title="Clear selection" className="p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08]"><X size={15} /></button>
           </div>,
           document.body,
         )}

@@ -1,21 +1,23 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Trash2, Users, X } from 'lucide-react';
+import { Bot, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Mail, Search, Ticket, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EmptyState } from './EmptyState';
 import { useKeptState } from '../reloadMemory';
 import { isComingBack, preloadChat } from '../zoomTransition';
 import { BoneRows } from './Skeleton';
-import { avatarTint } from './LiveInbox';
+import { avatarTint, formatListTime, tagDot } from './LiveInbox';
 import { SlidingPill } from './SlidingPill';
 import { ChannelLogo, channelId, channelName, type ChannelId } from './ChannelDot';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { usePhone } from './SwipeChatRow';
+import { PickCard } from './PickCard';
 import { PickMark } from './PickMark';
 import { ListBlocks, useNearEnd } from './ListBlocks';
 import OverlayScrollbar from './OverlayScrollbar';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { SideList, type SideRow } from './SideList';
+import { SearchHints } from './SearchHints';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -28,6 +30,11 @@ export interface ContactItem {
   status: string;
   stage: string;
   created_at: string;
+  /** When anyone last wrote in the chat. */
+  last_message_at?: number | null;
+  tags?: string[];
+  /** Tickets not resolved or closed yet. */
+  active_tickets?: number;
 }
 
 type DateMode = 'all' | 'today' | 'last7' | 'this_month' | 'this_year' | 'day' | 'month' | 'year';
@@ -137,6 +144,44 @@ const LEAVE_MS = 360; // matches .contact-row in index.css
 
 const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
 
+const MAX_TAGS = 2; // shown in a row; the rest are counted
+
+/** The person's tickets and tags. Phones have room for one of them: a ticket matters more. */
+function ContactChips({ tags, tickets, paused }: { tags: string[]; tickets: number; paused: boolean }) {
+  if (!tags.length && !tickets) return null;
+  const more = tags.length - MAX_TAGS;
+  const pill = 'shrink-0 items-center gap-1 px-2 rounded-full text-[10.5px] leading-[18px]';
+  return (
+    <span className="shrink-0 flex items-center gap-1.5">
+      {tags.slice(0, MAX_TAGS).map((tag, i) => (
+        <span
+          key={tag}
+          title={tag}
+          className={`${pill} ${tickets || paused || i ? 'hidden md:inline-flex' : 'inline-flex'} max-w-[84px] md:max-w-[120px] bg-white/[0.06] text-zinc-300`}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tagDot(tag)}`} />
+          <span className="truncate">{tag}</span>
+        </span>
+      ))}
+      {more > 0 && (
+        <span title={tags.slice(MAX_TAGS).join(', ')} className="hidden md:inline text-[10.5px] tabular-nums text-zinc-500">
+          +{more}
+        </span>
+      )}
+      {tickets > 0 && (
+        <span
+          title={`${tickets} active ${tickets === 1 ? 'ticket' : 'tickets'}`}
+          className={`${pill} inline-flex bg-sky-500/15 font-medium text-sky-300 tabular-nums`}
+        >
+          <Ticket className="w-3 h-3" aria-hidden />
+          {tickets}
+          <span className="max-md:sr-only">active {tickets === 1 ? 'ticket' : 'tickets'}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** One contact. Drawn again only when something in it changes: there can be thousands. */
 const ContactRow = memo(function ContactRow({
   c,
@@ -144,6 +189,7 @@ const ContactRow = memo(function ContactRow({
   on,
   leaving,
   busy,
+  when,
   onPress,
 }: {
   c: ContactItem;
@@ -151,10 +197,11 @@ const ContactRow = memo(function ContactRow({
   on: boolean;
   leaving: boolean;
   busy: boolean;
+  /** The date at the end of the row. */
+  when: string;
   onPress: (subscriberId: string) => void;
 }) {
   const name = displayName(c);
-  const addedDate = formatContactDate(c.created_at);
   return (
     <div
       role="listitem"
@@ -192,18 +239,17 @@ const ContactRow = memo(function ContactRow({
           <span className="block text-xs text-zinc-500 truncate">{detail(c)}</span>
         </span>
         {c.status !== 'active' && (
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 capitalize shrink-0">
+          <span className={`text-[11px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 capitalize shrink-0 ${c.active_tickets ? 'max-md:hidden' : ''}`}>
             {c.status}
           </span>
         )}
-        <span className="hidden sm:inline text-xs text-zinc-500 capitalize shrink-0 w-16 text-right">
-          {c.stage}
+        <ContactChips tags={c.tags ?? []} tickets={c.active_tickets ?? 0} paused={c.status !== 'active'} />
+        <span
+          title={`${c.last_message_at ? `Last message ${formatContactDate(new Date(c.last_message_at).toISOString())}, a` : 'A'}dded ${formatContactDate(c.created_at)}`}
+          className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-24 text-right"
+        >
+          {when}
         </span>
-        {addedDate && (
-          <span className="hidden md:inline text-[11.5px] text-zinc-500 tabular-nums shrink-0 w-20 text-right">
-            {addedDate}
-          </span>
-        )}
         <ChannelLogo channel={channelOf(c)} className="w-6 justify-center" />
         <ChevronRight
           className={`w-4 h-4 text-zinc-600 group-hover:text-zinc-400 shrink-0 transition-opacity ${selecting ? 'opacity-0' : ''}`}
@@ -222,6 +268,8 @@ const CHANNEL_LOOK: Record<ChannelId, Pick<SideRow<ChannelId>, 'icon' | 'tint'>>
   whatsapp: { icon: WhatsAppGlyph, tint: 'bg-emerald-500/15 text-emerald-300' },
   telegram: { icon: TelegramGlyph, tint: 'bg-sky-500/15 text-sky-300' },
 };
+
+const SEARCH_HINTS = ['Names', 'Email addresses', 'Usernames'];
 
 const contactId = (c: ContactItem) => c.subscriber_id;
 
@@ -331,7 +379,12 @@ export function ContactsPage({
     if (error) window.alert(error);
   };
   const dateMatched = useMemo(
-    () => contacts.filter((c) => matchesDateFilter(c.created_at, dateFilter)),
+    () =>
+      dateFilter.mode === 'all'
+        ? contacts // latest message first
+        : contacts
+            .filter((c) => matchesDateFilter(c.created_at, dateFilter))
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)),
     [contacts, dateFilter],
   );
   const counts = {
@@ -417,6 +470,11 @@ export function ContactsPage({
     if (!error) stopSelecting();
   };
   const isDateActive = dateFilter.mode !== 'all';
+  // The calendar picks by the day someone was added, so then that is the date to show.
+  const whenOf = (c: ContactItem) =>
+    isDateActive || !c.last_message_at
+      ? `Added ${formatContactDate(c.created_at)}`
+      : formatListTime(c.last_message_at, Date.now());
   const resetDate = () => {
     setDateFilter({ mode: 'all', year: now.getFullYear(), month: now.getMonth(), day: now.getDate() });
     setDateOpen(false);
@@ -445,10 +503,10 @@ export function ContactsPage({
             name="contacts-search"
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            placeholder="Search"
             aria-label="Search name, @username or email"
-            className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base max-md:placeholder:text-[14px] md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
+            className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.18] transition-colors"
           />
+          {!search && <SearchHints words={SEARCH_HINTS} className="left-[37px] text-[14px]" />}
         </label>
   );
   const exportButton = (
@@ -726,58 +784,19 @@ export function ContactsPage({
   );
   // One tap starts selecting; the card then opens up into select all, delete and close.
   const pickCard = (
-        <div
-          className="pick-card inline-flex items-center h-9 max-md:h-[34px] rounded-full border shrink-0"
-          data-open={selecting}
-        >
-          <button
-            type="button"
-            disabled={shown.length === 0 || progress !== null}
-            onClick={() => (selecting ? toggleAll() : setSelecting(true))}
-            aria-label={selecting ? (allChosen ? 'Clear selection' : `Select all ${shown.length}`) : 'Select contacts'}
-            title={selecting ? undefined : 'Select contacts to delete'}
-            className="apple-press inline-flex items-center h-full pl-[8px] pr-[8px] rounded-full text-[12.5px] font-medium text-zinc-200 disabled:opacity-40"
-          >
-            <PickMark on={!selecting || allChosen} some={selecting && !allChosen && chosen.length > 0} />
-            <span className="pick-reveal" data-open={selecting}>
-              <span className="whitespace-nowrap tabular-nums">
-                <span className="block pl-2">
-                  {progress
-                    ? `Deleting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
-                    : chosen.length > 0
-                      ? `${chosen.length.toLocaleString()} selected`
-                      : 'Select all'}
-                </span>
-              </span>
-            </span>
-          </button>
-          <span className="pick-reveal" data-open={selecting}>
-            <span>
-            <span className="flex items-center gap-1 pr-[3px]">
-              <button
-                type="button"
-                disabled={chosen.length === 0 || progress !== null}
-                onClick={() => setConfirming(true)}
-                aria-label={`Delete ${people(chosen.length)}`}
-                title="Delete selected"
-                className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 disabled:opacity-35"
-              >
-                {progress ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                disabled={progress !== null}
-                onClick={stopSelecting}
-                aria-label="Stop selecting"
-                title="Done"
-                className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-white/[0.08] hover:bg-white/[0.14] text-zinc-300 disabled:opacity-35"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </span>
-            </span>
-          </span>
-        </div>
+    <PickCard
+      selecting={selecting}
+      all={allChosen}
+      count={chosen.length}
+      disabled={shown.length === 0}
+      busy={progress ? `Deleting ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}` : undefined}
+      what="contacts"
+      allLabel={`Select all ${shown.length}`}
+      onStart={() => setSelecting(true)}
+      onToggleAll={toggleAll}
+      onDelete={() => setConfirming(true)}
+      onStop={stopSelecting}
+    />
   );
 
   return (
@@ -886,6 +905,7 @@ export function ContactsPage({
                 on={picked.has(c.subscriber_id)}
                 leaving={leaving.has(c.subscriber_id)}
                 busy={progress !== null}
+                when={whenOf(c)}
                 onPress={onPress}
               />
             )}

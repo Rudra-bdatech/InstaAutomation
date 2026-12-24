@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SearchHints } from './SearchHints';
+
+const SEARCH_HINTS = ['Heart', 'Party', 'Thanks', 'Fire'];
 
 /** The same emojis (and search words) as the customer chat widget. */
 const EMOJI_CATS: { title: string; items: [string, string][] }[] = [
@@ -100,14 +103,16 @@ export default function EmojiPicker({
     >
       <label className="flex items-center gap-2 px-3 py-2 border-b border-white/[0.06] text-zinc-500">
         <Search className="w-3.5 h-3.5" />
+        <span className="relative flex-1 min-w-0 flex">
         <input
           ref={searchRef}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search emoji…"
           aria-label="Search emoji"
-          className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-zinc-100 placeholder:text-zinc-500"
+          className="flex-1 min-w-0 bg-transparent outline-none text-[13px] text-zinc-100"
         />
+        {!q && <SearchHints words={SEARCH_HINTS} opensReady className="left-0 text-[13px]" />}
+        </span>
       </label>
       <div className="max-h-[240px] overflow-y-auto no-scrollbar relative px-2 pb-2 pt-1 space-y-2">
         <OverlayScrollbar />

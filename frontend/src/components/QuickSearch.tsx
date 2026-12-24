@@ -6,6 +6,9 @@ import { ChannelDot, type ChannelId } from './ChannelDot';
 import { plainPreview } from './FormattedText';
 import { avatarTint } from './LiveInbox';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SearchHints } from './SearchHints';
+
+const SEARCH_HINTS = ['Pages', 'Customers', 'Messages'];
 
 const OPEN_EVENT = 'ha:quick-search';
 export const openQuickSearch = () => window.dispatchEvent(new Event(OPEN_EVENT));
@@ -214,6 +217,7 @@ function Panel({
       <div className="quick-card">
         <div className="flex items-center gap-3 px-4 h-[52px]">
           <Search className="w-[18px] h-[18px] shrink-0 text-zinc-500" />
+          <span className="relative flex-1 min-w-0 h-full flex">
           <input
             autoFocus
             role="combobox"
@@ -228,9 +232,10 @@ function Panel({
               setText(e.target.value);
               setAt(0);
             }}
-            placeholder="Go to a page or a customer"
-            className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder-zinc-500 focus:outline-none"
+            className="flex-1 min-w-0 h-full bg-transparent text-base text-white focus:outline-none"
           />
+          {!text && <SearchHints words={SEARCH_HINTS} opensReady className="left-0 text-base" />}
+          </span>
           {waiting && <Loader2 className="quick-wait w-4 h-4 shrink-0 animate-spin text-zinc-500" />}
         </div>
         <div

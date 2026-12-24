@@ -29,7 +29,7 @@ import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { useInboxTeams } from './InboxTeams';
-import { EmptyState } from './EmptyState';
+import { EmptyIcon, EmptyState } from './EmptyState';
 import { TeamIcon } from './teamIcons';
 import type { PersonRef } from './TeammateCard';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
@@ -503,7 +503,7 @@ function formatWindow(ms: number): string {
 }
 
 // Time of a chat's last message for the list: "now", "5m", "3:45 PM", "Yesterday", "Mon", "12 Dec".
-function formatListTime(ms: number, now: number): string {
+export function formatListTime(ms: number, now: number): string {
   const diff = now - ms;
   if (diff < 60_000) return 'now';
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
@@ -813,6 +813,9 @@ const CLOCK = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }
 /** Messages of a long chat drawn at first, and added each time its top comes near. */
 const DRAWN = 100;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
+const ARTICLE_HINTS = ['Article titles', 'Words in articles'];
+const MERGE_HINTS = ['Customer names', 'Email addresses', 'Last messages'];
+const LINK_HINTS = ['Ticket numbers', 'Subjects', 'Customer names', 'Email addresses'];
 
 export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, startPerson = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle, onConnectChannel }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
@@ -894,7 +897,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     return () => window.clearInterval(timer);
   }, []);
   const [searching, setSearching] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const selectAnim = useAnimatedOpen(selectMode, 240);
   const [selectedSubs, setSelectedSubs] = useState<string[]>([]);
@@ -3574,7 +3576,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   <span className="flex items-center gap-2.5 min-w-0">
                     {(() => {
                       const team = teams.find((t) => t.id === -v.id);
-                      return team ? <TeamIcon team={team} /> : <UsersRound className="w-4 h-4 shrink-0 text-sky-400" />;
+                      return team ? <TeamIcon team={team} className="-mx-0.5" /> : <UsersRound className="w-4 h-4 shrink-0 text-sky-400" />;
                     })()}
                     <span className="truncate">{v.name}</span>
                     {v.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
@@ -4045,14 +4047,12 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setSearchFocused(false)}
               aria-label="Search messages, notes, names and emails"
               className="peer w-full h-[34px] md:h-[30px] bg-white/[0.06] border border-transparent rounded-[10px] md:rounded-lg pl-8 pr-2.5 md:pr-16 py-0 text-base md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.08] focus:ring-2 focus:ring-[#0a84ff]/40"
             />
             {!search && (
               <>
-                <SearchHints words={SEARCH_HINTS} still={searchFocused} className="left-[33px] text-[14px] md:text-[13px]" />
+                <SearchHints words={SEARCH_HINTS} className="left-[33px] text-[14px] md:text-[13px]" />
                 <button
                   type="button"
                   onClick={openQuickSearch}
@@ -6251,10 +6251,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                                           sendArticle(articleChoices[0]);
                                         }
                                       }}
-                                      placeholder="Search help articles…"
                                       aria-label="Search help articles"
                                       className="w-full h-8 pl-8 pr-2 rounded-lg bg-black/30 border border-white/[0.08] text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/20"
                                     />
+                                    {!articleQuery && <SearchHints words={ARTICLE_HINTS} opensReady className="left-[33px] text-xs" />}
                                   </div>
                                   <p className="text-[10.5px] text-zinc-500 mt-1.5 px-0.5">
                                     {replyText.trim()
@@ -6610,9 +6610,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
         ) : (
           <div className="apple-empty-stage relative flex-1 flex flex-col items-center justify-center p-8 overflow-hidden select-none">
             <div className="relative flex flex-col items-center text-center">
-              <div className="apple-empty-tile mb-4 flex items-center justify-center">
-                <Inbox className="apple-empty-icon w-7 h-7 stroke-[1.5]" />
-              </div>
+              <EmptyIcon icon={Inbox} className="mb-4" size="w-7 h-7" />
               {missingChat ? (
                 <>
                   <div className="apple-empty-title text-[15px] font-semibold tracking-[-0.01em] text-zinc-100">
@@ -7668,9 +7666,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   autoFocus={!phone}
                   value={pickerQuery}
                   onChange={(e) => setPickerQuery(e.target.value)}
-                  placeholder={picker === 'merge' ? 'Search chats by name or email…' : 'Ticket number, subject or name…'}
+                  aria-label={picker === 'merge' ? 'Search chats by name, email or last message' : 'Search tickets by number, subject, name or email'}
                   className="w-full h-11 md:h-9 bg-white/[0.06] border border-transparent rounded-xl md:rounded-lg pl-8 pr-2.5 text-[16px] md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/40"
                 />
+                {!pickerQuery && (
+                  <SearchHints
+                    key={picker}
+                    words={picker === 'merge' ? MERGE_HINTS : LINK_HINTS}
+                    opensReady
+                    className="left-[33px] text-[14px] md:text-[13px]"
+                  />
+                )}
               </div>
             </div>
             {pickerError && <div className="px-5 pb-2 text-[12px] text-rose-400">{pickerError}</div>}
@@ -8001,7 +8007,7 @@ export function avatarTint(subscriberId: string): string {
   return AVATAR_TINTS[hashOf(subscriberId) % AVATAR_TINTS.length];
 }
 
-function tagDot(tag: string): string {
+export function tagDot(tag: string): string {
   return TAG_DOTS[hashOf(tag.toLowerCase()) % TAG_DOTS.length];
 }
 

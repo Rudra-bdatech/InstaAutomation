@@ -1,11 +1,29 @@
+import { useLayoutEffect, useRef } from 'react';
 import type { LucideIcon } from 'lucide-react';
+
+/**
+ * The icon on its small tile. When it appears, its lines draw themselves and it makes one small
+ * move of its own (a bell rings, a ticket tilts), then stays still. The motion is in index.css.
+ */
+export function EmptyIcon({ icon: Icon, className = '', size = 'w-6 h-6' }: { icon: LucideIcon; className?: string; size?: string }) {
+  const tile = useRef<HTMLDivElement>(null);
+  // Every line counts as 1 long, so short and long ones are drawn in the same time.
+  useLayoutEffect(() => {
+    tile.current?.querySelectorAll('svg > *').forEach((line) => line.setAttribute('pathLength', '1'));
+  }, [Icon]);
+  return (
+    <div ref={tile} className={`apple-empty-tile flex items-center justify-center ${className}`} aria-hidden>
+      <Icon className={`apple-empty-icon ${size}`} strokeWidth={1.5} />
+    </div>
+  );
+}
 
 /**
  * What a page or list shows when it has nothing in it: a calm icon, what is missing, what will
  * show up there and, when there is something useful to do, one button.
  */
 export function EmptyState({
-  icon: Icon,
+  icon,
   title,
   text,
   action,
@@ -27,9 +45,7 @@ export function EmptyState({
         boxed ? 'bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
       }`}
     >
-      <div className="apple-empty-tile flex items-center justify-center" aria-hidden>
-        <Icon className="apple-empty-icon w-6 h-6" strokeWidth={1.5} />
-      </div>
+      <EmptyIcon icon={icon} />
       <div className="mt-3 text-[15px] leading-5 font-semibold tracking-[-0.01em] text-zinc-100 [overflow-wrap:anywhere]">
         {title}
       </div>

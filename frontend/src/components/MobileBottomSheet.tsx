@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { Check, X } from 'lucide-react';
 import OverlayScrollbar from './OverlayScrollbar';
+
+/** Opening waits at most this long for a photo in the sheet. */
+const PHOTO_WAIT_MS = 90;
 
 interface MobileBottomSheetProps {
   open: boolean;
@@ -49,19 +52,57 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
   useEffect(() => {
     if (open) {
       setMounted(true);
-      let raf2 = 0;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => setShown(true));
-      });
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
+      return;
     }
     setShown(false);
     const timer = window.setTimeout(() => setMounted(false), 320);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  // A phone doesn't draw what is below its screen. A sheet that waits there is drawn while it
+  // slides up, and the phone skips those frames: it seems to just appear. So it is first drawn
+  // in its place, unseen, and then slides in from below.
+  const sheet = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = sheet.current;
+    if (!open || !mounted || !el) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Opened again while it was sliding away: it turns round from where it is.
+    const fresh = !calm && el.getBoundingClientRect().top >= window.innerHeight - 1;
+    const clear = () => {
+      el.style.opacity = '';
+      el.style.translate = '';
+      el.style.transitionDuration = '';
+    };
+    if (fresh) {
+      el.style.transitionDuration = '0ms';
+      el.style.translate = '0 0';
+      el.style.opacity = '0.01';
+    }
+    let stopped = false;
+    const frame = () => new Promise<void>((done) => window.requestAnimationFrame(() => done()));
+    const start = async () => {
+      if (fresh) {
+        const photos = [...el.querySelectorAll('img')].map((img) => img.decode().catch(() => undefined));
+        if (photos.length) await Promise.race([Promise.all(photos), new Promise((done) => window.setTimeout(done, PHOTO_WAIT_MS))]);
+      }
+      await frame();
+      await frame();
+      if (stopped) return;
+      if (fresh) {
+        el.style.translate = '0 100%';
+        el.style.opacity = '';
+        void el.offsetHeight;
+      }
+      flushSync(() => setShown(true));
+      if (fresh) clear(); // from here the classes move it up
+    };
+    void start();
+    return () => {
+      stopped = true;
+      if (fresh) clear();
+    };
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -97,22 +138,25 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
       <div
         aria-hidden="true"
         onClick={open ? onClose : undefined}
-        className={`fixed inset-0 bg-black/60 backdrop-blur-[2px] transition-opacity duration-300 ease-out ${
-          shown ? 'opacity-100' : 'opacity-0'
+        className={`fixed inset-0 bg-black/60 transition-opacity ease-out ${
+          shown ? 'opacity-100 duration-[420ms]' : 'opacity-0 duration-300'
         }`}
       />
       <div
+        ref={sheet}
         role="dialog"
         aria-modal="true"
         aria-label={title || label || 'Menu'}
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           ...(keyboard ? { marginBottom: keyboard, maxHeight: `calc(96dvh - ${keyboard}px)` } : {}),
-          transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
+          // Opening starts softly and takes a little longer: with a fast start most of the way was
+          // gone in the first frames, which a phone drops while it draws the sheet.
+          transitionTimingFunction: shown ? 'cubic-bezier(0.36, 0.36, 0.1, 1)' : 'cubic-bezier(0.32, 0.72, 0, 1)',
           ...(pulled ? { translate: `0 ${pulled}px`, transitionDuration: '0ms' } : {}),
         }}
-        className={`relative z-10 w-full max-h-[82dvh] sheet-top flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b]/95 backdrop-blur-2xl shadow-2xl transition-[translate] duration-300 will-change-transform motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
-          shown ? 'translate-y-0 opacity-100' : 'translate-y-full motion-reduce:opacity-0'
+        className={`relative z-10 w-full max-h-[82dvh] sheet-top flex flex-col rounded-t-[26px] border-t border-white/[0.12] bg-[#16171b] shadow-2xl transition-[translate] will-change-[translate] motion-reduce:transition-opacity motion-reduce:duration-100 motion-reduce:translate-y-0 ${
+          shown ? 'translate-y-0 opacity-100 duration-[420ms]' : 'translate-y-full duration-300 motion-reduce:opacity-0'
         } ${
           // Sliding away: a second tap lands on the dimmed page, not on a button again.
           open ? '' : 'pointer-events-none'

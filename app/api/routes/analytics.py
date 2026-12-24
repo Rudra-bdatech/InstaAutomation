@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowSend
-from app.models.lead import Lead
+from app.models.lead import Lead, LeadTag
 from app.models.link import LinkClick, TrackedLink
 from app.models.message import Message
 from app.models.notification import Notification
@@ -28,7 +28,7 @@ from app.models.ticket import Ticket
 from app.services import custom_fields as cf
 from app.services.chat_rounds import load_rounds, period_start_ms
 from app.services.conversations import delete_conversation, schedule_media_cleanup
-from app.services.tickets import lead_phone
+from app.services.tickets import ACTIVE, lead_phone
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 
@@ -109,7 +109,7 @@ async def list_contacts(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> list[dict[str, Any]]:
-    """Searchable contact list for the selected project."""
+    """Searchable contact list for the selected project, latest message first."""
     stmt = select(Lead).where(Lead.project_id == project.id)
     search = q.strip().lstrip("@")
     if search:
@@ -122,6 +122,39 @@ async def list_contacts(
             )
         )
     leads = list((await db.scalars(stmt.order_by(desc(Lead.created_at)).limit(MAX_LISTED))).all())
+    subs = [lead.subscriber_id for lead in leads]
+    # A long list is quicker without naming everyone in it: the whole project is read instead.
+    named = 0 < len(subs) <= 500
+
+    last_ids = select(func.max(Message.id)).where(Message.project_id == project.id)
+    tag_rows = select(LeadTag.subscriber_id, LeadTag.tag).where(LeadTag.project_id == project.id)
+    open_tickets = select(Ticket.subscriber_id, func.count()).where(
+        Ticket.project_id == project.id, Ticket.status.in_(ACTIVE)
+    )
+    if named:
+        last_ids = last_ids.where(Message.subscriber_id.in_(subs))
+        tag_rows = tag_rows.where(LeadTag.subscriber_id.in_(subs))
+        open_tickets = open_tickets.where(Ticket.subscriber_id.in_(subs))
+
+    last_at: dict[str, int] = {}
+    tickets: dict[str, int] = {}
+    tags: dict[str, list[str]] = {}
+    if subs:
+        found = await db.execute(
+            select(Message.subscriber_id, Message.created_at_ms).where(
+                Message.id.in_(last_ids.group_by(Message.subscriber_id))
+            )
+        )
+        last_at = {sid: at for sid, at in found.all()}
+        counted = await db.execute(open_tickets.group_by(Ticket.subscriber_id))
+        tickets = {sid: n for sid, n in counted.all()}
+        for sid, tag in (await db.execute(tag_rows.order_by(LeadTag.created_at))).all():
+            tags.setdefault(sid, []).append(tag)
+
+    leads.sort(
+        key=lambda ld: last_at.get(ld.subscriber_id) or int(ld.created_at.timestamp() * 1000),
+        reverse=True,
+    )
     return [
         {
             "subscriber_id": lead.subscriber_id,
@@ -134,6 +167,9 @@ async def list_contacts(
             "status": lead.status,
             "stage": lead.stage,
             "created_at": lead.created_at.isoformat(),
+            "last_message_at": last_at.get(lead.subscriber_id),
+            "tags": tags.get(lead.subscriber_id, []),
+            "active_tickets": tickets.get(lead.subscriber_id, 0),
         }
         for lead in leads
     ]

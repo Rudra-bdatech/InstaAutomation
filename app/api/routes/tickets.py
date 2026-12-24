@@ -8,13 +8,15 @@ from typing import Any
 from arq.jobs import Job
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_inbox_project
+from app.api.deps import get_current_user, get_inbox_project, get_project
 from app.api.routes.inbox_teams import people_with_access, project_teams
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.redis import publish_inbox_event
+from app.models.handover import HandedOver
 from app.models.inbox_read import TicketLink
 from app.models.lead import Lead
 from app.models.notification import Notification
@@ -56,6 +58,10 @@ class BulkTicketUpdate(BaseModel):
     assignee: str | None = Field(default=None, max_length=64)
     team_id: int | None = None
     category: str | None = None
+
+
+class DeleteTickets(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=200)
 
 
 class NoteIn(BaseModel):
@@ -631,6 +637,42 @@ async def update_tickets(
         else:
             await tell_customers(db, project, status_changes, body.status, svc.now_ms())
     return {"updated": updated, "skipped": skipped}
+
+
+
+@router.post("/delete")
+async def delete_tickets(
+    body: DeleteTickets,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_project),
+) -> dict[str, int]:
+    """Permanently delete tickets with their notes and history. Admins only: it can't be undone.
+    The customers and their chats stay, and nobody is told."""
+    found = (
+        await db.execute(
+            select(Ticket.id, Ticket.subscriber_id).where(
+                Ticket.project_id == project.id, Ticket.id.in_(set(body.ids))
+            )
+        )
+    ).all()
+    ids = [ticket_id for ticket_id, _ in found]
+    if ids:
+        await db.execute(
+            delete(HandedOver).where(
+                HandedOver.project_id == project.id, HandedOver.ticket_id.in_(ids)
+            )
+        )
+        await db.execute(
+            update(Ticket)
+            .where(Ticket.project_id == project.id, Ticket.previous_ticket_id.in_(ids))
+            .values(previous_ticket_id=None)
+        )
+        # Its timeline and links to other chats go with it (ON DELETE CASCADE).
+        await db.execute(delete(Ticket).where(Ticket.project_id == project.id, Ticket.id.in_(ids)))
+        await db.commit()
+        for subscriber_id in {sub for _, sub in found}:
+            await publish_inbox_event(project.id, subscriber_id, "ticket.deleted", {})
+    return {"deleted": len(ids)}
 
 
 def _many_bell(

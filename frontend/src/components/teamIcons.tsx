@@ -79,6 +79,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import OverlayScrollbar from './OverlayScrollbar';
+import { SearchHints } from './SearchHints';
+
+const SEARCH_HINTS = ['Refund', 'Delivery', 'Courier', 'Money'];
 
 /* Team icons and colours: picked in Settings → Teams, shown wherever a team appears. */
 
@@ -319,10 +322,10 @@ export function TeamLookPicker({
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search icons, like refund or delivery"
           aria-label="Search icons"
-          className="w-full h-9 rounded-xl bg-black/20 border border-white/[0.08] pl-8 pr-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.2]"
+          className="w-full h-9 rounded-xl bg-black/20 border border-white/[0.08] pl-8 pr-3 text-sm text-white focus:outline-none focus:border-white/[0.2]"
         />
+        {!q && <SearchHints words={SEARCH_HINTS} className="left-[33px] text-sm" />}
       </label>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(2.25rem,1fr))] gap-1.5 max-h-44 overflow-y-auto no-scrollbar relative pr-1">
         {shown.map((i) => {

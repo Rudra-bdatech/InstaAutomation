@@ -1,4 +1,4 @@
-import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react';
 import Lenis from 'lenis';
 import { stopSending } from './outbox';
 import { zoomBackToRow, zoomIntoChat, zoomIntoFlow } from './zoomTransition';
@@ -131,6 +131,7 @@ import { TeamPage } from './components/TeamPage';
 import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
 import { NotificationBell } from './components/NotificationBell';
+import { PROJECT_POP, RailPops, type RailPopsHandle, type RailSubItem } from './components/RailPops';
 import { RailIcon, RailIconStyles, railKind } from './components/RailIcon';
 
 type Tab =
@@ -221,7 +222,6 @@ interface MessageItem {
   created_at_ms: number;
 }
 
-type RailSubItem = { label: string; icon: typeof MessageSquare; active: boolean; go: () => void };
 
 export default function App() {
   /** Stops the smooth wheel scrolling mid-glide, or it would carry the next page down with it. */
@@ -304,27 +304,9 @@ export default function App() {
   );
   const [automationsMenuOpen, setAutomationsMenuOpen] = useState<boolean>(() => parsePath().tab === 'flows');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [railHover, setRailHover] = useState<
-    { id: string; label: string; top: number; left: number; items?: RailSubItem[] } | null
-  >(null);
-  const [railLeaving, setRailLeaving] = useState(false); // fading out
-  const railHideTimer = useRef<number | null>(null);
+  const rail = useRef<RailPopsHandle>(null);
   const projectBtnRef = useRef<HTMLButtonElement>(null);
-  const projectListRef = useRef<HTMLDivElement>(null);
   const quietFocus = useRef(false);
-  useEffect(() => {
-    if (sidebarOpen) setRailHover(null);
-  }, [sidebarOpen]);
-  const railShown = railHover !== null;
-  useEffect(() => {
-    if (!railShown) return;
-    // On a touch screen nothing "leaves" the icon: a tap elsewhere closes the list.
-    const onDown = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.rail-pop, aside')) setRailHover(null);
-    };
-    document.addEventListener('pointerdown', onDown, true);
-    return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [railShown]);
   // Only one submenu open at a time, like a Mac sidebar: opening one folds the other.
   useEffect(() => {
     if (settingsMenuOpen) setAutomationsMenuOpen(false);
@@ -1269,31 +1251,6 @@ export default function App() {
 
   // Collapsed sidebar: hovering an icon shows its name; Automations and Settings show a
   // small menu of their pages (like macOS). Fixed-positioned so the rail can't clip it.
-  const cancelRailHide = () => {
-    if (railHideTimer.current) window.clearTimeout(railHideTimer.current);
-    railHideTimer.current = null;
-    setRailLeaving(false);
-  };
-  const fadeRail = () => {
-    cancelRailHide();
-    setRailLeaving(true);
-    railHideTimer.current = window.setTimeout(() => {
-      setRailHover(null);
-      setRailLeaving(false);
-    }, 130);
-  };
-  const hideRailSoon = () => {
-    cancelRailHide();
-    railHideTimer.current = window.setTimeout(fadeRail, 160);
-  };
-  /** The mouse is on another icon. With a list open it may only be crossing it, on its way to
-   * that list: wait a moment, and forget it when the mouse gets there. */
-  const hoverRail = (id: string, show: () => void) => {
-    cancelRailHide();
-    const listOpen = railHover !== null && (railHover.items !== undefined || (railHover.id === 'project' && projects.length > 1));
-    if (listOpen && railHover.id !== id) railHideTimer.current = window.setTimeout(show, 220);
-    else show();
-  };
   const railSubItems = (id: string): RailSubItem[] | undefined => {
     if (id === 'flows') {
       return [
@@ -1375,49 +1332,17 @@ export default function App() {
     };
     return [{ id: n.id, label: n.label, icon: n.icon, go }];
   });
-  const showRail = (el: HTMLElement, id: string, label: string) => {
-    cancelRailHide();
-    const r = el.getBoundingClientRect();
-    setRailHover({ id, label, top: r.top + r.height / 2, left: r.right + 14, items: railSubItems(id) });
-  };
-  /** Collapsed sidebar: the projects, next to the letter of the current one. */
-  const projectsShown = railHover?.id === 'project' && !sidebarOpen;
   const showProjects = () => {
-    cancelRailHide();
-    const r = projectBtnRef.current?.getBoundingClientRect();
-    if (!r) return;
-    const many = projects.length > 1;
-    setRailHover({
-      id: 'project',
-      label: currentProject?.name ?? '',
-      top: many ? r.top : r.top + r.height / 2,
-      left: r.right + 14,
-    });
-  };
-  const focusProject = () =>
-    window.requestAnimationFrame(() => {
-      const list = projectListRef.current;
-      (list?.querySelector<HTMLElement>('[aria-checked="true"]') ?? list?.querySelector<HTMLElement>('button'))?.focus();
-    });
-  const closeProjects = (backToButton: boolean) => {
-    if (backToButton) {
-      quietFocus.current = true; // don't open it again
-      projectBtnRef.current?.focus();
-      quietFocus.current = false;
-    }
-    fadeRail();
+    if (projectBtnRef.current) rail.current?.show(projectBtnRef.current, PROJECT_POP, currentProject?.name ?? '');
   };
   const railHoverProps = (id: string, label: string) =>
     sidebarOpen
       ? {}
       : {
-          onMouseEnter: (e: { currentTarget: HTMLElement }) => {
-            const el = e.currentTarget;
-            hoverRail(id, () => showRail(el, id, label));
-          },
-          onMouseLeave: hideRailSoon,
-          onFocus: (e: { currentTarget: HTMLElement }) => showRail(e.currentTarget, id, label),
-          onBlur: hideRailSoon,
+          onMouseEnter: (e: ReactMouseEvent<HTMLElement>) => rail.current?.hover(e, id, label),
+          onMouseLeave: () => rail.current?.leave(),
+          onFocus: (e: { currentTarget: HTMLElement }) => rail.current?.show(e.currentTarget, id, label),
+          onBlur: () => rail.current?.leave(),
         };
 
   return (
@@ -1521,27 +1446,24 @@ export default function App() {
               type="button"
               aria-label={`Project: ${currentProject?.name ?? ''}`}
               aria-haspopup={projects.length > 1 ? 'menu' : undefined}
-              aria-expanded={projects.length > 1 ? projectsShown : undefined}
-              onMouseEnter={() => hoverRail('project', showProjects)}
-              onMouseLeave={hideRailSoon}
+              onMouseEnter={(e) => rail.current?.hover(e, PROJECT_POP, currentProject?.name ?? '')}
+              onMouseLeave={() => rail.current?.leave()}
               onFocus={() => {
                 if (!quietFocus.current) showProjects();
               }}
-              onBlur={hideRailSoon}
+              onBlur={() => rail.current?.leave()}
               onClick={(e) => {
                 showProjects();
-                if (e.detail === 0) focusProject(); // Enter or Space: go into the list
+                if (e.detail === 0) rail.current?.focusProject(); // Enter or Space: go into the list
               }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
                   e.preventDefault();
                   showProjects();
-                  focusProject();
-                } else if (e.key === 'Escape') setRailHover(null);
+                  rail.current?.focusProject();
+                } else if (e.key === 'Escape') rail.current?.close();
               }}
-              className={`mb-2 w-full h-9 shrink-0 rounded-lg border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press ${
-                projectsShown ? 'bg-[#262629]' : 'bg-[#1c1c1f] hover:bg-[#262629]'
-              }`}
+              className="mb-2 w-full h-9 shrink-0 rounded-lg border border-[#262629] flex items-center justify-center text-xs font-bold text-white uppercase apple-press bg-[#1c1c1f] hover:bg-[#262629] aria-expanded:bg-[#262629]"
             >
               {(currentProject?.name ?? '?').charAt(0)}
             </button>
@@ -1558,8 +1480,7 @@ export default function App() {
                   <button
                     {...railHoverProps(item.id, item.label)}
                     onClick={() => {
-                      cancelRailHide();
-                      setRailHover(null);
+                      rail.current?.close();
                       setEditingFlowId(null);
                       if (!sidebarOpen) {
                         setTab('flows');
@@ -1645,8 +1566,7 @@ export default function App() {
                   <button
                     {...railHoverProps(item.id, item.label)}
                     onClick={() => {
-                      cancelRailHide();
-                      setRailHover(null);
+                      rail.current?.close();
                       if (!sidebarOpen) {
                         setTab('settings');
                         return;
@@ -1759,8 +1679,7 @@ export default function App() {
                 key={item.id}
                 {...railHoverProps(item.id, item.label)}
                 onClick={() => {
-                  cancelRailHide();
-                      setRailHover(null);
+                  rail.current?.close();
                   if (item.id === 'settings' && role === 'agent') {
                     setSettingsSection('chat-editor');
                   }
@@ -1827,107 +1746,16 @@ export default function App() {
         </div>
         </div>
       </aside>
-      {projectsShown && projects.length > 1 && (
-        <div
-          ref={projectListRef}
-          role="menu"
-          aria-label="Project"
-          onMouseEnter={cancelRailHide}
-          onMouseLeave={hideRailSoon}
-          onFocus={cancelRailHide}
-          onBlur={hideRailSoon}
-          onKeyDown={(e) => {
-            const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('button')];
-            const at = rows.indexOf(document.activeElement as HTMLElement);
-            const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-            if (step) {
-              e.preventDefault();
-              rows[(at + step + rows.length) % rows.length]?.focus();
-            } else if (e.key === 'Escape' || e.key === 'ArrowLeft') {
-              e.preventDefault();
-              closeProjects(true);
-            }
-          }}
-          style={{ top: railHover.top, left: railHover.left, maxHeight: `min(26rem, calc(100dvh - ${railHover.top + 12}px))` }}
-          data-leaving={railLeaving || undefined}
-          className="rail-pop rail-pop-top fixed z-[60] hidden md:flex flex-col w-52 p-1.5 rounded-2xl bg-[#1d1d20] before:absolute before:inset-y-0 before:-left-4 before:w-4 border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]"
-        >
-          <div className="shrink-0 px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-            Project
-          </div>
-          <div className="min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative">
-            {projects.map((p) => {
-              const current = p.id === projectId;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={current}
-                  title={p.name.length > 20 ? p.name : undefined}
-                  onClick={(e) => {
-                    closeProjects(e.detail === 0);
-                    if (!current) selectProject(p.id);
-                  }}
-                  className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-sm text-left transition-colors apple-press focus:outline-none focus-visible:bg-white/[0.08] ${
-                    current ? 'text-white font-medium hover:bg-white/[0.06]' : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
-                  }`}
-                >
-                  <span className="flex-1 min-w-0 truncate">{p.name}</span>
-                  {current && <Check className="w-4 h-4 shrink-0 text-sky-400" strokeWidth={2.5} />}
-                </button>
-              );
-            })}
-            <OverlayScrollbar />
-          </div>
-        </div>
-      )}
-      {railHover && !sidebarOpen && !(projectsShown && projects.length > 1) && (
-        <div
-          role={railHover.items ? 'menu' : 'tooltip'}
-          data-leaving={railLeaving || undefined}
-          onMouseEnter={cancelRailHide}
-          onMouseLeave={hideRailSoon}
-          style={{ top: railHover.top, left: railHover.left }}
-          className={`rail-pop fixed z-[60] hidden md:block ${
-            railHover.items
-              ? 'before:absolute before:inset-y-0 before:-left-4 before:w-4 w-48 p-1.5 rounded-2xl bg-[#1d1d20] border border-white/[0.08] shadow-[0_12px_40px_rgba(0,0,0,0.5)]'
-              : 'pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#2a2a2e] border border-white/[0.08] shadow-lg text-xs font-medium text-white whitespace-nowrap'
-          }`}
-        >
-          {railHover.items ? (
-            <>
-              <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                {railHover.label}
-              </div>
-              {railHover.items.map((sub) => {
-                const SubIcon = sub.icon;
-                return (
-                  <button
-                    key={sub.label}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      sub.go();
-                      fadeRail();
-                    }}
-                    className={`w-full px-2.5 py-1.5 rounded-xl flex items-center gap-2.5 text-sm text-left transition-colors apple-press ${
-                      sub.active
-                        ? 'bg-white/[0.08] text-white font-medium'
-                        : 'text-zinc-300 hover:bg-white/[0.06] hover:text-white'
-                    }`}
-                  >
-                    <SubIcon className="w-4 h-4 shrink-0" />
-                    <span className="whitespace-nowrap">{sub.label}</span>
-                  </button>
-                );
-              })}
-            </>
-          ) : (
-            railHover.label
-          )}
-        </div>
-      )}
+      <RailPops
+        ref={rail}
+        off={sidebarOpen}
+        projects={projects}
+        projectId={projectId}
+        onSelectProject={selectProject}
+        projectButton={projectBtnRef}
+        quietFocus={quietFocus}
+        subItems={railSubItems}
+      />
 
       <QuickSearch
         projectId={projectId}
@@ -1978,6 +1806,7 @@ export default function App() {
           startOnList={startList === 'tickets'}
           startPerson={startWork?.tab === 'tickets' ? startWork.person : null}
           startFolder={startWork?.tab === 'tickets' ? startWork.folder : undefined}
+          canDelete={role === 'admin'}
           onOpenChat={(contact, row) =>
             zoomIntoChat(contact.subscriber_id, row, () => {
               setOpenedContact(contact);

@@ -274,6 +274,12 @@ export function NotificationBell({
     };
   }, [open, sheet]);
 
+  // The panel stays on the page while closed: its empty card starts afresh each time it opens.
+  const [openings, setOpenings] = useState(0);
+  useEffect(() => {
+    if (open) setOpenings((n) => n + 1);
+  }, [open]);
+
   const openItem = (n: BellItem) => {
     setOpen(false);
     if (!n.is_read) {
@@ -350,7 +356,7 @@ export function NotificationBell({
   const list = (
     <>
             {items.length === 0 ? (
-              <EmptyState small icon={Bell} title="You’re all caught up" text="New messages and mentions show up here." />
+              <EmptyState key={openings} small icon={Bell} title="You’re all caught up" text="New messages and mentions show up here." />
             ) : (
               items.map((n, idx) => {
                 const isRemoving = removingIds.includes(n.id);
