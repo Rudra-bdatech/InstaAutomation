@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useKeptState } from '../reloadMemory';
 import { BoneRows } from './Skeleton';
+import { ListBlocks } from './ListBlocks';
 import { Check, ChevronDown, ClipboardPaste, Clock, FileText, Globe, LayoutTemplate, Loader2, Lock, MessageCircleQuestion, Pencil, Plus, RefreshCw, ThumbsDown, ThumbsUp, Trash2, Upload, Users, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
@@ -141,6 +142,8 @@ async function errorText(res: Response): Promise<string> {
   const data = await res.json().catch(() => null);
   return typeof data?.detail === 'string' ? data.detail : 'Something went wrong';
 }
+
+const qaId = (qa: { id: number }) => qa.id;
 
 export function KnowledgePage({
   projectId,
@@ -734,12 +737,12 @@ export function KnowledgePage({
                     ))}
                   </div>
                 )}
-                <div className="divide-y divide-[#262629] max-h-[420px] overflow-y-auto no-scrollbar relative pr-1">
+                <div data-zoom-scroll className="qa-list lined max-h-[420px] overflow-y-auto no-scrollbar relative pr-1">
                   {shownQas.length === 0 && (
                     <div className="py-4 text-xs text-zinc-500">Nothing here right now.</div>
                   )}
-                  {shownQas.map((qa) => (
-                    <div key={qa.id} className="py-2.5 flex gap-3 justify-between">
+                  <ListBlocks name="questions" items={shownQas} idOf={qaId} list={filter} row={(qa) => (
+                    <div key={qa.id} className="py-2.5 flex gap-3 justify-between border-t border-[#262629]">
                       <div className="min-w-0">
                         <div className="text-sm text-white">{qa.question}</div>
                         {qa.alt_questions.length > 0 && (
@@ -758,7 +761,7 @@ export function KnowledgePage({
                         </button>
                       </div>
                     </div>
-                  ))}
+                  )} />
                 <OverlayScrollbar keep="knowledge.qa" />
                 </div>
               </div>

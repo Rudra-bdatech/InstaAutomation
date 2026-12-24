@@ -2,13 +2,13 @@
 
 import time
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, desc, func, or_, select
+from sqlalchemy import and_, delete, desc, false, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -268,37 +268,73 @@ async def get_reports(
     teams = await project_teams(db, pid)
     team_names = {t.id: t.name for t in teams}
 
-    def team_of(ld: Lead) -> int | None:
+    def team_of(ld: Any) -> int | None:
         tid = (ld.metadata_json or {}).get("team_id")
         return tid if tid in team_names else None
 
-    leads = list(
+    # Only the columns the report reads: with tens of thousands of chats, whole rows take seconds.
+    leads: list[Any] = list(
         (
-            await db.scalars(
-                select(Lead).where(Lead.project_id == pid, Lead.is_test.is_(False))
+            await db.execute(
+                select(
+                    Lead.subscriber_id,
+                    Lead.username,
+                    Lead.first_name,
+                    Lead.channel,
+                    Lead.status,
+                    Lead.conversation_status,
+                    Lead.closed_at,
+                    Lead.last_closed_at_ms,
+                    Lead.handed_at_ms,
+                    Lead.metadata_json,
+                ).where(Lead.project_id == pid, Lead.is_test.is_(False))
             )
         ).all()
     )
+    in_report = [Lead.project_id == pid, Lead.is_test.is_(False)]
     if team is not None:
         wanted = None if team == "none" else int(team)
         leads = [ld for ld in leads if team_of(ld) == wanted]
+        given_to = Lead.metadata_json["team_id"].as_integer()
+        if wanted is None:
+            in_report.append(or_(given_to.is_(None), given_to.not_in(list(team_names))))
+        else:
+            in_report.append(given_to == wanted if wanted in team_names else false())
     lead_by_sub = {ld.subscriber_id: ld for ld in leads}
 
-    msgs = list(
-        (
-            await db.scalars(
-                select(Message)
-                .where(Message.project_id == pid, Message.created_at_ms >= since_ms)
-                .order_by(Message.created_at_ms, Message.id)
+    # The database counts the messages; reading them all here would hold up the whole app.
+    def counted(*columns: Any) -> Any:
+        return (
+            select(*columns)
+            .select_from(Message)
+            .join(
+                Lead,
+                and_(
+                    Lead.project_id == Message.project_id,
+                    Lead.subscriber_id == Message.subscriber_id,
+                ),
             )
-        ).all()
-    )
+            .where(Message.project_id == pid, Message.created_at_ms >= since_ms, *in_report)
+        )
+
+    local_ms = Message.created_at_ms + tz_offset_min * 60_000
+    hour_nr = (local_ms // 3_600_000).label("hour_nr")
+    day_nr = (local_ms // 86_400_000).label("day_nr")
+    by_hour = (
+        await db.execute(
+            counted(hour_nr, Message.role, func.count()).group_by(hour_nr, Message.role)
+        )
+    ).all()
+    # Each chat once a day, then counted: much faster than count(distinct).
+    seen = counted(day_nr, Message.subscriber_id).distinct().subquery()
+    chats_by_day = (
+        await db.execute(select(seen.c.day_nr, func.count()).group_by(seen.c.day_nr))
+    ).all()
 
     # Pre-build daily buckets in the caller's local timezone.
     end_day = (datetime.fromtimestamp(now_ms / 1000, UTC) + offset_td).date()
     start_day = (datetime.fromtimestamp(since_ms / 1000, UTC) + offset_td).date()
     daily_map: dict[str, dict[str, Any]] = {}
-    day_subs: dict[str, set[str]] = {}
     cur_day = start_day
     while cur_day <= end_day:
         key = cur_day.isoformat()
@@ -310,39 +346,48 @@ async def get_reports(
             "human": 0,
             "conversations": 0,
         }
-        day_subs[key] = set()
         cur_day += timedelta(days=1)
 
     hourly_counts = [0] * 24
-    per_sub_msgs: dict[str, list[Message]] = {}
     inbound_count = 0
     bot_count = 0
     human_count = 0
 
-    for m in msgs:
-        if m.subscriber_id not in lead_by_sub:
-            continue
-        per_sub_msgs.setdefault(m.subscriber_id, []).append(m)
-        local_dt = datetime.fromtimestamp(m.created_at_ms / 1000, UTC) + offset_td
-        dkey = local_dt.date().isoformat()
-        if dkey in daily_map:
-            day_subs[dkey].add(m.subscriber_id)
-            if m.role == "lead":
-                daily_map[dkey]["inbound"] += 1
-            elif m.role == "bot":
-                daily_map[dkey]["bot"] += 1
-            elif m.role == "agent":
-                daily_map[dkey]["human"] += 1
-        if m.role == "lead":
-            inbound_count += 1
-            hourly_counts[local_dt.hour] += 1
-        elif m.role == "bot":
-            bot_count += 1
-        elif m.role == "agent":
-            human_count += 1
+    def day_key(nr: int) -> str:
+        return (date(1970, 1, 1) + timedelta(days=int(nr))).isoformat()
 
-    for dkey, subs in day_subs.items():
-        daily_map[dkey]["conversations"] = len(subs)
+    for nr, role, count in by_hour:
+        day = daily_map.get(day_key(nr // 24))
+        if role == "lead":
+            inbound_count += count
+            hourly_counts[nr % 24] += count
+        elif role == "bot":
+            bot_count += count
+        elif role == "agent":
+            human_count += count
+        kind = {"lead": "inbound", "bot": "bot", "agent": "human"}.get(role)
+        if day is not None and kind:
+            day[kind] += count
+    for nr, count in chats_by_day:
+        if (day := daily_map.get(day_key(nr))) is not None:
+            day["conversations"] = count
+
+    # Per chat: who wrote in the period, how often, and when first and last.
+    per_sub: dict[str, list[Any]] = {}
+    for row in (
+        await db.execute(
+            counted(
+                Message.subscriber_id,
+                Message.role,
+                Message.author,
+                func.count().label("messages"),
+                func.min(Message.created_at_ms).label("first_ms"),
+                func.max(Message.created_at_ms).label("last_ms"),
+            ).group_by(Message.subscriber_id, Message.role, Message.author)
+        )
+    ).all():
+        if row.subscriber_id in lead_by_sub:
+            per_sub.setdefault(row.subscriber_id, []).append(row)
 
     first_reply_diffs: list[int] = []
     human_reply_diffs: list[int] = []
@@ -360,16 +405,18 @@ async def get_reports(
     sub_close_diff: dict[str, int] = {}
 
     admin_uname = get_settings().ADMIN_USERNAME
-    for sub_id, tmsgs in per_sub_msgs.items():
-        first_lead = next((m.created_at_ms for m in tmsgs if m.role == "lead"), None)
-        first_any_reply = next((m.created_at_ms for m in tmsgs if m.role in ("bot", "agent")), None)
+    for sub_id, wrote in per_sub.items():
+        first_lead = min((w.first_ms for w in wrote if w.role == "lead"), default=None)
+        first_any_reply = min(
+            (w.first_ms for w in wrote if w.role in ("bot", "agent")), default=None
+        )
         if first_lead is not None and first_any_reply is not None and first_any_reply >= first_lead:
             first_reply_diffs.append(first_any_reply - first_lead)
 
-        for m in tmsgs:
-            if m.role == "agent":
-                author_key = m.author or admin_uname
-                agent_replies[author_key] = agent_replies.get(author_key, 0) + 1
+        for w in wrote:
+            if w.role == "agent":
+                author_key = w.author or admin_uname
+                agent_replies[author_key] = agent_replies.get(author_key, 0) + w.messages
                 agent_subs.setdefault(author_key, set()).add(sub_id)
 
     for sub_id, rnd in (await load_rounds(db, pid, lead_by_sub, since_ms)).items():
@@ -389,7 +436,7 @@ async def get_reports(
                 closed_answered += 1
                 bot_solved += rnd.solved_by_bot
 
-    def is_open(ld: Lead) -> bool:  # as the Inbox counts them
+    def is_open(ld: Any) -> bool:  # as the Inbox counts them
         return ld.conversation_status == "open" and ld.status != "blocked"
 
     open_count = sum(1 for ld in leads if is_open(ld))
@@ -398,12 +445,11 @@ async def get_reports(
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
             closed_in_range += 1
             owner = (ld.metadata_json or {}).get("assigned_to")
-            if not owner and ld.subscriber_id in per_sub_msgs:
-                last_agent = next(
-                    (m.author for m in reversed(per_sub_msgs[ld.subscriber_id]) if m.role == "agent" and m.author),
-                    None,
-                )
-                owner = last_agent
+            if not owner:
+                signed = [
+                    w for w in per_sub.get(ld.subscriber_id, []) if w.role == "agent" and w.author
+                ]
+                owner = max(signed, key=lambda w: w.last_ms).author if signed else None
             if owner:
                 agent_closed[owner] = agent_closed.get(owner, 0) + 1
 
@@ -531,9 +577,9 @@ async def get_reports(
             b["open"] += 1
         if ld.conversation_status == "closed" and ld.closed_at and ld.closed_at >= since_ms:
             b["closed"] += 1
-        if sid in per_sub_msgs:
+        if sid in per_sub:
             b["subs"].add(sid)
-            b["replies"] += sum(1 for m in per_sub_msgs[sid] if m.role == "agent")
+            b["replies"] += sum(w.messages for w in per_sub[sid] if w.role == "agent")
         if sid in sub_human_diff:
             b["reply"].append(sub_human_diff[sid])
         if sid in sub_close_diff:
@@ -559,10 +605,10 @@ async def get_reports(
     teams_out.sort(key=lambda r: (r["team_id"] is None, -r["conversations"], r["name"].lower()))
 
     return {
-        "fields": await _field_breakdown(db, project, list(per_sub_msgs), lead_by_sub, since_ms),
+        "fields": await _field_breakdown(db, project, list(per_sub), lead_by_sub, since_ms),
         "days": days,
         "summary": {
-            "conversations": len(per_sub_msgs),
+            "conversations": len(per_sub),
             "inbound_messages": inbound_count,
             "bot_replies": bot_count,
             "human_replies": human_count,
@@ -577,7 +623,7 @@ async def get_reports(
             if closed_answered > 0
             else None,
         },
-        "channels": Counter(lead_by_sub[sid].channel for sid in per_sub_msgs),
+        "channels": Counter(lead_by_sub[sid].channel for sid in per_sub),
         "daily_volume": list(daily_map.values()),
         "hourly_volume": [
             {"hour": h, "label": f"{h:02d}", "count": hourly_counts[h]} for h in range(24)
@@ -598,7 +644,7 @@ async def _field_breakdown(
     db: AsyncSession,
     project: Project,
     active_subs: list[str],
-    lead_by_sub: dict[str, Lead],
+    lead_by_sub: dict[str, Any],
     since_ms: int,
 ) -> list[dict[str, Any]]:
     """How often each answer was picked for dropdown and yes/no fields, in the period.

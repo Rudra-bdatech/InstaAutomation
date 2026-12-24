@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { landingAt, zoomLanded } from '../zoomTransition';
 
-/** Long lists in blocks: far from the screen only a block's height is left (Tickets, Contacts). */
+/** Long lists in blocks: far from the screen only a block's height is left (Tickets, Contacts,
+    Help Center, Knowledge). */
 
 interface Block<T> {
   key: number;
@@ -9,6 +10,8 @@ interface Block<T> {
 }
 
 const SIZE = 25;
+/** A list that is there all at once only starts with this many rows; the rest follow when near. */
+const FIRST = 50;
 /** Rows are built this far above and below the screen. */
 const NEAR_PX = 2000;
 /** More is asked for this far before the end, so scrolling normally never has to wait. */
@@ -47,7 +50,7 @@ function ListBlock<T>({ items, row, name, before }: { items: T[]; row: (item: T)
   // Back from a chat: only the rows that will be on screen, so the chat starts moving at once.
   const [near, setNear] = useState(() => {
     const [at, high] = [landingAt(), seenRows.get(sizeName(name))];
-    if (at === null || !high) return true;
+    if (at === null || !high) return before < FIRST;
     return before * high < at + window.innerHeight && (before + items.length) * high > at;
   });
   const count = useRef(items.length);
@@ -89,7 +92,7 @@ function ListBlock<T>({ items, row, name, before }: { items: T[]; row: (item: T)
         {
           '--rows': items.length,
           ...(known ? { '--row': `${known}px` } : null),
-          height: near ? undefined : rowHeight.current * items.length,
+          height: near ? undefined : rowHeight.current ? rowHeight.current * items.length : 'calc(var(--rows) * var(--row))',
         } as CSSProperties
       }
     >
@@ -109,7 +112,7 @@ export function ListBlocks<T>({
   list,
   row,
 }: {
-  /** Whose rows: "tickets", "contacts". */
+  /** Whose rows: "tickets", "contacts", "articles", "questions". */
   name: string;
   items: T[];
   idOf: (item: T) => string | number;

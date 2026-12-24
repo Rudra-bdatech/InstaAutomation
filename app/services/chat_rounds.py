@@ -6,8 +6,9 @@ should not look like one chat that took a month.
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import select, union
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import BotReplyLog
@@ -82,19 +83,15 @@ class Round:
 
 
 async def load_rounds(
-    db: AsyncSession, project_id: int, leads: dict[str, Lead], since_ms: int
+    db: AsyncSession, project_id: int, leads: dict[str, Any], since_ms: int
 ) -> dict[str, Round]:
     """The round of every chat that had a message, or was closed, since `since_ms`.
 
-    Rounds are read from their beginning, also when that was before `since_ms`.
+    Rounds are read from their beginning, also when that was before `since_ms`. Of the messages
+    only what a report asks about is there: everything up to the team's first reply, then the
+    customer's first one if that came later. Without a team reply: the customer's first and the
+    bot's first. Reading every message of thousands of chats took seconds.
     """
-    wanted = union(
-        select(Message.subscriber_id).where(
-            Message.project_id == project_id, Message.created_at_ms >= since_ms
-        ),
-        select(Lead.subscriber_id).where(Lead.project_id == project_id, Lead.closed_at >= since_ms),
-    )
-    ids = select(wanted.subquery().c.subscriber_id)
     rounds: dict[str, Round] = {}
 
     def round_of(sid: str | None, at: int) -> Round | None:
@@ -103,26 +100,80 @@ async def load_rounds(
             return None  # not in this report, or from before the chat was last closed
         return rounds.setdefault(lead.subscriber_id, Round())
 
-    for sid, role, at, author in (
+    def first(role: str) -> Any:
+        return func.min(case((Message.role == role, Message.created_at_ms)))
+
+    firsts = (
+        select(
+            Message.subscriber_id.label("sid"),
+            first("lead").label("lead_ms"),
+            first("bot").label("bot_ms"),
+            first("agent").label("agent_ms"),
+            func.coalesce(func.max(Lead.last_closed_at_ms), 0).label("closed_ms"),
+        )
+        .join(
+            Lead,
+            and_(
+                Lead.project_id == Message.project_id, Lead.subscriber_id == Message.subscriber_id
+            ),
+        )
+        .where(
+            Message.project_id == project_id,
+            Message.created_at_ms > func.coalesce(Lead.last_closed_at_ms, 0),
+        )
+        .group_by(Message.subscriber_id)
+        .having(
+            or_(
+                func.max(Message.created_at_ms) >= since_ms,
+                func.max(Lead.closed_at) >= since_ms,
+            )
+        )
+        .cte("firsts")
+    )
+    upto = and_(
+        Message.project_id == project_id,
+        Message.subscriber_id == firsts.c.sid,
+        Message.created_at_ms > firsts.c.closed_ms,
+        Message.created_at_ms <= firsts.c.agent_ms,
+    )
+    summed: dict[str, tuple[int | None, int | None, int | None]] = {}
+    for sid, lead_ms, bot_ms, agent_ms, role, at, author in (
         await db.execute(
-            select(Message.subscriber_id, Message.role, Message.created_at_ms, Message.author)
-            .where(Message.project_id == project_id, Message.subscriber_id.in_(ids))
+            select(
+                firsts.c.sid,
+                firsts.c.lead_ms,
+                firsts.c.bot_ms,
+                firsts.c.agent_ms,
+                Message.role,
+                Message.created_at_ms,
+                Message.author,
+            )
+            .select_from(firsts.outerjoin(Message, upto))
             .order_by(Message.created_at_ms, Message.id)
         )
     ).all():
-        if (rnd := round_of(sid, at)) is not None:
+        summed[sid] = (lead_ms, bot_ms, agent_ms)
+        if at is not None and (rnd := round_of(sid, at)) is not None:
             rnd.messages.append((role, at, author))
+    for sid, (lead_ms, bot_ms, agent_ms) in summed.items():
+        later = [
+            (role, at, None)
+            for role, at in (("lead", lead_ms), ("bot", bot_ms))
+            if at is not None and (agent_ms is None or at > agent_ms)
+        ]
+        for role, at, by in sorted(later, key=lambda m: m[1]):
+            if (rnd := round_of(sid, at)) is not None:
+                rnd.messages.append((role, at, by))
 
     for handed_sid, at in (
         await db.execute(
             select(BotReplyLog.subscriber_id, BotReplyLog.created_at_ms).where(
                 BotReplyLog.project_id == project_id,
                 BotReplyLog.kind == "handoff",
-                BotReplyLog.subscriber_id.in_(ids),
             )
         )
     ).all():
-        if (rnd := round_of(handed_sid, at)) is not None:
+        if handed_sid in rounds and (rnd := round_of(handed_sid, at)) is not None:
             rnd.handoffs.append(at)
     for sid, rnd in rounds.items():
         handed = leads[sid].handed_at_ms

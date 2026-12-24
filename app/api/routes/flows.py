@@ -64,14 +64,20 @@ async def list_flows(
             )
         ).all()
     )
+    ids = [f.id for f in flows]
+
+    async def counts(table: type[FlowStart] | type[FlowSend]) -> dict[int, int]:
+        rows = await db.execute(
+            select(table.flow_id, func.count())
+            .where(table.flow_id.in_(ids))
+            .group_by(table.flow_id)
+        )
+        return {flow_id: count for flow_id, count in rows.all()}
+
+    runs = await counts(FlowStart) if ids else {}
+    sends = await counts(FlowSend) if ids else {}
     result: list[dict[str, Any]] = []
     for f in flows:
-        runs = await db.scalar(
-            select(func.count()).select_from(FlowStart).where(FlowStart.flow_id == f.id)
-        )
-        sends = await db.scalar(
-            select(func.count()).select_from(FlowSend).where(FlowSend.flow_id == f.id)
-        )
         result.append(
             {
                 "id": f.id,
@@ -83,8 +89,8 @@ async def list_flows(
                 "public_replies": f.public_replies,
                 "enabled": f.enabled,
                 "status": f.status,
-                "runs": runs or 0,
-                "sends": sends or 0,
+                "runs": runs.get(f.id, 0),
+                "sends": sends.get(f.id, 0),
                 "updated_at": f.updated_at.isoformat(),
             }
         )

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useKeptState } from '../reloadMemory';
 import { EmptyState } from './EmptyState';
+import { ListBlocks } from './ListBlocks';
 import { BoneRows } from './Skeleton';
 import {
   Bell,
@@ -275,6 +276,8 @@ const HELP_CENTER_TOUR: TourStep[] = [
     body: 'Click "Take a tour" any time to replay this guide.',
   },
 ];
+
+const articleId = (a: HelpArticle) => a.id;
 
 export function HelpCenterPage({
   projectId,
@@ -578,7 +581,7 @@ export function HelpCenterPage({
           }
         }}
         onClick={() => (selecting ? toggleOne(a.id) : setEditingId(a.id))}
-        className={`group flex max-md:flex-wrap items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
+        className={`group border-t border-white/[0.04] flex max-md:flex-wrap items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/[0.03] ${dragArticle === a.id ? 'opacity-40' : ''} ${selected.has(a.id) ? 'bg-white/[0.04]' : ''}`}
       >
         <button
           type="button"
@@ -718,6 +721,10 @@ export function HelpCenterPage({
       </div>
     );
   };
+
+  const rowsOf = (key: string, articles: HelpArticle[]) => (
+    <ListBlocks name="articles" items={articles} idOf={articleId} list={`${key} ${filter} ${statusFilter} ${query}`} row={renderRow} />
+  );
 
   return (
     <div className="space-y-4">
@@ -1077,19 +1084,19 @@ export function HelpCenterPage({
                 }
               />
             ) : (
-              <div className="divide-y divide-white/[0.04]" data-selecting={selecting}>
+              <div className="article-list lined" data-selecting={selecting}>
                 {!grouped ? (
-                  visible.map(renderRow)
+                  rowsOf('all', visible)
                 ) : (
                   <>
                     {colSections.length > 0 && sectionHeader(null, 'Not in a section', looseRows.length)}
-                    {looseRows.map(renderRow)}
+                    {rowsOf('loose', looseRows)}
                     {colSections.map((sec) => {
                       const rows = visible.filter((a) => a.section_id === sec.id);
                       return (
-                        <div key={`s${sec.id}`} className="divide-y divide-white/[0.04]">
+                        <div key={`s${sec.id}`} className="lined border-t border-white/[0.04]">
                           {sectionHeader(sec, sec.title, rows.length)}
-                          {rows.map(renderRow)}
+                          {rowsOf(`s${sec.id}`, rows)}
                         </div>
                       );
                     })}

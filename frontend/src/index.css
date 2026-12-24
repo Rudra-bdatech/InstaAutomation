@@ -273,8 +273,10 @@
 :root[data-theme="light"] [class*="border-white\/\[0."] {
   border-color: rgba(15, 23, 42, 0.1) !important;
 }
-:root[data-theme="light"] [class*="divide-\[\#262629\]"] > :not([hidden]) ~ :not([hidden]),
-:root[data-theme="light"] [class*="divide-white\/\[0."] > :not([hidden]) ~ :not([hidden]) {
+/* Never "~" here: with it, everything after a new row was styled again, on every page and in the
+   dark theme too. A long list took 100ms for each batch of rows. */
+:root[data-theme="light"] [class*="divide-\[\#262629\]"] > :not(:last-child),
+:root[data-theme="light"] [class*="divide-white\/\[0."] > :not(:last-child) {
   border-color: rgba(15, 23, 42, 0.08) !important;
 }
 :root[data-theme="light"] .text-white:not([class*="bg-[#0a84ff]"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-sky-"]):not([class*="bg-violet-"]):not(.bubble-me *):not(.bubble-bot *):not(.send-blue):not(.send-blue *),
@@ -1310,6 +1312,12 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 .list-block:has(.zoom-row) .contact-row { content-visibility: visible; }
 .ticket-list { --row: 64px; }
 .contact-list { --row: 61px; }
+.article-list { --row: 63px; }
+.qa-list { --row: 82px; }
+.flow-list { --row: 63px; }
+/* A line above every row but the first. */
+.lined > :first-child,
+.lined > .list-block:first-child > :first-child { border-top-width: 0; }
 @media (max-width: 767px) {
   .ticket-list { --row: 82px; }
 }

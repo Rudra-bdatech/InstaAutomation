@@ -3,6 +3,7 @@ import { ChevronRight, Globe, Mail, Plus, Trash2, Workflow } from 'lucide-react'
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EmptyState } from './EmptyState';
+import { ListBlocks } from './ListBlocks';
 import { TemplatePicker } from './TemplatePicker';
 import { BoneRows } from './Skeleton';
 import { preloadFlow } from '../zoomTransition';
@@ -82,6 +83,8 @@ const CHANNEL_TABS: { id: string; label: string; icon?: ReactNode }[] = [
 const TAB_KEY = 'instaflow.flowChannel'; // still on the same tab after closing the editor
 
 /** Step-by-step automations for every channel: one list, the trigger in plain words. */
+const flowId = (f: { id: number }) => f.id;
+
 export function AutomationsPage({
   flows,
   loading,
@@ -175,13 +178,13 @@ export function AutomationsPage({
           />
         </div>
       ) : (
-        <ul data-tour="flow-list" className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-          {shown.map((f) => {
+        <ul data-tour="flow-list" className="flow-list lined arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
+          <ListBlocks name="flows" items={shown} idOf={flowId} list={tab.id} row={(f) => {
             const logo = (f.channels.length === 1 && LOGOS[f.channels[0]]) || SEVERAL;
             const where = f.channels.map((c) => CHANNEL_NAMES[c] ?? c).join(', ');
             const status = STATUS[f.status] ?? { ...STATUS.draft, label: f.status };
             return (
-              <li key={f.id} className="group border-t border-white/[0.05] first:border-t-0">
+              <li key={f.id} className="group border-t border-white/[0.05]">
                 <div
                   role="button"
                   tabIndex={0}
@@ -233,7 +236,7 @@ export function AutomationsPage({
                 </div>
               </li>
             );
-          })}
+          }} />
         </ul>
       )}
     </div>

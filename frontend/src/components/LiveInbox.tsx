@@ -23,7 +23,7 @@ import { SwipeChatRow, usePhone } from './SwipeChatRow';
 import { useAnimatedOpen } from './useAnimatedOpen';
 import { SearchHints } from './SearchHints';
 import { QUICK_KEYS, openQuickSearch } from './QuickSearch';
-import { moveNewMessages, useListMotion, type ShownChat } from '../inboxMotion';
+import { moveNewMessages, useListEntry, useListMotion, type ShownChat } from '../inboxMotion';
 import { useChatCards } from '../chatCards';
 import { preloadChat, takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
@@ -810,6 +810,22 @@ const REWRITE_STYLES = [
 
 /** Rows of the chat list drawn at first, and added each time the end comes near. */
 const ROWS = 40;
+/** That many at a time while scrolling: small enough to fit between two frames. */
+const MORE_ROWS = 20;
+
+/** Rows in blocks (.list-block): a block far from the screen rests, so more rows don't slow it down. */
+function inBlocks(rows: ReactNode[]): ReactNode[] {
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < rows.length; i += MORE_ROWS) {
+    const some = rows.slice(i, i + MORE_ROWS);
+    blocks.push(
+      <div key={i} role="presentation" className="list-block" style={{ '--rows': some.length, '--row': '76px' } as CSSProperties}>
+        {some}
+      </div>,
+    );
+  }
+  return blocks;
+}
 /** One for all messages: making a formatter takes longer than using it. */
 const CLOCK = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 /** Messages of a long chat drawn at first, and added each time its top comes near. */
@@ -2988,9 +3004,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     t.channel === 'web' ? 'web' : t.channel === 'email' ? 'email' : t.channel === 'whatsapp' ? 'whatsapp' : t.channel === 'telegram' ? 'telegram' : 'instagram';
   const inChannel = (t: ThreadItem) => channelFilter === 'all' || channelOf(t) === channelFilter;
 
-  const allTags = Array.from(
-    new Set(threads.flatMap((t) => t.tags ?? [])),
-  ).sort((a, b) => a.localeCompare(b));
+  // With thousands of chats, counting and sorting them takes a while, and this whole page is drawn
+  // again for every letter typed. So it is only done when the chats, or what is picked, change.
+  const minute = nowTick; // waiting times count on
+  const allTags = useMemo(() => {
+    const { compare } = new Intl.Collator();
+    return Array.from(new Set(threads.flatMap((t) => t.tags ?? []))).sort(compare);
+  }, [threads]);
 
   /** Each team is shown as a folder: a built-in view of its open chats (id = -team id). */
   const teamViews: InboxViewItem[] = [...teams]
@@ -3026,7 +3046,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       fieldIds: chatFieldIds,
       myTeamIds,
     });
-  const viewCount = (f: ViewFilters) => threads.filter((t) => inView(t, f)).length;
+  const viewCounts = useMemo(
+    () => new Map<string, number>(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [threads, minute, effectiveCurrentUser, teams, customFields],
+  );
+  const viewCount = (f: ViewFilters) => {
+    const key = `${f === personView?.filters} ${JSON.stringify(f)}`;
+    let n = viewCounts.get(key);
+    if (n === undefined) {
+      n = threads.filter((t) => inView(t, f)).length;
+      viewCounts.set(key, n);
+    }
+    return n;
+  };
 
   /** The folder/channel/tag picked right now, as view conditions (for "Save as view"). */
   const currentAsFilters = (): ViewFilters => {
@@ -3082,44 +3115,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     );
   };
 
-  const filteredThreads = threads.filter((t) => {
-    if (activeView) {
-      if (!inView(t, activeView.filters)) return false;
-    } else {
-      if (!inStatusFilter(t) || !inChannel(t)) return false;
-      if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
-    }
-    if (!search.trim()) return true;
-    const q = search.toLowerCase();
-    return (
-      (t.username || '').toLowerCase().includes(q) ||
-      (t.first_name || '').toLowerCase().includes(q) ||
-      t.subscriber_id.toLowerCase().includes(q)
-    );
-  });
-  // The same visitor can start several chats that share a name: number them "Chat 2", "Chat 3".
-  const chatNumberOf: Record<string, number> = {};
-  {
-    const byName: Record<string, (typeof threads)[number][]> = {};
-    for (const t of threads) {
-      const key = `${t.channel || ''}|${t.username || t.first_name || ''}`;
-      if (!t.username && !t.first_name) continue;
-      (byName[key] ||= []).push(t);
-    }
-    for (const group of Object.values(byName)) {
-      if (group.length < 2) continue;
-      [...group]
-        .sort((a, b) => (a.started_at_ms ?? 0) - (b.started_at_ms ?? 0))
-        .forEach((t, i) => {
-          if (i > 0) chatNumberOf[t.subscriber_id] = i + 1;
-        });
-    }
-  }
-  // Order the list the way the person picked. Ties fall back to the newest message.
-  {
+  const pickedView = activeView && `${activeView.id} ${JSON.stringify(activeView.filters)}`;
+  const filteredThreads = useMemo(() => {
+    const picked = threads.filter((t) => {
+      if (activeView) {
+        if (!inView(t, activeView.filters)) return false;
+      } else {
+        if (!inStatusFilter(t) || !inChannel(t)) return false;
+        if (tagFilter && !(t.tags ?? []).includes(tagFilter)) return false;
+      }
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return (
+        (t.username || '').toLowerCase().includes(q) ||
+        (t.first_name || '').toLowerCase().includes(q) ||
+        t.subscriber_id.toLowerCase().includes(q)
+      );
+    });
+    // Order the list the way the person picked. Ties fall back to the newest message.
     const lastAt = (t: (typeof threads)[number]) => t.last_message_at ?? 0;
     const waitMins = (t: (typeof threads)[number]) => waitOf(t, nowTick)?.mins ?? -1;
-    filteredThreads.sort((a, b) => {
+    return picked.sort((a, b) => {
       // Starred (priority) chats always come first, like Intercom.
       const starred = Number(Boolean(b.priority)) - Number(Boolean(a.priority));
       if (starred !== 0) return starred;
@@ -3134,7 +3150,27 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       }
       return lastAt(b) - lastAt(a);
     });
-  }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, pickedView, filter, channelFilter, tagFilter, search, listSort, minute, effectiveCurrentUser, teams, customFields]);
+  // The same visitor can start several chats that share a name: number them "Chat 2", "Chat 3".
+  const chatNumberOf = useMemo(() => {
+    const numbers: Record<string, number> = {};
+    const byName: Record<string, (typeof threads)[number][]> = {};
+    for (const t of threads) {
+      const key = `${t.channel || ''}|${t.username || t.first_name || ''}`;
+      if (!t.username && !t.first_name) continue;
+      (byName[key] ||= []).push(t);
+    }
+    for (const group of Object.values(byName)) {
+      if (group.length < 2) continue;
+      [...group]
+        .sort((a, b) => (a.started_at_ms ?? 0) - (b.started_at_ms ?? 0))
+        .forEach((t, i) => {
+          if (i > 0) numbers[t.subscriber_id] = i + 1;
+        });
+    }
+    return numbers;
+  }, [threads]);
   // Only the first rows are drawn, and more as you scroll towards the end: with thousands of
   // chats every key press would otherwise redraw them all.
   const listView = JSON.stringify([filter, channelFilter, tagFilter, activeViewId, listSort, search]);
@@ -3148,7 +3184,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       const left = list.scrollHeight - list.scrollTop - list.clientHeight;
       // As a transition: the scrolling goes on while the next rows are made.
       if (hasMoreRows && left < 1200) {
-        startTransition(() => setDrawn({ view: listView, count: drawnCount + ROWS }));
+        startTransition(() => setDrawn({ view: listView, count: drawnCount + MORE_ROWS }));
       }
       else if (drawnCount > ROWS && list.scrollTop < 100) setDrawn({ view: listView, count: ROWS });
     };
@@ -3157,6 +3193,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     list.addEventListener('scroll', fit, { passive: true });
     return () => list.removeEventListener('scroll', fit);
   }, [listView, drawnCount, hasMoreRows]);
+  // A chat's row is only made again when something in it changes: otherwise every letter typed and
+  // every batch of rows while scrolling would redraw all the others too. What a row does is looked
+  // up when it is used, so a kept row never works with old values.
+  const madeRows = useRef(new Map<string, { of: unknown[]; row: ReactNode }>());
+  useListEntry(threadListRef, threadsLoaded);
   useListMotion(
     threadListRef,
     searchResults === null ? filteredThreads.map((t) => t.subscriber_id) : [],
@@ -3213,24 +3254,67 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const who = leadDetails ?? (initialContact?.subscriber_id === activeSubId ? initialContact : null);
   const displayName = who?.username ? `@${who.username}` : who?.first_name || activeSubId || 'Conversation';
 
-  const countIn = (st: ConversationStatus) =>
-    threads.filter((t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === st).length;
-  const mineCount = threads.filter((t) => {
-    const owner = t.current_user || effectiveCurrentUser;
-    return inChannel(t) && t.status !== 'blocked' && Boolean(owner) && t.assigned_to === owner;
-  }).length;
-  const priorityCount = threads.filter(
-    (t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) !== 'closed' && Boolean(t.priority),
-  ).length;
-  const overdueCount = threads.filter(
-    (t) => inChannel(t) && t.status !== 'blocked' && Boolean(waitOf(t, nowTick)?.overdue),
-  ).length;
-  const unassignedCount = threads.filter(
-    (t) => inChannel(t) && t.status !== 'blocked' && statusOf(t) === 'open' && !t.assigned_to,
-  ).length;
-  // Channel counts follow the selected status (e.g. "Open" chats from the chatbot).
-  const channelCount = (c: ChannelFilter) =>
-    threads.filter((t) => inStatusFilter(t) && (c === 'all' || channelOf(t) === c)).length;
+  const counts = useMemo(() => {
+    const status: Record<string, number> = {};
+    const channel: Record<string, number> = { all: 0 };
+    const tag = new Map<string, number>();
+    const n = { mine: 0, priority: 0, overdue: 0, unassigned: 0, needsReply: 0, blocked: 0 };
+    for (const t of threads) {
+      const here = inChannel(t);
+      // Channel counts follow the selected status (e.g. "Open" chats from the chatbot).
+      if (inStatusFilter(t)) {
+        channel.all += 1;
+        channel[channelOf(t)] = (channel[channelOf(t)] ?? 0) + 1;
+        if (here) for (const tg of new Set(t.tags ?? [])) tag.set(tg, (tag.get(tg) ?? 0) + 1);
+      }
+      if (!here) continue;
+      if (t.status === 'blocked') {
+        n.blocked += 1;
+        continue;
+      }
+      const st = statusOf(t);
+      status[st] = (status[st] ?? 0) + 1;
+      const owner = t.current_user || effectiveCurrentUser;
+      if (owner && t.assigned_to === owner) n.mine += 1;
+      if (st !== 'closed' && t.priority) n.priority += 1;
+      if (waitOf(t, minute)?.overdue) n.overdue += 1;
+      if (st === 'open' && !t.assigned_to) n.unassigned += 1;
+      if (needsReply(t)) n.needsReply += 1;
+    }
+    return { status, channel, tag, ...n };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, filter, channelFilter, minute, effectiveCurrentUser]);
+  const countIn = (st: ConversationStatus) => counts.status[st] ?? 0;
+  const channelCount = (c: ChannelFilter) => counts.channel[c] ?? 0;
+  const tagPicked = activeView ? null : tagFilter;
+  const tagRows = useMemo(
+    () =>
+      allTags.map((tg) => {
+        const cnt = counts.tag.get(tg) ?? 0;
+        return (
+          <button
+            key={tg}
+            type="button"
+            onClick={() => {
+              setActiveViewId(null);
+              setTagFilter((cur) => (cur === tg ? null : tg));
+            }}
+            className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+              tagPicked === tg ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+            }`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Hash className="w-4 h-4 shrink-0 text-sky-400" />
+              <span className="truncate">{tg}</span>
+            </span>
+            {cnt > 0 && (
+              <span className="text-[12px] tabular-nums text-zinc-500">{cnt}</span>
+            )}
+          </button>
+        );
+      }),
+    [allTags, counts, tagPicked],
+  );
   const channelOptions: { id: ChannelFilter; label: string; icon: ReactNode; soon?: boolean }[] = [
     { id: 'all', label: 'All channels', icon: <Inbox className="w-4 h-4 text-sky-400" /> },
     { id: 'web', label: 'Chatbot', icon: <BotGlyph className="w-4 h-4 shrink-0" /> },
@@ -3253,18 +3337,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   };
   const filterOptions: { id: InboxFilter; label: string; shortLabel: string; count: number }[] = [
     { id: 'open', label: 'Open', shortLabel: 'Open', count: countIn('open') },
-    { id: 'needs_reply', label: 'Needs reply', shortLabel: 'Needs reply', count: threads.filter((t) => inChannel(t) && needsReply(t)).length },
-    { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: mineCount },
-    { id: 'priority', label: 'Priority', shortLabel: 'Priority', count: priorityCount },
-    { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: unassignedCount },
-    { id: 'overdue', label: 'Overdue', shortLabel: 'Overdue', count: overdueCount },
+    { id: 'needs_reply', label: 'Needs reply', shortLabel: 'Needs reply', count: counts.needsReply },
+    { id: 'mine', label: 'Mine', shortLabel: 'Mine', count: counts.mine },
+    { id: 'priority', label: 'Priority', shortLabel: 'Priority', count: counts.priority },
+    { id: 'unassigned', label: 'Unassigned', shortLabel: 'Unassigned', count: counts.unassigned },
+    { id: 'overdue', label: 'Overdue', shortLabel: 'Overdue', count: counts.overdue },
     { id: 'snoozed', label: 'Snoozed', shortLabel: 'Snoozed', count: countIn('snoozed') },
     { id: 'closed', label: 'Closed', shortLabel: 'Closed', count: countIn('closed') },
     {
       id: 'blocked',
       label: 'Blocked',
       shortLabel: 'Blocked',
-      count: threads.filter((t) => inChannel(t) && t.status === 'blocked').length,
+      count: counts.blocked,
     },
   ];
   const activeStatus: ConversationStatus = leadDetails ? statusOf(leadDetails) : 'open';
@@ -3393,6 +3477,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     setPendingMacro(hasMacroActions(q) ? q : null);
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
+
+  const rowDo = { openThread, toggleSelectSub, setChatStatus, setChatUnread };
+  const rowDoRef = useRef(rowDo);
+  rowDoRef.current = rowDo;
 
   return (
     <div className="flex-1 flex min-w-0 min-h-0 h-full overflow-hidden select-none">
@@ -3672,32 +3760,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             </div>
             <Fold open={!folded.tags} follow={false}>
             <div className="space-y-px">
-            {allTags.map((tg) => {
-              const cnt = threads.filter(
-                (t) => inStatusFilter(t) && inChannel(t) && (t.tags ?? []).includes(tg),
-              ).length;
-              return (
-                <button
-                  key={tg}
-                  type="button"
-                  onClick={() => {
-                    setActiveViewId(null);
-                    setTagFilter((cur) => (cur === tg ? null : tg));
-                  }}
-                  className={`w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
-                    !activeView && tagFilter === tg ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Hash className="w-4 h-4 shrink-0 text-sky-400" />
-                    <span className="truncate">{tg}</span>
-                  </span>
-                  {cnt > 0 && (
-                    <span className="text-[12px] tabular-nums text-zinc-500">{cnt}</span>
-                  )}
-                </button>
-              );
-            })}
+            {tagRows}
             </div>
             </Fold>
           </div>
@@ -4133,7 +4196,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               )}
             </>
           )}
-          {searchResults === null && filteredThreads.slice(0, drawnCount).map((t, rowNr) => {
+          {searchResults === null && inBlocks(filteredThreads.slice(0, drawnCount).map((t, rowNr) => {
             const label = t.username ? `@${t.username}` : t.first_name || t.subscriber_id;
             const initials = initialsOf(t.username || t.first_name);
             const unreadCount = unreadSubs[t.subscriber_id] || 0;
@@ -4150,6 +4213,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             const windowLow = t.channel !== 'web' && t.channel !== 'whatsapp' && t.channel !== 'telegram' && t.window_remaining_ms < 4 * 3_600_000;
             const hasChips = Boolean(t.needs_human || wait || windowLow || tags.length || peers.length);
             const status = statusOf(t);
+            const hint = rowNr === 0 && !tour.open && !activeSubId && !selectMode;
+            const isPicked = activeSubId === t.subscriber_id;
+            const of = [
+              t, unreadCount, unsent, chatNo, wait?.mins, wait?.overdue, isPicked, hint, phone, selectMode,
+              selectedSubs.includes(t.subscriber_id), peerPresence[t.subscriber_id], typingSubs[t.subscriber_id],
+              channelFilter, filter, pickedView, effectiveCurrentUser,
+              t.last_message_at ? formatListTime(t.last_message_at, nowTick) : '',
+            ];
+            const made = madeRows.current.get(t.subscriber_id);
+            if (made && made.of.every((v, i) => v === of[i])) return made.row;
             const leavesAs = (next: ConversationStatus) => {
               const then = { ...t, conversation_status: next };
               return activeView ? !inView(then, activeView.filters) : !inStatusFilter(then);
@@ -4160,14 +4233,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               icon: <CheckCircle2 className={icon} />,
               color: '#1f9d55',
               leaves: leavesAs('closed'),
-              onPress: () => void setChatStatus(t, 'closed'),
+              onPress: () => void rowDoRef.current.setChatStatus(t, 'closed'),
             };
             const reopen = {
               label: 'Reopen',
               icon: <RotateCcw className={icon} />,
               color: '#0a84ff',
               leaves: leavesAs('open'),
-              onPress: () => void setChatStatus(t, 'open'),
+              onPress: () => void rowDoRef.current.setChatStatus(t, 'open'),
             };
             const snooze = {
               label: 'Snooze',
@@ -4175,25 +4248,25 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               color: '#5e5ce6',
               onPress: () => setSnoozeSub(t.subscriber_id),
             };
-            return (
+            const row = (
               <SwipeChatRow
                 key={t.subscriber_id}
                 id={t.subscriber_id}
                 swipe={phone}
                 locked={selectMode}
-                hint={rowNr === 0 && !tour.open && !activeSubId && !selectMode}
+                hint={hint}
                 lead={{
                   label: isUnread ? 'Read' : 'Unread',
                   icon: isUnread ? <MailOpen className={icon} /> : <Mail className={icon} />,
                   color: '#0a84ff',
-                  onPress: () => void setChatUnread(t.subscriber_id, !isUnread),
+                  onPress: () => void rowDoRef.current.setChatUnread(t.subscriber_id, !isUnread),
                 }}
                 actions={status === 'closed' ? [reopen] : status === 'snoozed' ? [reopen, close] : [snooze, close]}
                 onPress={() => {
-                  if (!selectMode && t.subscriber_id !== activeSubId) preloadChat(t.subscriber_id, false);
+                  if (!selectMode && !isPicked) preloadChat(t.subscriber_id, false);
                 }}
                 onClick={() =>
-                  selectMode ? toggleSelectSub(t.subscriber_id) : openThread(t.subscriber_id)
+                  selectMode ? rowDoRef.current.toggleSelectSub(t.subscriber_id) : rowDoRef.current.openThread(t.subscriber_id)
                 }
                 className={`group/row relative mx-1 px-2 py-2.5 rounded-lg cursor-pointer flex gap-2.5 items-center transition-colors ${
                   activeSubId === t.subscriber_id ? 'bg-sky-500/[0.16]' : 'hover:bg-white/[0.04]'
@@ -4210,7 +4283,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     aria-label={`Select ${label}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleSelectSub(t.subscriber_id);
+                      rowDoRef.current.toggleSelectSub(t.subscriber_id);
                     }}
                     className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors border ${
                       selectedSubs.includes(t.subscriber_id)
@@ -4471,7 +4544,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                 </div>
               </SwipeChatRow>
             );
-          })}
+            madeRows.current.set(t.subscriber_id, { of, row });
+            return row;
+          }))}
           {searchResults === null && filteredThreads.length === 0 && loadingThreads && (
             <div className="bones p-3 space-y-2.5" aria-label="Loading conversations">
               {[0, 1, 2, 3].map((n) => (

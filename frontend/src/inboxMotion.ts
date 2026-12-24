@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { holdAnswersDuring } from './api';
 import { spring } from './springs';
 
 /**
@@ -72,6 +73,69 @@ export function moveNewMessages(
     item.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
   }
   return now;
+}
+
+const ENTER_MS = 360;
+/** The most the card waits for its chats, so that both come in together. */
+const ENTER_WAIT_MS = 120;
+
+/**
+ * The Inbox opens: the list's card springs up, and its rows follow in a wave, each from a little
+ * further down than the one above. They all start at once, so nobody waits for the last one.
+ * Not while a page zooms in: that already moves the card.
+ */
+export function useListEntry(listRef: RefObject<HTMLElement | null>, loaded: boolean) {
+  const startCard = useRef<() => void>(() => undefined);
+  const rowsToCome = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = listRef.current?.closest<HTMLElement>('[data-vt="list"]');
+    if (!el || still()) return;
+    const move = el.animate({ translate: ['0 18px', '0 0'] }, { duration: ENTER_MS, easing: spring('glide') });
+    const fade = el.animate({ opacity: [0, 1] }, { duration: 130, easing: 'ease-out' });
+    move.pause();
+    fade.pause();
+    rowsToCome.current = true;
+    const start = () => {
+      if (move.playState !== 'paused') return;
+      move.play();
+      fade.play();
+    };
+    const timer = window.setTimeout(start, ENTER_WAIT_MS);
+    startCard.current = start;
+    return () => {
+      window.clearTimeout(timer);
+      move.cancel();
+      fade.cancel();
+    };
+  }, [listRef]);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!loaded || !rowsToCome.current || !list) return;
+    rowsToCome.current = false;
+    const area = list.getBoundingClientRect();
+    const seen: HTMLElement[] = [];
+    for (const row of rowsOf(list)) {
+      const r = row.getBoundingClientRect();
+      if (r.top >= area.bottom) break;
+      if (r.height && r.bottom > area.top) seen.push(row);
+    }
+    const easing = spring('glide');
+    const runs = seen.flatMap((row, i) => [
+      row.animate({ translate: [`0 ${14 + i * 9}px`, '0 0'] }, { duration: ENTER_MS, easing }),
+      row.animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' }),
+    ]);
+    runs.forEach((a) => a.pause());
+    // Once the rows have been drawn, which is the slow part.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        startCard.current();
+        runs.forEach((a) => a.playState === 'paused' && a.play());
+        holdAnswersDuring(new Promise((done) => window.setTimeout(done, 240)));
+      }),
+    );
+  }, [loaded, listRef]);
 }
 
 interface Snapshot {
