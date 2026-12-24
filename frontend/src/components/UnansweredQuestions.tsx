@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, EyeOff, Loader2, Pencil, Sparkles, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, EyeOff, Loader2, MoreHorizontal, Pencil, Search, Sparkles, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
+import OverlayScrollbar from './OverlayScrollbar';
+import { SearchHints } from './SearchHints';
 import { InfoTip } from './SettingsUi';
 
 interface MissGroup {
@@ -26,6 +29,17 @@ const field =
 const smallBtn =
   'inline-flex items-center gap-1 text-xs px-2.5 py-1.5 apple-press rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-zinc-100';
 const iconBtn = 'p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.07]';
+
+const SEARCH_HINTS = ['Questions', 'Other wordings'];
+/** Fewer than this can be read at a glance. */
+const SEARCH_FROM = 6;
+const CHANNELS: Record<string, string> = {
+  web: 'Website',
+  instagram: 'Instagram',
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
+  email: 'Email',
+};
 
 const NOTES: Partial<Record<Draft['status'], string>> = {
   not_found: 'Your knowledge doesn’t cover this yet. Write the answer below and the bot will know it next time.',
@@ -83,6 +97,27 @@ export function UnansweredQuestions({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  /** Phone: whose dots were tapped. */
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const words = query.trim().toLowerCase();
+  const shown = words ? groups.filter((g) => [g.question, ...g.phrasings].some((q) => q.toLowerCase().includes(words))) : groups;
+  const menuGroup = groups.find((g) => g.key === menuKey);
+  const fromMenu = (run: () => void) => {
+    setMenuKey(null);
+    run();
+  };
+
+  // The answer form opens inside the list: bring its question to the top, so the form fits below.
+  const draftKey = draft?.key;
+  useEffect(() => {
+    const list = listRef.current;
+    const row = draftKey ? list?.querySelector<HTMLElement>('[data-answering]') : null;
+    if (!list || !row) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    list.scrollTo({ top: row.offsetTop, behavior: calm ? 'auto' : 'smooth' });
+  }, [draftKey, draft?.status]);
 
   const load = useCallback(async () => {
     const res = await api('/api/knowledge/misses/groups');
@@ -194,17 +229,36 @@ export function UnansweredQuestions({
 
   return (
     <section className={card}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 md:min-h-[34px]">
+        <div className="flex-1 flex items-center gap-1.5 whitespace-nowrap">
         <div className="text-[15px] font-semibold tracking-[-0.015em] text-white">Unanswered questions ({groups.length})</div>
         <InfoTip text="Questions the bot handed to your team, most-asked first. Answer them once and the bot knows them next time." />
+        </div>
+        {(groups.length >= SEARCH_FROM || query) && (
+          <div className="relative max-md:w-full">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search unanswered questions"
+              className="w-48 max-md:w-full bg-black/20 border border-white/[0.08] rounded-full pl-8 pr-3 py-1.5 text-base md:text-sm text-white focus:outline-none focus:border-white/[0.2]"
+            />
+            {!query && <SearchHints words={SEARCH_HINTS} className="left-[33px] text-base md:text-sm" />}
+          </div>
+        )}
       </div>
       {error && (
         <div className="text-xs text-rose-300 bg-rose-950/40 border border-rose-900/50 p-2.5 rounded-lg">{error}</div>
       )}
-      <div className="divide-y divide-[#262629]">
-        {groups.map((g) => (
-          <div key={g.key} className="py-2.5 space-y-2">
-            <div className="flex flex-col 2xl:flex-row 2xl:items-start gap-2.5 2xl:gap-3 2xl:justify-between">
+      <div
+        ref={listRef}
+        data-tall={draft ? '' : undefined}
+        className="unanswered-list relative overflow-y-auto no-scrollbar -mr-3 pr-3"
+      >
+        <div className="divide-y divide-[#262629]">
+        {shown.map((g) => (
+          <div key={g.key} data-answering={draft?.key === g.key || undefined} className="group py-2.5 space-y-2">
+            <div className="flex items-start gap-3 justify-between">
               <div className="min-w-0">
                 <div className="text-sm text-white break-words">
                   {g.question}
@@ -215,8 +269,8 @@ export function UnansweredQuestions({
                   )}
                 </div>
                 <div className="text-[11px] text-zinc-500">
-                  {g.channels.map((c) => (c === 'web' ? 'Website' : 'Instagram')).join(' · ')} · last{' '}
-                  {new Date(g.last_at_ms).toLocaleString()}
+                  {g.channels.map((c) => CHANNELS[c] ?? c).join(' · ')} · last{' '}
+                  {new Date(g.last_at_ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
                 </div>
                 {g.phrasings.length > 1 && (
                   <div className="text-[11px] text-zinc-500 truncate" title={g.phrasings.join(' · ')}>
@@ -224,44 +278,66 @@ export function UnansweredQuestions({
                   </div>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 w-full 2xl:w-auto shrink-0 2xl:justify-end">
-                <button onClick={() => startDraft(g, true)} title="Suggest answer" className={`${smallBtn} flex-1 sm:flex-initial justify-center`}>
-                  <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-                  <span className="sm:hidden">Suggest</span>
-                  <span className="hidden sm:inline">Suggest answer</span>
-                </button>
-                <button onClick={() => startDraft(g, false)} title="Write answer" className={`${smallBtn} flex-1 sm:flex-initial justify-center`}>
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span className="sm:hidden">Write</span>
-                  <span className="hidden sm:inline">Write answer</span>
-                </button>
-                {onOpenHelpArticle && (
-                  <button
-                    onClick={() => void startArticle(g)}
-                    disabled={articleKey !== null}
-                    title="Start a help article for this question (opens it as a draft in the Help Center)"
-                    className={`${smallBtn} flex-1 sm:flex-initial justify-center disabled:opacity-50`}
-                  >
-                    {articleKey === g.key ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5 text-sky-300" />}
-                    <span className="sm:hidden">Article</span>
-                    <span className="hidden sm:inline">{articleKey === g.key ? 'Starting…' : 'Help article'}</span>
+              <div className="flex items-center shrink-0 -my-0.5">
+                {/* The rest shows when the row is pointed at; on a phone it is behind the dots. */}
+                <span className="max-md:hidden flex items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150">
+                  <button type="button" onClick={() => void startDraft(g, false)} title="Write answer" aria-label="Write answer" className={iconBtn}>
+                    <Pencil className="w-4 h-4" />
                   </button>
-                )}
+                  {onOpenHelpArticle && (
+                    <button
+                      type="button"
+                      onClick={() => void startArticle(g)}
+                      disabled={articleKey !== null}
+                      title="Start a help article for this question (opens it as a draft in the Help Center)"
+                      aria-label="Start a help article"
+                      className={`${iconBtn} disabled:opacity-50`}
+                    >
+                      <BookOpen className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void groupAction(g, 'ignore')}
+                    title="Not relevant: hide this question now and if it’s asked again"
+                    aria-label="Mark as not relevant"
+                    className={iconBtn}
+                  >
+                    <EyeOff className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void groupAction(g, 'dismiss')}
+                    title="Clear: remove from the list (it comes back if asked again)"
+                    aria-label="Clear"
+                    className={iconBtn}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </span>
                 <button
-                  onClick={() => groupAction(g, 'ignore')}
-                  title="Not relevant: hide this question now and if it’s asked again"
-                  aria-label="Mark as not relevant"
-                  className={iconBtn}
+                  type="button"
+                  onClick={() => void startDraft(g, true)}
+                  disabled={articleKey === g.key}
+                  title="Suggest answer"
+                  aria-label="Suggest answer"
+                  className={`${smallBtn} ml-1.5 max-md:w-9 max-md:h-9 max-md:justify-center max-md:px-0`}
                 >
-                  <EyeOff className="w-4 h-4" />
+                  {articleKey === g.key ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+                  )}
+                  <span className="max-md:hidden">{articleKey === g.key ? 'Starting…' : 'Suggest'}</span>
                 </button>
                 <button
-                  onClick={() => groupAction(g, 'dismiss')}
-                  title="Clear: remove from the list (it comes back if asked again)"
-                  aria-label="Clear"
-                  className={iconBtn}
+                  type="button"
+                  onClick={() => setMenuKey(g.key)}
+                  aria-label="More options"
+                  aria-haspopup="dialog"
+                  className="md:hidden apple-press w-10 h-10 -mr-2 rounded-full inline-flex items-center justify-center text-zinc-400"
                 >
-                  <X className="w-4 h-4" />
+                  <MoreHorizontal className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -322,7 +398,29 @@ export function UnansweredQuestions({
           </div>
         ))}
         {groups.length === 0 && <div className="py-4 text-xs text-zinc-500">Nothing to answer. Nice!</div>}
+        {groups.length > 0 && shown.length === 0 && (
+          <div className="py-4 text-xs text-zinc-500">No question matches “{query.trim()}”.</div>
+        )}
+        </div>
+        <OverlayScrollbar topInset={2} bottomInset={2} />
       </div>
+      <MobileBottomSheet open={menuKey !== null} onClose={() => setMenuKey(null)} title={menuGroup?.question}>
+        {menuGroup && (
+          <div className="px-2 pt-1 pb-2 space-y-3">
+            <SheetGroup>
+              <SheetRow icon={<Sparkles className="w-[18px] h-[18px] text-violet-300" />} label="Suggest answer" onClick={() => fromMenu(() => void startDraft(menuGroup, true))} />
+              <SheetRow icon={<Pencil className="w-[18px] h-[18px] text-zinc-400" />} label="Write answer" onClick={() => fromMenu(() => void startDraft(menuGroup, false))} />
+              {onOpenHelpArticle && (
+                <SheetRow icon={<BookOpen className="w-[18px] h-[18px] text-zinc-400" />} label="Start a help article" disabled={articleKey !== null} onClick={() => fromMenu(() => void startArticle(menuGroup))} />
+              )}
+            </SheetGroup>
+            <SheetGroup>
+              <SheetRow icon={<EyeOff className="w-[18px] h-[18px] text-zinc-400" />} label="Not relevant" onClick={() => fromMenu(() => void groupAction(menuGroup, 'ignore'))} />
+              <SheetRow icon={<X className="w-[18px] h-[18px] text-zinc-400" />} label="Clear" onClick={() => fromMenu(() => void groupAction(menuGroup, 'dismiss'))} />
+            </SheetGroup>
+          </div>
+        )}
+      </MobileBottomSheet>
     </section>
   );
 }

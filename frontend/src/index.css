@@ -1315,6 +1315,9 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 .article-list { --row: 63px; }
 .qa-list { --row: 82px; }
 .flow-list { --row: 63px; }
+/* About six questions, with the next one peeking out; taller while one is being answered. */
+.unanswered-list { max-height: 384px; transition: max-height 380ms var(--fold); }
+.unanswered-list[data-tall] { max-height: 520px; }
 /* A line above every row but the first. */
 .lined > :first-child,
 .lined > .list-block:first-child > :first-child { border-top-width: 0; }

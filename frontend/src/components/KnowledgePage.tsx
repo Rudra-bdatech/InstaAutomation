@@ -104,6 +104,11 @@ const KNOWLEDGE_TOUR: TourStep[] = [
     body: 'Upload a PDF or Word file, or add a link to your website or docs. The bot reads them and answers in its own words. When you change the page or file, click Sync now or Update file.',
   },
   {
+    target: 'unanswered',
+    title: 'Unanswered questions',
+    body: 'Questions the bot couldn\'t answer and passed to your team, most-asked first. Answer one once and the bot knows it next time. Checking this every few days is the best way to make the bot smarter.',
+  },
+  {
     target: 'rules',
     title: 'Bot rules',
     body: 'Tell the bot how to behave, like briefing a new teammate: its tone, topics to avoid, when to hand over to a person. Prices and other facts still come only from your knowledge.',
@@ -117,11 +122,6 @@ const KNOWLEDGE_TOUR: TourStep[] = [
     target: 'batch',
     title: 'Test many questions',
     body: 'Paste a list of real customer questions, one per line, to check all the answers at once.',
-  },
-  {
-    target: 'unanswered',
-    title: 'Unanswered questions',
-    body: 'Questions the bot couldn\'t answer and passed to your team, most-asked first. Answer one once and the bot knows it next time. Checking this every few days is the best way to make the bot smarter.',
   },
   {
     target: 'tour-button',
@@ -927,6 +927,9 @@ export function KnowledgePage({
           ))}
         </div>
       </section>
+          <div data-tour="unanswered">
+            <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
+          </div>
         </div>
 
         <div className="space-y-4">
@@ -936,9 +939,6 @@ export function KnowledgePage({
           {testCard}
           <div data-tour="batch">
             <BatchTestCard key={`batch-${projectId}`} />
-          </div>
-          <div data-tour="unanswered">
-            <UnansweredQuestions onAdded={load} onOpenHelpArticle={onOpenHelpArticle} />
           </div>
         </div>
       </div>

@@ -24,6 +24,7 @@ import { useAnimatedOpen } from './useAnimatedOpen';
 import { SearchHints } from './SearchHints';
 import { QUICK_KEYS, openQuickSearch } from './QuickSearch';
 import { moveNewMessages, useListEntry, useListMotion, type ShownChat } from '../inboxMotion';
+import { useSpringyMessages } from '../springyChat';
 import { useChatCards } from '../chatCards';
 import { preloadChat, takePreloadedChat, takePreloadedList } from '../zoomTransition';
 import { DarkSelect } from './DarkSelect';
@@ -1929,6 +1930,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       box.removeEventListener('scroll', onScroll);
     };
   }, [activeSubId]);
+  useSpringyMessages(messagesBoxRef, activeSubId);
   const newestShown = shownMessages.length ? bubbleKey(shownMessages[shownMessages.length - 1]) : '';
   // Before the browser paints, so a new message and the scroll to it show as one movement.
   useLayoutEffect(() => {
