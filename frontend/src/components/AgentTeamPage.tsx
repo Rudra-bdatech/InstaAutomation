@@ -55,9 +55,6 @@ export function AgentTeamPage({
           <h1 className="text-2xl font-semibold tracking-[-0.025em] text-white">
             Team{projectName ? <span className="text-zinc-500"> · {projectName}</span> : null}
           </h1>
-          <p className="text-xs text-zinc-400 mt-1">
-            Teammates assigned to this project. You can view who is on your team and their current workload.
-          </p>
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-white/[0.04] border border-white/[0.06] text-zinc-300">
           <Users className="w-3.5 h-3.5 text-emerald-400" />

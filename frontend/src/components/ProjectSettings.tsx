@@ -387,9 +387,6 @@ export function ProjectSettings({
           <div className="w-full min-w-0 space-y-4">
             <header className={nav.phone && nav.page ? 'hidden' : ''}>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
-              <p className="text-xs text-zinc-500 mt-1">
-                AI replies, team availability, and website chatbot setup.
-              </p>
             </header>
 
             {/* Same sizes as the Help Center: a 240px list, and the rest of the width beside it. */}

@@ -237,10 +237,7 @@ export function ChannelsPage({
           <p className="text-[13px] text-zinc-400 mt-1">
             {project && emailConnected !== null
               ? `${connectedCount} of 4 channels connected`
-              : 'Where your customers can message you'}
-            {project && emailConnected !== null && (
-              <span className="max-md:hidden"> · every chat lands in the Live Inbox</span>
-            )}
+              : '\u00a0' /* keeps the line's height while loading */}
           </p>
         </div>
       </header>

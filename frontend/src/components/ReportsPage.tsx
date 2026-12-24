@@ -209,9 +209,6 @@ export function ReportsPage({ projectId }: { projectId: number }) {
         <div className="max-md:w-full flex items-center justify-between gap-3">
         <div>
           <h1 className="text-[19px] md:text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
-          <p className="text-xs text-zinc-400">
-            Volume, speed, team performance, customer satisfaction, and bot health.
-          </p>
         </div>
         {phone && exportButton}
         </div>
