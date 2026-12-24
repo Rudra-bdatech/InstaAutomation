@@ -547,6 +547,20 @@ function formatDayLabel(ms: number): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
 }
 
+const CHANNEL_NAMES: Record<string, string> = {
+  web: 'Website',
+  email: 'Email',
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
+  instagram: 'Instagram',
+};
+
+/** "today", "yesterday" or the date, for the middle of a sentence. */
+function firstSeen(ms: number): string {
+  const day = formatDayLabel(ms);
+  return day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day;
+}
+
 function formatRelative(ms: number): string {
   const diff = Math.max(0, Date.now() - ms);
   if (diff < 60_000) return 'less than a minute ago';
@@ -6657,36 +6671,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     <div className={`relative w-12 h-12 shrink-0 rounded-full border flex items-center justify-center text-sm font-semibold ${avatarTint(leadDetails.subscriber_id)}`}>
                       {initialsOf(leadDetails.username || leadDetails.first_name)}
                       <FaceImg url={leadDetails.profile_pic_url} />
-                      <span
-                        className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[#121316] ${
-                          activeStatus === 'open'
-                            ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]'
-                            : 'bg-zinc-500'
-                        }`}
-                      />
+                      <span className="absolute inset-0 origin-bottom-right scale-[1.3] pointer-events-none"><ChannelDot channel={channelOf(leadDetails)} /></span>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-white truncate">
-                          {displayName}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            copyValue('link', `${window.location.origin}/inbox?sub=${encodeURIComponent(leadDetails.subscriber_id)}`)
-                          }
-                          title="Copy link to this conversation"
-                          className="apple-press p-1 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.07] text-zinc-400 hover:text-white transition-colors shrink-0"
-                        >
-                          {copiedField === 'link' ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
-                          ) : (
-                            <Link2 className="w-3 h-3" />
-                          )}
-                        </button>
+                      <div className="text-[15px] leading-5 font-semibold tracking-[-0.02em] text-white truncate">
+                        {displayName}
                       </div>
-                      <div className="text-[11px] text-zinc-400 truncate mt-0.5">
-                        {leadDetails.channel === 'web' ? 'Website visitor' : leadDetails.channel === 'email' ? 'Email' : leadDetails.channel === 'whatsapp' ? 'WhatsApp' : leadDetails.channel === 'telegram' ? 'Telegram' : 'Instagram DM'}
+                      <div className="text-[12px] leading-4 text-zinc-400 truncate mt-0.5">
+                        {CHANNEL_NAMES[channelOf(leadDetails)]}
+                        {leadDetails.created_at_ms ? ` · First seen ${firstSeen(leadDetails.created_at_ms)}` : ''}
                       </div>
                     </div>
                   </div>
