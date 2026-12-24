@@ -5,6 +5,10 @@ import { keepScroll } from '../reloadMemory';
 const ON_LINE_PX = 6;
 const ON_BAR_PX = 10;
 
+/** Lets the browser itself tie an animation to scrolling (Chrome, Edge, Safari 26). */
+type ScrollTimelineCtor = new (options: { source: Element; axis: 'block' }) => AnimationTimeline;
+const ScrollTimelineOf = (window as unknown as { ScrollTimeline?: ScrollTimelineCtor }).ScrollTimeline;
+
 type ElRef = { readonly current: HTMLElement | null };
 
 /**
@@ -47,6 +51,10 @@ export default function OverlayScrollbar({
     const thumb = thumbRef.current;
     const el = scrollRef?.current ?? thumb?.parentElement;
     if (!el || !thumb) return;
+    // The browser moves the bar in the same step as the content. Moving it from a scroll event
+    // comes a moment later, so the bar slipped along with the content and jumped back.
+    let ride: Animation | null = null;
+    let rideKey = '';
     const place = () => {
       const { scrollHeight, clientHeight } = el;
       const scrollable = scrollHeight - clientHeight;
@@ -63,7 +71,20 @@ export default function OverlayScrollbar({
       thumb.style.display = 'block';
       thumb.style.height = `${size}px`;
       // It lives inside the scroll area, so it moves with the content: add scrollTop back.
-      thumb.style.transform = `translateY(${scrollTop + topInset + offset}px)`;
+      if (!ScrollTimelineOf) {
+        thumb.style.transform = `translateY(${scrollTop + topInset + offset}px)`;
+        return;
+      }
+      const end = scrollable + topInset + track - size;
+      const key = `${scrollable}|${end}`;
+      if (key === rideKey) return;
+      rideKey = key;
+      const before = ride;
+      ride = thumb.animate(
+        { transform: [`translateY(${topInset}px)`, `translateY(${end}px)`] },
+        { fill: 'both', timeline: new ScrollTimelineOf({ source: el, axis: 'block' }) },
+      );
+      before?.cancel();
     };
     let hideTimer: number | undefined;
     let mouse: { x: number; y: number } | null = null;
@@ -129,6 +150,7 @@ export default function OverlayScrollbar({
       el.removeEventListener('pointermove', move);
       ro.disconnect();
       mo.disconnect();
+      ride?.cancel();
     };
   }, [scrollRef, topInset, bottomInset]);
 

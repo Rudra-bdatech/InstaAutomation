@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { inboxView } from '../inboxNotify';
 import { keepValue, useKeptState } from '../reloadMemory';
 import { TicketCard } from './TicketCard';
@@ -118,6 +118,7 @@ import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
+import { JumpToLatest, type LatestHandle } from './JumpToLatest';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
 import EmojiPicker from './EmojiPicker';
@@ -535,7 +536,7 @@ function senderOf(m: MessageItem): string {
 }
 
 function formatTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return CLOCK.format(ms);
 }
 
 function formatDayLabel(ms: number): string {
@@ -807,6 +808,10 @@ const REWRITE_STYLES = [
 
 /** Rows of the chat list drawn at first, and added each time the end comes near. */
 const ROWS = 40;
+/** One for all messages: making a formatter takes longer than using it. */
+const CLOCK = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+/** Messages of a long chat drawn at first, and added each time its top comes near. */
+const DRAWN = 100;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 
 export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, startPerson = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle, onConnectChannel }: LiveInboxProps) {
@@ -1344,7 +1349,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     if (activeSubId !== subId) setHasOlder(false);
     const show = (d: any) => {
       setHasOlder(Boolean(d.has_more));
-      setMessages(d.messages || []);
+      const page: MessageItem[] = d.messages || [];
+      const first = page[0];
+      const reading = activeSubId === subId && first && latestRef.current && !latestRef.current.following();
+      // Reading further up: the oldest ones don't drop out from under you when new ones come in.
+      setMessages((cur) =>
+        reading ? [...cur.filter((m) => m.id < first.id && m.created_at_ms <= first.created_at_ms), ...page] : page,
+      );
       setScheduled(d.scheduled || []);
       setLeadDetails(d.lead || null);
       if (d.current_user || d.lead?.current_user) {
@@ -1812,6 +1823,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const effectiveCurrentUser = currentUser || leadDetails?.current_user || null;
   const [openReply, setOpenReply] = useState<string | null>(null);
   const shownChatRef = useRef<ShownChat | null>(null);
+  const latestRef = useRef<LatestHandle | null>(null);
   const outbox = useOutbox().filter((o) => o.project === projectId && (!o.author || o.author === effectiveCurrentUser));
   const { arrived, waiting } = matchReplies(
     messages,
@@ -1842,6 +1854,53 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     settleReplies(arrived);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arrivedKey]);
+  const chatMatchIds = useMemo(() => {
+    const q = chatSearchOpen ? chatSearchQuery.trim().toLowerCase() : '';
+    if (!q) return [] as number[];
+    return messages.filter((m) => (m.text || '').toLowerCase().includes(q)).map((m) => m.id);
+  }, [chatSearchOpen, chatSearchQuery, messages]);
+
+  const activeChatMatchId =
+    chatMatchIds.length > 0 ? chatMatchIds[Math.min(chatSearchIdx, chatMatchIds.length - 1)] : null;
+
+  // Only the end of a long chat is drawn, and more as you scroll up: with a thousand messages
+  // every key press would otherwise redraw them all. Steps of 50, so it rarely moves.
+  const [drawnFrom, setDrawnFrom] = useState<{ chat: string | null; at: number } | null>(null);
+  const isLongChat = shownMessages.length > DRAWN;
+  let drawFrom = isLongChat ? shownMessages[Math.floor((shownMessages.length - DRAWN) / 50) * 50].created_at_ms : 0;
+  if (drawnFrom && drawnFrom.chat === activeSubId) drawFrom = Math.min(drawFrom, drawnFrom.at);
+  if (isLongChat && activeChatMatchId !== null) {
+    const match = shownMessages.findIndex((m) => m.id === activeChatMatchId);
+    // With enough above it that going there doesn't draw more, which would stop the scroll halfway.
+    if (match >= 0) drawFrom = Math.min(drawFrom, shownMessages[Math.max(0, match - DRAWN)].created_at_ms);
+  }
+  const firstDrawn = isLongChat ? Math.max(0, shownMessages.findIndex((m) => m.created_at_ms >= drawFrom)) : 0;
+  const longChatRef = useRef<(box: HTMLElement) => void>(() => {});
+  const trimTimer = useRef(0);
+  longChatRef.current = (box) => {
+    window.clearTimeout(trimTimer.current);
+    if (!isLongChat) return;
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < 64) {
+      // Back at the newest message for a moment: the old ones aren't needed any more.
+      if (drawnFrom) trimTimer.current = window.setTimeout(() => setDrawnFrom(null), 600);
+    } else if (firstDrawn > 0 && box.scrollTop < 2500) {
+      prependRef.current = { height: box.scrollHeight, top: box.scrollTop };
+      const at = shownMessages[Math.max(0, firstDrawn - DRAWN)].created_at_ms;
+      flushSync(() => setDrawnFrom({ chat: activeSubId, at }));
+    } else if (!drawnFrom || drawnFrom.chat !== activeSubId || drawnFrom.at > drawFrom) {
+      setDrawnFrom({ chat: activeSubId, at: drawFrom }); // reading: nothing may go away above
+    }
+  };
+  useEffect(() => {
+    const box = messagesBoxRef.current;
+    if (!box) return;
+    const onScroll = () => longChatRef.current(box);
+    box.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(trimTimer.current);
+      box.removeEventListener('scroll', onScroll);
+    };
+  }, [activeSubId]);
   const newestShown = shownMessages.length ? bubbleKey(shownMessages[shownMessages.length - 1]) : '';
   // Before the browser paints, so a new message and the scroll to it show as one movement.
   useLayoutEffect(() => {
@@ -1855,12 +1914,30 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       return;
     }
     if (!box) return;
+    const shown = shownChatRef.current;
+    if (!leadDetails || shown?.chat !== activeSubId) {
+      latestRef.current?.follow(); // just opened: at its newest message
+    } else {
+      const fresh = shownMessages.filter((m) => m.created_at_ms >= drawFrom && !shown.keys.has(bubbleKey(m)));
+      const mine = (m: MessageItem) =>
+        Boolean(m.outgoing) || (m.role === 'agent' && Boolean(m.author) && m.author === effectiveCurrentUser);
+      const myNote = leadDetails.notes?.some(
+        (n) => n.kind !== 'system' && n.author_username === effectiveCurrentUser && !shown.keys.has(`note-${n.id}`),
+      );
+      if (myNote || fresh.some(mine)) latestRef.current?.follow();
+      else if (latestRef.current && !latestRef.current.following()) {
+        // Reading further up: stay there, and count what arrives on the button.
+        latestRef.current.missed(fresh.length);
+        shownChatRef.current = moveNewMessages(box, null, activeSubId, 0);
+        return;
+      }
+    }
     const from = box.scrollTop;
     box.scrollTop = box.scrollHeight;
     shownChatRef.current = leadDetails
       ? moveNewMessages(box, shownChatRef.current, activeSubId, box.scrollTop - from)
       : null;
-  }, [activeSubId, Boolean(leadDetails), newestShown, shownMessages.length, leadDetails?.notes?.length, activeSubId ? typingSubs[activeSubId] : undefined]);
+  }, [activeSubId, Boolean(leadDetails), newestShown, shownMessages.length, drawFrom, leadDetails?.notes?.length, activeSubId ? typingSubs[activeSubId] : undefined]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -2698,15 +2775,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     }
   };
 
-  const chatMatchIds = useMemo(() => {
-    const q = chatSearchOpen ? chatSearchQuery.trim().toLowerCase() : '';
-    if (!q) return [] as number[];
-    return messages.filter((m) => (m.text || '').toLowerCase().includes(q)).map((m) => m.id);
-  }, [chatSearchOpen, chatSearchQuery, messages]);
-
-  const activeChatMatchId =
-    chatMatchIds.length > 0 ? chatMatchIds[Math.min(chatSearchIdx, chatMatchIds.length - 1)] : null;
-
   useEffect(() => {
     setChatSearchOpen(false);
     setChatSearchQuery('');
@@ -2726,7 +2794,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   useEffect(() => {
     if (activeChatMatchId == null || !messagesBoxRef.current) return;
     const el = messagesBoxRef.current.querySelector<HTMLElement>(`[data-chat-msg-id="${activeChatMatchId}"]`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!el) return;
+    const box = messagesBoxRef.current;
+    const away = Math.abs(el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+    // Gliding past hundreds of messages takes long and can't be smooth: far ones are just there.
+    el.scrollIntoView({ behavior: away > box.clientHeight * 4 ? 'instant' : 'smooth', block: 'center' });
   }, [activeChatMatchId]);
 
   const jumpChatMatch = (delta: number) => {
@@ -3060,7 +3132,10 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     if (!list) return;
     const fit = () => {
       const left = list.scrollHeight - list.scrollTop - list.clientHeight;
-      if (hasMoreRows && left < 1200) setDrawn({ view: listView, count: drawnCount + ROWS });
+      // As a transition: the scrolling goes on while the next rows are made.
+      if (hasMoreRows && left < 1200) {
+        startTransition(() => setDrawn({ view: listView, count: drawnCount + ROWS }));
+      }
       else if (drawnCount > ROWS && list.scrollTop < 100) setDrawn({ view: listView, count: ROWS });
     };
     // Not right away when back at the top: that is only noticed while scrolling.
@@ -4970,7 +5045,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             {/* Message Stream: runs on a little behind the reply box, so messages slide under its edge. */}
             <div
               ref={messagesBoxRef}
-              className="flex-1 px-3 md:px-6 pt-4 md:pt-5 -mb-[34px] pb-[50px] md:pb-[54px] overflow-y-auto no-scrollbar relative"
+              // Its own solid background lets the browser slide the messages as one picture instead of
+              // painting them again on every frame.
+              className={`flex-1 px-3 md:px-6 pt-4 md:pt-5 -mb-[34px] pb-[50px] md:pb-[54px] overflow-y-auto no-scrollbar relative ${
+                chatLook ? 'will-change-scroll' : 'bg-[#0f1012]'
+              }`}
             >
               <div className="chat-late max-w-3xl mx-auto w-full space-y-4">
                 {leadDetails?.merged_into && (
@@ -5066,7 +5145,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     }
                     return null;
                   })();
-                  const olderButton = hasOlder ? (
+                  const olderButton = hasOlder && firstDrawn === 0 ? (
                     <div key="older" className="flex justify-center">
                       <button
                         type="button"
@@ -5104,6 +5183,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   const mergedName = (sub: string) =>
                     leadDetails?.merged_from?.find((x) => x.subscriber_id === sub)?.name || 'another chat';
                   return [olderButton, ...timelineItems.map((item, idx) => {
+                    if (item.created_at_ms < drawFrom) return null;
                     const prev = idx > 0 ? timelineItems[idx - 1] : null;
                     const dayLabel = formatDayLabel(item.created_at_ms);
                     const prevDayLabel = prev ? formatDayLabel(prev.created_at_ms) : null;
@@ -5621,6 +5701,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
 
             {/* Antigravity-Inspired Floating Double-Layer Composer */}
             <div className="relative z-20 px-3 md:px-5 pb-3 md:pb-4 pt-1.5 shrink-0">
+              <JumpToLatest ref={latestRef} boxRef={messagesBoxRef} />
               {(() => {
                 const composer = (
               <div
