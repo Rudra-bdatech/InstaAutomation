@@ -10,13 +10,14 @@ On Instagram the buttons are quick-reply chips, and the "form" is the bot asking
 email, phone and video link one message at a time (see the end of this file).
 """
 
+import logging
 import re
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.redis import publish_inbox_event
+from app.core.redis import get_redis, publish_inbox_event
 from app.models.knowledge import BotReplyLog
 from app.models.lead import Lead
 from app.models.message import Message
@@ -29,6 +30,8 @@ from app.services.bot.respond import deliver_bot_message
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.conversations import lock_lead
 from app.services.flow.engine import is_within_24h_window
+
+logger = logging.getLogger(__name__)
 
 SOLVED_BUTTONS: dict[str, Any] = {"type": "actions", "kind": "solved"}
 RAISE_BUTTONS: dict[str, Any] = {"type": "actions", "kind": "raise_ticket"}
@@ -323,6 +326,36 @@ async def notify_status(
         await _tell_customer(db, project, lead, ticket, resolved_reply(ticket), at_ms, buttons)
     elif ticket.status in svc.ACTIVE and previous in (svc.RESOLVED, svc.CLOSED_TICKET):
         await _tell_customer(db, project, lead, ticket, reopened_reply(ticket), at_ms)
+
+
+async def tell_customers(
+    db: AsyncSession, project: Project, changes: list[tuple[int, str]], status: str, at_ms: int
+) -> int:
+    """After several tickets were changed together: tell each customer, one after another.
+
+    `changes` is (ticket id, status before). A ticket that was changed again meanwhile is left
+    alone, and each is told at most once, also when the job is restarted halfway.
+    """
+    told = 0
+    for ticket_id, previous in changes:
+        try:
+            ticket = await db.scalar(
+                select(Ticket)
+                .where(Ticket.id == ticket_id, Ticket.project_id == project.id)
+                .execution_options(populate_existing=True)
+            )
+            if ticket is None or ticket.status != status:
+                continue
+            key = f"instaflow:{project.id}:ticket-told:{ticket_id}:{at_ms}"
+            if not await get_redis().set(key, "1", nx=True, ex=86_400):
+                continue
+            await notify_status(db, project, ticket, previous, svc.now_ms())
+            told += 1
+        except Exception as exc:  # one customer's failure must not silence the rest
+            logger.warning("Ticket %s: customer not told: %s", ticket_id, exc)
+            await db.rollback()
+            await db.refresh(project)
+    return told
 
 
 async def _customer_says(

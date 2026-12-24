@@ -11,6 +11,7 @@ import { SlidingPill } from './SlidingPill';
 import { ChannelLogo, channelId, channelName, type ChannelId } from './ChannelDot';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { usePhone } from './SwipeChatRow';
+import { PickMark } from './PickMark';
 
 export interface ContactItem {
   subscriber_id: string;
@@ -131,17 +132,6 @@ const DELETE_BATCH = 50; // the server's limit per request
 const LEAVE_MS = 360; // matches .contact-row in index.css
 
 const people = (n: number) => `${n.toLocaleString()} contact${n === 1 ? '' : 's'}`;
-
-/** The round iOS tick: fills blue and draws its check when on. */
-function PickMark({ on, some = false }: { on: boolean; some?: boolean }) {
-  return (
-    <span aria-hidden className="pick-mark" data-on={on || some}>
-      <svg viewBox="0 0 20 20" className="w-full h-full" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-        <path pathLength={1} d={some ? 'M6 10h8' : 'M5.8 10.4l2.8 2.8 5.6-6.2'} />
-      </svg>
-    </span>
-  );
-}
 
 /** Everyone who chatted with the project, Apple Contacts style. Clicking opens their chat. */
 export function ContactsPage({

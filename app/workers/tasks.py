@@ -853,6 +853,17 @@ async def suggest_reply_job(
         return await ticket_ai.suggest_reply(db, project, subscriber_id)
 
 
+async def tell_ticket_customers_job(
+    ctx: dict[str, Any], project_id: int, changes: list[tuple[int, str]], status: str, at_ms: int
+) -> int:
+    """Several tickets were resolved or reopened together: tell each customer in turn."""
+    async with AsyncSessionLocal() as db:
+        project = await db.scalar(select(Project).where(Project.id == project_id))
+        if project is None:
+            return 0
+        return await ticket_flow.tell_customers(db, project, changes, status, at_ms)
+
+
 async def delete_media_job(ctx: dict[str, Any], urls: list[str]) -> int:
     """Delete a deleted chat's / project's files from Cloudinary, if nothing still uses them."""
     async with AsyncSessionLocal() as db:

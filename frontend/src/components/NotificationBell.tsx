@@ -74,7 +74,9 @@ function getInitials(name: string): string {
 function NotificationAvatar({ item }: { item: BellItem }) {
   const [imgFailed, setImgFailed] = useState(false);
   const { Icon, cls, badge } =
-    KIND_ICON[(item.kind.startsWith('handover') ? 'handover' : item.kind) as keyof typeof KIND_ICON] ?? KIND_ICON.message;
+    KIND_ICON[
+      (item.kind.startsWith('handover') ? 'handover' : item.kind === 'team_tickets' ? 'ticket' : item.kind) as keyof typeof KIND_ICON
+    ] ?? KIND_ICON.message;
   const channelMeta =
     item.kind === 'message' && item.channel
       ? CHANNEL_BADGE[item.channel as keyof typeof CHANNEL_BADGE]
@@ -82,7 +84,7 @@ function NotificationAvatar({ item }: { item: BellItem }) {
   const BadgeIcon = channelMeta?.Icon ?? Icon;
   const badgeCls = channelMeta?.badge ?? badge;
   const badgeTitle = channelMeta?.label;
-  const showPerson = item.kind !== 'overdue' && Boolean(item.avatar_url || item.sender_name || item.subscriber_id);
+  const showPerson = item.kind !== 'overdue' && item.kind !== 'team_tickets' && Boolean(item.avatar_url || item.sender_name || item.subscriber_id);
   const showImg = showPerson && Boolean(item.avatar_url) && !imgFailed;
   const label = item.sender_name || item.title;
 

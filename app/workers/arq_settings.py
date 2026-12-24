@@ -32,6 +32,7 @@ from app.workers.tasks import (
     suggest_reply_job,
     sync_help_article_job,
     sync_url_doc_job,
+    tell_ticket_customers_job,
     test_bot_answer,
     test_flow_answer,
     wake_snoozed_conversations,
@@ -58,6 +59,8 @@ class WorkerSettings:
         # Up to 30 questions, paced for Gemini's free tier.
         func(batch_test_job, timeout=900),
         suggest_reply_job,
+        # Up to 200 customers, one after another (WhatsApp takes seconds each).
+        func(tell_ticket_customers_job, timeout=3600),
         # Waits its turn behind the chat's previous reply (WhatsApp sends take seconds).
         func(widget_bot_reply, timeout=240),
         email_missed_replies_job,

@@ -5,6 +5,7 @@ import {
   Inbox,
   Search,
   ChevronDown,
+  X,
   Ticket as TicketIcon,
   User,
   UsersRound,
@@ -27,6 +28,8 @@ import { ChannelLogo, channelId } from './ChannelDot';
 import { usePhone } from './SwipeChatRow';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import OverlayScrollbar from './OverlayScrollbar';
+import { PickMark } from './PickMark';
+import { TicketBulkBar, useBulkTickets } from './TicketBulk';
 
 const FILTERS = [
   { id: 'active', label: 'Active' },
@@ -97,6 +100,7 @@ export function TicketsPage({
   onEditTeams,
   startOnList = false,
   startPerson = null,
+  startFolder,
 }: {
   projectId: number;
   /** `row` is the data-zoom-id of what was clicked: it grows into the chat. */
@@ -107,6 +111,8 @@ export function TicketsPage({
   startOnList?: boolean;
   /** Open on this teammate's tickets (their number on the Team page was clicked). */
   startPerson?: PersonRef | null;
+  /** Open on this folder, e.g. "team:3" (a bell about that team's tickets was clicked). */
+  startFolder?: Folder;
 }) {
   // Side list with many teams: search, your teams first, others foldable, empty ones hideable.
   const [teamSearch, setTeamSearch] = useState('');
@@ -149,7 +155,7 @@ export function TicketsPage({
   const [overdue, setOverdue] = useKeptState('tickets.overdue', was?.overdue ?? false);
   const [folder, setFolder] = useKeptState<Folder>(
     'tickets.folder',
-    startPerson ? `person:${startPerson.username}` : (was?.folder ?? 'all'),
+    startPerson ? `person:${startPerson.username}` : (startFolder ?? was?.folder ?? 'all'),
   );
   const [person] = useKeptState<PersonRef | null>('tickets.person', startPerson ?? was?.person ?? null);
   const [category, setCategory] = useKeptState('tickets.category', was?.category ?? '');
@@ -182,6 +188,7 @@ export function TicketsPage({
 
   const chooseView = (v: 'list' | 'reports') => {
     setView(v);
+    if (v !== 'list') bulk.stop();
     try {
       localStorage.setItem(VIEW_KEY, v);
     } catch {
@@ -232,6 +239,22 @@ export function TicketsPage({
       setFolder('all');
     }
   }, [teams, folder]);
+
+  /** Would this ticket be in the list on screen? (After a change that is still waiting.) */
+  const belongs = (t: Ticket) => {
+    const active = t.status === 'open' || t.status === 'pending';
+    if (filter === 'active' ? !active : filter && t.status !== filter) return false;
+    if (overdue && !(active && t.first_response_at_ms === null && t.due_at_ms < now)) return false;
+    if (category && t.category !== category) return false;
+    if (folder === 'mine') return t.assignee === me;
+    if (folder === 'unassigned') return !t.assignee;
+    if (folder.startsWith('person:')) return t.assignee === folder.slice(7);
+    if (folder === 'none') return !teamOf(t.team_id);
+    if (folder.startsWith('team:')) return t.team_id === Number(folder.slice(5));
+    return true;
+  };
+  const bulk = useBulkTickets({ projectId, tickets, belongs, reload: load });
+  const { selecting } = bulk;
 
   const folders: { id: Folder; label: string; icon: JSX.Element; count: number; mine?: boolean }[] = [
     { id: 'all', label: 'All', icon: <Inbox className="w-4 h-4" />, count: counts?.all ?? 0 },
@@ -589,7 +612,8 @@ export function TicketsPage({
                   ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
                 ]}
               />
-              <label className="relative max-md:-order-1 max-md:w-full w-auto md:flex-1 md:min-w-[180px] md:max-w-xs md:ml-auto">
+              <div className="max-md:-order-1 max-md:w-full flex items-center justify-end gap-2 md:flex-1 md:min-w-[220px] md:ml-auto">
+              <label className="relative flex-1 min-w-0 md:max-w-xs">
                 <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   value={q}
@@ -599,8 +623,47 @@ export function TicketsPage({
                   className="w-full h-9 max-md:h-[34px] rounded-full bg-white/[0.06] border border-white/[0.06] pl-9 pr-3 text-base max-md:placeholder:text-[14px] md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/[0.18] transition-colors"
                 />
               </label>
+              {/* One tap starts selecting, as on the Contacts page. */}
+              <div className="pick-card inline-flex items-center h-9 max-md:h-[34px] rounded-full border shrink-0" data-open={selecting}>
+                <button
+                  type="button"
+                  disabled={!selecting && !bulk.shown.length}
+                  onClick={() => (selecting ? bulk.toggleAll() : bulk.start())}
+                  aria-label={
+                    selecting ? (bulk.all ? 'Clear selection' : `Select all ${bulk.shown.length}`) : 'Select tickets'
+                  }
+                  title={selecting ? undefined : 'Select tickets to change together'}
+                  className="apple-press inline-flex items-center h-full px-[8px] rounded-full text-[12.5px] font-medium text-zinc-200 disabled:opacity-40"
+                >
+                  <PickMark on={!selecting || bulk.all} some={selecting && !bulk.all && bulk.chosen.length > 0} />
+                  <span className="pick-reveal" data-open={selecting}>
+                    <span className="whitespace-nowrap tabular-nums">
+                      <span className="block pl-2">
+                        {bulk.chosen.length ? `${bulk.chosen.length} selected` : 'Select all'}
+                      </span>
+                    </span>
+                  </span>
+                </button>
+                <span className="pick-reveal" data-open={selecting}>
+                  <span>
+                    <span className="flex items-center pr-[3px]">
+                      <button
+                        type="button"
+                        onClick={bulk.stop}
+                        aria-label="Stop selecting"
+                        title="Done"
+                        className="apple-press w-7 h-7 rounded-full flex items-center justify-center shrink-0 bg-white/[0.08] hover:bg-white/[0.14] text-zinc-300"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  </span>
+                </span>
+              </div>
+              </div>
             </div>
           )}
+          {view === 'list' && <TicketBulkBar bulk={bulk} teams={teams} me={me} />}
         </div>
 
         {/* Only this part scrolls: the reports, or the ticket list inside its own rounded box. */}
@@ -645,8 +708,9 @@ export function TicketsPage({
                   }
                 />
               ) : (
-                <div className="arrive divide-y divide-[#262629]">
-                  {tickets.map((t) => {
+                <div className="arrive" data-selecting={selecting}>
+                  {tickets.map((saved) => {
+                    const t = bulk.preview(saved);
                     const due = dueLabel(t, now);
                     const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
                     const team = teamOf(t.team_id);
@@ -685,15 +749,29 @@ export function TicketsPage({
                         {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
                       </span>
                     );
+                    const on = selecting && bulk.picked.has(t.id);
                     return (
+                      <div key={t.id} className="contact-row group/row" data-leaving={bulk.leaves(saved)}>
                       <button
-                        key={t.id}
+                        type="button"
                         data-zoom-id={`t:${t.id}`}
-                        onPointerDown={(e) => e.button === 0 && preloadChat(t.subscriber_id)}
-                        onClick={() => openChat(t, `t:${t.id}`)}
-                        className={`w-full text-left px-4 hover:bg-white/[0.02] ${
+                        role={selecting ? 'checkbox' : undefined}
+                        aria-checked={selecting ? on : undefined}
+                        onPointerDown={(e) => {
+                          if (!selecting && e.button === 0) preloadChat(t.subscriber_id);
+                        }}
+                        onClick={() => (selecting ? bulk.toggle(t.id) : openChat(t, `t:${t.id}`))}
+                        className={`min-h-0 overflow-hidden w-full flex items-center gap-3 text-left px-4 border-t border-[#262629] group-first/row:border-t-0 transition-colors ${
+                          on ? 'bg-[#0a84ff]/[0.09]' : 'hover:bg-white/[0.02] active:bg-white/[0.04]'
+                        }`}
+                      >
+                      <span className="pick-slot">
+                        <PickMark on={on} />
+                      </span>
+                      <span
+                        className={`flex-1 min-w-0 ${
                           phone
-                            ? 'block py-2.5 active:bg-white/[0.04]'
+                            ? 'block py-2.5'
                             : 'py-3 grid items-center gap-4 grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
                         }`}
                       >
@@ -733,7 +811,9 @@ export function TicketsPage({
                             </span>
                           </>
                         )}
+                      </span>
                       </button>
+                      </div>
                     );
                   })}
                   {(() => {
@@ -753,6 +833,7 @@ export function TicketsPage({
         </div>
         </div>
       </main>
+      {bulk.ui}
     </div>
   );
 }

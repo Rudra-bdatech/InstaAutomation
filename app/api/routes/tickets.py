@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.inbox_read import TicketLink
 from app.models.lead import Lead
+from app.models.notification import Notification
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
@@ -24,10 +25,10 @@ from app.models.ticket import Ticket, TicketEvent
 from app.services import custom_fields as cf
 from app.services import ticket_ai
 from app.services import tickets as svc
-from app.services.bot.ticket_flow import notify_status
+from app.services.bot.ticket_flow import notify_status, tell_customers
 from app.services.chat_access import lead_visible, pinned_scope
 from app.services.chatbot_rules import apply_chatbot_rules
-from app.services.notifications import add_notifications, contact_name
+from app.services.notifications import add_notifications, contact_name, project_usernames
 
 router = APIRouter(prefix="/api/tickets", tags=["tickets"])
 
@@ -45,6 +46,16 @@ class TicketUpdate(BaseModel):
     category: str | None = None
     # Custom field values to set, by field id (None or "" clears one).
     fields: dict[str, str | int | float | bool | None] | None = Field(default=None, max_length=20)
+
+
+class BulkTicketUpdate(BaseModel):
+    """The same change for several tickets. Only the fields that are sent are changed."""
+
+    ids: list[int] = Field(min_length=1, max_length=200)
+    status: str | None = None
+    assignee: str | None = Field(default=None, max_length=64)
+    team_id: int | None = None
+    category: str | None = None
 
 
 class NoteIn(BaseModel):
@@ -467,6 +478,125 @@ async def _check_assignee(db: AsyncSession, project: Project, username: str) -> 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown or unassigned teammate"
         )
+
+
+@router.post("/bulk")
+async def update_tickets(
+    body: BulkTicketUpdate,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Change several tickets at once. One that can't be changed is skipped, not an error."""
+    sent = body.model_fields_set
+    if body.status is not None and body.status not in svc.STATUSES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown status")
+    if body.category is not None and body.category not in svc.CATEGORIES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown category")
+    team = None
+    if body.team_id is not None:
+        team = next((t for t in await project_teams(db, project.id) if t.id == body.team_id), None)
+        if team is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="That team no longer exists"
+            )
+    assignee = (body.assignee or "").strip() or None
+    if assignee:
+        await _check_assignee(db, project, assignee)
+
+    rows = await db.scalars(
+        _base_query(project, None, False, None, None)
+        .where(Ticket.id.in_(set(body.ids)))
+        .order_by(Ticket.id)
+    )
+    me = str(user.get("sub"))
+    actor = _actor(user)
+    updated = 0
+    skipped: list[dict[str, Any]] = []
+    assigned: list[Ticket] = []
+    teamed: list[Ticket] = []
+    status_changes: list[tuple[int, str]] = []
+    for ticket in list(rows.all()):
+        at = svc.now_ms()
+        previous = ticket.status
+        new_person = "assignee" in sent and assignee != ticket.assignee
+        new_team = "team_id" in sent and body.team_id != ticket.team_id
+        new_category = body.category is not None and body.category != ticket.category
+        if body.status is not None and body.status != previous:
+            try:
+                await svc.set_status(db, ticket, body.status, actor, at)
+            except svc.TicketExists as exc:
+                skipped.append(
+                    {
+                        "id": ticket.id,
+                        "number": svc.display_id(ticket),
+                        "open_number": svc.display_id(exc.ticket),
+                    }
+                )
+                continue
+            status_changes.append((ticket.id, previous))
+        elif not (new_person or new_team or new_category):
+            continue
+        if new_person or new_team or new_category:
+            await svc.update_fields(
+                db,
+                ticket,
+                actor,
+                at,
+                assignee=assignee,
+                assignee_set=new_person,
+                category=body.category,
+                team_id=body.team_id,
+                team_set=new_team,
+            )
+        updated += 1
+        if new_person:
+            assigned.append(ticket)
+        if new_team:
+            teamed.append(ticket)
+
+    # One bell for the lot, not one per ticket.
+    allowed = set(await project_usernames(db, project.id))
+    if assigned and assignee and assignee != me and assignee in allowed:
+        db.add(_many_bell(
+            project.id, assignee, "handover_tickets", "", assigned, f"{me} assigned you",
+        ))
+    if teamed and team is not None:
+        for member in team.members or []:
+            if member != me and member in allowed:
+                db.add(_many_bell(
+                    project.id, member, "team_tickets", f"team:{team.id}", teamed,
+                    f"{me} sent {team.name}",
+                ))
+    await db.commit()
+
+    if status_changes and body.status is not None:
+        # The customers hear about it one by one in the background: WhatsApp and email
+        # take seconds each.
+        pool = getattr(request.app.state, "arq", None)
+        if pool is not None:
+            await pool.enqueue_job(
+                "tell_ticket_customers_job", project.id, status_changes, body.status, svc.now_ms()
+            )
+        else:
+            await tell_customers(db, project, status_changes, body.status, svc.now_ms())
+    return {"updated": updated, "skipped": skipped}
+
+
+def _many_bell(
+    project_id: int, username: str, kind: str, opens: str, tickets: list[Ticket], start: str
+) -> Notification:
+    count = len(tickets)
+    return Notification(
+        username=username,
+        project_id=project_id,
+        kind=kind,
+        subscriber_id=opens,
+        title=f"{start} {count} ticket{'' if count == 1 else 's'}"[:200],
+        body=", ".join(t.subject for t in tickets[:5])[:300],
+        created_at_ms=svc.now_ms(),
+    )
 
 
 @router.patch("/{ticket_id}")

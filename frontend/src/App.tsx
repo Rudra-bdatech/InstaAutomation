@@ -353,7 +353,13 @@ export default function App() {
   // A Dashboard card was clicked: the list it counts, until that page is left.
   const [startList, setStartList] = useState<InboxFilter | 'tickets' | null>(null);
   // A number on a teammate's card was clicked: whose chats or tickets, also until then.
-  const [startWork, setStartWork] = useState<{ tab: 'inbox' | 'tickets'; person: PersonRef; at: number } | null>(null);
+  const [startWork, setStartWork] = useState<{
+    tab: 'inbox' | 'tickets';
+    person: PersonRef | null;
+    /** Tickets of a team: "team:<id>". */
+    folder?: string;
+    at: number;
+  } | null>(null);
   const openWork: OpenWork = (list, person) => {
     const next = list === 'tickets' ? 'tickets' : 'inbox';
     setSelectedContactId(null);
@@ -590,6 +596,15 @@ export default function App() {
       // Work someone handed you: your list of chats or tickets, not one chat.
       if (kind === 'handover_chats' || kind === 'handover_tickets') {
         openWork(kind === 'handover_chats' ? 'chats' : 'tickets', { username, name: username, you: true });
+        return;
+      }
+      // Several tickets sent to your team: that team's list.
+      if (kind === 'team_tickets') {
+        setSelectedContactId(null);
+        setOpenedContact(null);
+        setStartWork({ tab: 'tickets', person: null, folder: subId, at: Date.now() });
+        setStartList('tickets');
+        setTab('tickets');
         return;
       }
       setSelectedContactId(null);
@@ -1962,6 +1977,7 @@ export default function App() {
           projectId={projectId}
           startOnList={startList === 'tickets'}
           startPerson={startWork?.tab === 'tickets' ? startWork.person : null}
+          startFolder={startWork?.tab === 'tickets' ? startWork.folder : undefined}
           onOpenChat={(contact, row) =>
             zoomIntoChat(contact.subscriber_id, row, () => {
               setOpenedContact(contact);

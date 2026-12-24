@@ -1133,6 +1133,28 @@
   opacity: 1;
   visibility: visible;
 }
+/* The row of choices under the filters: opens downwards, in step with the ticks. */
+.pick-drop {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows 380ms var(--ease-apple), opacity 200ms ease, visibility 380ms;
+}
+.pick-drop > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.pick-drop[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+/* Clipped only while it moves: the menus hang out of it. */
+.pick-drop[data-open='true'] > * {
+  overflow: visible;
+  transition: overflow 0s 380ms allow-discrete;
+}
 .pick-mark {
   display: block;
   flex: none;
@@ -1204,6 +1226,7 @@ button:active > .pick-slot > .pick-mark {
 }
 @media (prefers-reduced-motion: reduce) {
   .pick-reveal,
+  .pick-drop,
   .pick-slot,
   .pick-mark,
   .pick-mark path,
