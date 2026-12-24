@@ -209,8 +209,30 @@ async def team_live(project: Project, at_ms: int) -> bool:
 async def online_usernames(project_id: int) -> set[str]:
     """Usernames with the Inbox open right now and not set to Away (presence members are
     "username|connection")."""
+    return await _usernames_in(_presence_key(project_id))
+
+
+# Who has HelpAssist open on any page, in any project. Only the team sees this (Team page);
+# website visitors and automatic assigning go by who has the Inbox open, above.
+APP_OPEN_KEY = "instaflow:app_open"
+
+
+async def mark_app_open(connection_id: str, seconds: int = PRESENCE_TTL_S) -> None:
+    """Called when a teammate's app connects, then every 30s while it stays open."""
+    await get_redis().zadd(APP_OPEN_KEY, {connection_id: time.time() + seconds})
+
+
+async def mark_app_closed(connection_id: str) -> None:
+    await get_redis().zrem(APP_OPEN_KEY, connection_id)
+
+
+async def app_usernames() -> set[str]:
+    """Usernames with HelpAssist open right now and not set to Away."""
+    return await _usernames_in(APP_OPEN_KEY)
+
+
+async def _usernames_in(key: str) -> set[str]:
     r = get_redis()
-    key = _presence_key(project_id)
     await r.zremrangebyscore(key, 0, time.time())
     names: set[str] = set()
     for member in await r.zrange(key, 0, -1):

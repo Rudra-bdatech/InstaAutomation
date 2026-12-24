@@ -1,13 +1,25 @@
 """Teams: admins make groups of teammates; chats can be given to a team."""
 
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.routes import inbox
 from app.core.config import get_settings
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.ticket import Ticket
-from app.services.tickets import mark_online, set_away
+from app.services.tickets import (
+    app_usernames,
+    mark_app_closed,
+    mark_app_open,
+    online_usernames,
+    set_away,
+)
 
 
 async def _login(client: AsyncClient, username: str, password: str) -> None:
@@ -214,9 +226,8 @@ async def test_team_page_shows_who_is_there_and_their_teams(
         "name": "Billing", "members": ["priya"], "color": "emerald",
     })
     assert made.status_code == 201
-    await mark_online(project.id, "priya|tab1")
-    await mark_online(project.id, "ravi|tab1")
-    await mark_online(other.id, "omar|tab1")
+    for name in ("priya", "ravi", "omar"):
+        await mark_app_open(f"{name}|tab1")
     await set_away("ravi", True)
 
     async def people() -> dict[str, dict]:
@@ -227,13 +238,52 @@ async def test_team_page_shows_who_is_there_and_their_teams(
     assert "omar" not in team  # Only this project's people.
     assert (team["priya"]["online"], team["priya"]["away"]) == (True, False)
     assert (team["ravi"]["online"], team["ravi"]["away"]) == (False, True)
-    assert team[get_settings().ADMIN_USERNAME]["online"] is False
+    # Whoever is looking has the app open, and the others see that too.
+    boss = get_settings().ADMIN_USERNAME
+    assert team[boss]["online"] is True
     assert [(t["name"], t["color"]) for t in team["priya"]["teams"]] == [("Billing", "emerald")]
     assert team["ravi"]["teams"] == []
 
     # Agents have the same page.
     await _login(api_client, "priya", "secret-password")
-    assert (await people())["priya"]["online"] is True
+    team = await people()
+    assert (team["priya"]["online"], team[boss]["online"]) == (True, True)
+    # Closing one of two tabs changes nothing; closing the last one does.
+    await mark_app_open("ravi|tab2")
+    await set_away("ravi", False)
+    await mark_app_closed("ravi|tab1")
+    assert (await people())["ravi"]["online"] is True
+    await mark_app_closed("ravi|tab2")
+    assert (await people())["ravi"]["online"] is False
+
+
+async def test_any_open_page_is_online_for_the_team_only(
+    api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reports open: the team sees "online". The website and auto-assign need the Inbox open."""
+    project, _ = await _setup(api_client, db_session)
+    seen: dict[str, tuple[set[str], set[str]]] = {}
+
+    async def allowed(_session: str, _pid: int) -> None:
+        return None
+
+    async def relay(ws: SimpleNamespace, _channel: str, _forward: object) -> None:
+        await asyncio.sleep(0.05)
+        page = ws.query_params["presence"]
+        seen[page] = (await app_usernames(), await online_usernames(project.id))
+
+    monkeypatch.setattr(inbox, "_ws_access", allowed)
+    monkeypatch.setattr(inbox, "relay_channel", relay)
+    monkeypatch.setattr(
+        inbox, "verify_session_token", lambda _s: {"sub": "priya", "role": "agent"}
+    )
+    for presence in ("0", "1"):
+        await inbox.inbox_websocket(SimpleNamespace(  # type: ignore[arg-type]
+            cookies={inbox.SESSION_COOKIE_NAME: "x"}, accept=AsyncMock(),
+            query_params={"project_id": str(project.id), "presence": presence},
+        ))
+    assert seen == {"0": ({"priya"}, set()), "1": ({"priya"}, {"priya"})}
+    assert await app_usernames() == set() and await online_usernames(project.id) == set()
 
 
 async def test_team_numbers_match_the_lists_they_open(

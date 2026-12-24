@@ -414,3 +414,47 @@ async def test_signals_are_quiet(world: World, monkeypatch: pytest.MonkeyPatch) 
     await world.back()
     assert [k for k, _ in sent] == ["lead.updated"]
     assert sent[0][1]["assigned_agent"]["name"] == "Priya"
+
+
+async def test_merging_and_linking_a_handed_over_chat(world: World) -> None:
+    async def warned(sub: str) -> str | None:
+        thread = (await world.client.get(f"/api/inbox/threads/{sub}")).json()
+        by = thread["lead"]["handed_over_by"]
+        return by and by["name"]
+
+    await _login(world.client, "boss")
+    for sub in ("web:gone", "web:kept"):
+        await world.chat(sub)
+    for sub in ("web:other", "web:extra"):
+        await world.chat(sub, "ravi")
+    own = await world.ticket("web:gone")
+    shared = await world.ticket("web:other", "ravi")
+    assert await warned("web:gone") is None  # not handed over yet
+    body = {"owner": "priya", "chats": True, "tickets": True, "to_user": "ravi", "to_team": None}
+    assert (await world.client.post(URL, json=body)).status_code == 200
+    assert await warned("web:gone") == "Priya"
+    assert await warned("web:other") is None  # ravi's own chat
+
+    link = await world.client.post(
+        "/api/inbox/threads/web:kept/ticket-links", json={"ticket_id": shared}
+    )
+    into = await world.client.post(
+        "/api/inbox/threads/web:kept/merge", json={"from_subscriber_id": "web:extra"}
+    )
+    away = await world.client.post(
+        "/api/inbox/threads/web:other/merge", json={"from_subscriber_id": "web:gone"}
+    )
+    assert [r.status_code for r in (link, into, away)] == [200, 200, 200]
+    assert await warned("web:gone") is None  # finished: there is nothing to take back
+    assert await warned("web:kept") == "Priya"
+
+    back = await world.client.post(f"{URL}/take-back", json={"owner": "priya"})
+    assert (back.json()["chats"], back.json()["tickets"]) == (1, 1)
+    assert await world.owner("web:kept") == "priya"
+    assert await world.owner("web:other") == "ravi"
+    assert (await world.tk(own)).assignee == "priya"
+    assert (await world.tk(shared)).assignee == "ravi"
+    kept = (await world.client.get("/api/inbox/threads/web:kept")).json()["lead"]
+    assert [t["id"] for t in kept["linked_tickets"]] == [shared]
+    assert [m["subscriber_id"] for m in kept["merged_from"]] == ["web:extra"]
+    assert kept["handed_over_by"] is None

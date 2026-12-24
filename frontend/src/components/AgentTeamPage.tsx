@@ -12,7 +12,7 @@ export function AgentTeamPage({
   currentUsername: string;
   onOpenWork: OpenWork;
 }) {
-  const { people, failed, load } = useProjectPeople(currentUsername);
+  const { people, failed, load } = useProjectPeople();
   const handOver = useHandOver({ people, reload: load, currentUsername });
   return (
     <div className="space-y-4">

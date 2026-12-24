@@ -51,16 +51,19 @@ from app.services.conversations import (
 from app.services.email import email_configured
 from app.services.flow.engine import WINDOW_24H_MS, is_within_24h_window
 from app.services.geo import locate_ip
+from app.services.handover import chat_owner
 from app.services.meta.client import MetaAPIError, send_dm
 from app.services.notifications import add_notifications, contact_name, project_usernames
 from app.services.push import send_mention_push
 from app.services.reply_email import can_email
 from app.services.tickets import (
+    app_usernames,
     away_usernames,
+    mark_app_closed,
+    mark_app_open,
     mark_offline,
     mark_online,
     on_agent_reply,
-    online_usernames,
     set_away,
     ticket_settings,
     within_working_hours,
@@ -239,8 +242,11 @@ def _window_remaining_ms(lead: Lead, now_ms: int) -> int:
 async def list_inbox_team(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    """List assignable users (admin + active teammates) for the selected project."""
+    """List assignable users (admin + active teammates) for the selected project.
+
+    `online` means they have HelpAssist open, on any page."""
     settings = get_settings()
     members = (
         await db.scalars(
@@ -292,7 +298,12 @@ async def list_inbox_team(
             open_tickets[assignee] = open_tickets.get(assignee, 0) + 1
 
     away = await away_usernames()
-    online = await online_usernames(project.id)
+    online = await app_usernames()
+    me = str(user.get("sub") or "")
+    if me and me not in online and me not in away:
+        # Just opened the app: its live connection may still be on the way.
+        await mark_app_open(f"{me}|page", 30)
+        online.add(me)
     teams_of: dict[str, list[dict[str, Any]]] = {}
     for team in await project_teams(db, project.id):
         for member in team.members or []:
@@ -821,6 +832,8 @@ async def get_thread(
                 meta.get("fields"), cf.definitions(project.custom_fields, "chat")
             ),
             "tags": tags,
+            # Merging a chat someone handed over means they can't take it back: say so first.
+            "handed_over_by": await chat_owner(db, lead),
             "merged_into": meta.get("merged_into"),
             "merged_from": [
                 {"subscriber_id": s, "name": n}
@@ -2301,9 +2314,15 @@ async def inbox_websocket(websocket: WebSocket) -> None:
     # "username|random": the widget can show who is online, one entry per open tab.
     connection_id = f"{str(payload.get('sub') or '')[:64]}|{uuid.uuid4().hex}"
 
+    # The dashboard's background notification listener passes presence=0: only an open
+    # Inbox makes the team "online" for website visitors. The team sees both as online.
+    counts_as_online = websocket.query_params.get("presence") != "0"
+
     async def heartbeat() -> None:
         while True:
-            await mark_online(pid, connection_id)
+            await mark_app_open(connection_id)
+            if counts_as_online:
+                await mark_online(pid, connection_id)
             await asyncio.sleep(30)
 
     async def recheck() -> None:
@@ -2316,16 +2335,14 @@ async def inbox_websocket(websocket: WebSocket) -> None:
                     await websocket.close(code=gone)
                 return
 
-    # The dashboard's background notification listener passes presence=0: only an open
-    # Inbox makes the team "online" for website visitors.
-    counts_as_online = websocket.query_params.get("presence") != "0"
-    beat = asyncio.create_task(heartbeat()) if counts_as_online else None
+    beat = asyncio.create_task(heartbeat())
     check = asyncio.create_task(recheck())
     try:
         await relay_channel(websocket, inbox_project_channel(pid), forward)
     finally:
         check.cancel()
-        if beat is not None:
-            beat.cancel()
-            with contextlib.suppress(Exception):
+        beat.cancel()
+        with contextlib.suppress(Exception):
+            await mark_app_closed(connection_id)
+            if counts_as_online:
                 await mark_offline(pid, connection_id)

@@ -332,6 +332,8 @@ interface LeadDetails {
   priority?: boolean;
   merged_into?: string | null;
   merged_from?: { subscriber_id: string; name: string }[];
+  /** Handed over by this teammate, who can still take it back. */
+  handed_over_by?: { username: string; name: string } | null;
   linked_tickets?: LinkedTicket[];
   /** Message counts for the details card (Meta channels). */
   activity?: { total: number; received: number; sent: number; ai_replies: number; human: number };
@@ -7594,7 +7596,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#141416] border border-[#262629] rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-full flex flex-col bg-[#141416] border border-[#262629] rounded-2xl shadow-2xl overflow-hidden"
           >
             <div className="px-5 pt-4 pb-3 space-y-1">
               <h2 className="flex items-center gap-2 text-[15px] font-semibold text-white">
@@ -7624,7 +7626,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               </div>
             </div>
             {pickerError && <div className="px-5 pb-2 text-[12px] text-rose-400">{pickerError}</div>}
-            <div className="max-h-[320px] overflow-y-auto no-scrollbar relative px-2 pb-3">
+            <div className="max-h-[320px] min-h-0 overflow-y-auto no-scrollbar relative px-2 pb-3">
               {picker === 'merge'
                 ? (() => {
                     const me = threads.find((t) => t.subscriber_id === activeSubId);
@@ -7696,9 +7698,16 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       })}
             <OverlayScrollbar />
             </div>
+            {picker === 'merge' && leadDetails?.handed_over_by && (
+              <p className="px-5 py-2.5 border-t border-white/[0.06] text-[12px] leading-relaxed text-amber-300">
+                {leadDetails.handed_over_by.username === leadDetails.current_user
+                  ? 'You handed this chat over. If you merge it, you can’t take it back.'
+                  : `This chat was handed over from ${leadDetails.handed_over_by.name}. If you merge it, ${leadDetails.handed_over_by.name} can’t take it back.`}
+              </p>
+            )}
             <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-end gap-2">
               {picker === 'merge' && mergeTarget && (
-                <span className="mr-auto text-[11.5px] text-zinc-400 min-w-0 truncate">
+                <span className="mr-auto text-[11.5px] text-zinc-400 min-w-0 sm:truncate">
                   Into <span className="text-white font-medium">{mergeTarget.first_name || mergeTarget.username || 'Visitor'}</span>. This can’t be undone.
                 </span>
               )}

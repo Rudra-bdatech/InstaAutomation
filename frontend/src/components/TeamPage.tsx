@@ -68,7 +68,7 @@ export function TeamPage({
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { people, load: loadPeople } = useProjectPeople(currentUsername);
+  const { people, load: loadPeople } = useProjectPeople();
   const handOver = useHandOver({ people, reload: loadPeople, currentUsername });
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   // Keep the form's last contents on screen while it slides closed.

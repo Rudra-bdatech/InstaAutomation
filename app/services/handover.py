@@ -211,6 +211,19 @@ def _locked(stmt: Any) -> Any:
     return stmt.with_for_update().execution_options(populate_existing=True)
 
 
+async def chat_owner(db: AsyncSession, lead: Lead) -> dict[str, str] | None:
+    """Whose chat this really is, while they can still take it back. None: nobody else's."""
+    rec = await db.get(HandedOver, (lead.project_id, lead.subscriber_id, 0))
+    if rec is None or rec.holder == rec.owner:
+        return None
+    if rec.owner not in await project_usernames(db, lead.project_id):
+        return None
+    chats, _ = await _lent(db, lead.project_id, rec.owner)
+    if all(r.subscriber_id != lead.subscriber_id for r, _ in chats):
+        return None
+    return {"username": rec.owner, "name": (await names(db, {rec.owner}))[rec.owner]}
+
+
 async def lent_out(db: AsyncSession, project_id: int) -> dict[str, dict[str, Any]]:
     """Per owner: how much of their work is with others, and with whom."""
     chats, tickets = await _lent(db, project_id)

@@ -11,7 +11,7 @@ export interface ProjectPerson {
   username: string;
   display_name: string;
   role: 'admin' | 'agent';
-  /** Has the Inbox open right now. */
+  /** Has HelpAssist open right now, on any page. */
   online: boolean;
   /** Switched "Take new chats" off. */
   away: boolean;
@@ -32,22 +32,20 @@ export type OpenWork = (list: 'chats' | 'tickets', person: PersonRef) => void;
 
 const REFRESH_MS = 20_000;
 
-/** The selected project's people, kept up to date while the page is on screen. You count as
- * online while you look at it, even without the Inbox open. */
-export function useProjectPeople(currentUsername: string) {
+/** The selected project's people, kept up to date while the page is on screen. */
+export function useProjectPeople() {
   const [people, setPeople] = useState<ProjectPerson[] | null>(null);
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     try {
       const res = await api('/api/inbox/team');
       if (!res.ok) throw new Error();
-      const list: ProjectPerson[] = await res.json();
-      setPeople(list.map((p) => (p.username === currentUsername ? { ...p, online: !p.away } : p)));
+      setPeople(await res.json());
       setFailed(false);
     } catch {
       setFailed(true);
     }
-  }, [currentUsername]);
+  }, []);
   useEffect(() => {
     void load();
     const refresh = () => {
@@ -85,9 +83,9 @@ export function statusOf(person: ProjectPerson | undefined): CardStatus {
 }
 
 const STATUS: Record<Exclude<CardStatus, null>, { label: string; text: string; dot?: string; hint?: string }> = {
-  online: { label: 'Online', text: 'text-emerald-400', dot: 'bg-emerald-400', hint: 'Has the Inbox open right now' },
+  online: { label: 'Online', text: 'text-emerald-400', dot: 'bg-emerald-400', hint: 'Has HelpAssist open right now' },
   away: { label: 'Away', text: 'text-amber-400', dot: 'bg-amber-400', hint: 'Isn’t taking new chats' },
-  offline: { label: 'Offline', text: 'text-zinc-400', dot: 'bg-zinc-500', hint: 'Doesn’t have the Inbox open' },
+  offline: { label: 'Offline', text: 'text-zinc-400', dot: 'bg-zinc-500', hint: 'Doesn’t have HelpAssist open' },
   invited: { label: 'Invite pending', text: 'text-amber-400' },
   disabled: { label: 'Disabled', text: 'text-rose-400' },
 };
