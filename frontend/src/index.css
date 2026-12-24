@@ -967,6 +967,9 @@
 .ios-view-pop {
   animation: ios-view-pop 0.22s cubic-bezier(0.32, 0.72, 0, 1);
 }
+@media (prefers-reduced-motion: reduce) {
+  .ios-view-push, .ios-view-pop { animation: none; }
+}
 
 /* Channels page live graphs: the line glides to new values; the "now" dot pulses. */
 .live-graph-path {

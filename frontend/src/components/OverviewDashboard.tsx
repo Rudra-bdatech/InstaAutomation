@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BoneRows } from './Skeleton';
 import { api } from '../api';
+import { Rolling } from '../reportMotion';
 import { ChannelDot, channelId } from './ChannelDot';
 import { avatarTint, type InboxFilter } from './LiveInbox';
 import { plainPreview } from './FormattedText';
@@ -148,7 +149,8 @@ export function OverviewDashboard({
     },
     {
       label: 'Link CTR',
-      value: `${summary.ctr_percent}%`,
+      value: summary.ctr_percent,
+      percent: true,
       icon: MousePointerClick,
       tint: 'bg-amber-500/15 text-amber-300',
     },
@@ -178,7 +180,12 @@ export function OverviewDashboard({
               <div className="min-w-0">
                 <div className="text-xs text-zinc-400 whitespace-nowrap">{stat.label}</div>
                 <div className="text-[22px] md:text-3xl font-semibold tracking-[-0.035em] tabular-nums leading-none text-white mt-1.5 md:mt-2.5">
-                  {stat.value}
+                  <Rolling
+                    value={stat.value}
+                    format={(v, to) =>
+                      stat.percent ? `${v === to ? to : v.toFixed(Number.isInteger(to) ? 0 : 1)}%` : String(Math.round(v))
+                    }
+                  />
                 </div>
               </div>
               <span className={`max-md:hidden w-10 h-10 rounded-[12px] flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)] ${stat.tint}`}>

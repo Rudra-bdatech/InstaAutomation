@@ -5,6 +5,7 @@ import {
   BookOpen,
   Calendar,
   Check,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react';
 import { BonePage } from './Skeleton';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
+import { SettingsBack, SettingsGroup, SettingsPhoneList, useGeneralPage } from './SettingsPhoneList';
 import { CustomFieldsCard } from './CustomFields';
 import { InboxTeamsCard } from './InboxTeams';
 import { FONT_IDS, FontPicker } from './FontPicker';
@@ -147,6 +149,7 @@ export function ProjectSettings({
   const [notice, setNotice] = useState(readNotice);
   const [preview, setPreview] = useState<PreviewValues | null>(null);
   const [phonePreview, setPhonePreview] = useState(false);
+  const nav = useGeneralPage();
 
   useEffect(() => {
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
@@ -327,8 +330,8 @@ export function ProjectSettings({
   }
 
   return (
-    <div className="min-w-0 space-y-4">
-      {mobileSwitcher}
+    <div ref={nav.box} className="min-w-0 space-y-4">
+      {nav.page && isGeneral ? <SettingsBack onBack={nav.back} /> : mobileSwitcher}
 
       {/* Main Settings Content */}
       <div className="min-w-0">
@@ -336,16 +339,58 @@ export function ProjectSettings({
 
         {isGeneral && (
           <div className="w-full min-w-0 space-y-4">
-            <header>
+            <header className={nav.page ? 'hidden' : ''}>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
               <p className="text-xs text-zinc-500 mt-1">
                 AI replies, team availability, and website chatbot setup.
               </p>
             </header>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-              <div className="min-w-0 space-y-4">
+            {nav.phone && !nav.page && (
+              <SettingsPhoneList
+                cameBack={nav.cameBack}
+                onOpen={nav.open}
+                groups={[
+                  {
+                    title: 'Chatbot',
+                    rows: [
+                      { id: 'ai', title: 'AI replies', detail: project.ai_enabled ? 'On' : 'Off', unsaved: aiDirty, icon: Sparkles, tint: 'bg-violet-500/15 text-violet-300' },
+                      {
+                        id: 'website',
+                        title: 'Website chatbot',
+                        detail:
+                          project.widget_origins.length === 0
+                            ? 'Not set up'
+                            : `${project.widget_origins.length} ${project.widget_origins.length === 1 ? 'website' : 'websites'}`,
+                        icon: Globe,
+                        tint: 'bg-sky-500/15 text-sky-300',
+                      },
+                      { id: 'banners', title: 'Website banners', detail: bannersOn ? 'On' : 'Off', icon: Megaphone, tint: 'bg-amber-500/15 text-amber-300' },
+                    ],
+                  },
+                  {
+                    title: 'Team',
+                    rows: [
+                      { id: 'hours', title: 'Team availability', icon: Clock, tint: 'bg-emerald-500/15 text-emerald-300' },
+                      { id: 'teams', title: 'Teams', icon: UsersRound, tint: 'bg-violet-500/15 text-violet-300' },
+                      { id: 'replies', title: 'Saved replies', icon: MessageSquare, tint: 'bg-emerald-500/15 text-emerald-300' },
+                    ],
+                  },
+                  {
+                    title: 'Customers',
+                    rows: [
+                      { id: 'fields', title: 'Custom fields', icon: ListChecks, tint: 'bg-sky-500/15 text-sky-300' },
+                      { id: 'photos', title: 'Customer photos', detail: gravatarOn ? 'On' : 'Off', icon: CircleUserRound, tint: 'bg-teal-500/15 text-teal-300' },
+                    ],
+                  },
+                ]}
+              />
+            )}
 
+            <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 items-start ${nav.phone && !nav.page ? 'hidden' : ''}`}>
+              <div className="max-md:contents min-w-0 space-y-4">
+
+                <SettingsGroup id="ai" nav={nav}>
                 <SectionTitle
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}
                   tint="bg-violet-500/15"
@@ -400,9 +445,13 @@ export function ProjectSettings({
                   </div>
                 </div>
 
-                <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+                </SettingsGroup>
 
-                <div className="space-y-4">
+                <SettingsGroup id="hours" nav={nav}>
+                <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+                </SettingsGroup>
+
+                <SettingsGroup id="replies" nav={nav}>
                   <div className="flex items-center gap-2.5 pt-6">
                     <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-emerald-500/15">
                       <MessageSquare className="w-4 h-4 text-emerald-300" />
@@ -417,8 +466,9 @@ export function ProjectSettings({
                   <div className={card}>
                     <SavedRepliesCard projectId={projectId} />
                   </div>
-                </div>
+                </SettingsGroup>
 
+                <SettingsGroup id="teams" nav={nav}>
                 <SectionTitle
                   icon={<UsersRound className="w-4 h-4 text-violet-300" />}
                   tint="bg-violet-500/15"
@@ -428,7 +478,9 @@ export function ProjectSettings({
                 <div className={card}>
                   <InboxTeamsCard key={projectId} />
                 </div>
+                </SettingsGroup>
 
+                <SettingsGroup id="fields" nav={nav}>
                 <SectionTitle
                   icon={<ListChecks className="w-4 h-4 text-sky-300" />}
                   tint="bg-sky-500/15"
@@ -438,7 +490,9 @@ export function ProjectSettings({
                 <div className={card}>
                   <CustomFieldsCard key={projectId} />
                 </div>
+                </SettingsGroup>
 
+                <SettingsGroup id="banners" nav={nav}>
                 <SectionTitle
                   icon={<Megaphone className="w-4 h-4 text-amber-300" />}
                   tint="bg-amber-500/15"
@@ -476,7 +530,9 @@ export function ProjectSettings({
                     </button>
                   )}
                 </div>
+                </SettingsGroup>
 
+                <SettingsGroup id="photos" nav={nav}>
                 <SectionTitle
                   icon={<CircleUserRound className="w-4 h-4 text-teal-300" />}
                   tint="bg-teal-500/15"
@@ -505,15 +561,18 @@ export function ProjectSettings({
                     </div>
                   </div>
                 </div>
+                </SettingsGroup>
               </div>
 
-              <div className="min-w-0 space-y-4">
+              <div className="max-md:contents min-w-0 space-y-4">
+                <SettingsGroup id="website" nav={nav}>
                 <WebsiteChatSetup
                   project={project}
                   onSave={save}
                   onProjectUpdated={setProject}
                   saved={saved === 'widget-setup'}
                 />
+                </SettingsGroup>
               </div>
             </div>
           </div>

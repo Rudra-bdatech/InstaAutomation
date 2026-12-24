@@ -32,11 +32,15 @@ export function SlidingPill({ activeKey, className = '' }: { activeKey: unknown;
       const b = bar.getBoundingClientRect();
       // clientLeft/clientTop round too, so read the exact border widths.
       const cs = getComputedStyle(bar);
+      // A pressed button is drawn a little smaller for a moment: use its real size instead.
+      const own = getComputedStyle(active);
+      const w = parseFloat(own.width) || a.width;
+      const h = parseFloat(own.height) || a.height;
       const next = {
-        x: a.left - b.left - parseFloat(cs.borderLeftWidth) + bar.scrollLeft,
-        y: a.top - b.top - parseFloat(cs.borderTopWidth) + bar.scrollTop,
-        w: a.width,
-        h: a.height,
+        x: a.left + (a.width - w) / 2 - b.left - parseFloat(cs.borderLeftWidth) + bar.scrollLeft,
+        y: a.top + (a.height - h) / 2 - b.top - parseFloat(cs.borderTopWidth) + bar.scrollTop,
+        w,
+        h,
       };
       setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h ? b : next));
     };

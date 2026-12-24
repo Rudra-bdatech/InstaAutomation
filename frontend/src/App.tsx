@@ -118,6 +118,7 @@ import { BannersPage } from './components/BannersPage';
 import { LiveInbox, type InboxFilter, type OpenedContact } from './components/LiveInbox';
 import { QuickSearch, type QuickPage } from './components/QuickSearch';
 import OverlayScrollbar from './components/OverlayScrollbar';
+import { SlidingPill } from './components/SlidingPill';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { ProjectSettings, type SettingsSection } from './components/ProjectSettings';
 import { ChannelsPage } from './components/ChannelsPage';
@@ -1960,8 +1961,9 @@ export default function App() {
         <nav
           aria-label="Primary"
           style={{ paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
-          className="flex md:hidden items-center bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1"
+          className="relative flex md:hidden items-center bg-[#141416] border border-[#262629] rounded-xl shrink-0 px-1.5 pt-1 gap-1"
         >
+          <SlidingPill activeKey={moreActive ? 'more' : tab} className="!rounded-lg bg-[#262629]" />
           {phoneTabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -1975,7 +1977,8 @@ export default function App() {
                   setTab(item.id as Tab);
                 }}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'bg-[#262629] text-white rail-on' : 'text-zinc-400 hover:text-zinc-200'
+                data-active={active}
+                className={`relative z-10 flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'text-white rail-on' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
                 <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
@@ -1993,7 +1996,8 @@ export default function App() {
               aria-haspopup="dialog"
               aria-expanded={mobileMoreOpen}
               aria-label={moreActiveItem ? `More pages, now on ${moreActiveItem.label}` : 'More pages'}
-              className={`relative flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${moreActive ? 'bg-[#262629] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
+              data-active={moreActive}
+              className={`relative z-10 flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${moreActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'}`}
             >
               {/* Always "More", only lit on its pages: otherwise nobody finds the list again. */}
               <MoreHorizontal className="w-4 h-4 shrink-0" />
