@@ -911,12 +911,12 @@ export function BannersPage({
   }
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-6 max-md:space-y-5">
       <PageTour steps={BANNERS_TOUR} open={tour.open} onClose={tour.close} />
       <SettingsTabs section="banners" onChange={onSectionChange} showBanners />
       <div className="flex flex-wrap items-center justify-between gap-y-3 gap-x-1.5 md:gap-3">
         <div>
-          <h2 className="flex items-center gap-1.5 text-lg md:text-xl whitespace-nowrap font-semibold tracking-[-0.02em] text-white">
+          <h2 className="page-title flex items-center gap-1.5 whitespace-nowrap text-white">
             Website banners
             <TourButton compact={tour.seen} onClick={tour.start} />
             <InfoTip text="A message bar on your website, like “Sale ends Sunday” or “Delivery delays this week”. It's shown by your chat script, so there's nothing new to install. At most one banner shows at the top and one at the bottom: the first in this list that fits the page and the visitor." />
@@ -925,11 +925,13 @@ export function BannersPage({
         <button
           type="button"
           data-tour="new-banner"
+          aria-label="New banner"
           onClick={() => setEditing('new')}
           disabled={(banners?.length ?? 0) >= 20}
           className="apple-press inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 font-semibold px-3 md:px-4 py-2 text-xs hover:bg-zinc-200 disabled:opacity-50"
         >
-          <Plus className="w-3.5 h-3.5" /> New banner
+          {/* Short on phones, to stay on the title's line. */}
+          <Plus className="w-3.5 h-3.5" /> <span>New<span className="max-md:hidden"> banner</span></span>
         </button>
       </div>
 

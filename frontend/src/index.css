@@ -971,6 +971,25 @@
   .ios-view-push, .ios-view-pop { animation: none; }
 }
 
+/* The name at the top of every page: one size everywhere. It is 40px tall with its padding, as
+   tall as the buttons beside it on some pages, so it sits at the same height on all of them. */
+@layer components {
+  .page-title {
+    font-size: 20px;
+    line-height: 28px;
+    padding-block: 6px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  @media (min-width: 768px) {
+    .page-title {
+      font-size: 24px;
+      line-height: 32px;
+      padding-block: 4px;
+    }
+  }
+}
+
 /* General settings on computers: a topic's heading and its card are drawn as one card, so it
    starts level with the list beside it and has a title row like the Help Center's. */
 @media (min-width: 768px) {

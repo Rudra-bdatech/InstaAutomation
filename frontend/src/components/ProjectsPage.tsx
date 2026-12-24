@@ -438,7 +438,7 @@ export function ProjectsPage({
       />
 
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Projects</h2>
+        <h2 className="page-title text-white">Projects</h2>
         <div className="flex items-center gap-2">
           <div
             className="relative flex items-center rounded-full bg-white/[0.05] border border-white/[0.07] p-0.5"

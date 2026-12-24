@@ -429,7 +429,7 @@ export function TicketsPage({
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
         <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="lg:hidden text-[19px] font-semibold tracking-tight text-white">Tickets</h2>
+            <h2 className="page-title lg:hidden text-white">Tickets</h2>
             <div className="flex items-center gap-2 ml-auto">
               {teamLive !== null && (
                 <span

@@ -675,7 +675,7 @@ export function HelpCenterPage({
       <PageTour steps={HELP_CENTER_TOUR} open={tour.open} onClose={tour.close} />
       <div className="flex md:flex-wrap items-center gap-2 md:gap-3">
         <div className="flex-1 min-w-0 md:min-w-[200px] flex items-center gap-2">
-          <h2 className="text-lg md:text-xl font-bold text-white whitespace-nowrap">
+          <h2 className="page-title text-white whitespace-nowrap">
             Help Center{projectName && <span className="max-md:hidden text-zinc-500 font-normal"> · {projectName}</span>}
           </h2>
           <TourButton

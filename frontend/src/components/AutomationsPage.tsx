@@ -126,7 +126,7 @@ export function AutomationsPage({
       <PageTour steps={FLOWS_TOUR} open={tour.open} onClose={tour.close} />
       <header className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <h2 className="text-2xl max-md:text-xl whitespace-nowrap font-semibold tracking-[-0.025em] text-white">Flow builder</h2>
+          <h2 className="page-title whitespace-nowrap text-white">Flow builder</h2>
           <TourButton compact onClick={tour.start} />
         </div>
         <button

@@ -159,7 +159,7 @@ export function OverviewDashboard({
   return (
     <div className="arrive flex flex-col gap-4 md:gap-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[19px] md:text-2xl font-semibold tracking-[-0.025em] text-white">Overview</h2>
+        <h2 className="page-title text-white">Overview</h2>
       </div>
 
       {error && (

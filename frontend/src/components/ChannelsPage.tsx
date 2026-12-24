@@ -230,7 +230,7 @@ export function ChannelsPage({
 
       <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <h2 className="flex items-center gap-1.5 text-2xl font-semibold tracking-[-0.025em] md:text-[28px] md:font-bold md:tracking-[-0.03em] text-white leading-tight">
+          <h2 className="page-title flex items-center gap-1.5 text-white">
             Channels
             <InfoTip text="The places your customers can message you. Every connected channel's chats land in the same Live Inbox, and the chatbot answers on each of them from your Knowledge." />
           </h2>

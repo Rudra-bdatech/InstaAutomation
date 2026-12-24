@@ -209,7 +209,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="max-md:w-full flex items-center justify-between gap-3">
         <div>
-          <h1 className="text-[19px] md:text-xl font-semibold tracking-[-0.02em] text-white">Reports</h1>
+          <h1 className="page-title text-white">Reports</h1>
         </div>
         {phone && exportButton}
         </div>

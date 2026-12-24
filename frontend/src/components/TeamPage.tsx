@@ -249,7 +249,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h2 className="text-lg md:text-xl font-bold text-white">Team</h2>
+          <h2 className="page-title text-white">Team</h2>
         </div>
         {editing === null && (
           <button onClick={openNew} className={primaryBtn}>

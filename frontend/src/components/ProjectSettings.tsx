@@ -377,7 +377,7 @@ export function ProjectSettings({
   }
 
   return (
-    <div ref={nav.box} className="min-w-0 space-y-4">
+    <div ref={nav.box} className="min-w-0 space-y-4 max-md:space-y-5">
       {nav.phone && nav.page && isGeneral ? <SettingsBack onBack={nav.back} /> : mobileSwitcher}
 
       {/* Main Settings Content */}
@@ -387,7 +387,7 @@ export function ProjectSettings({
         {isGeneral && (
           <div className="w-full min-w-0 space-y-4">
             <header className={nav.phone && nav.page ? 'hidden' : ''}>
-              <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
+              <h2 className="page-title text-white">General & Setup</h2>
             </header>
 
             {/* Same sizes as the Help Center: a 240px list, and the rest of the width beside it. */}

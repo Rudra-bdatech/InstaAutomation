@@ -478,7 +478,7 @@ export function KnowledgePage({
     <div className="space-y-4">
       <PageTour steps={KNOWLEDGE_TOUR} open={tour.open} onClose={tour.close} />
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg md:text-xl font-bold text-white">
+        <h2 className="page-title text-white">
           Knowledge <span className="text-zinc-500 font-normal">· {project?.name}</span>
         </h2>
         <TourButton onClick={tour.start} />

@@ -674,7 +674,7 @@ export function ContactsPage({
       {phone ? (
         <>
           <div className="flex items-center gap-2">
-            <h2 className="flex-1 min-w-0 truncate text-[19px] font-semibold tracking-tight text-white">Contacts</h2>
+            <h2 className="page-title flex-1 min-w-0 truncate text-white">Contacts</h2>
             {/* While selecting, these fold away so the title and the count both fit. */}
             <div className="pick-reveal" data-open={!selecting}>
               <span>
@@ -692,7 +692,7 @@ export function ContactsPage({
       ) : (
         <>
           <header className="flex items-end justify-between gap-3">
-            <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">Contacts</h2>
+            <h2 className="page-title text-white">Contacts</h2>
             <div className="flex items-center gap-2">
               {searchBox}
               {exportButton}

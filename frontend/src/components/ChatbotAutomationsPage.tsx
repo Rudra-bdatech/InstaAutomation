@@ -375,7 +375,7 @@ export function ChatbotAutomationsPage({
       <div className="flex md:flex-wrap items-center justify-between gap-2 md:gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-lg md:text-xl whitespace-nowrap font-semibold tracking-[-0.02em] text-white">Chatbot Automations</h2>
+            <h2 className="page-title whitespace-nowrap text-white">Chatbot Automations</h2>
             <TourButton compact={tour.seen} onClick={tour.start} />
           </div>
         </div>

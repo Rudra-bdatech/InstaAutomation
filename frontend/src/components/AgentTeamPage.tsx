@@ -53,7 +53,7 @@ export function AgentTeamPage({
     <div className="w-full space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.025em] text-white">
+          <h1 className="page-title text-white">
             Team{projectName ? <span className="text-zinc-500"> · {projectName}</span> : null}
           </h1>
         </div>
