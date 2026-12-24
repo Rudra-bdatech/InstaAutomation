@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { ChevronRight, Globe, Mail, Plus, Trash2, Workflow } from 'lucide-react';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EmptyState } from './EmptyState';
 import { TemplatePicker } from './TemplatePicker';
 import { BoneRows } from './Skeleton';
 import { preloadFlow } from '../zoomTransition';
@@ -164,14 +165,14 @@ export function AutomationsPage({
       {loading ? (
         <BoneRows lead="square" label="Loading automations" />
       ) : shown.length === 0 ? (
-        <div data-tour="flow-list" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
-          <Workflow className="w-6 h-6 text-zinc-600 mx-auto" />
-          <div className="text-sm text-zinc-200 mt-2">
-            {tab.id === 'all' ? 'No automations yet' : `No ${tab.label} automations yet`}
-          </div>
-          <div className="text-xs text-zinc-500 mt-1">
-            Reply, ask, tag, assign and follow up step by step, on your website, WhatsApp, Instagram and email.
-          </div>
+        <div data-tour="flow-list">
+          <EmptyState
+            boxed
+            icon={Workflow}
+            title={tab.id === 'all' ? 'No automations yet' : `No ${tab.label} automations yet`}
+            text="Reply, ask, tag, assign and follow up step by step, on your website, WhatsApp, Instagram and email."
+            action={{ label: 'New automation', onClick: () => setPicking(true) }}
+          />
         </div>
       ) : (
         <ul data-tour="flow-list" className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">

@@ -1777,6 +1777,14 @@ export default function App() {
           initialContact={openedContact}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
+          onConnectChannel={
+            role === 'admin'
+              ? () => {
+                  setTab('settings');
+                  setSettingsSection('channels');
+                }
+              : undefined
+          }
           onOpenHelpArticle={
             role === 'admin'
               ? (id) => {

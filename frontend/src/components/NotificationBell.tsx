@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AtSign, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
+import { AtSign, Bell, Bot, Clock, Instagram, Mail, MessageCircle, Send, Ticket, UserCheck, X } from 'lucide-react';
 import { api } from '../api';
 import { inboxView } from '../inboxNotify';
+import { EmptyState } from './EmptyState';
 import { ChannelDot, type ChannelId } from './ChannelDot';
 import { BellCount, RingingBell, type BellHandle } from './RingingBell';
 import { MobileBottomSheet } from './MobileBottomSheet';
@@ -345,9 +346,7 @@ export function NotificationBell({
   const list = (
     <>
             {items.length === 0 ? (
-              <div className="ios-notif-empty px-4 py-10 text-center text-[12.5px] text-zinc-500">
-                You're all caught up.
-              </div>
+              <EmptyState small icon={Bell} title="You’re all caught up" text="New messages and mentions show up here." />
             ) : (
               items.map((n, idx) => {
                 const isRemoving = removingIds.includes(n.id);

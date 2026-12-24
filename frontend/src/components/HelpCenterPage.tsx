@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useKeptState } from '../reloadMemory';
+import { EmptyState } from './EmptyState';
 import { BoneRows } from './Skeleton';
 import {
   Bell,
@@ -953,17 +954,20 @@ export function HelpCenterPage({
             </div>
 
             {visible.length === 0 ? (
-              <div className="py-16 text-center space-y-3">
-                <BookOpen size={28} className="mx-auto text-zinc-600" />
-                <p className="text-sm text-zinc-400">
-                  {data.articles.length === 0 ? 'No articles yet. Write your first one.' : 'No articles match.'}
-                </p>
-                {data.articles.length === 0 && (
-                  <button type="button" onClick={() => void newArticle()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium bg-white text-[#0a0a0a] hover:bg-zinc-200">
-                    <Plus size={14} /> New article
-                  </button>
-                )}
-              </div>
+              <EmptyState
+                icon={BookOpen}
+                title={data.articles.length === 0 ? 'No articles yet' : 'No articles here'}
+                text={
+                  data.articles.length === 0
+                    ? 'Answers you write once, for customers to find on their own.'
+                    : 'Try another collection, status or search.'
+                }
+                action={
+                  data.articles.length === 0
+                    ? { label: 'Write your first article', onClick: () => void newArticle() }
+                    : { label: 'Show all articles', onClick: () => { setFilter('all'); setStatusFilter('any'); setQuery(''); } }
+                }
+              />
             ) : (
               <div className="divide-y divide-white/[0.04]">
                 {!grouped ? (

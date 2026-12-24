@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useKeptState } from '../reloadMemory';
 import { BoneRows } from './Skeleton';
-import { Check, ChevronDown, ClipboardPaste, Clock, FileText, Globe, LayoutTemplate, Loader2, Lock, Pencil, Plus, RefreshCw, ThumbsDown, ThumbsUp, Trash2, Upload, Users, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardPaste, Clock, FileText, Globe, LayoutTemplate, Loader2, Lock, MessageCircleQuestion, Pencil, Plus, RefreshCw, ThumbsDown, ThumbsUp, Trash2, Upload, Users, X } from 'lucide-react';
 import { api, jsonBody, type ProjectDetail } from '../api';
 import { parseQaBulk, type ParsedQA } from '../utils/parseQaBulk';
+import { EmptyState } from './EmptyState';
 import { KnowledgeTemplates } from './KnowledgeTemplates';
 import { UnansweredQuestions } from './UnansweredQuestions';
 import { BatchTestCard, BotRulesCard } from './BotGuidance';
@@ -765,13 +766,13 @@ export function KnowledgePage({
         })()}
         {project === null && !loadFailed && <BoneRows count={3} lead="none" boxed={false} label="Loading knowledge" />}
         {(project !== null || loadFailed) && qas.length === 0 && editingId === null && !templatesOpen && (
-          <div className="py-4 text-xs text-zinc-500">
-            No Q&amp;As yet.{' '}
-            <button onClick={() => setTemplatesOpen(true)} className="text-sky-400 hover:underline">
-              Start from a template
-            </button>{' '}
-            with the questions customers usually ask, or add your own.
-          </div>
+          <EmptyState
+            small
+            icon={MessageCircleQuestion}
+            title="No Q&As yet"
+            text="Add the questions customers usually ask, and the chatbot answers them for you."
+            action={{ label: 'Start from a template', onClick: () => setTemplatesOpen(true) }}
+          />
         )}
       </section>
 

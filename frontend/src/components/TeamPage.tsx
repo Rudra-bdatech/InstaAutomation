@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EmptyState } from './EmptyState';
 import { BoneRows } from './Skeleton';
-import { KeyRound, Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { KeyRound, Mail, Pencil, Plus, Trash2, Upload, UsersRound, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { useRevealScroll } from './revealScroll';
 import {
@@ -648,10 +649,13 @@ export function TeamPage({
           {members.map(teammate)}
         </div>
       )}
-      {loaded && members.length === 0 && (
-        <p className="py-4 text-center text-[13px] text-zinc-500">
-          No teammates yet. Click “Add teammate” to give someone Inbox-only access to specific projects.
-        </p>
+      {loaded && !error && members.length === 0 && (
+        <EmptyState
+          icon={UsersRound}
+          title="It’s just you so far"
+          text="Teammates answer chats with their own login, and only see the projects you choose."
+          action={editing === null ? { label: 'Add teammate', onClick: openNew } : undefined}
+        />
       )}
     </div>
   );

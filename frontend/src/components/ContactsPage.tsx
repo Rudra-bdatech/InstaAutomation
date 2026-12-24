@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, Loader2, Search, Trash2, Users, X } from 'lucide-react';
 import { downloadFile, TZ_OFFSET_MIN } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EmptyState } from './EmptyState';
 import { useKeptState } from '../reloadMemory';
 import { preloadChat } from '../zoomTransition';
 import { BoneRows } from './Skeleton';
@@ -726,28 +727,19 @@ export function ContactsPage({
       {loading ? (
         <BoneRows count={8} label="Loading contacts" />
       ) : shown.length === 0 ? (
-        <div className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] px-5 py-12 text-center">
-          <Users className="w-6 h-6 text-zinc-600 mx-auto" />
-          <div className="text-sm text-zinc-200 mt-2">
-            {isDateActive ? 'No contacts in this period' : search ? 'No matches' : 'No contacts yet'}
-          </div>
-          <div className="text-xs text-zinc-500 mt-1">
-            {isDateActive
-              ? `No contacts matched ${dateFilterLabel(dateFilter)}.`
+        <EmptyState
+          boxed
+          icon={Users}
+          title={isDateActive ? 'No contacts in this period' : search ? 'No contacts match' : 'No contacts yet'}
+          text={
+            isDateActive
+              ? `Nobody matched ${dateFilterLabel(dateFilter)}.`
               : search
                 ? 'Try a different name, @username or email.'
-                : 'People appear here once they write to you on any channel.'}
-          </div>
-          {isDateActive && (
-            <button
-              type="button"
-              onClick={resetDate}
-              className="mt-3 px-3 py-1.5 rounded-full text-xs font-medium bg-[#0a84ff]/15 text-[#5ac8fa] hover:bg-[#0a84ff]/25 transition-colors"
-            >
-              Show all time
-            </button>
-          )}
-        </div>
+                : 'People show up here once they write to you on any channel.'
+          }
+          action={isDateActive ? { label: 'Show all time', onClick: resetDate } : undefined}
+        />
       ) : (
         <ul data-selecting={selecting} className="arrive bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
           {shown.slice(0, rows).map((c) => {

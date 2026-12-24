@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { EmptyState } from './EmptyState';
 import { DarkSelect } from './DarkSelect';
 import {
+  MessagesSquare,
   Check,
   FlaskConical,
   MessageSquare,
@@ -416,13 +418,12 @@ export function ChatbotAutomationsPage({
       </div>
       <div className={card} data-tour="rules">
         {rules.length === 0 ? (
-          <div className="py-6 text-center space-y-2">
-            <p className="text-sm text-zinc-300">No chatbot rules yet</p>
-            <p className="text-xs text-zinc-500 max-w-md mx-auto">
-              Click an example above, or Add rule. For example: if a message mentions “refund”, tag it refund,
-              give it to a teammate and hand it off. Then click Save rules and try it in Test Rules Live below.
-            </p>
-          </div>
+          <EmptyState
+            small
+            icon={MessagesSquare}
+            title="No chatbot rules yet"
+            text="Pick an example above. Then click Save rules and try it in Test Rules Live below."
+          />
         ) : (
           <div className="space-y-4">
             {rules.map((rule, idx) => (

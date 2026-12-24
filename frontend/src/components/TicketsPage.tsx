@@ -13,6 +13,7 @@ import { api } from '../api';
 import { isComingBack, preloadChat } from '../zoomTransition';
 import { useKeptState } from '../reloadMemory';
 import { BoneRows } from './Skeleton';
+import { EmptyState } from './EmptyState';
 import type { OpenedContact } from './LiveInbox';
 import { DarkSelect } from './DarkSelect';
 import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
@@ -259,9 +260,10 @@ export function TicketsPage({
     const words = [
       'No',
       overdue ? 'overdue' : '',
-      filter && status ? status.label.toLowerCase() : '',
+      filter && status && filter !== 'pending' ? status.label.toLowerCase() : '',
       category,
       'tickets',
+      filter === 'pending' ? 'waiting on the customer' : '',
     ].filter(Boolean);
     let where = '';
     if (folder === 'mine') where = ' assigned to you';
@@ -598,15 +600,29 @@ export function TicketsPage({
               {tickets === null ? (
                 <BoneRows count={8} lead="none" boxed={false} label="Loading tickets" />
               ) : tickets.length === 0 ? (
-                <div className="p-10 text-center space-y-2">
-                  <TicketIcon className="w-6 h-6 text-zinc-600 mx-auto" />
-                  <div className="text-sm text-zinc-300">{emptyTitle}</div>
-                  <div className="text-xs text-zinc-500">
-                    {filtered
-                      ? 'Try another filter, or pick All.'
-                      : 'When a visitor raises a ticket from the chatbot, or a teammate creates one in the Inbox, it shows up here.'}
-                  </div>
-                </div>
+                <EmptyState
+                  icon={TicketIcon}
+                  title={emptyTitle}
+                  text={
+                    filtered
+                      ? 'Your filters are hiding the rest.'
+                      : 'When a visitor raises a ticket from the chatbot, or a teammate creates one in the Inbox, it shows up here.'
+                  }
+                  action={
+                    filtered
+                      ? {
+                          label: 'Clear filters',
+                          onClick: () => {
+                            setFilter('active');
+                            setOverdue(false);
+                            setFolder('all');
+                            setCategory('');
+                            setQ('');
+                          },
+                        }
+                      : undefined
+                  }
+                />
               ) : (
                 <div className="arrive divide-y divide-[#262629]">
                   {tickets.map((t) => {

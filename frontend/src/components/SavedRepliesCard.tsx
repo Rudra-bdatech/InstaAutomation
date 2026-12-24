@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DarkSelect } from './DarkSelect';
 import { Check, Pencil, Plus, Tag, Trash2, UserCheck, X, Zap } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { EmptyState } from './EmptyState';
 import { useRevealScroll } from './revealScroll';
 
 type MacroStatus = 'open' | 'closed' | 'snoozed_1h' | 'snoozed_24h';
@@ -46,6 +47,7 @@ const inputCls =
 
 export function SavedRepliesCard({ projectId }: { projectId: number }) {
   const [replies, setReplies] = useState<SavedReply[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [team, setTeam] = useState<{ username: string; display_name: string }[]>([]);
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -59,7 +61,9 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
 
   const load = async () => {
     const res = await api(`/api/saved-replies?project_id=${projectId}`);
-    if (res.ok) setReplies(await res.json());
+    if (!res.ok) return;
+    setReplies(await res.json());
+    setLoaded(true);
   };
 
   useEffect(() => {
@@ -149,10 +153,24 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
   return (
     <div ref={rootRef} className="space-y-4">
       {/* Reply list */}
-      {replies.length === 0 && !adding && (
-        <p className="text-xs text-zinc-400 leading-relaxed">
-          No saved replies yet.
-        </p>
+      {loaded && replies.length === 0 && (
+        <div
+          aria-hidden={adding}
+          style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
+          className={`grid transition-[grid-template-rows,opacity,margin] duration-300 motion-reduce:transition-none ${
+            adding ? 'grid-rows-[0fr] opacity-0 invisible -mb-4' : 'grid-rows-[1fr] opacity-100'
+          }`}
+        >
+          <div className="overflow-hidden min-h-0">
+            <EmptyState
+              small
+              icon={Zap}
+              title="No saved replies yet"
+              text="Keep the answers you type often here, and send them in the Inbox with two clicks."
+              action={{ label: 'Add reply', onClick: startAdd }}
+            />
+          </div>
+        </div>
       )}
 
       {/* Add form */}
@@ -278,7 +296,7 @@ export function SavedRepliesCard({ projectId }: { projectId: number }) {
         )}
       </div>
 
-      {!adding && (
+      {!adding && !(loaded && replies.length === 0) && (
         <button
           type="button"
           onClick={startAdd}

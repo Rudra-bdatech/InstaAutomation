@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { EmptyState } from './EmptyState';
 import { BoneRows } from './Skeleton';
 import { api, downloadFile, jsonBody } from '../api';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
@@ -956,13 +957,15 @@ export function BannersPage({
       {banners === null ? (
         <BoneRows count={3} lead="square" label="Loading banners" />
       ) : banners.length === 0 ? (
-        <div className={`${card} text-center py-10 space-y-4`} data-tour="banner-list">
-          <Megaphone className="w-8 h-8 mx-auto text-zinc-600" />
-          <p className="text-sm text-zinc-300">No banners yet</p>
-          <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-            A banner is a message bar every visitor sees on your website. It shows wherever your chat is installed, so
-            there's nothing new to set up.
-          </p>
+        <div className={`${card} text-center pt-3 pb-8 space-y-5`} data-tour="banner-list">
+          <div className="-mb-3">
+            <EmptyState
+              small
+              icon={Megaphone}
+              title="No banners yet"
+              text="A message bar every visitor sees on your website. It shows wherever your chat is installed, so there's nothing new to set up."
+            />
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-2xl mx-auto text-left">
             {[
               ['Announce an offer', '“20% off until Sunday” with a button to your sale page.'],

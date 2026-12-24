@@ -27,6 +27,7 @@ import { DarkSelect } from './DarkSelect';
 import { InfoTip } from './SettingsUi';
 import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { useInboxTeams } from './InboxTeams';
+import { EmptyState } from './EmptyState';
 import { TeamIcon } from './teamIcons';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
@@ -109,7 +110,7 @@ import {
   Ticket as TicketGlyph,
   MessageCircleReply,
 } from 'lucide-react';
-import { Palette } from 'lucide-react';
+import { ListFilter, MessageCircle, Palette } from 'lucide-react';
 import { openChatThemePicker, useChatThemeStyle } from './chatThemes';
 import { useKeepInView } from './revealScroll';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
@@ -400,10 +401,24 @@ interface LiveInboxProps {
   onBackToList?: () => void;
   /** Admins only: opens a help article (drafted from a chat) in the Help Center editor. */
   onOpenHelpArticle?: (articleId: number) => void;
+  /** Admins only: opens Channels, from an Inbox without any chats. */
+  onConnectChannel?: () => void;
 }
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
 export type InboxFilter = ConversationStatus | 'needs_reply' | 'mine' | 'priority' | 'unassigned' | 'overdue' | 'blocked';
+
+const EMPTY_LIST: Record<InboxFilter, string> = {
+  open: 'No open chats',
+  needs_reply: 'No chats need a reply',
+  mine: 'No chats assigned to you',
+  priority: 'No priority chats',
+  unassigned: 'No unassigned chats',
+  overdue: 'No overdue chats',
+  snoozed: 'No snoozed chats',
+  closed: 'No closed chats',
+  blocked: 'No blocked chats',
+};
 
 /** How long the customer has waited for a person, and whether that's past the target. */
 function waitOf(
@@ -791,9 +806,11 @@ const REWRITE_STYLES = [
 const ROWS = 40;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 
-export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle, onConnectChannel }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
+  /** The list has come in at least once, so an empty one really is empty. */
+  const [threadsLoaded, setThreadsLoaded] = useState(false);
   const [articleBusy, setArticleBusy] = useState(false);
   const [articleNote, setArticleNote] = useState<string | null>(null);
   const [filter, setFilter] = useKeptState<InboxFilter>('inbox.filter', startList ?? 'open');
@@ -1155,6 +1172,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       const cu = data.find((t) => t.current_user)?.current_user;
       if (cu) setCurrentUser(cu);
       setLoadingThreads(false);
+      setThreadsLoaded(true);
     };
     let loaded = false;
     void takePreloadedList()?.then((d) => {
@@ -4336,10 +4354,43 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             </div>
           )}
           {searchResults === null && filteredThreads.length === 0 && !loadingThreads && (
-            <div className="h-full flex flex-col items-center justify-center p-6 text-center text-zinc-500">
-              <Inbox className="w-7 h-7 mb-2 text-zinc-600" />
-              <div className="text-xs font-medium text-zinc-400">No conversations found</div>
-              <div className="text-[11px] text-zinc-600 mt-0.5">Try adjusting filters</div>
+            <div className="h-full flex flex-col justify-center">
+              {!threadsLoaded ? (
+                <EmptyState small icon={Inbox} title="Couldn’t load your chats" action={{ label: 'Try again', onClick: () => void loadThreads() }} />
+              ) : threads.length === 0 ? (
+                <EmptyState
+                  small
+                  icon={MessageCircle}
+                  title="No chats yet"
+                  text="When a customer writes to you, the chat shows up here."
+                  action={onConnectChannel && { label: 'Connect a channel', onClick: onConnectChannel }}
+                />
+              ) : channelFilter === 'all' && !tagFilter && !activeView && !search.trim() ? (
+                <EmptyState
+                  small
+                  icon={Inbox}
+                  title={EMPTY_LIST[filter]}
+                  text={filter === 'open' ? 'You’re all caught up.' : undefined}
+                  action={filter === 'open' ? undefined : { label: 'Show open chats', onClick: () => setFilter('open') }}
+                />
+              ) : (
+                <EmptyState
+                  small
+                  icon={ListFilter}
+                  title="No chats match"
+                  text="Your filters are hiding the rest."
+                  action={{
+                    label: 'Clear filters',
+                    onClick: () => {
+                      setActiveViewId(null);
+                      setFilter('open');
+                      setChannelFilter('all');
+                      setTagFilter(null);
+                      setSearch('');
+                    },
+                  }}
+                />
+              )}
             </div>
           )}
         {/* Last child, so the search results' row dividers never touch it. */}
@@ -6447,7 +6498,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     No conversation selected
                   </div>
                   <div className="apple-empty-sub text-[12.5px] leading-relaxed text-zinc-400 mt-1">
-                    Choose a thread from the list on the left to reply.
+                    {threads.length === 0 && threadsLoaded
+                      ? 'Chats open here once customers write to you.'
+                      : 'Choose a thread from the list on the left to reply.'}
                   </div>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] apple-empty-hints">
                     <span className="inline-flex items-center gap-1.5">
