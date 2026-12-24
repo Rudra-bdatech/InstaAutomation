@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BoneRows } from './Skeleton';
-import { Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { KeyRound, Mail, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
 import { useRevealScroll } from './revealScroll';
+import {
+  TEAM_GRID,
+  TeamCount,
+  TeammateCard,
+  chipCls,
+  statusOf,
+  useProjectPeople,
+  type CardAction,
+  type CardStatus,
+} from './TeammateCard';
 import { imageTooBig, smallPhoto } from '../smallPhoto';
 
 interface TeamMember {
@@ -26,7 +36,6 @@ const inputCls =
   'w-full min-h-[44px] md:min-h-0 bg-[#141416] border border-[#262629] rounded-xl px-3.5 py-2 text-base md:text-sm text-white placeholder-zinc-500';
 const primaryBtn =
   'apple-press inline-flex items-center gap-2 min-h-[44px] md:min-h-0 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-semibold text-sm px-4 py-2 rounded-full disabled:opacity-50 transition-colors';
-const iconBtn = 'apple-press p-2 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors';
 
 function errorMessage(data: unknown, fallback: string): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
@@ -40,12 +49,21 @@ function errorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
+export function TeamPage({
+  projects,
+  projectName,
+  currentUsername,
+}: {
+  projects: ProjectSummary[];
+  /** The selected project: the one the statuses and numbers are about. */
+  projectName?: string;
+  currentUsername: string;
+}) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [brokenPhotos, setBrokenPhotos] = useState<Set<number>>(() => new Set());
+  const { people, load: loadPeople } = useProjectPeople(currentUsername);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   // Keep the form's last contents on screen while it slides closed.
   const lastEditingRef = useRef<number | 'new' | null>(null);
@@ -203,10 +221,10 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
     const saved = await res.json().catch(() => null);
     if (saved?.invite_sent === true) setNotice(`Invite sent to ${saved.email}.`);
     if (saved?.invite_sent === false) {
-      setError('Teammate saved, but the invite email couldn’t be sent. Use the mail button to try again.');
+      setError('Teammate saved, but the invite email couldn’t be sent. Use “Resend invite” on their card to try again.');
     }
     setEditing(null);
-    await load();
+    await Promise.all([load(), loadPeople()]);
   };
 
   const sendLink = async (m: TeamMember) => {
@@ -239,21 +257,126 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         return;
       }
       setConfirmDeleteId(null);
-      await load();
+      await Promise.all([load(), loadPeople()]);
     } finally {
       setDeleting(false);
     }
   };
 
+  // The main admin account isn't a teammate that can be edited here, so only the project's list has it.
+  const mainAdmin = people?.find((p) => p.role === 'admin' && !members.some((m) => m.username === p.username));
+
+  const teammate = (m: TeamMember) => {
+    const person = people?.find((p) => p.username === m.username);
+    const status: CardStatus = !m.is_active ? 'disabled' : m.invite_pending ? 'invited' : statusOf(person);
+    const outside = people !== null && !person;
+    const mail = Boolean(m.email && m.is_active);
+    const actions: CardAction[] = [
+      { label: 'Edit', icon: Pencil, onClick: () => openEdit(m) },
+      ...(mail && !m.invite_pending
+        ? [{ label: 'Send password reset link', icon: KeyRound, onClick: () => void sendLink(m) }]
+        : []),
+      { label: 'Remove', icon: Trash2, danger: true, onClick: () => setConfirmDeleteId(m.id) },
+    ];
+    const assigned = m.project_ids.flatMap((id) => {
+      const name = projects.find((p) => p.id === id)?.name;
+      return name ? [{ id, name, teamsOnly: m.project_scopes?.[String(id)] === 'teams' }] : [];
+    });
+    let body = null;
+    if (confirmDeleteId === m.id) {
+      body = (
+        <div role="alertdialog" aria-label={`Remove ${m.display_name}?`} className="ios-view-push space-y-2.5">
+          <p className="text-[13px] leading-[18px] text-zinc-300">
+            Remove {m.display_name}? They won’t be able to sign in anymore.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => remove(m)}
+              className="apple-press min-h-[36px] text-[13px] font-medium px-4 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+            >
+              {deleting ? 'Removing…' : 'Remove'}
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDeleteId(null)}
+              className="apple-press min-h-[36px] text-[13px] px-4 rounded-full bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      );
+    } else if (status === 'disabled') {
+      body = <p className="text-[13px] text-zinc-400">Can’t sign in. Switch the account on again in Edit.</p>;
+    } else if (status === 'invited') {
+      body = (
+        <div className="space-y-2.5">
+          <p className="text-[13px] text-zinc-400">Hasn’t picked a password yet.</p>
+          {mail && (
+            <button
+              type="button"
+              onClick={() => sendLink(m)}
+              className="apple-press inline-flex items-center gap-1.5 min-h-[36px] text-[13px] font-medium px-3.5 rounded-full bg-white/[0.06] text-white hover:bg-white/[0.1]"
+            >
+              <Mail className="w-3.5 h-3.5" /> Resend invite
+            </button>
+          )}
+        </div>
+      );
+    } else if (outside) {
+      body = <p className="text-[13px] text-zinc-400">Not in {projectName ? `“${projectName}”` : 'this project'}.</p>;
+    }
+    return (
+      <TeammateCard
+        key={m.id}
+        name={m.display_name}
+        avatarUrl={m.avatar_url}
+        role={m.is_admin ? 'admin' : 'agent'}
+        you={m.username === currentUsername}
+        status={status}
+        counts={body ? undefined : { chats: person?.open_chats, tickets: person?.open_tickets }}
+        teams={person?.teams}
+        actions={actions}
+        chips={
+          m.is_admin ? (
+            <span className={chipCls}>All projects</span>
+          ) : assigned.length > 0 ? (
+            assigned.map((a) => (
+              <span key={a.id} title="Project" className={chipCls}>
+                <span className="truncate">
+                  {a.name}
+                  {a.teamsOnly && <span className="text-sky-300"> · team chats only</span>}
+                </span>
+              </span>
+            ))
+          ) : (
+            <span className="text-xs text-zinc-500">No projects assigned</span>
+          )
+        }
+      >
+        {body}
+      </TeammateCard>
+    );
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-x-3 flex-wrap min-w-0">
           <h2 className="page-title text-white">Team</h2>
+          {loaded && (
+            <TeamCount total={members.filter((m) => m.is_active).length + (mainAdmin ? 1 : 0)} people={people} />
+          )}
         </div>
         {editing === null && (
           <button onClick={openNew} className={primaryBtn}>
-            <Plus className="w-4 h-4" /> Add teammate
+            <Plus className="w-4 h-4" />
+            <span>
+              Add<span className="max-sm:sr-only"> teammate</span>
+            </span>
           </button>
         )}
       </div>
@@ -280,7 +403,7 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         ref={formWrapRef}
         aria-hidden={editing === null}
         style={{ transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)' }}
-        className={`!mt-0 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
+        className={`-mt-4 grid transition-[grid-template-rows,opacity,padding-top] duration-300 motion-reduce:transition-none ${
           editing !== null ? 'grid-rows-[1fr] opacity-100 pt-4' : 'grid-rows-[0fr] opacity-0 pt-0 pointer-events-none'
         }`}
       >
@@ -506,123 +629,30 @@ export function TeamPage({ projects }: { projects: ProjectSummary[] }) {
         </div>
       </div>
 
-      <div className="divide-y divide-white/[0.05] bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden">
-        {members.map((m) => {
-          const assigned = m.project_ids
-            .map((id) => {
-              const name = projects.find((p) => p.id === id)?.name;
-              return name ? { id, name, teamsOnly: m.project_scopes?.[String(id)] === 'teams' } : null;
-            })
-            .filter((x): x is { id: number; name: string; teamsOnly: boolean } => x !== null);
-          return (
-            <div key={m.id} className="p-4 flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3 min-w-0">
-                {m.avatar_url && !brokenPhotos.has(m.id) ? (
-                  <img
-                    src={smallPhoto(m.avatar_url)}
-                    alt={m.display_name}
-                    onError={() => setBrokenPhotos((prev) => new Set(prev).add(m.id))}
-                    className="w-9 h-9 rounded-full object-cover border border-[#262629] shrink-0 mt-0.5"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-zinc-800 border border-[#262629] flex items-center justify-center text-xs font-semibold text-zinc-300 uppercase shrink-0 mt-0.5">
-                    {m.display_name.charAt(0)}
-                  </div>
-                )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-medium text-white">{m.display_name}</span>
-                  <span className="text-xs text-zinc-400 font-mono">@{m.username}</span>
-                  {m.is_admin && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
-                      Admin
-                    </span>
-                  )}
-                  {m.invite_pending && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                      Invite pending
-                    </span>
-                  )}
-                  {!m.is_active && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-900/50">
-                      Disabled
-                    </span>
-                  )}
-                </div>
-                {m.email && <div className="text-xs text-zinc-500 mt-0.5 truncate">{m.email}</div>}
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {assigned.length > 0 ? (
-                    assigned.map((a) => (
-                      <span
-                        key={a.id}
-                        className="text-[11px] px-2 py-0.5 rounded-full bg-[#141416] border border-[#262629] text-zinc-300"
-                      >
-                        {a.name}
-                        {a.teamsOnly && !m.is_admin && <span className="text-sky-300/80"> · team chats only</span>}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-zinc-500">No projects assigned</span>
-                  )}
-                </div>
-              </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {confirmDeleteId === m.id ? (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={deleting}
-                      onClick={() => remove(m)}
-                      className="apple-press inline-flex items-center min-h-[32px] text-xs font-medium px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-                    >
-                      {deleting ? 'Removing…' : 'Confirm'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deleting}
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="inline-flex items-center min-h-[32px] text-xs px-2.5 py-1 rounded-full text-zinc-400 hover:text-white"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {m.email && m.is_active && (
-                      <button
-                        aria-label={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
-                        title={m.invite_pending ? 'Resend invite' : 'Send password reset link'}
-                        onClick={() => sendLink(m)}
-                        className={iconBtn}
-                      >
-                        <Mail className="w-4 h-4" />
-                      </button>
-                    )}
-                    <button aria-label="Edit" title="Edit" onClick={() => openEdit(m)} className={iconBtn}>
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      aria-label="Delete"
-                      title="Delete"
-                      onClick={() => setConfirmDeleteId(m.id)}
-                      className={`${iconBtn} hover:text-rose-400`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        {!loaded && members.length === 0 && <BoneRows count={4} boxed={false} label="Loading teammates" />}
-        {loaded && members.length === 0 && (
-          <div className="p-6 text-center text-xs text-zinc-500">
-            No teammates yet. Click “Add teammate” to give someone Inbox-only access to specific projects.
-          </div>
-        )}
-      </div>
+      {!loaded ? (
+        <BoneRows count={4} label="Loading teammates" />
+      ) : (
+        <div className={TEAM_GRID}>
+          {mainAdmin && (
+            <TeammateCard
+              name={mainAdmin.display_name}
+              avatarUrl={mainAdmin.avatar_url}
+              role="admin"
+              you={mainAdmin.username === currentUsername}
+              status={statusOf(mainAdmin)}
+              counts={{ chats: mainAdmin.open_chats, tickets: mainAdmin.open_tickets }}
+              teams={mainAdmin.teams}
+              chips={<span className={chipCls}>All projects</span>}
+            />
+          )}
+          {members.map(teammate)}
+        </div>
+      )}
+      {loaded && members.length === 0 && (
+        <p className="py-4 text-center text-[13px] text-zinc-500">
+          No teammates yet. Click “Add teammate” to give someone Inbox-only access to specific projects.
+        </p>
+      )}
     </div>
   );
 }

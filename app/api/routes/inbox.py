@@ -60,6 +60,7 @@ from app.services.tickets import (
     mark_offline,
     mark_online,
     on_agent_reply,
+    online_usernames,
     set_away,
     ticket_settings,
     within_working_hours,
@@ -290,10 +291,19 @@ async def list_inbox_team(
             open_tickets[assignee] = open_tickets.get(assignee, 0) + 1
 
     away = await away_usernames()
+    online = await online_usernames(project.id)
+    teams_of: dict[str, list[dict[str, Any]]] = {}
+    for team in await project_teams(db, project.id):
+        for member in team.members or []:
+            teams_of.setdefault(member, []).append(
+                {"id": team.id, "name": team.name, "icon": team.icon, "color": team.color}
+            )
     users: list[dict[str, Any]] = [
         {
             "username": settings.ADMIN_USERNAME,
             "away": settings.ADMIN_USERNAME in away,
+            "online": settings.ADMIN_USERNAME in online,
+            "teams": teams_of.get(settings.ADMIN_USERNAME, []),
             "display_name": "Admin",
             "role": "admin",
             "avatar_url": admin_avatar_row.value
@@ -309,6 +319,8 @@ async def list_inbox_team(
                 "username": m.username,
                 "display_name": m.display_name,
                 "away": m.username in away,
+                "online": m.username in online,
+                "teams": teams_of.get(m.username, []),
                 "role": "admin" if m.is_admin else "agent",
                 "avatar_url": m.avatar_url,
                 "open_chats": open_chats.get(m.username, 0),

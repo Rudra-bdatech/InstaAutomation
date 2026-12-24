@@ -1941,11 +1941,12 @@ export default function App() {
               />
             )}
 
-            {role === 'admin' && tab === 'team' && <TeamPage projects={projects} />}
+            {role === 'admin' && tab === 'team' && (
+              <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} />
+            )}
 
             {role === 'agent' && tab === 'team' && (
               <AgentTeamPage
-                projectId={projectId}
                 projectName={currentProject?.name}
                 currentUsername={username}
               />

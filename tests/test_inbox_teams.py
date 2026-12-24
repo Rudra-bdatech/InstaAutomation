@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.lead import Lead
 from app.models.project import Project
+from app.services.tickets import mark_online, set_away
 
 
 async def _login(client: AsyncClient, username: str, password: str) -> None:
@@ -202,3 +203,33 @@ async def test_admin_adds_someone_from_another_project(
     # Only admins see the people list.
     await _login(api_client, "priya", "secret-password")
     assert (await api_client.get("/api/inbox/teams/people")).status_code == 403
+
+
+async def test_team_page_shows_who_is_there_and_their_teams(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, other = await _setup(api_client, db_session)
+    made = await api_client.post("/api/inbox/teams", json={
+        "name": "Billing", "members": ["priya"], "color": "emerald",
+    })
+    assert made.status_code == 201
+    await mark_online(project.id, "priya|tab1")
+    await mark_online(project.id, "ravi|tab1")
+    await mark_online(other.id, "omar|tab1")
+    await set_away("ravi", True)
+
+    async def people() -> dict[str, dict]:
+        rows = (await api_client.get("/api/inbox/team")).json()
+        return {p["username"]: p for p in rows}
+
+    team = await people()
+    assert "omar" not in team  # Only this project's people.
+    assert (team["priya"]["online"], team["priya"]["away"]) == (True, False)
+    assert (team["ravi"]["online"], team["ravi"]["away"]) == (False, True)
+    assert team[get_settings().ADMIN_USERNAME]["online"] is False
+    assert [(t["name"], t["color"]) for t in team["priya"]["teams"]] == [("Billing", "emerald")]
+    assert team["ravi"]["teams"] == []
+
+    # Agents have the same page.
+    await _login(api_client, "priya", "secret-password")
+    assert (await people())["priya"]["online"] is True

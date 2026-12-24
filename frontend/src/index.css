@@ -971,6 +971,16 @@
   .ios-view-push, .ios-view-pop { animation: none; }
 }
 
+/* Team page: the status dot is cut out of the photo, and the card's menu grows from its button. */
+.team-dot { box-shadow: 0 0 0 2.5px #1d1d1f; }
+:root[data-theme="light"] .team-dot { box-shadow: 0 0 0 2.5px #fff; }
+.team-menu {
+  transform-origin: top right;
+  animation: team-menu-in 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes team-menu-in { from { opacity: 0; transform: scale(0.92); } }
+@media (prefers-reduced-motion: reduce) { .team-menu { animation: none; } }
+
 /* The name at the top of every page: one size everywhere. It is 40px tall with its padding, as
    tall as the buttons beside it on some pages, so it sits at the same height on all of them. */
 @layer components {
