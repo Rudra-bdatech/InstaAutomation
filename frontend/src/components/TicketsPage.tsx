@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CircleCheck,
@@ -41,14 +41,12 @@ import { useListMotion } from '../inboxMotion';
 import { PickMark } from './PickMark';
 import { MAX_PICKED, TicketBulkBar, useBulkTickets } from './TicketBulk';
 
-/** The colours of the status pills in the list; grey where nothing is left to do. */
+/** Plain icons as in the Inbox, in the colours of the status pills; grey where nothing is left to do. */
 const TINT = {
-  todo: 'bg-sky-500/15 text-sky-300',
-  waiting: 'bg-amber-500/15 text-amber-300',
-  done: 'bg-emerald-500/15 text-emerald-300',
-  late: 'bg-orange-500/15 text-orange-300',
-  people: 'bg-violet-500/15 text-violet-300',
-  quiet: 'bg-zinc-500/15 text-zinc-400',
+  todo: 'text-sky-400',
+  waiting: 'text-amber-400',
+  done: 'text-emerald-400',
+  quiet: 'text-zinc-500',
 };
 
 const FILTERS = [
@@ -59,13 +57,6 @@ const FILTERS = [
   { id: 'closed', label: 'Closed', Icon: CircleX, tint: TINT.quiet },
   { id: '', label: 'All', Icon: Layers, tint: TINT.quiet },
 ] as const;
-
-/** An icon on its small coloured square, as in the General & Setup list. */
-const Tile = ({ tint, children }: { tint: string; children: ReactNode }) => (
-  <span className={`w-6 h-6 rounded-[6px] flex items-center justify-center shrink-0 [&>svg]:w-4 [&>svg]:h-4 ${tint}`}>
-    {children}
-  </span>
-);
 
 const toggle = (active: boolean) =>
   `apple-press text-[13px] px-3.5 h-9 max-md:h-8 max-md:px-3 rounded-full border whitespace-nowrap transition-colors ${
@@ -557,7 +548,7 @@ export function TicketsPage({
   })();
   const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
 
-  const sideHead = 'px-2 mt-5 mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500';
+  const sideHead = 'px-2 mt-5 mb-2 text-[11.5px] font-semibold text-zinc-500';
   /** `todo`: these need work, so their number stands out. */
   const sideCount = (n: number, todo = false) =>
     n > 0 && (
@@ -565,8 +556,8 @@ export function TicketsPage({
     );
 
   const sideRow = (active: boolean) =>
-    `w-full flex items-center justify-between gap-2 pl-[5px] pr-2 py-[5px] rounded-lg transition-colors ${
-      active ? 'bg-white/[0.09] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
+    `w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
+      active ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
     }`;
 
   useEffect(() => {
@@ -633,7 +624,7 @@ export function TicketsPage({
       <nav
         aria-label="Ticket folders"
         data-vt="side"
-        className="hidden lg:flex w-56 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
+        className="hidden lg:flex w-52 shrink-0 bg-[#141416] border border-[#262629] rounded-xl flex-col p-1.5 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative"
       >
         <div className="flex items-center gap-2 pl-2 pr-1 pt-1.5 mb-2 min-h-[32px]">
           <span className="flex-1 min-w-0 text-[15px] font-semibold tracking-tight text-white truncate">Tickets</span>
@@ -648,7 +639,7 @@ export function TicketsPage({
             return (
               <button key={id || 'any'} type="button" onClick={() => pickStatus(id)} aria-pressed={active} className={sideRow(active)}>
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <Tile tint={tint}><Icon /></Tile>
+                  <Icon className={`w-4 h-4 shrink-0 ${tint}`} />
                   <span className="truncate">{id ? label : 'Any status'}</span>
                 </span>
                 {sideCount(statusCount(id), id === 'active' || id === 'open')}
@@ -666,14 +657,14 @@ export function TicketsPage({
             className={sideRow(view === 'list' && overdue)}
           >
             <span className="flex items-center gap-2.5 min-w-0">
-              <Tile tint={counts?.overdue ? TINT.late : TINT.quiet}><Clock /></Tile>
+              <Clock className={`w-4 h-4 shrink-0 ${counts?.overdue ? 'text-amber-400' : 'text-zinc-500'}`} />
               <span className="truncate">Overdue only</span>
             </span>
             {view === 'list' && overdue ? (
               <X className="w-3.5 h-3.5 shrink-0 text-zinc-400" aria-hidden />
             ) : (
               Boolean(counts?.overdue) && (
-                <span className="text-[12px] tabular-nums text-orange-300 font-semibold">{counts?.overdue}</span>
+                <span className="text-[12px] tabular-nums text-amber-400 font-semibold">{counts?.overdue}</span>
               )
             )}
           </button>
@@ -683,7 +674,7 @@ export function TicketsPage({
           {folders.map((f) => (
             <button key={f.id} type="button" onClick={() => pickFolder(f.id)} className={sideRow(view === 'list' && folder === f.id)}>
               <span className="flex items-center gap-2.5 min-w-0">
-                <Tile tint={TINT.people}>{f.id === 'all' ? <Users /> : f.icon}</Tile>
+                <span className="text-sky-400">{f.id === 'all' ? <Users className="w-4 h-4" /> : f.icon}</span>
                 <span className="truncate">{f.id === 'all' ? 'Everyone' : f.label}</span>
               </span>
               {sideCount(f.count)}
@@ -693,7 +684,7 @@ export function TicketsPage({
         {teams.length > 0 && (
           <>
             <div className="flex items-center justify-between gap-2 px-2 mt-5 mb-2">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Teams</span>
+              <span className="text-[11.5px] font-semibold text-zinc-500">Teams</span>
               <button
                 type="button"
                 onClick={toggleHideEmpty}
@@ -728,9 +719,9 @@ export function TicketsPage({
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     {f.team ? (
-                      <TeamIcon team={f.team} className="!w-6 !h-6 !rounded-[6px] [&>svg]:w-4 [&>svg]:h-4" />
+                      <TeamIcon team={f.team} className="-mx-0.5" />
                     ) : (
-                      <Tile tint={TINT.quiet}><UsersRound /></Tile>
+                      <UsersRound className="w-4 h-4 shrink-0 text-zinc-500" />
                     )}
                     <span className="truncate">{f.label}</span>
                     {f.mine && <span className="shrink-0 text-[9px] uppercase tracking-wide text-sky-300/80">You</span>}
