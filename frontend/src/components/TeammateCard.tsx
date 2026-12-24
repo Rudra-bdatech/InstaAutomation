@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { MoreHorizontal, type LucideIcon } from 'lucide-react';
+import { ChevronRight, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { api } from '../api';
 import { smallPhoto } from '../smallPhoto';
 import { MobileBottomSheet } from './MobileBottomSheet';
@@ -20,6 +20,15 @@ export interface ProjectPerson {
   open_tickets: number;
   teams: { id: number; name: string; icon?: string | null; color?: string | null }[];
 }
+
+/** Whose chats or tickets another page should show. */
+export interface PersonRef {
+  username: string;
+  name: string;
+  you?: boolean;
+}
+
+export type OpenWork = (list: 'chats' | 'tickets', person: PersonRef) => void;
 
 const REFRESH_MS = 20_000;
 
@@ -187,12 +196,28 @@ function CardMenu({ name, actions }: { name: string; actions: CardAction[] }) {
   );
 }
 
-function Count({ value, one, many }: { value?: number; one: string; many: string }) {
+function Count({ value, one, many, onOpen }: { value?: number; one: string; many: string; onOpen?: () => void }) {
+  const box = 'rounded-2xl bg-white/[0.06] px-3 py-2.5';
+  const inside = (
+    <>
+      <span className="block text-xl font-semibold tracking-[-0.02em] tabular-nums leading-6 text-white">{value ?? '–'}</span>
+      <span className="block text-xs text-zinc-400">{value === 1 ? one : many}</span>
+    </>
+  );
+  // Nothing to open: just a number.
+  if (!onOpen || !value) return <div className={box}>{inside}</div>;
   return (
-    <div className="rounded-2xl bg-white/[0.06] px-3 py-2.5">
-      <div className="text-xl font-semibold tracking-[-0.02em] tabular-nums leading-6 text-white">{value ?? '–'}</div>
-      <div className="text-xs text-zinc-400">{value === 1 ? one : many}</div>
-    </div>
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`${box} apple-press group relative text-left transition-colors hover:bg-white/[0.09]`}
+    >
+      {inside}
+      <ChevronRight
+        aria-hidden
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 group-hover:text-zinc-200 transition-colors"
+      />
+    </button>
   );
 }
 
@@ -204,6 +229,7 @@ export function TeammateCard({
   you,
   status,
   counts,
+  onOpen,
   chips,
   teams = [],
   actions = [],
@@ -216,6 +242,8 @@ export function TeammateCard({
   status: CardStatus;
   /** Left out for people with nothing to count, like someone who hasn't joined yet. */
   counts?: { chats?: number; tickets?: number };
+  /** Opens the chats or tickets behind a number. */
+  onOpen?: (list: 'chats' | 'tickets') => void;
   chips?: ReactNode;
   teams?: ProjectPerson['teams'];
   actions?: CardAction[];
@@ -251,8 +279,13 @@ export function TeammateCard({
       </div>
       {counts && (
         <div className="grid grid-cols-2 gap-2">
-          <Count value={counts.chats} one="open chat" many="open chats" />
-          <Count value={counts.tickets} one="open ticket" many="open tickets" />
+          <Count value={counts.chats} one="open chat" many="open chats" onOpen={onOpen && (() => onOpen('chats'))} />
+          <Count
+            value={counts.tickets}
+            one="open ticket"
+            many="open tickets"
+            onOpen={onOpen && (() => onOpen('tickets'))}
+          />
         </div>
       )}
       {children}

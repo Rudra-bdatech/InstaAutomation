@@ -1,8 +1,16 @@
 import { BoneRows } from './Skeleton';
-import { TEAM_GRID, TeamCount, TeammateCard, statusOf, useProjectPeople } from './TeammateCard';
+import { TEAM_GRID, TeamCount, TeammateCard, statusOf, useProjectPeople, type OpenWork } from './TeammateCard';
 
 /** What agents see: the same cards as admins, without the actions. */
-export function AgentTeamPage({ projectName, currentUsername }: { projectName?: string; currentUsername: string }) {
+export function AgentTeamPage({
+  projectName,
+  currentUsername,
+  onOpenWork,
+}: {
+  projectName?: string;
+  currentUsername: string;
+  onOpenWork: OpenWork;
+}) {
   const { people, failed } = useProjectPeople(currentUsername);
   return (
     <div className="space-y-4">
@@ -30,6 +38,12 @@ export function AgentTeamPage({ projectName, currentUsername }: { projectName?: 
               you={p.username === currentUsername}
               status={statusOf(p)}
               counts={{ chats: p.open_chats, tickets: p.open_tickets }}
+              // Only your own: an agent may not be allowed to see everything a teammate has.
+              onOpen={
+                p.username === currentUsername
+                  ? (list) => onOpenWork(list, { username: p.username, name: p.display_name, you: true })
+                  : undefined
+              }
               teams={p.teams}
             />
           ))}

@@ -217,6 +217,7 @@ async def list_tickets(
     status_filter: str | None = Query(None, alias="status"),
     mine: bool = False,
     unassigned: bool = False,
+    assignee: str | None = Query(None, max_length=64),
     overdue: bool = False,
     category: str | None = Query(None, max_length=32),
     q: str | None = Query(None, max_length=100),
@@ -231,6 +232,8 @@ async def list_tickets(
         stmt = stmt.where(Ticket.assignee == user.get("sub"))
     if unassigned:
         stmt = stmt.where(Ticket.assignee.is_(None))
+    if assignee:
+        stmt = stmt.where(Ticket.assignee == assignee)
     if subscriber_id:
         stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
     if team is not None:

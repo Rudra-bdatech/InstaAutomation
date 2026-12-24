@@ -13,6 +13,7 @@ import {
   useProjectPeople,
   type CardAction,
   type CardStatus,
+  type OpenWork,
 } from './TeammateCard';
 import { imageTooBig, smallPhoto } from '../smallPhoto';
 
@@ -54,11 +55,13 @@ export function TeamPage({
   projects,
   projectName,
   currentUsername,
+  onOpenWork,
 }: {
   projects: ProjectSummary[];
   /** The selected project: the one the statuses and numbers are about. */
   projectName?: string;
   currentUsername: string;
+  onOpenWork: OpenWork;
 }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -339,6 +342,9 @@ export function TeamPage({
         you={m.username === currentUsername}
         status={status}
         counts={body ? undefined : { chats: person?.open_chats, tickets: person?.open_tickets }}
+        onOpen={(list) =>
+          onOpenWork(list, { username: m.username, name: m.display_name, you: m.username === currentUsername })
+        }
         teams={person?.teams}
         actions={actions}
         chips={
@@ -642,6 +648,13 @@ export function TeamPage({
               you={mainAdmin.username === currentUsername}
               status={statusOf(mainAdmin)}
               counts={{ chats: mainAdmin.open_chats, tickets: mainAdmin.open_tickets }}
+              onOpen={(list) =>
+                onOpenWork(list, {
+                  username: mainAdmin.username,
+                  name: mainAdmin.display_name,
+                  you: mainAdmin.username === currentUsername,
+                })
+              }
               teams={mainAdmin.teams}
               chips={<span className={chipCls}>All projects</span>}
             />

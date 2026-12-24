@@ -125,6 +125,7 @@ import { ProjectSettings, type SettingsSection } from './components/ProjectSetti
 import { ChannelsPage } from './components/ChannelsPage';
 import { ProjectsPage } from './components/ProjectsPage';
 import { ReportsPage } from './components/ReportsPage';
+import type { OpenWork, PersonRef } from './components/TeammateCard';
 import { TeamPage } from './components/TeamPage';
 import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
@@ -336,8 +337,19 @@ export default function App() {
   });
   // A Dashboard card was clicked: the list it counts, until that page is left.
   const [startList, setStartList] = useState<InboxFilter | 'tickets' | null>(null);
+  // A number on a teammate's card was clicked: whose chats or tickets, also until then.
+  const [startWork, setStartWork] = useState<{ tab: 'inbox' | 'tickets'; person: PersonRef } | null>(null);
+  const openWork: OpenWork = (list, person) => {
+    const next = list === 'tickets' ? 'tickets' : 'inbox';
+    setSelectedContactId(null);
+    setOpenedContact(null);
+    setStartWork({ tab: next, person });
+    setStartList(list === 'tickets' ? 'tickets' : null);
+    setTab(next);
+  };
   useEffect(() => {
     if (tab !== 'inbox') setInboxBackTo(null);
+    setStartWork((work) => (work?.tab === tab ? work : null));
     setStartList((list) => (list && tab === (list === 'tickets' ? 'tickets' : 'inbox') ? list : null));
   }, [tab]);
   useEffect(() => {
@@ -1774,6 +1786,7 @@ export default function App() {
           projectId={projectId}
           initialSubscriberId={selectedContactId ?? keptValue<string>('inbox.chat') ?? null}
           startList={startList === 'tickets' ? null : startList}
+          startPerson={startWork?.tab === 'inbox' ? startWork.person : null}
           initialContact={openedContact}
           backTo={inboxBackTo ? { label: inboxBackTo.label, go: () => setTab(inboxBackTo.tab) } : null}
           onBackToList={() => setInboxBackTo(null)}
@@ -1800,6 +1813,7 @@ export default function App() {
           key={projectId}
           projectId={projectId}
           startOnList={startList === 'tickets'}
+          startPerson={startWork?.tab === 'tickets' ? startWork.person : null}
           onOpenChat={(contact, row) =>
             zoomIntoChat(contact.subscriber_id, row, () => {
               setOpenedContact(contact);
@@ -1950,13 +1964,14 @@ export default function App() {
             )}
 
             {role === 'admin' && tab === 'team' && (
-              <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} />
+              <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} onOpenWork={openWork} />
             )}
 
             {role === 'agent' && tab === 'team' && (
               <AgentTeamPage
                 projectName={currentProject?.name}
                 currentUsername={username}
+                onOpenWork={openWork}
               />
             )}
 

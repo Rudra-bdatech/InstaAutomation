@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.lead import Lead
 from app.models.project import Project
+from app.models.ticket import Ticket
 from app.services.tickets import mark_online, set_away
 
 
@@ -233,3 +234,35 @@ async def test_team_page_shows_who_is_there_and_their_teams(
     # Agents have the same page.
     await _login(api_client, "priya", "secret-password")
     assert (await people())["priya"]["online"] is True
+
+
+async def test_team_numbers_match_the_lists_they_open(
+    api_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    project, _ = await _setup(api_client, db_session)
+
+    def chat(sub: str, state: str, status: str = "active", owner: str = "priya") -> Lead:
+        return Lead(
+            project_id=project.id, subscriber_id=f"web:{sub}", channel="web", status=status,
+            conversation_status=state, metadata_json={"assigned_to": owner},
+        )
+
+    def ticket(state: str, owner: str = "priya") -> Ticket:
+        return Ticket(
+            project_id=project.id, subscriber_id="web:a", subject=f"{state} {owner}",
+            status=state, assignee=owner, source="agent", channel="web",
+            created_at_ms=1, updated_at_ms=1, due_at_ms=1,
+        )
+
+    db_session.add_all([
+        chat("a", "open"), chat("b", "snoozed"), chat("c", "closed"),
+        chat("d", "open", status="blocked"), chat("e", "open", owner="ravi"),
+        ticket("open"), ticket("pending"), ticket("resolved"), ticket("open", "ravi"),
+    ])
+    await db_session.commit()
+
+    rows = (await api_client.get("/api/inbox/team")).json()
+    priya = next(p for p in rows if p["username"] == "priya")
+    assert (priya["open_chats"], priya["open_tickets"]) == (2, 2)
+    listed = (await api_client.get("/api/tickets?status=active&assignee=priya")).json()
+    assert sorted(t["subject"] for t in listed) == ["open priya", "pending priya"]

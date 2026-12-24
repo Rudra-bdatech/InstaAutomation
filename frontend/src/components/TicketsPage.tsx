@@ -14,6 +14,7 @@ import { isComingBack, preloadChat } from '../zoomTransition';
 import { useKeptState } from '../reloadMemory';
 import { BoneRows } from './Skeleton';
 import { EmptyState } from './EmptyState';
+import type { PersonRef } from './TeammateCard';
 import type { OpenedContact } from './LiveInbox';
 import { DarkSelect } from './DarkSelect';
 import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
@@ -82,6 +83,7 @@ interface Left {
   counts: Counts | null;
   tickets: Ticket[] | null;
   teams: ReturnType<typeof useInboxTeams>['teams'];
+  person: PersonRef | null;
   me: string | null;
   teamLive: boolean | null;
   trending: TrendingGroup[];
@@ -94,6 +96,7 @@ export function TicketsPage({
   onOpenChat,
   onEditTeams,
   startOnList = false,
+  startPerson = null,
 }: {
   projectId: number;
   /** `row` is the data-zoom-id of what was clicked: it grows into the chat. */
@@ -102,6 +105,8 @@ export function TicketsPage({
   onEditTeams?: () => void;
   /** Open on the ticket list, also when Reports was open last. */
   startOnList?: boolean;
+  /** Open on this teammate's tickets (their number on the Team page was clicked). */
+  startPerson?: PersonRef | null;
 }) {
   // Side list with many teams: search, your teams first, others foldable, empty ones hideable.
   const [teamSearch, setTeamSearch] = useState('');
@@ -142,7 +147,11 @@ export function TicketsPage({
   const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
   const [filter, setFilter] = useKeptState<string>('tickets.filter', was?.filter ?? 'active');
   const [overdue, setOverdue] = useKeptState('tickets.overdue', was?.overdue ?? false);
-  const [folder, setFolder] = useKeptState<Folder>('tickets.folder', was?.folder ?? 'all');
+  const [folder, setFolder] = useKeptState<Folder>(
+    'tickets.folder',
+    startPerson ? `person:${startPerson.username}` : (was?.folder ?? 'all'),
+  );
+  const [person] = useKeptState<PersonRef | null>('tickets.person', startPerson ?? was?.person ?? null);
   const [category, setCategory] = useKeptState('tickets.category', was?.category ?? '');
   const [counts, setCounts] = useState<Counts | null>(was?.counts ?? null);
   const [me, setMe] = useState<string | null>(was?.me ?? null);
@@ -156,7 +165,7 @@ export function TicketsPage({
   const [openGroup, setOpenGroup] = useState<number | null>(was?.openGroup ?? null);
   const openChat = (t: Pick<Ticket, 'id' | 'subscriber_id'> & Partial<Ticket>, row: string) => {
     left = {
-      projectId, filter, overdue, folder, category, q, counts, tickets, teams, me, teamLive, trending, openGroup,
+      projectId, filter, overdue, folder, category, q, counts, tickets, teams, person, me, teamLive, trending, openGroup,
     };
     onOpenChat(
       {
@@ -195,6 +204,7 @@ export function TicketsPage({
     const params = new URLSearchParams(shared);
     if (folder === 'mine') params.set('mine', 'true');
     else if (folder === 'unassigned') params.set('unassigned', 'true');
+    else if (folder.startsWith('person:')) params.set('assignee', folder.slice(7));
     else if (folder === 'none') params.set('team', 'none');
     else if (folder.startsWith('team:')) params.set('team', folder.slice(5));
     const [res, countRes] = await Promise.all([
@@ -232,6 +242,16 @@ export function TicketsPage({
       icon: <CircleDashed className="w-4 h-4" />,
       count: counts?.unassigned ?? 0,
     },
+    ...(person && folder.startsWith('person:')
+      ? [
+          {
+            id: folder,
+            label: person.you ? 'Your tickets' : `${person.name}’s tickets`,
+            icon: <User className="w-4 h-4" />,
+            count: tickets?.length ?? 0,
+          },
+        ]
+      : []),
   ];
   const teamFolders = [
     ...teams.map((t) => ({
@@ -269,6 +289,7 @@ export function TicketsPage({
     if (folder === 'mine') where = ' assigned to you';
     else if (folder === 'unassigned') where = ' with nobody assigned';
     else if (folder === 'none') where = ' without a team';
+    else if (folder.startsWith('person:')) where = ` assigned to ${person?.you ? 'you' : person?.name}`;
     else if (folder.startsWith('team:')) where = ` in ${folderLabel}`;
     return words.join(' ') + where + (q.trim() ? ` matching “${q.trim()}”` : '');
   })();

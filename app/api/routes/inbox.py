@@ -268,6 +268,7 @@ async def list_inbox_team(
             select(Lead.metadata_json).where(
                 Lead.project_id == project.id,
                 Lead.conversation_status != "closed",
+                Lead.status != BLOCKED,
             )
         )
     ).all()
@@ -281,7 +282,7 @@ async def list_inbox_team(
         await db.scalars(
             select(Ticket.assignee).where(
                 Ticket.project_id == project.id,
-                Ticket.status.in_(["open", "waiting"]),
+                Ticket.status.in_(ticket_svc.ACTIVE),
                 Ticket.assignee.is_not(None),
             )
         )

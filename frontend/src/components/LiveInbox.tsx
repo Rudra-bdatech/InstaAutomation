@@ -29,6 +29,7 @@ import { FieldInput, useCustomFields, type FieldValue } from './CustomFields';
 import { useInboxTeams } from './InboxTeams';
 import { EmptyState } from './EmptyState';
 import { TeamIcon } from './teamIcons';
+import type { PersonRef } from './TeammateCard';
 import { EMPTY_FILTERS, ViewEditor, describeFilters, matchesView, type InboxViewItem, type ViewDraft, type ViewFilters } from './InboxViews';
 import { FormattedText, plainPreview } from './FormattedText';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
@@ -393,6 +394,8 @@ interface LiveInboxProps {
   initialSubscriberId?: string | null;
   /** Open on this list, whatever was picked before (a card on the Dashboard was clicked). */
   startList?: InboxFilter | null;
+  /** Open on this teammate's chats (their number on the Team page was clicked). */
+  startPerson?: PersonRef | null;
   /** What the opening page already knows about them, for the chat's header until it loads. */
   initialContact?: OpenedContact | null;
   /** Set when another page (Tickets, Contacts…) opened this chat: phone Back returns there. */
@@ -407,6 +410,9 @@ interface LiveInboxProps {
 
 type ConversationStatus = 'open' | 'snoozed' | 'closed';
 export type InboxFilter = ConversationStatus | 'needs_reply' | 'mine' | 'priority' | 'unassigned' | 'overdue' | 'blocked';
+
+/** The built-in view of one teammate's chats. Team folders use the other negative ids. */
+const PERSON_VIEW = -1_000_000_000;
 
 const EMPTY_LIST: Record<InboxFilter, string> = {
   open: 'No open chats',
@@ -806,7 +812,7 @@ const REWRITE_STYLES = [
 const ROWS = 40;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 
-export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle, onConnectChannel }: LiveInboxProps) {
+export function LiveInbox({ projectId, initialSubscriberId = null, startList = null, startPerson = null, initialContact = null, backTo = null, onBackToList, onOpenHelpArticle, onConnectChannel }: LiveInboxProps) {
   const [threads, setThreads] = useState<ThreadItem[]>([]);
   const [loadingThreads, setLoadingThreads] = useState(true);
   /** The list has come in at least once, so an empty one really is empty. */
@@ -836,7 +842,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [views, setViews] = useState<InboxViewItem[]>([]);
   const viewKey = `instaflow:inbox_view:${projectId}`;
+  const [person, setPerson] = useKeptState<PersonRef | null>('inbox.person', startPerson);
   const [activeViewId, setActiveViewId] = useState<number | null>(() => {
+    if (person) return PERSON_VIEW;
     if (startList) return null;
     const raw = typeof window !== 'undefined' ? window.localStorage.getItem(`instaflow:inbox_view:${projectId}`) : null;
     return raw ? Number(raw) || null : null;
@@ -1388,10 +1396,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   useEffect(() => {
     if (!teams.length && !teamsLoaded.current) return;
     teamsLoaded.current = true;
-    setActiveViewId((cur) => (cur !== null && cur < 0 && !teams.some((t) => t.id === -cur) ? null : cur));
+    setActiveViewId((cur) =>
+      cur !== null && cur < 0 && cur !== PERSON_VIEW && !teams.some((t) => t.id === -cur) ? null : cur,
+    );
   }, [teams]);
 
   useEffect(() => {
+    if (activeViewId === PERSON_VIEW) return; // only for this visit
+    setPerson(null);
     if (activeViewId === null) window.localStorage.removeItem(viewKey);
     else window.localStorage.setItem(viewKey, String(activeViewId));
   }, [activeViewId, viewKey]);
@@ -2909,8 +2921,20 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       can_edit: false,
       filters: { ...EMPTY_FILTERS, team: String(t.id) },
     }));
-  const activeView = [...views, ...teamViews].find((v) => v.id === activeViewId) ?? null;
+  // Everything of theirs that isn't closed: the same chats their card on the Team page counts.
+  const personView: InboxViewItem | null = person && {
+    id: PERSON_VIEW,
+    name: person.you ? 'Your chats' : `${person.name}’s chats`,
+    shared: false,
+    owner: '',
+    mine: false,
+    can_edit: false,
+    filters: { ...EMPTY_FILTERS, status: 'any', assignee: person.username },
+  };
+  const builtInViews = personView ? [personView, ...teamViews] : teamViews;
+  const activeView = [...views, ...builtInViews].find((v) => v.id === activeViewId) ?? null;
   const inView = (t: ThreadItem, f: ViewFilters) =>
+    !(f === personView?.filters && statusOf(t) === 'closed') &&
     matchesView(t, f, {
       me: effectiveCurrentUser,
       channelOf,
@@ -3366,6 +3390,18 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               )}
             </button>
           ))}
+          {personView && (
+            <button
+              type="button"
+              onClick={() => setActiveViewId(null)}
+              title={`Stop showing only ${personView.name}`}
+              className="group w-full flex items-center gap-2.5 px-2 py-[7px] rounded-md bg-sky-500/[0.16] text-white"
+            >
+              <User className="w-4 h-4 shrink-0 text-sky-400" />
+              <span className="flex-1 min-w-0 truncate text-left">{personView.name}</span>
+              <X className="w-3.5 h-3.5 shrink-0 text-zinc-400 group-hover:text-white" />
+            </button>
+          )}
         </div>
         <div className="flex items-center justify-between px-1 mt-5 mb-2">
           <FoldTitle
@@ -3613,13 +3649,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               )}
               <ChevronDown className="w-4 h-4 shrink-0 text-zinc-400" />
             </button>
-            <span className="max-md:hidden text-[15px] font-semibold tracking-tight text-white">
+            <span className="max-md:hidden min-w-0 truncate text-[15px] font-semibold tracking-tight text-white">
               {searchResults !== null ? (
                 'Search'
               ) : (
                 <>
                   {filteredThreads.length}{' '}
-                  {activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
+                  {activeViewId === PERSON_VIEW ? (filteredThreads.length === 1 ? 'chat' : 'chats') : activeView ? activeView.name : filterOptions.find((f) => f.id === filter)?.label || 'Open'}
                   {!activeView && tagFilter ? ` · #${tagFilter}` : ''}
                 </>
               )}
@@ -3754,6 +3790,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       }}
                     />
                   ))}
+                {personView && (
+                  <SheetRow
+                    icon={<User className="w-[18px] h-[18px] text-sky-400" />}
+                    label={personView.name}
+                    detail={String(viewCount(personView.filters))}
+                    active
+                    onClick={() => setListsOpen(false)}
+                  />
+                )}
               </SheetGroup>
               {teamViews.length > 0 && (
                 <SheetGroup title="Teams">
@@ -3836,9 +3881,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
               })}
           </div>
           {/* Views (Tablet < lg) */}
-          {views.length + teamViews.length > 0 && (
+          {views.length + builtInViews.length > 0 && (
           <div className={`max-md:hidden flex ${compactFolders ? '2xl:hidden' : 'lg:hidden'} items-center gap-1.5 overflow-x-auto no-scrollbar`}>
-            {[...views, ...teamViews].map((v) => (
+            {(personView ? [personView, ...views, ...teamViews] : [...views, ...teamViews]).map((v) => (
               <button
                 key={v.id}
                 onClick={() => setActiveViewId((cur) => (cur === v.id ? null : v.id))}
@@ -3849,7 +3894,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     : 'bg-[#1c1c1f] text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {v.id < 0 ? <UsersRound className="w-3 h-3" /> : v.shared && <Users className="w-3 h-3" />}
+                {v.id === PERSON_VIEW ? <User className="w-3 h-3" /> : v.id < 0 ? <UsersRound className="w-3 h-3" /> : v.shared && <Users className="w-3 h-3" />}
                 <span className="max-w-[9rem] truncate">{v.name}</span>
                 <span className="text-[10px] text-zinc-400">{viewCount(v.filters)}</span>
               </button>
@@ -4364,6 +4409,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   title="No chats yet"
                   text="When a customer writes to you, the chat shows up here."
                   action={onConnectChannel && { label: 'Connect a channel', onClick: onConnectChannel }}
+                />
+              ) : personView && !search.trim() ? (
+                <EmptyState
+                  small
+                  icon={Inbox}
+                  title={person?.you ? 'You have no open chats' : `${person?.name} has no open chats`}
+                  action={{ label: 'Show open chats', onClick: () => { setActiveViewId(null); setFilter('open'); } }}
                 />
               ) : channelFilter === 'all' && !tagFilter && !activeView && !search.trim() ? (
                 <EmptyState
