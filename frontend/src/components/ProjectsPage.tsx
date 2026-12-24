@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronRight,
   Globe,
   Instagram,
   LayoutGrid,
@@ -125,12 +126,47 @@ function Chips({ p }: { p: ProjectOverview }) {
   );
 }
 
-function Stat({ value, label, tone = 'text-white' }: { value: string; label: string; tone?: string }) {
+function Stat({
+  value,
+  label,
+  tone = 'text-white',
+  onOpen,
+  opens,
+}: {
+  value: string;
+  label: string;
+  tone?: string;
+  /** Opens what is behind the number. */
+  onOpen?: () => void;
+  opens?: string;
+}) {
+  const number = `block text-2xl font-semibold tracking-[-0.03em] tabular-nums leading-none ${tone}`;
+  if (!onOpen) {
+    return (
+      <div className="min-w-0">
+        <span className={number}>{value}</span>
+        <span className="block text-[11px] text-zinc-500 truncate mt-1.5">{label}</span>
+      </div>
+    );
+  }
   return (
-    <div className="min-w-0">
-      <div className={`text-2xl font-semibold tracking-[-0.03em] tabular-nums leading-none ${tone}`}>{value}</div>
-      <div className="text-[11px] text-zinc-500 truncate mt-1.5">{label}</div>
-    </div>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation(); // the card itself opens the project's Dashboard
+        onOpen();
+      }}
+      aria-label={opens}
+      title={opens}
+      // Bigger to tap than it looks, without moving the number out of line.
+      className="apple-press group/stat min-w-0 text-left -mx-2 -my-2 px-2 py-2 rounded-xl hover:bg-white/[0.07] transition-colors"
+    >
+      <span className={number}>{value}</span>
+      <span className="flex items-center gap-0.5 text-[11px] text-zinc-500 group-hover/stat:text-zinc-300 transition-colors mt-1.5">
+        <span className="truncate">{label}</span>
+        <ChevronRight aria-hidden className="w-3 h-3 shrink-0" />
+      </span>
+    </button>
   );
 }
 
@@ -223,12 +259,15 @@ export function ProjectsPage({
   currentId,
   onSelect,
   onOpenSettings,
+  onOpenNeedsReply,
   onChanged,
 }: {
   projects: ProjectSummary[];
   currentId: number | null;
   onSelect: (id: number) => void;
   onOpenSettings: (id: number) => void;
+  /** The Inbox of that project, on the chats that need a reply. */
+  onOpenNeedsReply: (id: number) => void;
   onChanged: () => Promise<void>;
 }) {
   const [view, setView] = useState<View>(savedView);
@@ -383,7 +422,13 @@ export function ProjectsPage({
   const stats = (p: ProjectOverview) => (
     <>
       <Stat value={String(p.contacts)} label="contacts" />
-      <Stat value={String(p.needs_reply)} label="need reply" tone={p.needs_reply ? 'text-amber-300' : 'text-white'} />
+      <Stat
+        value={String(p.needs_reply)}
+        label="need reply"
+        tone={p.needs_reply ? 'text-amber-300' : 'text-white'}
+        onOpen={p.needs_reply ? () => onOpenNeedsReply(p.id) : undefined}
+        opens={`Open the ${p.needs_reply === 1 ? 'chat' : `${p.needs_reply} chats`} in ${p.name} that need${p.needs_reply === 1 ? 's' : ''} a reply`}
+      />
       <Stat value={p.answer_rate == null ? '—' : `${p.answer_rate}%`} label="bot answered" />
     </>
   );

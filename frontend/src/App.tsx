@@ -2123,6 +2123,13 @@ export default function App() {
                   selectProject(id);
                   setTab('settings');
                 }}
+                onOpenNeedsReply={(id) => {
+                  if (id !== projectId) selectProject(id);
+                  setSelectedContactId(null);
+                  setOpenedContact(null);
+                  setStartList('needs_reply');
+                  setTab('inbox');
+                }}
                 onChanged={loadProjects}
               />
             )}
