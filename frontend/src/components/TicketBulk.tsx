@@ -243,7 +243,7 @@ export function TicketBulkBar({
     username === me ? 'you' : (people.find((p) => p.username === username)?.display_name ?? username);
   return (
     // The gap above is inside the part that slides, so the list below never jumps by it.
-    <div className="pick-drop -mt-3" data-open={selecting}>
+    <div className="pick-drop -mt-3 lg:mt-0 lg:order-last lg:w-full" data-open={selecting}>
       <div>
       <div className="pt-3 flex flex-wrap items-center gap-2">
         <DarkSelect

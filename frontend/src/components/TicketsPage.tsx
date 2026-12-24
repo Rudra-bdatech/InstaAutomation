@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CircleCheck,
   CircleDashed,
+  CircleDot,
+  CircleX,
+  Clock,
+  Hourglass,
+  Layers,
   Inbox,
   Search,
   ChevronDown,
   X,
   Ticket as TicketIcon,
   User,
+  Users,
   UsersRound,
 } from 'lucide-react';
 import { api } from '../api';
@@ -34,12 +41,12 @@ import { PickMark } from './PickMark';
 import { TicketBulkBar, useBulkTickets } from './TicketBulk';
 
 const FILTERS = [
-  { id: 'active', label: 'Active' },
-  { id: 'open', label: 'Open' },
-  { id: 'pending', label: 'Waiting on customer' },
-  { id: 'resolved', label: 'Resolved' },
-  { id: 'closed', label: 'Closed' },
-  { id: '', label: 'All' },
+  { id: 'active', label: 'Active', Icon: Inbox },
+  { id: 'open', label: 'Open', Icon: CircleDot },
+  { id: 'pending', label: 'Waiting on customer', Icon: Hourglass },
+  { id: 'resolved', label: 'Resolved', Icon: CircleCheck },
+  { id: 'closed', label: 'Closed', Icon: CircleX },
+  { id: '', label: 'All', Icon: Layers },
 ] as const;
 
 const toggle = (active: boolean) =>
@@ -60,6 +67,9 @@ interface Counts {
   unassigned: number;
   teams: Record<string, number>;
   none: number;
+  /** Within the picked person or team. */
+  statuses?: Record<string, number>;
+  overdue?: number;
 }
 
 const capital = (c: string) => c[0].toUpperCase() + c.slice(1);
@@ -206,13 +216,11 @@ export function TicketsPage({
   const loadSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    // Shared filters: the counts beside each side-list entry use the same ones.
-    const shared = new URLSearchParams();
-    if (filter) shared.set('status', filter);
-    if (overdue) shared.set('overdue', 'true');
-    if (category) shared.set('category', category);
-    if (q.trim()) shared.set('q', q.trim());
-    const params = new URLSearchParams(shared);
+    const params = new URLSearchParams();
+    if (filter) params.set('status', filter);
+    if (overdue) params.set('overdue', 'true');
+    if (category) params.set('category', category);
+    if (q.trim()) params.set('q', q.trim());
     if (folder === 'mine') params.set('mine', 'true');
     else if (folder === 'unassigned') params.set('unassigned', 'true');
     else if (folder.startsWith('person:')) params.set('assignee', folder.slice(7));
@@ -220,7 +228,7 @@ export function TicketsPage({
     else if (folder.startsWith('team:')) params.set('team', folder.slice(5));
     const [res, countRes] = await Promise.all([
       api(`/api/tickets?${params.toString()}`),
-      api(`/api/tickets/counts?${shared.toString()}`),
+      api(`/api/tickets/counts?${params.toString()}`),
     ]);
     if (!res.ok) return;
     const data = await res.json();
@@ -341,6 +349,14 @@ export function TicketsPage({
   })();
   const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
 
+  const statusCount = (id: string) => {
+    const by = counts?.statuses ?? {};
+    if (id === 'active') return (by.open ?? 0) + (by.pending ?? 0);
+    return id ? (by[id] ?? 0) : Object.values(by).reduce((a, b) => a + b, 0);
+  };
+  const sideHead = 'px-2 mt-5 mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500';
+  const sideCount = (n: number) => n > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{n}</span>;
+
   const sideRow = (active: boolean) =>
     `w-full flex items-center justify-between gap-2 px-2 py-[7px] rounded-md transition-colors ${
       active ? 'bg-sky-500/[0.16] text-white' : 'text-zinc-300 hover:bg-white/[0.05] hover:text-white'
@@ -383,6 +399,11 @@ export function TicketsPage({
     if (view !== 'list') chooseView('list');
   };
 
+  const pickStatus = (id: string) => {
+    setFilter(id);
+    if (view !== 'list') chooseView('list');
+  };
+
   // New tickets slide in and resolved ones slide away, like chats in the Inbox.
   useListMotion(scrollRef, view === 'list' ? (tickets ?? []).map((t) => `t:${t.id}`) : [], `${view} ${loadedFor}`);
 
@@ -402,14 +423,52 @@ export function TicketsPage({
             {counts ? `${counts.all} ${SHORT[filter] ?? ''}` : ''}
           </span>
         </div>
-        <div className="space-y-px text-[13px]">
+        {/* One status and one person or team are picked at a time; Overdue narrows any of them. */}
+        <div className="space-y-px text-[13px]" role="group" aria-label="Status">
+          {FILTERS.map(({ id, label, Icon }) => {
+            const active = view === 'list' && filter === id;
+            return (
+              <button key={id || 'any'} type="button" onClick={() => pickStatus(id)} aria-pressed={active} className={sideRow(active)}>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0 text-sky-400" />
+                  <span className="truncate">{id ? label : 'Any status'}</span>
+                </span>
+                {sideCount(statusCount(id))}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              setOverdue(view === 'list' ? !overdue : true);
+              if (view !== 'list') chooseView('list');
+            }}
+            aria-pressed={view === 'list' && overdue}
+            title={overdue ? 'Show all of them again' : 'Only tickets waiting too long for a first reply'}
+            className={sideRow(view === 'list' && overdue)}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Clock className={`w-4 h-4 shrink-0 ${counts?.overdue ? 'text-amber-400' : 'text-sky-400'}`} />
+              <span className="truncate">Overdue only</span>
+            </span>
+            {view === 'list' && overdue ? (
+              <X className="w-3.5 h-3.5 shrink-0 text-zinc-400" aria-hidden />
+            ) : (
+              Boolean(counts?.overdue) && (
+                <span className="text-[12px] tabular-nums text-amber-400 font-semibold">{counts?.overdue}</span>
+              )
+            )}
+          </button>
+        </div>
+        <div className={sideHead}>Assigned to</div>
+        <div className="space-y-px text-[13px]" role="group" aria-label="Assigned to">
           {folders.map((f) => (
             <button key={f.id} type="button" onClick={() => pickFolder(f.id)} className={sideRow(view === 'list' && folder === f.id)}>
               <span className="flex items-center gap-2.5 min-w-0">
-                <span className="text-sky-400">{f.icon}</span>
-                <span className="truncate">{f.label}</span>
+                <span className="text-sky-400">{f.id === 'all' ? <Users className="w-4 h-4" /> : f.icon}</span>
+                <span className="truncate">{f.id === 'all' ? 'Everyone' : f.label}</span>
               </span>
-              {f.count > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{f.count}</span>}
+              {sideCount(f.count)}
             </button>
           ))}
         </div>
@@ -499,8 +558,9 @@ export function TicketsPage({
       {/* <main> so the light theme styles its cards the same as on other pages. */}
       <main data-vt="page" className="flex-1 min-w-0 min-h-0 bg-[#141416] border border-[#262629] rounded-xl flex flex-col overflow-hidden">
         {/* Fixed top: title (phones), Tickets/Reports, alerts and filters. */}
-        <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3">
-          <div className="flex items-center justify-between gap-3">
+        {/* Wide screens have the statuses in the side list, so the rest fits on one line. */}
+        <div className="shrink-0 px-3 md:px-4 pt-3 pb-3 space-y-3 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:gap-x-3">
+          <div className="flex items-center justify-between gap-3 lg:order-2 lg:ml-auto">
             <h2 className="page-title lg:hidden text-white">Tickets</h2>
             <div className="flex items-center gap-2 ml-auto">
               {teamLive !== null && (
@@ -532,7 +592,7 @@ export function TicketsPage({
             </div>
           </div>
           {trending.map((g, i) => (
-            <div key={i} className="bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
+            <div key={i} className="lg:order-3 lg:w-full lg:mt-3 bg-amber-500/[0.08] border border-amber-400/20 rounded-xl px-3 py-2 text-xs">
               <div className="flex items-center gap-2 text-amber-100">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span className="flex-1 min-w-0 truncate" title={g.subject}>
@@ -568,6 +628,7 @@ export function TicketsPage({
           ))}
 
           {view === 'list' && folder.startsWith('team:') && (
+            <div className="lg:order-3 lg:w-full lg:mt-3">
             <TeamStrip
               teamId={Number(folder.slice(5))}
               refreshKey={tickets}
@@ -584,9 +645,10 @@ export function TicketsPage({
                   : undefined
               }
             />
+            </div>
           )}
           {view === 'list' && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 lg:order-1 lg:flex-1 lg:min-w-0">
               {/* Narrow screens: the side list folds into one picker. */}
               <div className="lg:hidden max-md:order-1">
                 <DarkSelect
@@ -609,7 +671,7 @@ export function TicketsPage({
               </div>
               <div
                 ref={filterBar}
-                className={`relative flex flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 overflow-x-auto max-w-full max-md:w-full max-md:order-none ${SWIPE_ROW}`}
+                className={`lg:hidden relative flex flex-nowrap items-center rounded-full bg-white/[0.05] border border-white/[0.06] p-0.5 overflow-x-auto max-w-full max-md:w-full max-md:order-none ${SWIPE_ROW}`}
               >
                 <SlidingPill activeKey={filter} className="bg-white/[0.13] shadow-sm" />
                 {FILTERS.map((f) => (
@@ -625,7 +687,7 @@ export function TicketsPage({
                   </button>
                 ))}
               </div>
-              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`max-md:order-2 ${toggle(overdue)}`}>
+              <button onClick={() => setOverdue((v) => !v)} aria-pressed={overdue} className={`lg:hidden max-md:order-2 ${toggle(overdue)}`}>
                 Overdue
               </button>
               <DarkSelect
@@ -638,7 +700,7 @@ export function TicketsPage({
                   ...CATEGORIES.map((c) => ({ value: c, label: capital(c) })),
                 ]}
               />
-              <div className="max-md:-order-1 max-md:w-full flex items-center justify-end gap-2 md:flex-1 md:min-w-[220px] md:ml-auto">
+              <div className="max-md:-order-1 max-md:w-full flex items-center justify-end gap-2 md:flex-1 md:min-w-[220px] md:ml-auto lg:justify-start">
               <label className="relative flex-1 min-w-0 md:max-w-xs">
                 <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -798,7 +860,7 @@ export function TicketsPage({
                         className={`flex-1 min-w-0 ${
                           phone
                             ? 'block py-2.5'
-                            : 'py-3 grid items-center gap-4 grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
+                            : 'py-3 grid items-center gap-3 grid-cols-[4.75rem_minmax(0,1fr)_7.5rem_7rem_8rem] 2xl:gap-4 2xl:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
                         }`}
                       >
                         {phone ? (

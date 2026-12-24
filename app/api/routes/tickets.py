@@ -223,6 +223,40 @@ def _base_query(
     return stmt
 
 
+async def _in_folder(
+    stmt: Any,
+    db: AsyncSession,
+    project: Project,
+    user: dict[str, Any],
+    *,
+    mine: bool,
+    unassigned: bool,
+    assignee: str | None,
+    team: str | None,
+) -> Any:
+    """Only the tickets of one side-list entry: a person, nobody, or a team."""
+    if mine:
+        stmt = stmt.where(Ticket.assignee == user.get("sub"))
+    if unassigned:
+        stmt = stmt.where(Ticket.assignee.is_(None))
+    if assignee:
+        stmt = stmt.where(Ticket.assignee == assignee)
+    if team is not None:
+        teams = await project_teams(db, project.id)
+        if team == "none":
+            stmt = stmt.where(
+                or_(Ticket.team_id.is_(None), Ticket.team_id.not_in([t.id for t in teams]))
+            )
+        else:
+            ids = (
+                [t.id for t in teams if user.get("sub") in (t.members or [])]
+                if team == "mine"
+                else [int(team)]
+            )
+            stmt = stmt.where(Ticket.team_id.in_(ids))
+    return stmt
+
+
 @router.get("")
 async def list_tickets(
     status_filter: str | None = Query(None, alias="status"),
@@ -239,27 +273,11 @@ async def list_tickets(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     stmt = _base_query(project, status_filter, overdue, category, q)
-    if mine:
-        stmt = stmt.where(Ticket.assignee == user.get("sub"))
-    if unassigned:
-        stmt = stmt.where(Ticket.assignee.is_(None))
-    if assignee:
-        stmt = stmt.where(Ticket.assignee == assignee)
+    stmt = await _in_folder(
+        stmt, db, project, user, mine=mine, unassigned=unassigned, assignee=assignee, team=team
+    )
     if subscriber_id:
         stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
-    if team is not None:
-        teams = await project_teams(db, project.id)
-        if team == "none":
-            stmt = stmt.where(
-                or_(Ticket.team_id.is_(None), Ticket.team_id.not_in([t.id for t in teams]))
-            )
-        else:
-            ids = (
-                [t.id for t in teams if user.get("sub") in (t.members or [])]
-                if team == "mine"
-                else [int(team)]
-            )
-            stmt = stmt.where(Ticket.team_id.in_(ids))
     rows = (await db.execute(stmt.order_by(desc(Ticket.id)).limit(200))).all()
     return [{**svc.serialize(t), "contact": _contact(lead)} for t, lead in rows]
 
@@ -267,14 +285,22 @@ async def list_tickets(
 @router.get("/counts")
 async def ticket_counts(
     status_filter: str | None = Query(None, alias="status"),
+    mine: bool = False,
+    unassigned: bool = False,
+    assignee: str | None = Query(None, max_length=64),
     overdue: bool = False,
     category: str | None = Query(None, max_length=32),
     q: str | None = Query(None, max_length=100),
+    team: str | None = Query(None, pattern=r"^(none|mine|\d{1,9})$"),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """How many tickets each side-list entry (All, Mine, Unassigned, each team) would show."""
+    """How many tickets each side-list entry would show.
+
+    People and teams are counted within the picked status; each status and "overdue" within the
+    picked person or team.
+    """
     base = _base_query(project, status_filter, overdue, category, q)
     # The database counts per (assignee, team) pair, so this stays quick with many tickets.
     rows = (
@@ -284,6 +310,22 @@ async def ticket_counts(
             )
         )
     ).all()
+
+    async def in_folder(stmt: Any) -> Any:
+        return await _in_folder(
+            stmt, db, project, user, mine=mine, unassigned=unassigned, assignee=assignee, team=team
+        )
+
+    by_status = await in_folder(_base_query(project, None, overdue, category, q))
+    statuses = {
+        s: n
+        for s, n in (
+            await db.execute(
+                by_status.with_only_columns(Ticket.status, func.count()).group_by(Ticket.status)
+            )
+        ).all()
+    }
+    late = await in_folder(_base_query(project, status_filter, True, category, q))
     team_ids = {t.id for t in await project_teams(db, project.id)}
     me = user.get("sub")
     teams: dict[str, int] = {}
@@ -299,6 +341,8 @@ async def ticket_counts(
         "unassigned": sum(n for a, _, n in rows if a is None),
         "teams": teams,
         "none": none,
+        "statuses": statuses,
+        "overdue": await db.scalar(late.with_only_columns(func.count())) or 0,
     }
 
 

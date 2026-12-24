@@ -1155,6 +1155,16 @@
   overflow: visible;
   transition: overflow 0s 380ms allow-discrete;
 }
+/* Tickets far outside the list aren't drawn: switching filters with 200 rows took 0.1 s. */
+.contact-row[data-thread]:not([data-leaving='true']) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+@media (max-width: 767px) {
+  .contact-row[data-thread]:not([data-leaving='true']) {
+    contain-intrinsic-size: auto 82px;
+  }
+}
 .pick-mark {
   display: block;
   flex: none;

@@ -1,7 +1,7 @@
 """Tickets can be given to a team: they start with the chat's team and follow it."""
 
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -9,6 +9,7 @@ from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.ticket import Ticket
 
 PW = "secret-password"
 
@@ -138,6 +139,25 @@ async def test_ticket_counts_and_category(
 
     refund = (await api_client.get("/api/tickets/counts?status=active&category=refund")).json()
     assert refund["all"] == 1 and refund["teams"] == {str(billing["id"]): 1}
+
+    # Each status within the picked person or team, whatever status is picked now.
+    assert counts["statuses"] == {"open": 3} and counts["overdue"] == 0
+    await api_client.patch(f"/api/tickets/{made[1]['id']}", json={"status": "pending"})
+    await db_session.execute(
+        update(Ticket).where(Ticket.id == made[0]["id"]).values(due_at_ms=1)
+    )
+    await db_session.commit()
+
+    async def count(query: str) -> tuple[dict[str, int], int]:
+        got = (await api_client.get(f"/api/tickets/counts?{query}")).json()
+        return got["statuses"], got["overdue"]
+
+    assert await count("status=resolved") == ({"open": 2, "pending": 1}, 0)
+    assert await count("status=active&mine=true") == ({"pending": 1}, 0)
+    assert await count("status=active&unassigned=true") == ({"open": 2}, 1)
+    assert await count(f"status=active&team={billing['id']}") == ({"open": 1, "pending": 1}, 1)
+    assert await count("status=active&team=none") == ({"open": 1}, 0)
+    assert await count("status=active&overdue=true") == ({"open": 1}, 1)
 
     async def ids(query: str) -> set[int]:
         return {t["id"] for t in (await api_client.get(f"/api/tickets?{query}")).json()}
