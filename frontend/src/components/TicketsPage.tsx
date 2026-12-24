@@ -28,6 +28,8 @@ import { ChannelLogo, channelId } from './ChannelDot';
 import { usePhone } from './SwipeChatRow';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import OverlayScrollbar from './OverlayScrollbar';
+import { TICKET_EVENT } from '../inboxNotify';
+import { useListMotion } from '../inboxMotion';
 import { PickMark } from './PickMark';
 import { TicketBulkBar, useBulkTickets } from './TicketBulk';
 
@@ -166,6 +168,8 @@ export function TicketsPage({
   const teamOf = (id: number | null) => teams.find((t) => t.id === id) ?? null;
   const [q, setQ] = useKeptState('tickets.q', was?.q ?? '');
   const [tickets, setTickets] = useState<Ticket[] | null>(was?.tickets ?? null);
+  /** The filters `tickets` was loaded with: another filter shows another list, nothing slides. */
+  const [loadedFor, setLoadedFor] = useState('');
   const [teamLive, setTeamLive] = useState<boolean | null>(was?.teamLive ?? null);
   const [trending, setTrending] = useState<TrendingGroup[]>(was?.trending ?? []);
   const [openGroup, setOpenGroup] = useState<number | null>(was?.openGroup ?? null);
@@ -223,8 +227,27 @@ export function TicketsPage({
     const countData = countRes.ok ? await countRes.json() : null;
     if (seq !== loadSeq.current) return;
     setTickets(data);
+    setLoadedFor(params.toString());
     setCounts(countData);
   }, [filter, overdue, category, folder, q]);
+
+  // A ticket was raised or changed: show it now. Many at once (a bulk change) are one refresh.
+  useEffect(() => {
+    let timer = 0;
+    const onTicket = () => {
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        setNow(Date.now());
+        void load();
+      }, 500);
+    };
+    window.addEventListener(TICKET_EVENT, onTicket);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(TICKET_EVENT, onTicket);
+    };
+  }, [load]);
 
   useEffect(() => {
     api('/api/auth/me')
@@ -359,6 +382,9 @@ export function TicketsPage({
     setFolder(id);
     if (view !== 'list') chooseView('list');
   };
+
+  // New tickets slide in and resolved ones slide away, like chats in the Inbox.
+  useListMotion(scrollRef, view === 'list' ? (tickets ?? []).map((t) => `t:${t.id}`) : [], `${view} ${loadedFor}`);
 
   const filterBar = useShowActive<HTMLDivElement>(`${view} ${filter}`);
 
@@ -751,7 +777,7 @@ export function TicketsPage({
                     );
                     const on = selecting && bulk.picked.has(t.id);
                     return (
-                      <div key={t.id} className="contact-row group/row" data-leaving={bulk.leaves(saved)}>
+                      <div key={t.id} data-thread={`t:${t.id}`} className="contact-row group/row" data-leaving={bulk.leaves(saved)}>
                       <button
                         type="button"
                         data-zoom-id={`t:${t.id}`}

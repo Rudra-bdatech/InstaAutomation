@@ -89,7 +89,10 @@ interface Snapshot {
 
 const rowsOf = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[data-thread]'));
 
-/** `ids` is the list in order; `view` is everything the person picks (filter, sorting, search). */
+/**
+ * `ids` is the list in order (the `data-thread` of each row); `view` is everything the person picks
+ * (filter, sorting, search). Also used by the Tickets page.
+ */
 export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: string[], view: string) {
   const order = ids.join('\n');
   const shown = useRef({ order, view });
@@ -112,7 +115,8 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
         const id = row.dataset.thread ?? '';
         const r = row.getBoundingClientRect();
         snap.tops.set(id, r.top);
-        if (!stays.has(id) && r.bottom > area.top && r.top < area.bottom && snap.leaving.length < MAX_LEAVING) {
+        // A row that already folded away (height 0) has nothing left to show.
+        if (!stays.has(id) && r.height > 1 && r.bottom > area.top && r.top < area.bottom && snap.leaving.length < MAX_LEAVING) {
           snap.leaving.push({
             node: row.cloneNode(true) as HTMLElement,
             top: r.top - area.top + list.scrollTop,

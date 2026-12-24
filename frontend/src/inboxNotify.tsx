@@ -11,6 +11,8 @@ export const inboxView: { activeSubId: string | null } = { activeSubId: null };
 
 /** Fired on window for every new inbox message, so live views (Channels graphs) refresh. */
 export const INBOX_MESSAGE_EVENT = 'ha:inbox-message';
+/** A ticket was raised or changed, by a customer or a teammate. */
+export const TICKET_EVENT = 'ha:ticket';
 
 const BASE_TITLE = 'HelpAssist';
 const PROMPT_DISMISSED_KEY = 'ha:notify-prompt-dismissed';
@@ -334,6 +336,7 @@ export function useInboxNotifications(opts: {
             };
           };
           if (event.type === 'message.created') window.dispatchEvent(new Event(INBOX_MESSAGE_EVENT));
+          if (event.type === 'ticket.updated') window.dispatchEvent(new Event(TICKET_EVENT));
           if (event.type === 'message.created' || event.type === 'note.mention') {
             // The bell entry is written just after the event, so give it a moment.
             // Usually it is there quickly; the later look catches a slow one.
