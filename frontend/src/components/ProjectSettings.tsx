@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -33,7 +33,14 @@ import {
 } from 'lucide-react';
 import { BonePage } from './Skeleton';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
-import { SettingsBack, SettingsGroup, SettingsPhoneList, useGeneralPage } from './SettingsPhoneList';
+import {
+  SettingsBack,
+  SettingsGroup,
+  SettingsPhoneList,
+  SettingsSideList,
+  useGeneralPage,
+  type GeneralRow,
+} from './SettingsPhoneList';
 import { CustomFieldsCard } from './CustomFields';
 import { InboxTeamsCard } from './InboxTeams';
 import { FONT_IDS, FontPicker } from './FontPicker';
@@ -150,6 +157,9 @@ export function ProjectSettings({
   const [preview, setPreview] = useState<PreviewValues | null>(null);
   const [phonePreview, setPhonePreview] = useState(false);
   const nav = useGeneralPage();
+  const [unsaved, setUnsaved] = useState({ website: false, hours: false });
+  const websiteUnsaved = useCallback((v: boolean) => setUnsaved((u) => ({ ...u, website: v })), []);
+  const hoursUnsaved = useCallback((v: boolean) => setUnsaved((u) => ({ ...u, hours: v })), []);
 
   useEffect(() => {
     if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
@@ -204,6 +214,42 @@ export function ProjectSettings({
   const mobileSwitcher = role === 'admin' && (
     <SettingsTabs section={isGeneral ? 'general' : 'chat-editor'} onChange={onSectionChange} showBanners={bannersOn} />
   );
+
+  const topics: { title: string; rows: GeneralRow[] }[] = [
+    {
+      title: 'Chatbot',
+      rows: [
+        { id: 'ai', title: 'AI replies', detail: project.ai_enabled ? 'On' : 'Off', unsaved: aiDirty, icon: Sparkles, tint: 'bg-violet-500/15 text-violet-300' },
+        {
+          id: 'website',
+          title: 'Website chatbot',
+          detail:
+            project.widget_origins.length === 0
+              ? 'Not set up'
+              : `${project.widget_origins.length} ${project.widget_origins.length === 1 ? 'website' : 'websites'}`,
+          unsaved: unsaved.website,
+          icon: Globe,
+          tint: 'bg-sky-500/15 text-sky-300',
+        },
+        { id: 'banners', title: 'Website banners', detail: bannersOn ? 'On' : 'Off', icon: Megaphone, tint: 'bg-amber-500/15 text-amber-300' },
+      ],
+    },
+    {
+      title: 'Team',
+      rows: [
+        { id: 'hours', title: 'Team availability', unsaved: unsaved.hours, icon: Clock, tint: 'bg-emerald-500/15 text-emerald-300' },
+        { id: 'teams', title: 'Teams', icon: UsersRound, tint: 'bg-violet-500/15 text-violet-300' },
+        { id: 'replies', title: 'Saved replies', icon: MessageSquare, tint: 'bg-emerald-500/15 text-emerald-300' },
+      ],
+    },
+    {
+      title: 'Customers',
+      rows: [
+        { id: 'fields', title: 'Custom fields', icon: ListChecks, tint: 'bg-sky-500/15 text-sky-300' },
+        { id: 'photos', title: 'Customer photos', detail: gravatarOn ? 'On' : 'Off', icon: CircleUserRound, tint: 'bg-teal-500/15 text-teal-300' },
+      ],
+    },
+  ];
 
   const banners = (
     <>
@@ -331,7 +377,7 @@ export function ProjectSettings({
 
   return (
     <div ref={nav.box} className="min-w-0 space-y-4">
-      {nav.page && isGeneral ? <SettingsBack onBack={nav.back} /> : mobileSwitcher}
+      {nav.phone && nav.page && isGeneral ? <SettingsBack onBack={nav.back} /> : mobileSwitcher}
 
       {/* Main Settings Content */}
       <div className="min-w-0">
@@ -339,57 +385,25 @@ export function ProjectSettings({
 
         {isGeneral && (
           <div className="w-full min-w-0 space-y-4">
-            <header className={nav.page ? 'hidden' : ''}>
+            <header className={nav.phone && nav.page ? 'hidden' : ''}>
               <h2 className="text-2xl font-semibold tracking-[-0.025em] text-white">General & Setup</h2>
               <p className="text-xs text-zinc-500 mt-1">
                 AI replies, team availability, and website chatbot setup.
               </p>
             </header>
 
-            {nav.phone && !nav.page && (
-              <SettingsPhoneList
-                cameBack={nav.cameBack}
-                onOpen={nav.open}
-                groups={[
-                  {
-                    title: 'Chatbot',
-                    rows: [
-                      { id: 'ai', title: 'AI replies', detail: project.ai_enabled ? 'On' : 'Off', unsaved: aiDirty, icon: Sparkles, tint: 'bg-violet-500/15 text-violet-300' },
-                      {
-                        id: 'website',
-                        title: 'Website chatbot',
-                        detail:
-                          project.widget_origins.length === 0
-                            ? 'Not set up'
-                            : `${project.widget_origins.length} ${project.widget_origins.length === 1 ? 'website' : 'websites'}`,
-                        icon: Globe,
-                        tint: 'bg-sky-500/15 text-sky-300',
-                      },
-                      { id: 'banners', title: 'Website banners', detail: bannersOn ? 'On' : 'Off', icon: Megaphone, tint: 'bg-amber-500/15 text-amber-300' },
-                    ],
-                  },
-                  {
-                    title: 'Team',
-                    rows: [
-                      { id: 'hours', title: 'Team availability', icon: Clock, tint: 'bg-emerald-500/15 text-emerald-300' },
-                      { id: 'teams', title: 'Teams', icon: UsersRound, tint: 'bg-violet-500/15 text-violet-300' },
-                      { id: 'replies', title: 'Saved replies', icon: MessageSquare, tint: 'bg-emerald-500/15 text-emerald-300' },
-                    ],
-                  },
-                  {
-                    title: 'Customers',
-                    rows: [
-                      { id: 'fields', title: 'Custom fields', icon: ListChecks, tint: 'bg-sky-500/15 text-sky-300' },
-                      { id: 'photos', title: 'Customer photos', detail: gravatarOn ? 'On' : 'Off', icon: CircleUserRound, tint: 'bg-teal-500/15 text-teal-300' },
-                    ],
-                  },
-                ]}
-              />
-            )}
+            {/* Same sizes as the Help Center: a 240px list, and the rest of the width beside it. */}
+            <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] md:gap-5 md:items-start">
+              {/* Stays in view on computers while the topic beside it scrolls. */}
+              <div className={`md:sticky md:top-4 ${nav.phone && nav.page ? 'hidden' : ''}`}>
+                {nav.phone ? (
+                  <SettingsPhoneList groups={topics} cameBack={nav.cameBack} onOpen={nav.open} />
+                ) : (
+                  <SettingsSideList groups={topics} page={nav.page} onOpen={nav.open} />
+                )}
+              </div>
 
-            <div className={`grid grid-cols-1 lg:grid-cols-2 gap-6 items-start ${nav.phone && !nav.page ? 'hidden' : ''}`}>
-              <div className="max-md:contents min-w-0 space-y-4">
-
+              <div className={`min-w-0 ${nav.page ? '' : 'hidden'}`}>
                 <SettingsGroup id="ai" nav={nav}>
                 <SectionTitle
                   icon={<Sparkles className="w-4 h-4 text-violet-300" />}
@@ -448,7 +462,7 @@ export function ProjectSettings({
                 </SettingsGroup>
 
                 <SettingsGroup id="hours" nav={nav}>
-                <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} />
+                <WorkingHoursCard project={project} onSave={save} saved={saved === 'hours'} onUnsaved={hoursUnsaved} />
                 </SettingsGroup>
 
                 <SettingsGroup id="replies" nav={nav}>
@@ -562,15 +576,14 @@ export function ProjectSettings({
                   </div>
                 </div>
                 </SettingsGroup>
-              </div>
 
-              <div className="max-md:contents min-w-0 space-y-4">
                 <SettingsGroup id="website" nav={nav}>
                 <WebsiteChatSetup
                   project={project}
                   onSave={save}
                   onProjectUpdated={setProject}
                   saved={saved === 'widget-setup'}
+                  onUnsaved={websiteUnsaved}
                 />
                 </SettingsGroup>
               </div>
@@ -2982,11 +2995,13 @@ function WebsiteChatSetup({
   onSave,
   onProjectUpdated,
   saved,
+  onUnsaved,
 }: {
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   onProjectUpdated: (p: ProjectDetail) => void;
   saved: boolean;
+  onUnsaved: (unsaved: boolean) => void;
 }) {
   const [origins, setOrigins] = useState(project.widget_origins.join('\n'));
   const [mode, setMode] = useState<IdentifyMode>(() => initialMode(project));
@@ -3100,6 +3115,7 @@ function WebsiteChatSetup({
     (mode === 'login' && askLoggedOut !== Boolean(project.widget_settings.ask_contact)) ||
     alwaysAskTicketContact !== Boolean(project.widget_settings.always_ask_ticket_contact) ||
     emailPoweredBy !== savedPoweredBy;
+  useEffect(() => onUnsaved(setupDirty), [onUnsaved, setupDirty]);
 
   const saveSetup = () =>
     onSave(

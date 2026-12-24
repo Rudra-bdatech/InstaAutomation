@@ -26,10 +26,12 @@ export function WorkingHoursCard({
   project,
   onSave,
   saved,
+  onUnsaved,
 }: {
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   saved: boolean;
+  onUnsaved: (unsaved: boolean) => void;
 }) {
   const [s, setS] = useState<TicketSettings>(project.ticket_settings);
 
@@ -50,6 +52,7 @@ export function WorkingHoursCard({
     Boolean(s.auto_assign) !== Boolean(project.ticket_settings.auto_assign) ||
     Boolean(s.overdue_alert) !== Boolean(project.ticket_settings.overdue_alert) ||
     [...s.days].sort().join(',') !== [...project.ticket_settings.days].sort().join(',');
+  useEffect(() => onUnsaved(dirty), [onUnsaved, dirty]);
 
   return (
     <>
@@ -94,7 +97,7 @@ export function WorkingHoursCard({
               ))}
             </div>
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 text-xs text-zinc-400">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:flex items-center gap-2 w-full sm:w-auto">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                 <input
                   type="time"
                   value={s.start}
