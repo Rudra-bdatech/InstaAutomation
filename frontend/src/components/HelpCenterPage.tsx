@@ -296,6 +296,10 @@ export function HelpCenterPage({
   }, []);
   const [collectionDialog, setCollectionDialog] = useState<HelpCollection | 'new' | null>(null);
   const [deleteCollection, setDeleteCollection] = useState<HelpCollection | null>(null);
+  /** On phones: the collection or section whose ⋯ was tapped (there is no mouse to point with). */
+  const [rowMenu, setRowMenu] = useState<{ collection: HelpCollection } | { section: HelpSection } | null>(null);
+  const lastRowMenu = useRef(rowMenu); // keeps the words while the sheet slides away
+  if (rowMenu) lastRowMenu.current = rowMenu;
   const [creating, setCreating] = useState(false);
   const [siteOpen, setSiteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -675,7 +679,7 @@ export function HelpCenterPage({
               if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
               if (e.key === 'Escape') setSectionDraft(null);
             }}
-            className="flex-1 bg-black/20 border border-white/[0.12] rounded-lg px-2 py-1 text-xs font-semibold text-white focus:outline-none"
+            className="flex-1 bg-black/20 border border-white/[0.12] rounded-lg px-2 py-1 text-base md:text-xs font-semibold text-white focus:outline-none"
           />
         ) : (
           <p className={`flex-1 text-xs font-semibold uppercase tracking-wide ${sec ? 'text-zinc-300' : 'text-zinc-500'}`}>
@@ -683,7 +687,18 @@ export function HelpCenterPage({
           </p>
         )}
         {sec && !editing && (
-          <div className="hidden group-hover:flex items-center">
+          <button
+            type="button"
+            onClick={() => setRowMenu({ section: sec })}
+            aria-label={`Options for ${sec.title}`}
+            aria-haspopup="dialog"
+            className="apple-press md:hidden -my-3 -mr-2 w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center text-zinc-400"
+          >
+            <MoreHorizontal size={16} />
+          </button>
+        )}
+        {sec && !editing && (
+          <div className="hidden md:group-hover:flex items-center">
             <button type="button" title="New article in this section" onClick={() => void newArticle('', sec.id)} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Plus size={12} /></button>
             <button type="button" title="Rename" onClick={() => setSectionDraft({ id: sec.id, title: sec.title })} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Pencil size={12} /></button>
             <button type="button" title="Delete section" onClick={() => setDeleteSection(sec)} className="p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-white/[0.08]"><Trash2 size={12} /></button>
@@ -808,6 +823,58 @@ export function HelpCenterPage({
         </MobileBottomSheet>
       </div>
 
+      {(() => {
+        const row = rowMenu ?? lastRowMenu.current;
+        if (!row) return null;
+        const name = 'collection' in row ? row.collection.title : row.section.title;
+        const then = (act: () => void) => () => {
+          setRowMenu(null);
+          act();
+        };
+        return (
+          <MobileBottomSheet
+            open={rowMenu !== null}
+            onClose={() => setRowMenu(null)}
+            label={`Options for ${name}`}
+            header={<h2 className="px-5 pb-2 text-[17px] font-semibold tracking-tight text-white truncate max-w-[100vw]">{name}</h2>}
+          >
+            <div className="px-2 pb-1 space-y-3">
+              <SheetGroup>
+                {'collection' in row ? (
+                  <SheetRow
+                    icon={<Pencil size={18} className="text-zinc-400" />}
+                    label="Edit collection"
+                    onClick={then(() => setCollectionDialog(row.collection))}
+                  />
+                ) : (
+                  <>
+                    <SheetRow
+                      icon={<Plus size={18} className="text-zinc-400" />}
+                      label="New article here"
+                      onClick={then(() => void newArticle('', row.section.id))}
+                    />
+                    <SheetRow
+                      icon={<Pencil size={18} className="text-zinc-400" />}
+                      label="Rename section"
+                      onClick={then(() => setSectionDraft({ id: row.section.id, title: row.section.title }))}
+                    />
+                  </>
+                )}
+              </SheetGroup>
+              <SheetGroup>
+                <SheetRow
+                  icon={<Trash2 size={18} className="text-rose-400" />}
+                  label={'collection' in row ? 'Delete collection' : 'Delete section'}
+                  onClick={then(() =>
+                    'collection' in row ? setDeleteCollection(row.collection) : setDeleteSection(row.section),
+                  )}
+                />
+              </SheetGroup>
+            </div>
+          </MobileBottomSheet>
+        );
+      })()}
+
       {bulkNote && (
         <div className="flex items-center gap-2 rounded-xl bg-white/[0.05] border border-white/[0.08] px-3 py-2 text-sm text-zinc-200">
           <span className="flex-1">{bulkNote}</span>
@@ -849,7 +916,7 @@ export function HelpCenterPage({
         <div className="grid md:grid-cols-[240px_1fr] gap-5 items-start">
           {/* Collections */}
           <div data-tour="collections" className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-2 space-y-0.5 md:sticky md:top-4">
-            {navRow('all', filter === 'all', <><FileText size={15} /> <span className="flex-1 text-left">All articles</span><span className="text-xs text-zinc-500">{data.articles.length}</span></>, () => setFilter('all'))}
+            {navRow('all', filter === 'all', <><FileText size={15} /> <span className="flex-1 text-left">All articles</span><span className="max-md:mr-7 text-xs text-zinc-500">{data.articles.length}</span></>, () => setFilter('all'))}
             <div className="flex items-center justify-between px-3 pt-3 pb-1">
               <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">Collections</p>
               <button type="button" title="New collection" onClick={() => setCollectionDialog('new')} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.07]">
@@ -890,19 +957,28 @@ export function HelpCenterPage({
                       <GripVertical size={12} className="-ml-2 text-zinc-600 opacity-0 group-hover:opacity-100 cursor-grab" />
                       <Icon size={15} />
                       <span className="flex-1 text-left truncate">{c.title}</span>
-                      <span className="text-xs text-zinc-500 group-hover:opacity-0">{c.article_count}</span>
+                      <span className="max-md:mr-7 text-xs text-zinc-500 md:group-hover:opacity-0">{c.article_count}</span>
                     </>,
                     () => setFilter(c.id),
                     c.id,
                   )}
-                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden group-hover:flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => setRowMenu({ collection: c })}
+                    aria-label={`Options for ${c.title}`}
+                    aria-haspopup="dialog"
+                    className="apple-press md:hidden absolute right-0 inset-y-0 my-auto w-10 h-9 rounded-full inline-flex items-center justify-center text-zinc-400"
+                  >
+                    <MoreHorizontal size={16} />
+                  </button>
+                  <div className="absolute right-1.5 top-1/2 -translate-y-1/2 hidden md:group-hover:flex items-center">
                     <button type="button" title="Edit" onClick={() => setCollectionDialog(c)} className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.08]"><Pencil size={12} /></button>
                     <button type="button" title="Delete" onClick={() => setDeleteCollection(c)} className="p-1 rounded-md text-zinc-400 hover:text-rose-300 hover:bg-white/[0.08]"><Trash2 size={12} /></button>
                   </div>
                 </div>
               );
             })}
-            {navRow('none', filter === 'none', <><span className="w-[15px]" /><span className="flex-1 text-left">No collection</span><span className="text-xs text-zinc-500">{noneCount}</span></>, () => setFilter('none'), null)}
+            {navRow('none', filter === 'none', <><span className="w-[15px]" /><span className="flex-1 text-left">No collection</span><span className="max-md:mr-7 text-xs text-zinc-500">{noneCount}</span></>, () => setFilter('none'), null)}
           </div>
 
           {/* Articles */}
