@@ -268,17 +268,22 @@ async def list_tickets(
     q: str | None = Query(None, max_length=100),
     subscriber_id: str | None = None,
     team: str | None = Query(None, pattern=r"^(none|mine|\d{1,9})$"),
+    before: int | None = Query(None, ge=1, le=2**31 - 1),
+    limit: int = Query(200, ge=1, le=2000),
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
+    """Newest first. `before` (a ticket id) gives the ones older than that."""
     stmt = _base_query(project, status_filter, overdue, category, q)
     stmt = await _in_folder(
         stmt, db, project, user, mine=mine, unassigned=unassigned, assignee=assignee, team=team
     )
     if subscriber_id:
         stmt = stmt.where(Ticket.subscriber_id == subscriber_id)
-    rows = (await db.execute(stmt.order_by(desc(Ticket.id)).limit(200))).all()
+    if before is not None:
+        stmt = stmt.where(Ticket.id < before)
+    rows = (await db.execute(stmt.order_by(desc(Ticket.id)).limit(limit))).all()
     return [{**svc.serialize(t), "contact": _contact(lead)} for t, lead in rows]
 
 

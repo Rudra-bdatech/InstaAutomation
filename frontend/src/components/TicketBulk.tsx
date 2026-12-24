@@ -12,6 +12,8 @@ type Change = Partial<Pick<Ticket, 'status' | 'assignee' | 'team_id' | 'category
 
 /** A change waits this long before it is saved, so Undo can stop it before a customer hears. */
 const HOLD_MS = 6000;
+/** The server changes at most this many at once. */
+export const MAX_PICKED = 200;
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const isActive = (s: TicketStatus) => s === 'open' || s === 'pending';
@@ -52,7 +54,7 @@ export function useBulkTickets({
   const shown = (tickets ?? []).filter((t) => !leaves(t));
   // Only what the filters show right now is changed, never a hidden pick.
   const chosen = shown.filter((t) => picked.has(t.id));
-  const all = shown.length > 0 && chosen.length === shown.length;
+  const all = shown.length > 0 && chosen.length >= Math.min(shown.length, MAX_PICKED);
 
   const save = async (work: Held) => {
     try {
@@ -197,13 +199,23 @@ export function useBulkTickets({
     start: () => setSelecting(true),
     stop,
     picked,
-    toggle: (id: number) =>
+    toggle: (id: number) => {
+      if (!picked.has(id) && chosen.length >= MAX_PICKED) {
+        setNote(`You can change ${MAX_PICKED} tickets at a time`);
+        return;
+      }
       setPicked((cur) => {
         const next = new Set(cur);
         if (!next.delete(id)) next.add(id);
         return next;
-      }),
-    toggleAll: () => setPicked(all ? new Set() : new Set(shown.map((t) => t.id))),
+      });
+    },
+    toggleAll: () => {
+      if (!all && shown.length > MAX_PICKED) setNote(`Picked the newest ${MAX_PICKED}: that is the most at a time`);
+      setPicked(all ? new Set() : new Set(shown.slice(0, MAX_PICKED).map((t) => t.id)));
+    },
+    /** How many "Select all" picks. */
+    most: Math.min(shown.length, MAX_PICKED),
     shown,
     chosen,
     all,

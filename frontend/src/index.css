@@ -1155,16 +1155,19 @@
   overflow: visible;
   transition: overflow 0s 380ms allow-discrete;
 }
-/* Tickets far outside the list aren't drawn: switching filters with 200 rows took 0.1 s. */
-.contact-row[data-thread]:not([data-leaving='true']) {
+/* Blocks of tickets far outside the list aren't drawn, so a long list stays quick. In blocks,
+   because the browser checks each one on every scroll step. */
+.ticket-block {
   content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
+  contain-intrinsic-height: auto calc(var(--rows) * 64px);
+  overflow-clip-margin: 400px; /* rows slide in from the block above */
 }
 @media (max-width: 767px) {
-  .contact-row[data-thread]:not([data-leaving='true']) {
-    contain-intrinsic-size: auto 82px;
-  }
+  .ticket-block { contain-intrinsic-height: auto calc(var(--rows) * 82px); }
 }
+.ticket-block:first-child > .contact-row:first-child > button { border-top-width: 0; }
+/* The same colour as its see-through white, but solid: the browser then moves it without repainting. */
+:root:not([data-theme='light']) .ticket-list { background-color: #1d1d1f; }
 .pick-mark {
   display: block;
   flex: none;

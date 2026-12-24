@@ -163,6 +163,12 @@ async def test_ticket_counts_and_category(
         return {t["id"] for t in (await api_client.get(f"/api/tickets?{query}")).json()}
 
     assert await ids(f"category=refund&team={billing['id']}") == {made[0]["id"]}
+    # Older pages: newest first, then the ones before the last of those.
+    newest = (await api_client.get("/api/tickets?limit=2")).json()
+    assert [t["id"] for t in newest] == [made[2]["id"], made[1]["id"]]
+    assert await ids(f"limit=2&before={newest[-1]['id']}") == {made[0]["id"]}
+    assert await ids(f"before={made[0]['id']}") == set()
+    assert (await api_client.get("/api/tickets?limit=5000")).status_code == 422
     assert await ids("unassigned=true") == {made[0]["id"], made[2]["id"]}
     assert (await api_client.get("/api/tickets?category=bogus")).status_code == 400
 

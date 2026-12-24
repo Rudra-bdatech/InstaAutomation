@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   AlertTriangle,
   CircleCheck,
@@ -19,13 +19,13 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { isComingBack, preloadChat } from '../zoomTransition';
-import { useKeptState } from '../reloadMemory';
+import { keepValue, keptValue, useKeptState } from '../reloadMemory';
 import { BoneRows } from './Skeleton';
 import { EmptyState } from './EmptyState';
 import type { PersonRef } from './TeammateCard';
 import type { OpenedContact } from './LiveInbox';
 import { DarkSelect } from './DarkSelect';
-import { EDIT_TEAM_KEY, useInboxTeams } from './InboxTeams';
+import { EDIT_TEAM_KEY, useInboxTeams, type InboxTeam } from './InboxTeams';
 import { TeamIcon, teamLook } from './teamIcons';
 import { TeamPeek, TeamStrip, fetchTeamSummary, type TeamSummary } from './TicketTeamPeople';
 import { TicketReportCard } from './TicketReportCard';
@@ -38,7 +38,7 @@ import OverlayScrollbar from './OverlayScrollbar';
 import { TICKET_EVENT } from '../inboxNotify';
 import { useListMotion } from '../inboxMotion';
 import { PickMark } from './PickMark';
-import { TicketBulkBar, useBulkTickets } from './TicketBulk';
+import { MAX_PICKED, TicketBulkBar, useBulkTickets } from './TicketBulk';
 
 const FILTERS = [
   { id: 'active', label: 'Active', Icon: Inbox },
@@ -72,6 +72,47 @@ interface Counts {
   overdue?: number;
 }
 
+/** Tickets that came back unchanged stay the same object, so their rows aren't drawn again. */
+function keepSame(cur: Ticket[] | null, next: Ticket[]): Ticket[] {
+  if (!cur?.length) return next;
+  const had = new Map(cur.map((t) => [t.id, t]));
+  return next.map((t) => {
+    const old = had.get(t.id);
+    return old && JSON.stringify(old) === JSON.stringify(t) ? old : t;
+  });
+}
+
+interface Block {
+  key: number;
+  tickets: Ticket[];
+}
+
+const BLOCK = 25;
+let lastBlock = 0;
+
+/**
+ * The list in blocks (see .ticket-block). A ticket stays in its block when others come or go, so
+ * no row is built again; a new one joins the block of the ticket below it.
+ */
+function toBlocks(tickets: Ticket[], cur: Block[]): Block[] {
+  const at = new Map<number, number>();
+  for (const b of cur) for (const t of b.tickets) at.set(t.id, b.key);
+  const out: Block[] = [];
+  let next: number | null = null; // the block of the ticket below
+  for (let i = tickets.length - 1; i >= 0; i--) {
+    const known = at.get(tickets[i].id);
+    if (known !== undefined) next = known;
+    const last: Block | undefined = out[out.length - 1];
+    if (next !== null) {
+      if (last?.key === next) last.tickets.push(tickets[i]);
+      else out.push({ key: next, tickets: [tickets[i]] });
+    } else if (last && (i + 1) % BLOCK) last.tickets.push(tickets[i]);
+    else out.push({ key: ++lastBlock, tickets: [tickets[i]] });
+  }
+  out.reverse().forEach((b) => b.tickets.reverse());
+  return out;
+}
+
 const capital = (c: string) => c[0].toUpperCase() + c.slice(1);
 
 function savedView(): 'list' | 'reports' {
@@ -82,9 +123,10 @@ function savedView(): 'list' | 'reports' {
   }
 }
 
-/** All tickets of the project, with filters; clicking one opens its chat in the Inbox. */
-/** The server sends at most this many tickets per list. */
-const LIST_LIMIT = 200;
+/** The list loads this many tickets at a time, and more on scrolling down. */
+const PAGE = 100;
+/** As far as it goes. */
+const MOST = 2000;
 const HIDE_EMPTY_KEY = 'instaflow.tickets.hideEmptyTeams';
 
 /** The page as it was when a chat was opened from it, so coming back finds it the same. */
@@ -106,6 +148,170 @@ interface Left {
 }
 let left: Left | null = null;
 
+/** One ticket. Drawn again only when something in it changes: there can be many. */
+const TicketRow = memo(function TicketRow({
+  t,
+  team,
+  due,
+  late,
+  phone,
+  selecting,
+  on,
+  leaving,
+  onPress,
+}: {
+  t: Ticket;
+  team: InboxTeam | null;
+  due: string | null;
+  late: boolean;
+  phone: boolean;
+  selecting: boolean;
+  on: boolean;
+  leaving: boolean;
+  onPress: (t: Ticket) => void;
+}) {
+  const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
+  const look = team && teamLook(team);
+  const TeamMark = look?.icon.Icon;
+  // A pill of its own: inside a clipped text line its border lost its bottom edge.
+  const teamPill = team && look && TeamMark && (
+    <span
+      className="shrink-0 inline-flex items-center gap-1 h-[18px] pl-1.5 pr-2 rounded-full border text-[9px] font-medium leading-none whitespace-nowrap"
+      style={{ color: look.fg, backgroundColor: `${look.fg}1a`, borderColor: `${look.fg}4d` }}
+    >
+      <TeamMark className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden />
+      {team.name}
+    </span>
+  );
+  const status = (
+    <span className={`shrink-0 whitespace-nowrap text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
+      {STATUS_LABEL[t.status]}
+    </span>
+  );
+  const rating = t.rating != null && (
+    <span className="shrink-0 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
+      ★ {t.rating}/5
+    </span>
+  );
+  const from = (
+    <span className="flex items-center gap-1.5 text-[11.5px] text-zinc-500 min-w-0">
+      <ChannelLogo channel={channelId(t.channel)} />
+      <span className="truncate">
+        {who} · {capital(t.category)}
+      </span>
+    </span>
+  );
+  const when = (
+    <span className={`shrink-0 text-[11px] ${late ? 'text-rose-300' : 'text-zinc-400'}`}>
+      {due ?? new Date(t.updated_at_ms).toLocaleDateString()}
+    </span>
+  );
+  return (
+    <div data-thread={`t:${t.id}`} className="contact-row" data-leaving={leaving}>
+    <button
+      type="button"
+      data-zoom-id={`t:${t.id}`}
+      role={selecting ? 'checkbox' : undefined}
+      aria-checked={selecting ? on : undefined}
+      onPointerDown={(e) => {
+        if (!selecting && e.button === 0) preloadChat(t.subscriber_id);
+      }}
+      onClick={() => onPress(t)}
+      className={`min-h-0 overflow-hidden w-full flex items-center gap-3 text-left px-4 border-t border-[#262629] transition-colors ${
+        on ? 'bg-[#0a84ff]/[0.09]' : 'hover:bg-white/[0.02] active:bg-white/[0.04]'
+      }`}
+    >
+    <span className="pick-slot">
+      <PickMark on={on} />
+    </span>
+    <span
+      className={`flex-1 min-w-0 ${
+        phone
+          ? 'block py-2.5'
+          : 'py-3 grid items-center gap-3 grid-cols-[4.75rem_minmax(0,1fr)_7.5rem_7rem_8rem] 2xl:gap-4 2xl:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
+      }`}
+    >
+      {phone ? (
+        <>
+          <span className="flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate text-[11px] text-zinc-500">
+              <span className="text-xs font-semibold text-white">#{t.number}</span> · {t.assignee || 'Unassigned'}
+            </span>
+            {when}
+          </span>
+          <span className="block mt-0.5 text-sm text-zinc-200 truncate">{t.subject}</span>
+          <span className="mt-1 flex items-center justify-between gap-2">
+            {from}
+            <span className="shrink-0 flex items-center gap-1.5">
+              {rating}
+              {teamPill}
+              {status}
+            </span>
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="text-xs font-semibold text-white">#{t.number}</span>
+          <span className="min-w-0">
+            <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
+            <span className="block mt-0.5">{from}</span>
+          </span>
+          <span className="flex items-center gap-2">
+            {status}
+            {rating}
+          </span>
+          {when}
+          <span className="min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
+            {teamPill}
+            <span className="min-w-0 truncate">{t.assignee || 'Unassigned'}</span>
+          </span>
+        </>
+      )}
+    </span>
+    </button>
+    </div>
+  );
+});
+
+/** Rows are built this far above and below the screen. */
+const NEAR_PX = 2000;
+
+/**
+ * One block of rows. Far from the screen only its height is left, so the page stays as quick with
+ * thousands of tickets as with a hundred.
+ */
+function TicketBlock({ tickets, row }: { tickets: Ticket[]; row: (t: Ticket) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(true);
+  const count = useRef(tickets.length);
+  count.current = tickets.length;
+  const rowHeight = useRef(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        if (!e.isIntersecting && el.childElementCount) rowHeight.current = e.boundingClientRect.height / count.current;
+        setNear(e.isIntersecting);
+      },
+      { root: el.closest('.ticket-list'), rootMargin: `${NEAR_PX}px 0px` },
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className="ticket-block"
+      style={{ '--rows': tickets.length, height: near ? undefined : rowHeight.current * tickets.length } as CSSProperties}
+    >
+      {near && tickets.map(row)}
+    </div>
+  );
+}
+
+/** All tickets of the project, with filters; clicking one opens its chat in the Inbox. */
 export function TicketsPage({
   projectId,
   onOpenChat,
@@ -214,8 +420,14 @@ export function TicketsPage({
 
   // Only the newest request may fill the list: a slow older one (other filters) is dropped.
   const loadSeq = useRef(0);
-  const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
+  const loading = useRef(false);
+  /** How many tickets the list holds: a refresh asks for all of them again. */
+  const want = useRef(keptValue<number>('tickets.want') ?? Math.max(PAGE, was?.tickets?.length ?? 0));
+  useEffect(() => keepValue('tickets.want', () => want.current), []);
+  const wantFor = useRef<string | null>(null);
+  const [hasMore, setHasMore] = useState((was?.tickets?.length ?? 0) >= PAGE);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const filters = (() => {
     const params = new URLSearchParams();
     if (filter) params.set('status', filter);
     if (overdue) params.set('overdue', 'true');
@@ -226,18 +438,57 @@ export function TicketsPage({
     else if (folder.startsWith('person:')) params.set('assignee', folder.slice(7));
     else if (folder === 'none') params.set('team', 'none');
     else if (folder.startsWith('team:')) params.set('team', folder.slice(5));
-    const [res, countRes] = await Promise.all([
-      api(`/api/tickets?${params.toString()}`),
-      api(`/api/tickets/counts?${params.toString()}`),
-    ]);
-    if (!res.ok) return;
-    const data = await res.json();
-    const countData = countRes.ok ? await countRes.json() : null;
-    if (seq !== loadSeq.current) return;
-    setTickets(data);
-    setLoadedFor(params.toString());
-    setCounts(countData);
-  }, [filter, overdue, category, folder, q]);
+    return params.toString();
+  })();
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    loading.current = true;
+    // Another list starts with its newest again.
+    if (wantFor.current !== null && wantFor.current !== filters) want.current = PAGE;
+    wantFor.current = filters;
+    const limit = want.current;
+    try {
+      const [res, countRes] = await Promise.all([
+        api(`/api/tickets?${filters}&limit=${limit}`),
+        api(`/api/tickets/counts?${filters}`),
+      ]);
+      if (!res.ok) return;
+      const data: Ticket[] = await res.json();
+      const countData = countRes.ok ? await countRes.json() : null;
+      if (seq !== loadSeq.current) return;
+      setTickets((cur) => keepSame(cur, data));
+      setHasMore(data.length >= limit);
+      setMoreFailed(false);
+      setLoadedFor(filters);
+      setCounts(countData);
+    } finally {
+      if (seq === loadSeq.current) loading.current = false;
+    }
+  }, [filters]);
+
+  /** The next older tickets. Waits for a refresh that is under way; the list calls again after it. */
+  const loadMore = async () => {
+    const last = tickets?.[tickets.length - 1];
+    if (!last || loading.current || loadedFor !== filters) return;
+    const seq = ++loadSeq.current;
+    loading.current = true;
+    setMoreFailed(false);
+    try {
+      const res = await api(`/api/tickets?${filters}&limit=${PAGE}&before=${last.id}`);
+      if (!res.ok) throw new Error('older tickets');
+      const older: Ticket[] = await res.json();
+      if (seq !== loadSeq.current) return;
+      want.current = Math.min(MOST, (tickets?.length ?? 0) + PAGE);
+      setTickets((cur) => [...(cur ?? []), ...older]);
+      setHasMore(older.length >= PAGE);
+    } catch {
+      if (seq === loadSeq.current) setMoreFailed(true);
+    } finally {
+      if (seq === loadSeq.current) loading.current = false;
+    }
+  };
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
 
   // A ticket was raised or changed: show it now. Many at once (a bulk change) are one refresh.
   useEffect(() => {
@@ -287,6 +538,12 @@ export function TicketsPage({
   const bulk = useBulkTickets({ projectId, tickets, belongs, reload: load });
   const { selecting } = bulk;
 
+  const statusCount = (id: string) => {
+    const by = counts?.statuses ?? {};
+    if (id === 'active') return (by.open ?? 0) + (by.pending ?? 0);
+    return id ? (by[id] ?? 0) : Object.values(by).reduce((a, b) => a + b, 0);
+  };
+
   const folders: { id: Folder; label: string; icon: JSX.Element; count: number; mine?: boolean }[] = [
     { id: 'all', label: 'All', icon: <Inbox className="w-4 h-4" />, count: counts?.all ?? 0 },
     { id: 'mine', label: 'Mine', icon: <User className="w-4 h-4" />, count: counts?.mine ?? 0 },
@@ -302,7 +559,7 @@ export function TicketsPage({
             id: folder,
             label: person.you ? 'Your tickets' : `${person.name}’s tickets`,
             icon: <User className="w-4 h-4" />,
-            count: tickets?.length ?? 0,
+            count: Object.keys(counts?.statuses ?? {}).length ? statusCount(filter) : (tickets?.length ?? 0),
           },
         ]
       : []),
@@ -349,11 +606,6 @@ export function TicketsPage({
   })();
   const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
 
-  const statusCount = (id: string) => {
-    const by = counts?.statuses ?? {};
-    if (id === 'active') return (by.open ?? 0) + (by.pending ?? 0);
-    return id ? (by[id] ?? 0) : Object.values(by).reduce((a, b) => a + b, 0);
-  };
   const sideHead = 'px-2 mt-5 mb-2 text-[11px] font-medium uppercase tracking-wide text-zinc-500';
   const sideCount = (n: number) => n > 0 && <span className="text-[12px] tabular-nums text-zinc-500">{n}</span>;
 
@@ -393,6 +645,38 @@ export function TicketsPage({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [folder, filter, category, overdue, q, view]);
+
+  // Another list gets blocks of its own.
+  const blocksRef = useRef<{ of: string; blocks: Block[] }>({ of: '', blocks: [] });
+  const blocks = useMemo(() => {
+    const cur = blocksRef.current.of === loadedFor ? blocksRef.current.blocks : [];
+    return toBlocks(tickets ?? [], cur);
+  }, [tickets, loadedFor]);
+  useEffect(() => {
+    blocksRef.current = { of: loadedFor, blocks };
+  }, [blocks, loadedFor]);
+
+  // Well before the end is reached, so scrolling normally never has to wait.
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const end = endRef.current;
+    if (!end || moreFailed) return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && void loadMoreRef.current(), {
+      root: scrollRef.current,
+      rootMargin: '1600px 0px',
+    });
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, [tickets, loadedFor, hasMore, moreFailed, view]);
+
+  // "Select all" picks up to 200, so have that many here.
+  useEffect(() => {
+    if (selecting && hasMore && !moreFailed && (tickets?.length ?? 0) < MAX_PICKED) void loadMoreRef.current();
+  }, [selecting, hasMore, moreFailed, tickets]);
+
+  const pressRef = useRef<(t: Ticket) => void>(() => undefined);
+  pressRef.current = (t) => (selecting ? bulk.toggle(t.id) : openChat(t, `t:${t.id}`));
+  const onPress = useCallback((t: Ticket) => pressRef.current(t), []);
 
   const pickFolder = (id: Folder) => {
     setFolder(id);
@@ -718,7 +1002,7 @@ export function TicketsPage({
                   disabled={!selecting && !bulk.shown.length}
                   onClick={() => (selecting ? bulk.toggleAll() : bulk.start())}
                   aria-label={
-                    selecting ? (bulk.all ? 'Clear selection' : `Select all ${bulk.shown.length}`) : 'Select tickets'
+                    selecting ? (bulk.all ? 'Clear selection' : `Select all ${bulk.most}`) : 'Select tickets'
                   }
                   title={selecting ? undefined : 'Select tickets to change together'}
                   className="apple-press inline-flex items-center h-full px-[8px] rounded-full text-[12.5px] font-medium text-zinc-200 disabled:opacity-40"
@@ -760,7 +1044,7 @@ export function TicketsPage({
           ref={scrollRef}
           data-zoom-scroll
           className={`flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative ${
-            view === 'list' ? 'bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
+            view === 'list' ? 'ticket-list bg-white/[0.04] border border-white/[0.03] rounded-[22px]' : ''
           }`}
         >
           {view === 'reports' ? (
@@ -797,122 +1081,48 @@ export function TicketsPage({
                 />
               ) : (
                 <div className="arrive" data-selecting={selecting}>
-                  {tickets.map((saved) => {
+                  {blocks.map((block) => (
+                  <TicketBlock
+                    key={block.key}
+                    tickets={block.tickets}
+                    row={(saved) => {
                     const t = bulk.preview(saved);
                     const due = dueLabel(t, now);
-                    const who = t.contact?.username ? `@${t.contact.username}` : t.contact?.name || t.contact_email || 'Customer';
-                    const team = teamOf(t.team_id);
-                    const look = team && teamLook(team);
-                    const TeamMark = look?.icon.Icon;
-                    // A pill of its own: inside a clipped text line its border lost its bottom edge.
-                    const teamPill = team && look && TeamMark && (
-                      <span
-                        className="shrink-0 inline-flex items-center gap-1 h-[18px] pl-1.5 pr-2 rounded-full border text-[9px] font-medium leading-none whitespace-nowrap"
-                        style={{ color: look.fg, backgroundColor: `${look.fg}1a`, borderColor: `${look.fg}4d` }}
-                      >
-                        <TeamMark className="w-2.5 h-2.5" strokeWidth={2.5} aria-hidden />
-                        {team.name}
-                      </span>
-                    );
-                    const status = (
-                      <span className={`shrink-0 whitespace-nowrap text-[10px] font-semibold px-2 py-px rounded-full ${statusPill(t.status)}`}>
-                        {STATUS_LABEL[t.status]}
-                      </span>
-                    );
-                    const rating = t.rating != null && (
-                      <span className="shrink-0 text-[11px] text-amber-300" title={t.rating_comment || `Rated ${t.rating}/5`}>
-                        ★ {t.rating}/5
-                      </span>
-                    );
-                    const from = (
-                      <span className="flex items-center gap-1.5 text-[11.5px] text-zinc-500 min-w-0">
-                        <ChannelLogo channel={channelId(t.channel)} />
-                        <span className="truncate">
-                          {who} · {capital(t.category)}
-                        </span>
-                      </span>
-                    );
-                    const when = (
-                      <span className={`shrink-0 text-[11px] ${due?.overdue ? 'text-rose-300' : 'text-zinc-400'}`}>
-                        {due ? due.text : new Date(t.updated_at_ms).toLocaleDateString()}
-                      </span>
-                    );
-                    const on = selecting && bulk.picked.has(t.id);
                     return (
-                      <div key={t.id} data-thread={`t:${t.id}`} className="contact-row group/row" data-leaving={bulk.leaves(saved)}>
-                      <button
-                        type="button"
-                        data-zoom-id={`t:${t.id}`}
-                        role={selecting ? 'checkbox' : undefined}
-                        aria-checked={selecting ? on : undefined}
-                        onPointerDown={(e) => {
-                          if (!selecting && e.button === 0) preloadChat(t.subscriber_id);
-                        }}
-                        onClick={() => (selecting ? bulk.toggle(t.id) : openChat(t, `t:${t.id}`))}
-                        className={`min-h-0 overflow-hidden w-full flex items-center gap-3 text-left px-4 border-t border-[#262629] group-first/row:border-t-0 transition-colors ${
-                          on ? 'bg-[#0a84ff]/[0.09]' : 'hover:bg-white/[0.02] active:bg-white/[0.04]'
-                        }`}
-                      >
-                      <span className="pick-slot">
-                        <PickMark on={on} />
-                      </span>
-                      <span
-                        className={`flex-1 min-w-0 ${
-                          phone
-                            ? 'block py-2.5'
-                            : 'py-3 grid items-center gap-3 grid-cols-[4.75rem_minmax(0,1fr)_7.5rem_7rem_8rem] 2xl:gap-4 2xl:grid-cols-[7rem_minmax(0,1fr)_8rem_9rem_14rem]'
-                        }`}
-                      >
-                        {phone ? (
-                          <>
-                            <span className="flex items-center justify-between gap-3">
-                              <span className="min-w-0 truncate text-[11px] text-zinc-500">
-                                <span className="text-xs font-semibold text-white">#{t.number}</span> · {t.assignee || 'Unassigned'}
-                              </span>
-                              {when}
-                            </span>
-                            <span className="block mt-0.5 text-sm text-zinc-200 truncate">{t.subject}</span>
-                            <span className="mt-1 flex items-center justify-between gap-2">
-                              {from}
-                              <span className="shrink-0 flex items-center gap-1.5">
-                                {rating}
-                                {teamPill}
-                                {status}
-                              </span>
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="text-xs font-semibold text-white">#{t.number}</span>
-                            <span className="min-w-0">
-                              <span className="block text-sm text-zinc-200 truncate">{t.subject}</span>
-                              <span className="block mt-0.5">{from}</span>
-                            </span>
-                            <span className="flex items-center gap-2">
-                              {status}
-                              {rating}
-                            </span>
-                            {when}
-                            <span className="min-w-0 flex items-center gap-1.5 text-[11px] text-zinc-400">
-                              {teamPill}
-                              <span className="min-w-0 truncate">{t.assignee || 'Unassigned'}</span>
-                            </span>
-                          </>
-                        )}
-                      </span>
-                      </button>
-                      </div>
+                      <TicketRow
+                        key={t.id}
+                        t={t}
+                        team={teamOf(t.team_id)}
+                        due={due?.text ?? null}
+                        late={Boolean(due?.overdue)}
+                        phone={phone}
+                        selecting={selecting}
+                        on={selecting && bulk.picked.has(t.id)}
+                        leaving={bulk.leaves(saved)}
+                        onPress={onPress}
+                      />
                     );
-                  })}
-                  {(() => {
-                    // The list shows the newest 200; say so when the folder holds more.
-                    const total = [...folders, ...teamFolders].find((f) => f.id === folder)?.count ?? 0;
-                    return tickets.length >= LIST_LIMIT && total > tickets.length ? (
+                    }}
+                  />
+                  ))}
+                  {hasMore && tickets.length < MOST ? (
+                    <div ref={endRef} className="h-12 flex items-center justify-center text-xs text-zinc-500">
+                      {moreFailed ? (
+                        <button type="button" onClick={() => void loadMore()} className="font-medium text-sky-300 hover:text-sky-200">
+                          Couldn’t load older tickets. Try again
+                        </button>
+                      ) : (
+                        'Loading older tickets…'
+                      )}
+                    </div>
+                  ) : (
+                    statusCount(filter) > tickets.length &&
+                    tickets.length >= MOST && (
                       <div className="px-4 py-3 text-center text-xs text-zinc-500">
-                        Showing the newest {tickets.length} of {total}. Search or filter to find older ones.
+                        Showing the newest {tickets.length} of {statusCount(filter)}. Search or filter to find older ones.
                       </div>
-                    ) : null;
-                  })()}
+                    )
+                  )}
                 </div>
               )}
             </>

@@ -90,6 +90,25 @@ interface Snapshot {
 const rowsOf = (list: HTMLElement) => Array.from(list.querySelectorAll<HTMLElement>('[data-thread]'));
 
 /**
+ * Where a row is. The rows of a block that is far outside the list (see .ticket-block) all count as
+ * being where their block is: asking each one would make the browser lay them all out.
+ */
+function measurer(area: DOMRect) {
+  const blocks = new Map<Element, DOMRect | null>();
+  return (row: HTMLElement): DOMRect => {
+    const block = row.parentElement;
+    if (!block?.classList.contains('ticket-block')) return row.getBoundingClientRect();
+    let far = blocks.get(block);
+    if (far === undefined) {
+      const r = block.getBoundingClientRect();
+      far = r.bottom < area.top - 400 || r.top > area.bottom + 400 ? r : null;
+      blocks.set(block, far);
+    }
+    return far ?? row.getBoundingClientRect();
+  };
+}
+
+/**
  * `ids` is the list in order (the `data-thread` of each row); `view` is everything the person picks
  * (filter, sorting, search). Also used by the Tickets page.
  */
@@ -99,7 +118,8 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
   const before = useRef<Snapshot | null>(null);
 
   // While rendering, the page still shows the old order: note where every row is now.
-  if (order !== shown.current.order && !before.current) {
+  // Older ones added at the end move nothing.
+  if (order !== shown.current.order && !order.startsWith(`${shown.current.order}\n`) && !before.current) {
     const list = listRef.current;
     if (list && shown.current.order && view === shown.current.view && !still()) {
       const area = list.getBoundingClientRect();
@@ -111,9 +131,10 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
         scrollTop: list.scrollTop,
         leaving: [],
       };
+      const where = measurer(area);
       for (const row of rowsOf(list)) {
         const id = row.dataset.thread ?? '';
-        const r = row.getBoundingClientRect();
+        const r = where(row);
         snap.tops.set(id, r.top);
         // A row that already folded away (height 0) has nothing left to show.
         if (!stays.has(id) && r.height > 1 && r.bottom > area.top && r.top < area.bottom && snap.leaving.length < MAX_LEAVING) {
@@ -141,12 +162,14 @@ export function useListMotion(listRef: RefObject<HTMLElement | null>, ids: strin
     const placed = rows.map((row) => ({ row, was: snap.tops.get(row.dataset.thread ?? ''), top: 0, height: 0 }));
     if (!placed.some((p) => p.was !== undefined)) return; // nothing in common: a different list
 
-    const measure = () =>
+    const measure = () => {
+      const where = measurer(list.getBoundingClientRect());
       placed.forEach((p) => {
-        const r = p.row.getBoundingClientRect();
+        const r = where(p.row);
         p.top = r.top;
         p.height = r.height;
       });
+    };
     measure();
     if (snap.scrollTop > 0) {
       // Reading further down: most rows keep their place on screen, only the changed ones move.
