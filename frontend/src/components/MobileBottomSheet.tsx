@@ -72,6 +72,24 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
     return () => document.removeEventListener('keydown', onKey);
   }, [mounted, onClose]);
 
+  // iPhones draw the keyboard over the page: keep the sheet just above it.
+  const [keyboard, setKeyboard] = useState(0);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!mounted || !view) return;
+    const measure = () => {
+      const covered = window.innerHeight - view.height - view.offsetTop;
+      setKeyboard(view.scale === 1 && covered > 80 ? Math.round(covered) : 0);
+    };
+    measure();
+    view.addEventListener('resize', measure);
+    view.addEventListener('scroll', measure);
+    return () => {
+      view.removeEventListener('resize', measure);
+      view.removeEventListener('scroll', measure);
+    };
+  }, [mounted]);
+
   if (!mounted || typeof document === 'undefined') return null;
 
   return createPortal(
@@ -89,6 +107,7 @@ export function MobileBottomSheet({ open, onClose, title, label, header, behind,
         aria-label={title || label || 'Menu'}
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+          ...(keyboard ? { marginBottom: keyboard, maxHeight: `calc(96dvh - ${keyboard}px)` } : {}),
           transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
           ...(pulled ? { translate: `0 ${pulled}px`, transitionDuration: '0ms' } : {}),
         }}

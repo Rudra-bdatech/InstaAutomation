@@ -18,6 +18,7 @@ import {
   useOutbox,
   type OutgoingReply,
 } from '../outbox';
+import { PopUp } from './PopUp';
 import { SwipeChatRow, usePhone } from './SwipeChatRow';
 import { SearchHints } from './SearchHints';
 import { QUICK_KEYS, openQuickSearch } from './QuickSearch';
@@ -7583,23 +7584,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
         </>
       )}
 
-      {picker && activeSubId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={picker === 'merge' ? 'Merge into another chat' : 'Link to a ticket'}
-          onClick={() => !pickerBusy && setPicker(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !pickerBusy) setPicker(null);
-          }}
-          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/60 backdrop-blur-sm p-4 pt-16 sm:pt-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-full flex flex-col bg-[#141416] border border-[#262629] rounded-2xl shadow-2xl overflow-hidden"
-          >
-            <div className="px-5 pt-4 pb-3 space-y-1">
-              <h2 className="flex items-center gap-2 text-[15px] font-semibold text-white">
+      <PopUp
+        open={picker !== null && Boolean(activeSubId)}
+        onClose={() => !pickerBusy && setPicker(null)}
+        label={picker === 'merge' ? 'Merge into another chat' : 'Link to a ticket'}
+        className="w-full max-w-md max-h-full flex flex-col bg-[#141416] border border-[#262629] rounded-2xl shadow-2xl overflow-hidden"
+        header={
+            <div className="px-5 pt-1 md:pt-4 pb-3 space-y-1">
+              <h2 className="flex items-center gap-2 text-[17px] md:text-[15px] font-semibold text-white">
                 {picker === 'merge' ? (
                   <GitMerge className="w-4 h-4 text-violet-300" />
                 ) : (
@@ -7607,26 +7599,28 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                 )}
                 {picker === 'merge' ? 'Merge into another chat' : 'Link to an existing ticket'}
               </h2>
-              <p className="text-[12px] text-zinc-400 leading-relaxed">
+              <p className="text-[13px] md:text-[12px] text-zinc-400 leading-relaxed">
                 {picker === 'merge'
                   ? 'This chat closes and its messages, notes, tags and tickets show in the chat you pick. The customer sees nothing new.'
                   : 'For when this customer has the same problem as an existing ticket (e.g. an outage). The ticket lists every linked chat.'}
               </p>
             </div>
-            <div className="px-5 pb-2">
+        }
+      >
+            <div className="px-5 pb-2 shrink-0">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
-                  autoFocus
+                  autoFocus={!phone}
                   value={pickerQuery}
                   onChange={(e) => setPickerQuery(e.target.value)}
                   placeholder={picker === 'merge' ? 'Search chats by name or email…' : 'Ticket number, subject or name…'}
-                  className="w-full h-9 bg-white/[0.06] border border-transparent rounded-lg pl-8 pr-2.5 text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/40"
+                  className="w-full h-11 md:h-9 bg-white/[0.06] border border-transparent rounded-xl md:rounded-lg pl-8 pr-2.5 text-[16px] md:text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#0a84ff]/40"
                 />
               </div>
             </div>
             {pickerError && <div className="px-5 pb-2 text-[12px] text-rose-400">{pickerError}</div>}
-            <div className="max-h-[320px] min-h-0 overflow-y-auto no-scrollbar relative px-2 pb-3">
+            <div className="h-[max(7.5rem,calc(82dvh-22.5rem))] md:h-auto md:max-h-[320px] min-h-0 overflow-y-auto overscroll-contain no-scrollbar relative px-2 pb-3">
               {picker === 'merge'
                 ? (() => {
                     const me = threads.find((t) => t.subscriber_id === activeSubId);
@@ -7705,9 +7699,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   : `This chat was handed over from ${leadDetails.handed_over_by.name}. If you merge it, ${leadDetails.handed_over_by.name} can’t take it back.`}
               </p>
             )}
-            <div className="px-5 py-3 border-t border-white/[0.06] flex items-center justify-end gap-2">
+            <div className="px-5 py-3 border-t border-white/[0.06] flex flex-wrap md:flex-nowrap items-center justify-end gap-2">
               {picker === 'merge' && mergeTarget && (
-                <span className="mr-auto text-[11.5px] text-zinc-400 min-w-0 sm:truncate">
+                <span className="w-full md:w-auto md:mr-auto pb-1 md:pb-0 text-[13px] md:text-[11.5px] text-zinc-400 min-w-0 md:truncate">
                   Into <span className="text-white font-medium">{mergeTarget.first_name || mergeTarget.username || 'Visitor'}</span>. This can’t be undone.
                 </span>
               )}
@@ -7715,7 +7709,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                 type="button"
                 onClick={() => setPicker(null)}
                 disabled={pickerBusy}
-                className="px-3 py-1.5 rounded-lg text-[12.5px] text-zinc-300 hover:bg-white/[0.08]"
+                className="flex-1 md:flex-none min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-full md:rounded-lg text-sm md:text-[12.5px] font-medium md:font-normal text-zinc-100 md:text-zinc-300 bg-white/[0.08] md:bg-transparent hover:bg-white/[0.09]"
               >
                 Cancel
               </button>
@@ -7724,15 +7718,13 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                   type="button"
                   onClick={() => mergeTarget && void mergeInto(mergeTarget.subscriber_id)}
                   disabled={pickerBusy || !mergeTarget}
-                  className="px-3 py-1.5 rounded-lg text-[12.5px] font-medium bg-violet-500 hover:bg-violet-400 text-white disabled:opacity-40"
+                  className="flex-1 md:flex-none min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-full md:rounded-lg text-sm md:text-[12.5px] font-medium bg-violet-500 hover:bg-violet-400 text-white disabled:opacity-40"
                 >
                   {pickerBusy ? 'Merging…' : 'Merge'}
                 </button>
               )}
             </div>
-          </div>
-        </div>
-      )}
+      </PopUp>
 
       {viewer && (
         <PhotoViewer
@@ -7744,86 +7736,67 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
 
-      {confirmAction !== null && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="inbox-confirm-title"
-          onClick={() => !confirmBusy && setConfirmAction(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !confirmBusy) setConfirmAction(null);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-5 shadow-2xl space-y-4"
-          >
-            <div className="flex items-start gap-3">
-              <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  confirmAction === 'delete' || confirmAction === 'bulk_delete'
-                    ? 'bg-rose-950/70 border border-rose-900/60 text-rose-400'
-                    : 'bg-amber-950/70 border border-amber-900/60 text-amber-400'
-                }`}
-              >
-                {confirmAction === 'delete' || confirmAction === 'bulk_delete' ? (
-                  <Trash2 className="w-4 h-4" />
-                ) : (
-                  <Ban className="w-4 h-4" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <h3 id="inbox-confirm-title" className="text-sm font-semibold text-white">
-                  {confirmAction === 'bulk_delete'
-                    ? `Delete ${selectedSubs.length} conversation${selectedSubs.length === 1 ? '' : 's'}?`
-                    : confirmAction === 'delete'
-                      ? 'Delete conversation?'
-                      : 'Block this contact?'}
-                </h3>
-                <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                  {confirmAction === 'delete' || confirmAction === 'bulk_delete'
-                    ? 'This permanently deletes the selected conversation(s), messages, photos, and files. This can’t be undone.'
-                    : 'The bot and flows will stop replying, and their chats will move to Blocked.'}
-                </p>
-              </div>
+      <PopUp
+        open={confirmAction !== null}
+        onClose={() => !confirmBusy && setConfirmAction(null)}
+        label={confirmAction === 'block' ? 'Block this contact?' : 'Delete conversation?'}
+        className="w-full max-w-sm bg-[#141416] border border-[#262629] rounded-2xl p-5 shadow-2xl space-y-4"
+        header={
+          <div className="flex items-start gap-3 px-5 pb-3 md:p-0">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                confirmAction !== 'block'
+                  ? 'bg-rose-950/70 border border-rose-900/60 text-rose-400'
+                  : 'bg-amber-950/70 border border-amber-900/60 text-amber-400'
+              }`}
+            >
+              {confirmAction !== 'block' ? <Trash2 className="w-4 h-4" /> : <Ban className="w-4 h-4" />}
             </div>
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                disabled={confirmBusy}
-                onClick={() => setConfirmAction(null)}
-                className="px-3.5 py-2 rounded-lg text-xs font-medium text-zinc-300 bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                autoFocus
-                disabled={confirmBusy}
-                onClick={() => {
-                  if (confirmAction === 'bulk_delete') void bulkDeleteConversations();
-                  else if (confirmAction === 'delete') void deleteConversation();
-                  else void setBlocked(true);
-                }}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold text-white disabled:opacity-50 ${
-                  confirmAction === 'delete' || confirmAction === 'bulk_delete'
-                    ? 'bg-rose-600 hover:bg-rose-500'
-                    : 'bg-amber-600 hover:bg-amber-500'
-                }`}
-              >
-                {confirmBusy
-                  ? confirmAction === 'delete' || confirmAction === 'bulk_delete'
-                    ? 'Deleting…'
-                    : 'Blocking…'
-                  : confirmAction === 'delete' || confirmAction === 'bulk_delete'
-                    ? 'Delete'
-                    : 'Block'}
-              </button>
+            <div className="min-w-0">
+              <h3 className="text-[17px] md:text-sm font-semibold text-white">
+                {confirmAction === 'bulk_delete'
+                  ? `Delete ${selectedSubs.length} conversation${selectedSubs.length === 1 ? '' : 's'}?`
+                  : confirmAction === 'delete'
+                    ? 'Delete conversation?'
+                    : 'Block this contact?'}
+              </h3>
+              <p className="text-[13px] md:text-xs text-zinc-400 mt-1 leading-relaxed">
+                {confirmAction !== 'block'
+                  ? 'This permanently deletes the selected conversation(s), messages, photos, and files. This can’t be undone.'
+                  : 'The bot and flows will stop replying, and their chats will move to Blocked.'}
+              </p>
             </div>
           </div>
+        }
+      >
+        <div className="flex items-center justify-end gap-2 px-5 pb-1 md:p-0 md:pt-1">
+          <button
+            type="button"
+            disabled={confirmBusy}
+            onClick={() => setConfirmAction(null)}
+            className="flex-1 md:flex-none min-h-[44px] md:min-h-0 px-3.5 py-2 rounded-full md:rounded-lg text-sm md:text-xs font-medium text-zinc-300 bg-[#1c1c1f] hover:bg-[#262629] border border-[#262629] disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            autoFocus={!phone}
+            disabled={confirmBusy}
+            onClick={() => {
+              if (confirmAction === 'bulk_delete') void bulkDeleteConversations();
+              else if (confirmAction === 'delete') void deleteConversation();
+              else if (confirmAction === 'block') void setBlocked(true);
+            }}
+            className={`flex-1 md:flex-none min-h-[44px] md:min-h-0 px-3.5 py-2 rounded-full md:rounded-lg text-sm md:text-xs font-semibold text-white disabled:opacity-50 ${
+              confirmAction !== 'block' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-amber-600 hover:bg-amber-500'
+            }`}
+          >
+            {confirmAction !== 'block'
+              ? confirmBusy ? 'Deleting…' : 'Delete'
+              : confirmBusy ? 'Blocking…' : 'Block'}
+          </button>
         </div>
-      )}
+      </PopUp>
     </div>
   );
 }
