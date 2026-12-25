@@ -837,7 +837,7 @@
       '.view{display:none;flex-direction:column;flex:1;min-height:0}',
       '.view.active{display:flex;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       // Home view
-      '.home-body{flex:1;padding:34px 24px 20px;display:flex;flex-direction:column;justify-content:flex-start;gap:22px;overflow-y:auto;scrollbar-width:none}',
+      '.home-body{flex:1;padding:34px 24px 20px;display:flex;flex-direction:column;justify-content:flex-start;gap:22px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}',
       '.home-body::-webkit-scrollbar{display:none}',
       '.home-hi{margin:0;font-size:26px;font-weight:700;color:var(--muted);line-height:1.2}',
       '.home-title{margin:4px 0 0;font-size:26px;font-weight:700;color:var(--text);line-height:1.2}',
@@ -1280,6 +1280,7 @@
       '.home-hero .avatar{margin-bottom:14px;align-self:' + (homeLogoPosition === 'center' ? 'center' : 'flex-start') + '}',
       homeCover ? (
         // The picture runs to the window's edges; the logo sits half on it.
+        (config.home_stretch === true ? '.home-body{overscroll-behavior:none;overflow-anchor:none}' : '') +  // no second bounce, no pull-to-refresh
         '.home-cover{flex-shrink:0;height:112px;margin:-28px -18px 0;overflow:hidden;background:' + coverPaint + '}' +
         '.home-cover img{display:block;width:100%;height:100%;object-fit:cover}' +
         '.home-cover+.home-hero{position:relative;margin-top:-48px}' +
@@ -1714,65 +1715,138 @@
       var speed = 0;
       var frame = 0;
       var last = 0;
-      var wheelAt = 0;
-      var finger = null;
+      function stretched(by) { return MOST * (1 - 1 / (by * 0.6 / MOST + 1)); }
+      function pullFor(size) { return MOST / 0.6 * (1 / (1 - Math.min(size, MOST * 0.95) / MOST) - 1); }
       function step(t) {
         var dt = Math.min(0.032, last ? (t - last) / 1000 : 0.016);
         last = t;
-        if (!finger && t - wheelAt > 110) pull = 0;
-        var goal = MOST * (1 - 1 / (pull * 0.6 / MOST + 1));
-        var held = pull > 0;
-        // Two small steps a frame keep the spring steady on slow screens.
-        for (var i = 0; i < 2; i++) {
-          speed += ((goal - now) * (held ? 520 : 210) - speed * (held ? 44 : 23)) * dt / 2;
-          now += speed * dt / 2;
-        }
-        if (!held && Math.abs(now) < 0.3 && Math.abs(speed) < 6) {
-          now = speed = last = frame = 0;
-          box.style.height = '';
-          return;
+        var held = Boolean(finger && finger.on);
+        if (held) {
+          // Under a finger it follows closely (evened out, as screens draw more often than fingers
+          // are read), and remembers how fast for when it lets go.
+          var by = (stretched(pull) - now) * (1 - Math.exp(-dt / 0.014));
+          if (dt > 0.001) speed += (by / dt - speed) * 0.4;
+          now += by;
+        } else {
+          // A wheel or trackpad never says "let go": what was pulled runs out by itself.
+          if (t > holdUntil) pull *= Math.exp(-dt / 0.065);
+          if (pull < 0.5) pull = 0;
+          var goal = stretched(pull);
+          // Small steps keep the spring steady on slow screens.
+          for (var i = 0; i < 4; i++) {
+            speed += ((goal - now) * 210 - speed * 27) * dt / 4;
+            now += speed * dt / 4;
+          }
+          if (!pull && Math.abs(now) < 0.3 && Math.abs(speed) < 6) {
+            now = speed = last = frame = 0;
+            box.style.height = '';
+            return;
+          }
         }
         box.style.height = (REST + now).toFixed(1) + 'px';
         frame = requestAnimationFrame(step);
       }
       function start() { if (!frame) { last = 0; frame = requestAnimationFrame(step); } }
-      function atTop() { return homeBody.scrollTop <= 0; }
+      function atTop() { return homeBody.scrollTop < 1; }
       // A long question being typed scrolls by itself first.
       function ownScroll(e) {
         var t = e.target;
         return Boolean(t && t.tagName === 'TEXTAREA' && t.scrollHeight > t.clientHeight + 1);
       }
+
+      var holdUntil = 0;
+      var wheelAt = 0;
+      var strongest = 0;
       homeBody.addEventListener('wheel', function (e) {
         if (e.ctrlKey || !canMove() || !atTop() || ownScroll(e)) return;
         var by = -e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
-        if (by < 0 && pull <= 0) return;  // an ordinary scroll down
-        e.preventDefault();
-        // The last soft pushes of a trackpad must not keep it open.
-        if (Math.abs(by) < 4) return;
-        pull = Math.min(900, Math.max(0, pull + by));
-        wheelAt = performance.now();
+        if (by <= 0 && pull <= 0) return;  // an ordinary scroll down
+        if (e.cancelable) e.preventDefault();
+        else if (by < 0) { pull = 0; return; }  // the page is already scrolling down
+        var t = performance.now();
+        var gap = t - wheelAt;
+        wheelAt = t;
+        if (by < 0) { pull = Math.max(0, pull + by); return; }
+        if (gap > 200) strongest = 0;
+        strongest = Math.max(strongest * Math.exp(-gap / 1000), by);
+        // One click of a mouse wheel is a big step on its own: wait for the next one, or the cover
+        // would jump in and out between clicks. A trackpad sends a stream instead, and glides on
+        // after the fingers have left: a steady push holds it, a fading one counts less and less.
+        if (e.deltaMode === 1 || (by >= 50 && gap > 30)) holdUntil = t + 200;
+        else if (by > strongest * 0.7) holdUntil = Math.max(holdUntil, t + 60);
+        else by *= by / strongest;
+        pull = Math.min(600, pull + by);
         start();
       }, { passive: false });
+
+      var finger = null;
+      var touchedAt = 0;
       homeBody.addEventListener('touchstart', function (e) {
-        finger = null;
-        if (e.touches.length !== 1 || !canMove() || !atTop() || ownScroll(e)) return;
-        finger = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false };
+        letGo();
+        if (e.touches.length !== 1 || !canMove() || ownScroll(e)) return;
+        var y = e.touches[0].clientY;
+        // Caught while it springs back: it stays under the finger, right where it is.
+        finger = { x: e.touches[0].clientX, y: y, last: y, on: now > 4 && atTop() };
+        if (finger.on) { pull = pullFor(now); finger.y = y - pull; speed = 0; start(); }
       }, { passive: true });
       homeBody.addEventListener('touchmove', function (e) {
         if (!finger) return;
-        var dx = e.touches[0].clientX - finger.x;
-        var dy = e.touches[0].clientY - finger.y;
+        if (e.touches.length !== 1) { letGo(); return; }
+        var y = e.touches[0].clientY;
+        var down = y - finger.last;
         if (!finger.on) {
-          if (dy <= 0 || Math.abs(dx) > dy || !e.cancelable) { finger = null; return; }
-          finger.on = true;
+          // It can begin halfway: a finger that scrolls up to the top and keeps going.
+          if (!finger.moved && Math.abs(e.touches[0].clientX - finger.x) > Math.abs(y - finger.y)) { finger = null; return; }
+          if (down) finger.moved = true;
+          if (down > 0 && atTop()) {
+            finger.on = true;
+            finger.y = finger.last;
+          }
+          finger.last = y;
+          if (!finger.on) return;
         }
-        if (e.cancelable) e.preventDefault();
-        pull = Math.max(0, dy);
+        finger.last = y;
+        touchedAt = 0;
+        pull = Math.max(0, y - finger.y);
+        if (e.cancelable) {
+          e.preventDefault();
+          finger.ours = true;
+        }
+        // Pushed back up past where it began: the page scrolls again, by hand if we stopped it.
+        if (y < finger.y) {
+          if (finger.ours) homeBody.scrollTop = finger.y - y;
+          else { finger.on = false; now = speed = 0; box.style.height = ''; }
+        } else if (homeBody.scrollTop) homeBody.scrollTop = 0;
         start();
       }, { passive: false });
-      ['touchend', 'touchcancel'].forEach(function (type) {
-        homeBody.addEventListener(type, function () { finger = null; pull = 0; wheelAt = 0; }, { passive: true });
-      });
+      function letGo() {
+        if (finger && finger.on) {
+          speed = Math.max(-2500, Math.min(1500, speed));
+          pull = 0;
+        }
+        finger = null;
+        touchedAt = performance.now();
+      }
+      homeBody.addEventListener('touchend', letGo, { passive: true });
+      homeBody.addEventListener('touchcancel', letGo, { passive: true });
+
+      // A flick that glides up into the top gives it a small bump, as strong as the flick.
+      var from = { top: 0, at: 0, speed: 0 };
+      homeBody.addEventListener('scroll', function () {
+        var t = performance.now();
+        var top = homeBody.scrollTop;
+        var gap = t - from.at;
+        var was = from.speed;
+        if (gap > 120) was = 0;
+        var v = gap > 0 && gap <= 120 ? (from.top - top) / gap * 1000 : 0;
+        if (top < 1 && from.top >= 1 && !finger && touchedAt && t - touchedAt < 2500 && canMove()) {
+          speed = Math.min(1500, Math.max(v, was) * 0.7);
+          touchedAt = 0;
+          if (speed > 120) start();
+          else speed = 0;
+        }
+        from = { top: top, at: t, speed: v };
+      }, { passive: true });
     }
     // The picture is only fetched once the chat is opened, so it never slows the website down.
     function loadCover() {
