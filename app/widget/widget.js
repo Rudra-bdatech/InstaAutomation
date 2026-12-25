@@ -1212,6 +1212,15 @@
       '.thread-row+.thread-row::before{content:"";position:absolute;top:0;left:74px;right:0;border-top:1px solid var(--line)}',
       '.thread{gap:12px;padding:11px 8px 11px 18px}',
       '.thread .avatar{width:44px;height:44px}',
+      '.thread-people{position:relative;width:44px;height:44px;flex-shrink:0}',
+      '.thread-people .team-av{position:absolute;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--accent-fg);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 0 0 2px var(--bg)}',
+      '.thread-people .team-av img{width:100%;height:100%;object-fit:cover;display:block}',
+      '.thread-people .team-av:nth-child(1){top:0;left:0}',
+      '.thread-people .team-av:nth-child(2){right:0;bottom:0}',
+      '.thread-people.n3 .team-av{width:22px;height:22px;font-size:9px;box-shadow:0 0 0 1px var(--bg)}',
+      '.thread-people.n3 .team-av:nth-child(1){left:11px}',
+      '.thread-people.n3 .team-av:nth-child(2){right:auto;left:0}',
+      '.thread-people.n3 .team-av:nth-child(3){right:0;bottom:0}',
       '.thread-name{font-size:15px}',
       '.thread-preview{font-size:14px;margin-top:3px}',
       '.thread-del{opacity:0;transition:opacity .15s ease,color .15s ease,background .15s ease}',
@@ -1903,6 +1912,7 @@
         updatedAt: ts,
         humanHandoff: Boolean(state.humanHandoff),
         assignedAgent: state.assignedAgent || null,
+        people: peopleHere(),
       }];
       threads.forEach(function (t) {
         if (t.token === token || (prevToken && t.token === prevToken)) return;
@@ -1922,6 +1932,7 @@
         if (t.token === state.token || (state.visitorId && t.id === state.visitorId)) {
           t.humanHandoff = Boolean(state.humanHandoff);
           t.assignedAgent = state.assignedAgent || null;
+          t.people = peopleHere();
           changed = true;
         }
       });
@@ -2005,7 +2016,15 @@
         var row = el('div', 'thread-row' + (t.unread > 0 ? ' is-unread' : ''));
         var btn = el('button', 'thread');
         btn.type = 'button';
-        var av = buildAvatarNode(Boolean(t.humanHandoff), t.assignedAgent || null);
+        var people = t.humanHandoff && Array.isArray(t.people) ? t.people : [];
+        var av;
+        if (people.length > 1) {
+          // Together in the space of one face, so every name in the list still lines up.
+          av = el('div', 'thread-people n' + Math.min(3, people.length));
+          people.slice(0, 3).forEach(function (p) { av.appendChild(makeTeamCircle(p)); });
+        } else {
+          av = buildAvatarNode(Boolean(t.humanHandoff), people[0] || t.assignedAgent || null);
+        }
         var info = el('div', 'thread-info');
         var top = el('div', 'thread-top');
         top.appendChild(el('div', 'thread-name', config.title));
