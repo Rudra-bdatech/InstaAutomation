@@ -16,8 +16,8 @@ const SPEED = 11.5; // how fast the spring swings
 const DAMPING = 0.5; // under 1: goes a touch too far, then settles
 /** The most the furthest message moves: under the room below the last one, or the chat gets longer.
     A mouse wheel goes in steps, so a little less there. */
-const TOUCH = { pull: 0.3, most: 58 };
-const MOUSE = { pull: 0.26, most: 54 };
+const TOUCH = { pull: 0.02, most: 4 };
+const MOUSE = { pull: 0.017, most: 3.6 };
 /** Still the same scroll: a flick goes on by itself after the finger is gone. */
 const SAME_SCROLL_MS = 140;
 /** Far back in a very long chat this much is drawn, and moving parts of it would stutter. */
