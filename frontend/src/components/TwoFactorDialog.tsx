@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, Copy, Download, ShieldCheck } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { qrCode } from '../qr';
-import AccountDialog, { MailCodeInput, PasswordInput, accountButton, accountInput } from './AccountDialog';
+import AccountDialog, { PasswordInput, accountButton, accountInput } from './AccountDialog';
+import CodeBoxes, { ResendCode } from './CodeBoxes';
 
 /* The phone code at sign-in: turn it on (password, scan, first code, backup codes) or off. */
 
@@ -32,21 +33,63 @@ function QrPicture({ text }: { text: string }) {
   );
 }
 
-function CodeInput({ value, onChange, backup, autoFocus }: { value: string; onChange: (v: string) => void; backup?: boolean; autoFocus?: boolean }) {
-  const label = backup ? 'Code from your phone, or a backup code' : '6-digit code from the app';
+/** The code from the phone, or one of the backup codes. */
+function CodeInput({
+  value,
+  onChange,
+  autoFocus,
+  ...rest
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  autoFocus?: boolean;
+  bad: boolean;
+  busy: boolean;
+  autoSend?: boolean;
+}) {
+  const [backup, setBackup] = useState(false);
   return (
-    <input
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={label}
-      aria-label={label}
-      inputMode={backup ? 'text' : 'numeric'}
-      autoComplete="one-time-code"
-      maxLength={16}
-      required
-      autoFocus={autoFocus}
-      className={accountInput}
-    />
+    <div className="space-y-2.5">
+      {backup ? (
+        <input
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Backup code"
+          aria-label="Backup code"
+          autoComplete="off"
+          autoCapitalize="none"
+          maxLength={16}
+          required
+          autoFocus
+          className={accountInput}
+        />
+      ) : (
+        <>
+          <p className={note}>Code from the app on your phone:</p>
+          <CodeBoxes
+            value={value}
+            onChange={onChange}
+            label="6-digit code from the app"
+            autoFocus={autoFocus}
+            onBackupCode={(c) => {
+              setBackup(true);
+              onChange(c);
+            }}
+            {...rest}
+          />
+        </>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          setBackup((b) => !b);
+          onChange('');
+        }}
+        className="block w-full text-center text-[13px] text-zinc-400 hover:text-white"
+      >
+        {backup ? 'Use the code from my phone' : 'No phone? Use a backup code'}
+      </button>
+    </div>
   );
 }
 
@@ -83,16 +126,22 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
   }, []);
 
   /** Send, and hand over the answer; anything wrong is shown. */
-  const send = async (e: FormEvent, path: string, body: object, then: (data: any) => void) => {
-    e.preventDefault();
-    if (busy) return;
+  const send = async (e: FormEvent | null, path: string, body: object, then: (data: any) => void): Promise<boolean> => {
+    e?.preventDefault();
+    if (busy) return false;
     setBusy(true);
     setError(null);
     const res = await api(`/api/auth/two-factor/${path}`, { method: 'POST', ...jsonBody(body) }).catch(() => null);
     const data = await res?.json().catch(() => null);
     setBusy(false);
-    if (res?.ok) then(data);
-    else setError(typeof data?.detail === 'string' ? data.detail : 'Check what you typed and try again.');
+    if (res?.ok) {
+      then(data);
+      return true;
+    }
+    const why = typeof data?.detail === 'string' ? data.detail : 'Check what you typed and try again.';
+    if (res?.status === 400 && /code/i.test(why)) setCode('');
+    setError(why);
+    return false;
   };
   const showBackup = (data: { backup_codes: string[] }) => {
     setBackup(data.backup_codes);
@@ -118,6 +167,7 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
     URL.revokeObjectURL(url);
   };
 
+  const wrongCode = Boolean(error) && /code/i.test(error ?? '') && !code;
   const problem = error && <p className="text-xs text-rose-300" role="alert">{error}</p>;
   const title = step === 'codes' ? 'Save your backup codes' : 'Phone code';
 
@@ -153,13 +203,20 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
           {step === 'mail' && (
             <form className="space-y-3" onSubmit={(e) => send(e, 'setup', { password, email_code: code }, (d) => { setKey(d); go('scan'); })}>
               <p className={note}>
-                We sent a code to <span className="text-zinc-200">{mailedTo}</span>. Type it here to go on. It can take a
-                minute to arrive.
+                We sent a code to <span className="text-zinc-200">{mailedTo}</span>. Type or paste it here to go on.
               </p>
-              <MailCodeInput value={code} onChange={setCode} autoFocus={!phone} />
+              <div className="py-2">
+                <CodeBoxes value={code} onChange={setCode} label="6-digit code from the email" autoFocus={!phone} bad={wrongCode} busy={busy} />
+              </div>
               {problem}
               <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Continue'}</button>
-              <button type="button" onClick={() => go('off')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Start again</button>
+              <ResendCode
+                onResend={() => {
+                  setCode('');
+                  return send(null, 'setup', { password }, () => undefined);
+                }}
+                onRestart={() => go('off')}
+              />
             </form>
           )}
 
@@ -174,7 +231,7 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
                 </span>
               </p>
               <p className={note}>2. Type the code the app shows:</p>
-              <CodeInput value={code} onChange={setCode} autoFocus={!phone} />
+              <CodeBoxes value={code} onChange={setCode} label="6-digit code from the app" autoFocus={!phone} bad={wrongCode} busy={busy} />
               {problem}
               <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Turn on'}</button>
             </form>
@@ -221,7 +278,7 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
           {step === 'renew' && (
             <form className="space-y-3" onSubmit={(e) => send(e, 'backup-codes', { code }, showBackup)}>
               <p className={note}>You get eight new codes, and the old ones stop working.</p>
-              <CodeInput value={code} onChange={setCode} backup autoFocus={!phone} />
+              <CodeInput value={code} onChange={setCode} autoFocus={!phone} bad={wrongCode} busy={busy} />
               {problem}
               <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Make new codes'}</button>
               <button type="button" onClick={() => go('on')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Back</button>
@@ -232,7 +289,7 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
             <form className="space-y-3" onSubmit={(e) => send(e, 'disable', { password, code }, () => go('off'))}>
               <p className={note}>Signing in will ask only for your password again.</p>
               <PasswordInput value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" autoFocus={!phone} />
-              <CodeInput value={code} onChange={setCode} backup />
+              <CodeInput value={code} onChange={setCode} bad={wrongCode} busy={busy} autoSend={false} />
               {problem}
               <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Turn off'}</button>
               <button type="button" onClick={() => go('on')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Back</button>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import LoginInput from './LoginInput';
+import CodeBoxes from './CodeBoxes';
 import { FESTIVE, LoginBackdrop, SantaHat } from './LoginScene';
 
 // The sign-in card is the HelpAssist robot's head: antenna, ears, and a visor with two eyes.
@@ -32,6 +33,15 @@ interface Props {
   onTheme: (theme: 'light' | 'dark') => void;
   onSubmit: (e: React.FormEvent) => void | Promise<void>;
 }
+
+/** The code boxes in the robot's colours. */
+const BOX_COLOURS = {
+  '--cb-bg': 'var(--ha-field)',
+  '--cb-ink': 'var(--ha-ink)',
+  '--cb-on': BLUE,
+  '--cb-glow': 'rgba(69,163,255,0.25)',
+  '--cb-bad': 'var(--ha-bad)',
+} as React.CSSProperties;
 
 export default function LoginPage({ username, setUsername, password, setPassword, askCode, code, setCode, onBack, error, happy = false, leaving = false, light, onTheme, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
@@ -166,7 +176,11 @@ export default function LoginPage({ username, setUsername, password, setPassword
   };
 
   // The code replaces the password box: its "typing a password" face is over.
-  useEffect(() => setPasswordFocused(false), [askCode]);
+  const [backup, setBackup] = useState(false);
+  useEffect(() => {
+    setPasswordFocused(false);
+    setBackup(false);
+  }, [askCode]);
 
   const switchMode = (next: boolean) => {
     setForgot(next);
@@ -358,24 +372,53 @@ export default function LoginPage({ username, setUsername, password, setPassword
             {askCode ? (
               <>
                 <p className="text-center text-[13.5px] leading-[19px]" style={{ color: 'var(--ha-muted)' }}>
-                  Open the code app on your phone and type the 6 digits for HelpAssist. No phone? Use a backup code.
+                  {backup
+                    ? 'Type one of the backup codes you saved. Each one works once.'
+                    : 'Open the code app on your phone and type the 6 digits for HelpAssist.'}
                 </p>
+                {backup ? (
                 <LoginInput
                   key="code"
-                  label="Code from your phone"
+                  label="Backup code"
                   value={code}
                   onChange={(e) => {
                     setCode(e.target.value);
                     readAlong(e.target);
                   }}
                   onSelect={(e) => readAlong(e.currentTarget)}
-                  autoComplete="one-time-code"
+                  autoComplete="off"
                   autoCapitalize="none"
                   autoFocus
                   maxLength={16}
                   className={field}
                   style={fieldStyle}
                 />
+                ) : (
+                <CodeBoxes
+                  value={code}
+                  onChange={setCode}
+                  label="6-digit code from your phone"
+                  autoFocus
+                  bad={Boolean(error) && !code}
+                  busy={busy}
+                  onMove={(at) => setLook({ x: -8 + (at / 6) * 16, y: 5 })}
+                  onBackupCode={(c) => {
+                    setBackup(true);
+                    setCode(c);
+                  }}
+                  style={BOX_COLOURS}
+                />
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBackup((b) => !b);
+                    setCode('');
+                  }}
+                  className="block w-full text-center text-[13px] ha-link transition-colors"
+                >
+                  {backup ? 'Use the code from my phone' : 'No phone? Use a backup code'}
+                </button>
               </>
             ) : (
             <LoginInput

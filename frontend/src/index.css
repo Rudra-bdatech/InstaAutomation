@@ -2256,3 +2256,79 @@ button.account-row:active { background-color: rgba(127, 127, 140, 0.16); }
   .ios-popover-enter, .ios-popover-exit,
   .ios-infotip, .flow-say, .empty-state { animation-duration: 1ms; }
 }
+
+/* Six boxes for a code (CodeBoxes.tsx). The real input lies see-through on top of them. */
+.code-boxes {
+  --cb-bg: #0e0e10;
+  --cb-line: #303035;
+  --cb-ink: #ffffff;
+  --cb-on: #d4d4d8;
+  --cb-glow: rgba(255, 255, 255, 0.13);
+  --cb-bad: #fb7185;
+  --cb-new: #45a3ff;
+  --cb-soft: #b9dcff;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+:root[data-theme="light"] .code-boxes {
+  --cb-bg: #ffffff;
+  --cb-line: #d4d4d8;
+  --cb-ink: #18181b;
+  --cb-on: #3f3f46;
+  --cb-glow: rgba(24, 24, 27, 0.1);
+  --cb-bad: #e11d48;
+  --cb-new: #1a73d9;
+  --cb-soft: #4d97e6;
+}
+.code-box {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 52px;
+  height: 54px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--cb-line);
+  border-radius: 12px;
+  background: var(--cb-bg);
+  color: var(--cb-ink);
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.code-box:nth-child(4) { margin-left: 10px; }
+.code-boxes[data-bad] .code-box { border-color: var(--cb-bad); }
+.code-box[data-here] { border-color: var(--cb-on); box-shadow: 0 0 0 3px var(--cb-glow); }
+/* The same pop and glow as the letters on the login page (LoginInput.tsx). */
+.code-digit { animation: code-in 0.3s cubic-bezier(0.3, 0.7, 0.3, 1) backwards; }
+.code-ghost { position: absolute; pointer-events: none; }
+.code-caret { width: 2px; height: 22px; border-radius: 1px; background: var(--cb-ink); animation: code-blink 1.1s steps(1) infinite; }
+@keyframes code-in {
+  0% { opacity: 0; transform: translateY(16px) scale(0.5) rotate(-8deg); color: var(--cb-new); text-shadow: 0 0 14px #45a3ff; }
+  55% { opacity: 1; transform: translateY(-3px) scale(1.14) rotate(2deg); color: var(--cb-soft); text-shadow: 0 0 12px rgba(69, 163, 255, 0.9); }
+  100% { transform: none; color: var(--cb-ink); text-shadow: 0 0 0 transparent; }
+}
+@keyframes code-blink { 55% { opacity: 0; } }
+.code-boxes > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+  font-size: 16px; /* smaller, and iPhones zoom in */
+  cursor: text;
+}
+.code-boxes > input::selection { background: transparent; color: transparent; }
+.code-boxes > input:-webkit-autofill { transition: background-color 99999s; }
+@media (prefers-reduced-motion: reduce) {
+  .code-digit, .code-caret { animation: none; }
+}

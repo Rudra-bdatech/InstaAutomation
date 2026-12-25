@@ -49,35 +49,6 @@ export function PasswordInput({
   );
 }
 
-/** A 6-digit code that was sent by email. */
-export function MailCodeInput({
-  value,
-  onChange,
-  label = '6-digit code from the email',
-  autoFocus,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  label?: string;
-  autoFocus?: boolean;
-}) {
-  return (
-    <input
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={label}
-      aria-label={label}
-      inputMode="numeric"
-      autoComplete="one-time-code"
-      minLength={6}
-      maxLength={10}
-      required
-      autoFocus={autoFocus}
-      className={accountInput}
-    />
-  );
-}
-
 export default function AccountDialog({
   title,
   onClose,
