@@ -7,7 +7,8 @@ import { useEffect, type RefObject } from 'react';
  * They all swing with the same spring, each by how far it is from the edge the chat moves to. So
  * one spring is enough, gaps only ever open, and messages never run into each other.
  *
- * Only for scrolling by hand. Jumping to the latest message, older ones being loaded and new ones
+ * Only for scrolling by hand. Dragging the scroll bar (a small move there is a long way in the chat,
+ * so the messages were thrown about), jumping to the latest message, older ones being loaded and new ones
  * coming in move the chat too, and must not shake it.
  */
 
@@ -117,7 +118,11 @@ export function useSpringyMessages(boxRef: RefObject<HTMLElement | null>, chat: 
       feel = MOUSE;
       byHand = performance.now();
     };
-    const touch = () => {
+    const touch = (e: TouchEvent) => {
+      if ((e.target as Element).closest('.overlay-bar')) {
+        byHand = -Infinity;
+        return;
+      }
       feel = TOUCH;
       byHand = performance.now();
     };
