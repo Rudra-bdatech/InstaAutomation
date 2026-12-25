@@ -38,8 +38,8 @@ def mail(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def _code(email: dict[str, Any]) -> str:
-    match = re.match(r"(\d{6}) is your", email["subject"])
-    assert match and match[1] in email["html"] and match[1] in email["text"]
+    match = re.fullmatch(r"Your HelpAssist security code: (\d{6})", email["subject"])
+    assert match and match[1] in email["html"] and f"Use this code:\n\n{match[1]}\n" in email["text"]
     return match[1]
 
 

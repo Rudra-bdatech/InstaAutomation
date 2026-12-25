@@ -114,10 +114,14 @@ async def send_admin_reset(email: str, password_hash: str) -> None:
 
 
 async def send_code(to: str, code: str, reason: str) -> None:
-    """`reason` finishes the sentence "Use this code to ..."."""
-    intro = f"Use this code to {reason}."
+    """`reason` finishes the sentence "We received a request to ...".
+
+    Plain wording with "security code" and the code right after "Use this code:" gives Gmail the
+    best chance to offer its Copy code button (it decides by itself; there is no setting).
+    """
+    intro = f"We received a request to {reason}. Use this code:"
     footer = (
-        "The code works once and expires in 10 minutes. Never share it. If you have a "
+        "This code expires in 10 minutes and works once. Never share it. If you have a "
         "HelpAssist admin account and didn't ask for this, someone knows its password: change "
         "it now."
     )
@@ -127,9 +131,9 @@ async def send_code(to: str, code: str, reason: str) -> None:
     )
     await send_email(
         to=to,
-        subject=f"{code} is your HelpAssist code",
+        subject=f"Your HelpAssist security code: {code}",
         text=f"{intro}\n\n{code}\n\n{footer}",
-        html=_render("Your code", intro, big, footer),
+        html=_render("Your security code", intro, big, footer),
         from_name="HelpAssist",
     )
 
