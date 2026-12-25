@@ -157,6 +157,32 @@ async def test_bot_stays_silent(
     assert await _bot_messages(db_session) == []
 
 
+@pytest.mark.parametrize("ai_down", [True, False])
+async def test_nothing_to_answer_from_never_leaves_a_visitor_waiting(
+    db_session: AsyncSession,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    ai_down: bool,
+) -> None:
+    # No knowledge, and Gemini is down (or was never set up): the team takes it.
+    monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "k" if ai_down else "")
+    project = await _project(db_session)
+    lead = await _lead(db_session, project, subscriber_id="web:v1", channel="web")
+    with patch(GEMINI, new=AsyncMock(return_value=None)):
+        await run_bot(db_session, project, lead, "can you help me", NOW_MS)
+    await db_session.refresh(lead)
+    assert lead.needs_human is True
+    assert len(await _bot_messages(db_session)) == 1
+
+    # On Instagram and the rest nothing is sent, but the chat still asks for a reply.
+    fan = await _lead(db_session, project)
+    with patch(GEMINI, new=AsyncMock(return_value=None)), patch(SEND_DM, new=AsyncMock()) as dm:
+        await run_bot(db_session, project, fan, "can you help me", NOW_MS)
+        dm.assert_not_called()
+    await db_session.refresh(fan)
+    assert fan.needs_human is True
+
+
 async def test_bot_resumes_after_24h_pause(
     db_session: AsyncSession, fake_redis: fakeredis.aioredis.FakeRedis, gemini_key: None
 ) -> None:

@@ -994,8 +994,18 @@ async def widget_session(
         and lead.bot_paused_at is not None
         and (now_ms - lead.bot_paused_at) < BOT_PAUSE_MS
     )
+    # A teammate gave the chat back to the bot, and nobody has written or got the chat since.
+    lead_meta: dict[str, Any] = (lead.metadata_json or {}) if lead is not None else {}
+    bot_is_back = (
+        lead is not None
+        and lead.bot_paused_at is None
+        and lead_meta.get("bot_took_over_from") == (assigned_to or "")
+    )
+    if bot_is_back:
+        assigned_agent = None
     human_handoff = bool(
         lead is not None
+        and not bot_is_back
         and (
             lead.needs_human
             or bot_paused

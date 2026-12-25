@@ -222,7 +222,14 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
     verified = lead.channel == "web" and bool(lead.identity_verified)
     reply = await answer(db, project, await _history(db, project, lead), text, signed_in=verified)
     if reply is None:
-        return
+        if not text.strip():
+            return
+        # Nothing to answer from: no knowledge yet, and Gemini is off, down or out of its free
+        # limit. A person has to, or the customer would wait with nobody knowing.
+        if lead.channel != "web":
+            await _person_owes_reply(db, project, lead)
+            return
+        reply = BotReply("handoff", project.handoff_message, 0.0, "handoff")
     if reply.kind != "greeting":
         db.add(_reply_log(project, lead, reply, now_ms))
         await db.commit()

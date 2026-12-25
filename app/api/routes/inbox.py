@@ -1678,8 +1678,14 @@ async def resume_bot(
 ) -> dict[str, str]:
     """End the 24-hour bot pause that a teammate's reply started."""
     lead = await _get_lead(db, project, subscriber_id)
+    await lock_lead(db, lead)
     lead.bot_paused_at = None
     lead.needs_human = False
+    # Whose chat it was: the website visitor sees the bot again, also after a refresh, until a
+    # person writes or the chat goes to someone else (see the widget's session).
+    meta = dict(lead.metadata_json or {})
+    meta["bot_took_over_from"] = meta.get("assigned_to") or ""
+    lead.metadata_json = meta
     await db.commit()
     await publish_inbox_event(project.id, subscriber_id, "bot.resumed", {})
     return {"status": "resumed"}

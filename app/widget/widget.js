@@ -1027,9 +1027,7 @@
       '.morph-tint{position:absolute;inset:0;z-index:60;pointer-events:none;color:#fff}',
       '.morph-shade{position:fixed;pointer-events:none;transform-origin:0 0}',
       '.morph-icon{position:absolute;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}',
-      '.fly{position:absolute;z-index:40;pointer-events:none;margin:0!important}',
-      '.fly .msg{max-width:none!important;width:100%;animation:none!important}',
-      '.msg.from-dots{position:relative;animation:none}',
+      '.msg.opening{position:relative;animation:none}',
       '.dots-out{position:absolute;left:15px;top:0;display:flex;align-items:center;gap:4px;pointer-events:none}',
       '.typing-dot:nth-child(3){animation-delay:.32s}',
       '.form{padding:8px 10px 10px;background:var(--bg);position:relative}',
@@ -1667,11 +1665,10 @@
         e.preventDefault();
         var text = askBox.value.trim();
         if (!text) return;
-        var from = askBox.getBoundingClientRect();
         askBox.value = '';
         askBox.style.height = '';
         askSend.disabled = true;
-        askFromHome(text, from);
+        askFromHome(text);
       });
     } else {
       homeCard.appendChild(homeRow('', 'Send us a message', homeStatus, function () { setView('chat'); }));
@@ -2017,6 +2014,7 @@
         var btn = el('button', 'thread');
         btn.type = 'button';
         var people = t.humanHandoff && Array.isArray(t.people) ? t.people : [];
+        if (t.humanHandoff && !people.length && !t.assignedAgent) people = teamAvatars;  // waiting for the team
         var av;
         if (people.length > 1) {
           // Together in the space of one face, so every name in the list still lines up.
@@ -3593,7 +3591,9 @@
 
     // Run a change to the conversation; what was already there glides to its new place.
     var gliding = [];
+    var glided = 0;  // how far the last message still had to come up
     function glide(change) {
+      glided = 0;
       if (state.replaying || !isOnScreen() || !canMove()) { change(); return; }
       var kids = Array.prototype.slice.call(log.children, -14).filter(function (k) { return k !== typing; });
       var before = kids.map(function (k) { return k.getBoundingClientRect().top; });
@@ -3604,69 +3604,54 @@
       gliding = [];
       kids.forEach(function (k, i) {
         var by = after[i] === null ? 0 : before[i] - after[i];
+        glided = by;
         if (Math.abs(by) < 1) return;
         gliding.push(k.animate({ transform: ['translateY(' + px(by) + ')', 'none'] }, { duration: 380, easing: SOFT }));
       });
     }
     function isOnScreen() { return panel.classList.contains('open') && activeView === 'chat' && !document.hidden; }
 
-    // A sent text lifts off from the typing box and lands in its bubble.
-    function flyUp(from) {
-      var bubbles = log.querySelectorAll('.msg-group.me .msg');
-      var msg = bubbles[bubbles.length - 1];
-      if (!from || !msg || !isOnScreen() || !canMove()) return;
-      msg.style.animation = 'none';  // its own small pop would be measured too
-      var home = panel.getBoundingClientRect();
-      var to = msg.getBoundingClientRect();
-      var ghost = el('div', msg.closest('.msg-group').className + ' fly');
-      ghost.appendChild(msg.cloneNode(true));
-      ghost.style.left = px(to.left - home.left - panel.clientLeft);
-      ghost.style.top = px(to.top - home.top - panel.clientTop);
-      ghost.style.width = to.width + 0.05 + 'px';  // not rounded: a hair less would wrap the text
-      var hidden = msg.animate({ opacity: [0, 0] }, { duration: 1000, fill: 'both' });
-      panel.appendChild(ghost);
-      var time = msg.parentNode.querySelector('.msg-time');
-      if (time) time.animate({ opacity: [0, 1] }, { duration: 200, delay: 340, fill: 'backwards' });
-      // Up first, then across: a small arc, like throwing it.
-      var x = from.left - 14 - to.left;
-      var y = from.top - 9 - to.top;
-      ghost.animate({ opacity: [0.35, 1] }, { duration: 110, easing: 'ease-out' });
-      ghost.firstChild.animate({ transform: ['translateX(' + px(x) + ')', 'none'] }, { duration: 400, easing: 'cubic-bezier(.5,0,.15,1)' });
-      ghost.animate({ transform: ['translateY(' + px(y) + ')', 'none'] }, { duration: 400, easing: 'cubic-bezier(.25,.9,.3,1)' })
-        .onfinish = function () { hidden.cancel(); ghost.remove(); };
-    }
-
-    // The typing bubble stretches into the answer, from right where the dots are. The text only
-    // fades in: it is in its final place from the start.
-    function fromDots(msg, dots) {
+    // Every new message opens the same way: a small bubble stretches into the full one. The text
+    // only fades in: it is in its final place from the start.
+    // An answer starts right where the typing dots are; the visitor's own message is the mirror
+    // image, from its right end, coming up from the typing box together with the messages above.
+    function stretchOpen(msg, dots) {
       if (!canMove()) return;
-      msg.classList.add('from-dots');  // without its own small pop, which would be measured too
+      msg.classList.add('opening');  // without its own small pop, which would be measured too
       var to = msg.getBoundingClientRect();
       if (!to.width) return;
       var corners = getComputedStyle(msg);
       var round = [corners.borderTopLeftRadius, corners.borderTopRightRadius, corners.borderBottomRightRadius, corners.borderBottomLeftRadius].join(' ');
       var time = msg.closest('.msg-group').querySelector('.msg-time');
       if (time) time.animate({ opacity: [0, 1] }, { duration: 200, delay: 260, fill: 'backwards' });
-      var down = Math.max(0, Math.min(dots.top - to.top, to.height - dots.height));
-      var ghost = el('span', 'dots-out');
-      ghost.style.top = px(down);
-      ghost.style.height = px(dots.height);
-      for (var i = 0; i < 3; i += 1) ghost.appendChild(el('span', 'typing-dot'));
+      var wide = dots ? dots.width : 58;
+      var high = Math.min(to.height, dots ? dots.height : 38);
+      var down = dots ? Math.max(0, Math.min(dots.top - to.top, to.height - high)) : to.height - high;
+      var aside = px(Math.max(0, to.width - wide));
       Array.prototype.forEach.call(msg.children, function (child) {
         child.animate({ opacity: [0, 1] }, { duration: 220, delay: 90, easing: 'ease-out', fill: 'backwards' });
       });
-      msg.insertBefore(ghost, msg.firstChild);  // last would give the last paragraph its gap back
-      ghost.animate({ opacity: [1, 0] }, { duration: 130, fill: 'forwards' });
+      var ghost = null;
+      if (dots) {
+        ghost = el('span', 'dots-out');
+        ghost.style.top = px(down);
+        ghost.style.height = px(high);
+        for (var i = 0; i < 3; i += 1) ghost.appendChild(el('span', 'typing-dot'));
+        msg.insertBefore(ghost, msg.firstChild);  // last would give the last paragraph its gap back
+        ghost.animate({ opacity: [1, 0] }, { duration: 130, fill: 'forwards' });
+      } else {
+        msg.animate({ opacity: [0, 1] }, { duration: 90, easing: 'ease-out' });
+      }
       msg.animate(
         {
-          transform: ['translateX(' + px(dots.left - to.left) + ')', 'none'],
+          transform: [dots ? 'translateX(' + px(dots.left - to.left) + ')' : 'translateY(' + px(Math.max(16, glided)) + ')', 'none'],
           clipPath: [
-            'inset(' + px(down) + ' ' + px(Math.max(0, to.width - dots.width)) + ' ' + px(Math.max(0, to.height - dots.height - down)) + ' 0px round ' + round + ')',
+            'inset(' + px(down) + ' ' + (dots ? aside : '0px') + ' ' + px(Math.max(0, to.height - high - down)) + ' ' + (dots ? '0px' : aside) + ' round ' + round + ')',
             'inset(0px 0px 0px 0px round ' + round + ')',
           ],
         },
         { duration: 380, easing: SOFT }
-      ).onfinish = function () { ghost.remove(); };
+      ).onfinish = function () { if (ghost) ghost.remove(); };
     }
 
     var scrollUnread = 0;
@@ -3832,7 +3817,9 @@
       var dotsAt = dots ? dots.getBoundingClientRect() : null;
       var made;
       glide(function () { made = addNow(role, text, sources, createdAtMs, agent); });
-      if (dotsAt && made) fromDots(made, dotsAt);
+      if (!made) return;
+      if (dotsAt) stretchOpen(made, dotsAt);
+      else if (role === 'lead' && !state.replaying && isOnScreen() && !made.classList.contains('img-only')) stretchOpen(made, null);
     }
     function addNow(role, text, sources, createdAtMs, agent) {
       if (role === 'lead') springs.rest();
@@ -4567,6 +4554,7 @@
         if (m.role === 'agent') personJoined(m.agent);
         else if (m.role === 'bot') state.joined = [];
       });
+      if (!state.humanHandoff) state.joined = [];  // given back to the bot
       state.agentSeenAt = Number(data.agent_seen_at_ms) || 0;
       state.chatRated = Boolean(data.chat_rated);
       state.sentSeenAt = 0;
@@ -5190,22 +5178,19 @@
       e.preventDefault();
       var text = input.value.trim();
       if (!text || !state.token) return;
-      var from = input.getBoundingClientRect();
       input.value = '';
       input.style.height = 'auto';
       sendChatText(text, true);
-      flyUp(from);
     });
 
     // A question typed on Home: open the chat and send it, once the chat has loaded and (if this
     // website asks for one) the visitor has given a name.
-    function askFromHome(text, from) {
+    function askFromHome(text) {
       var ready = state.started && state.ready && state.token && !contact.classList.contains('show');
       if (!ready) pendingStarterPrompt = pendingStarterPrompt ? pendingStarterPrompt + '\n' + text : text;
       setView('chat');
       if (!ready) return;
       sendChatText(text, true);
-      flyUp(from);
     }
 
     // refocus: put the cursor back in the box (not after tapping a button: phones open the keyboard).

@@ -235,6 +235,17 @@ async def test_agent_reply_to_website_chat_skips_instagram(
     # The chatbot then shows no typing dots of its own: the bot is quiet.
     again = await _session(api_client, create_widget_token(WidgetVisitor(site_project.id, "v1")))
     assert again["bot_paused"] is True
+    assert (again["human_handoff"], again["assigned_agent"]["name"]) == (True, "Team")
+
+    # Given back to the bot: a refresh doesn't bring the teammate's face back...
+    assert (await api_client.post("/api/inbox/threads/web:v1/resume-bot")).status_code == 200
+    token = create_widget_token(WidgetVisitor(site_project.id, "v1"))
+    back = await _session(api_client, token)
+    assert (back["human_handoff"], back["assigned_agent"]) == (False, None)
+    # ...until a person writes again.
+    await api_client.post("/api/inbox/threads/web:v1/reply", json={"text": "Me again"})
+    joined = await _session(api_client, token)
+    assert (joined["human_handoff"], joined["assigned_agent"]["name"]) == (True, "Team")
     threads = (await api_client.get("/api/inbox/threads")).json()
     assert threads[0]["channel"] == "web"
 
