@@ -979,14 +979,16 @@
       '.actions{display:flex;align-items:center;gap:2px;flex-shrink:0}',
       '.icon-btn{background:transparent;border:0;color:var(--sub);cursor:pointer;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease}',
       '.icon-btn:hover{background:var(--hover);color:var(--text)}',
-      '.log-wrap{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}',
-      '.log-wrap>.form{position:absolute;left:0;right:0;bottom:0;z-index:14;background:linear-gradient(to bottom,transparent 0,transparent 50%,var(--bg) 50%)!important}',
+      '.log-wrap{position:relative;isolation:isolate;flex:1;min-height:0;display:flex;flex-direction:column}',
+      // The chat's background: behind the messages, the typing box and the line under it.
+      '.log-wrap::before{content:"";position:absolute;z-index:-1;inset:0 0 ' + (showPoweredBy ? '-40px' : '0') + ';pointer-events:none;background:var(--bg)}',
+      '.log-wrap>.form{position:absolute;left:0;right:0;bottom:0;z-index:14;background:none!important}',
       '.jump-btn{position:absolute;left:50%;bottom:12px;z-index:15;width:34px;height:34px;border-radius:50%;border:1px solid var(--field-border);background:var(--bg);color:var(--text);box-shadow:0 6px 20px rgba(0,0,0,.35);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;visibility:hidden;pointer-events:none;transform:translateX(-50%) translateY(8px) scale(.85);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear .22s}',
       '.jump-btn.show{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) translateY(0) scale(1);transition:opacity .18s ease,transform .22s cubic-bezier(.32,.72,0,1),visibility 0s linear 0s}',
       '.jump-btn:hover{filter:brightness(1.12)}',
       '.jump-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.35);display:none}',
       '.jump-badge.show{display:inline-block}',
-      '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--bg);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 12px,#000 100%)}',
+      '.log{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px;display:flex;flex-direction:column;gap:10px;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--low,0px) - 12px),transparent calc(100% - var(--low,0px)));mask-image:linear-gradient(to bottom,#000 calc(100% - var(--low,0px) - 12px),transparent calc(100% - var(--low,0px)))}',
       '.log::-webkit-scrollbar,.emoji-body::-webkit-scrollbar{width:4px}',
       '.log::-webkit-scrollbar-button,.emoji-body::-webkit-scrollbar-button{display:none;height:0}',
       '.log::-webkit-scrollbar-track,.emoji-body::-webkit-scrollbar-track{background:transparent}',
@@ -1047,9 +1049,9 @@
       '.emoji-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}',
       '.emoji-btn{width:34px;height:34px;border:0;border-radius:8px;background:transparent;font-size:20px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s ease,transform .12s ease}',
       '.emoji-btn:hover{background:var(--hover);transform:scale(1.14)}',
-      '.contact{display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}',
+      '.contact{position:relative;display:none;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--bg)}',
       '.contact.show{display:flex}.form.hide{display:none}',
-      '.closed-bar{display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
+      '.closed-bar{position:relative;display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
       '.closed-bar.show{display:flex}',
       '.closed-bar p{margin:0;font-size:13px;color:var(--sub)}',
       '.contact p{margin:0;font-size:13px;color:var(--sub)}',
@@ -1366,24 +1368,24 @@
       textSize === 'small' ? '.msg{font-size:13px}.input{font-size:13px}' :
       textSize === 'large' ? '.msg{font-size:16.5px;line-height:1.45}.input{font-size:16px}' : '',
       chatWallpaper === 'dots' ? (
-        '.log{background-color:var(--bg);background-image:radial-gradient(rgba(128,128,128,.22) 1px,transparent 1px);background-size:16px 16px}' +
-        ':host([data-theme=dark]) .log{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}' +
-        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}}'
+        '.log-wrap::before{background-color:var(--bg);background-image:radial-gradient(rgba(128,128,128,.22) 1px,transparent 1px);background-size:16px 16px}' +
+        ':host([data-theme=dark]) .log-wrap::before{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log-wrap::before{background-image:radial-gradient(rgba(255,255,255,.11) 1px,transparent 1px)}}'
       ) : chatWallpaper === 'grid' ? (
-        '.log{background-color:var(--bg);background-image:linear-gradient(to right,rgba(128,128,128,.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(128,128,128,.12) 1px,transparent 1px);background-size:22px 22px}' +
-        ':host([data-theme=dark]) .log{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}' +
-        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}}'
+        '.log-wrap::before{background-color:var(--bg);background-image:linear-gradient(to right,rgba(128,128,128,.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(128,128,128,.12) 1px,transparent 1px);background-size:22px 22px}' +
+        ':host([data-theme=dark]) .log-wrap::before{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log-wrap::before{background-image:linear-gradient(to right,rgba(255,255,255,.06) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.06) 1px,transparent 1px)}}'
       ) : chatWallpaper === 'waves' ? (
-        '.log{background-color:var(--bg);background-image:repeating-linear-gradient(-45deg,rgba(128,128,128,.07) 0,rgba(128,128,128,.07) 2px,transparent 2px,transparent 14px)}' +
-        ':host([data-theme=dark]) .log{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}' +
-        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}}'
+        '.log-wrap::before{background-color:var(--bg);background-image:repeating-linear-gradient(-45deg,rgba(128,128,128,.07) 0,rgba(128,128,128,.07) 2px,transparent 2px,transparent 14px)}' +
+        ':host([data-theme=dark]) .log-wrap::before{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}' +
+        '@media (prefers-color-scheme:dark){:host([data-theme=auto]) .log-wrap::before{background-image:repeating-linear-gradient(-45deg,rgba(255,255,255,.045) 0,rgba(255,255,255,.045) 2px,transparent 2px,transparent 14px)}}'
       ) : chatWallpaper === 'mesh' ? (
-        '.log{background-color:var(--bg);background-image:radial-gradient(90% 55% at 10% 0%,color-mix(in srgb,' + color + ' 16%,transparent),transparent 70%),radial-gradient(80% 55% at 95% 100%,color-mix(in srgb,' + color + ' 14%,transparent),transparent 70%)}'
+        '.log-wrap::before{background-color:var(--bg);background-image:radial-gradient(90% 55% at 10% 0%,color-mix(in srgb,' + color + ' 16%,transparent),transparent 70%),radial-gradient(80% 55% at 95% 100%,color-mix(in srgb,' + color + ' 14%,transparent),transparent 70%)}'
       ) : doodle ? (
         // --bg is what the reply box fades into, so it takes the wallpaper's colour too.
         '.log-wrap{--bg:' + doodle[3] + '}' + inDark('.log-wrap', '--bg:#0a0a0a') +
-        '.log{background:var(--bg) ' + doodleUrl(doodle[4]) + ' 0 0/540px 540px}' +
-        inDark('.log', 'background-image:' + doodleUrl(doodle[1])) +
+        '.log-wrap::before{background:var(--bg) ' + doodleUrl(doodle[4]) + ' 0 0/540px 540px}' +
+        inDark('.log-wrap::before', 'background-image:' + doodleUrl(doodle[1])) +
         '.msg.them{background:#fff}' + inDark('.msg.them', 'background:#242626') +
         // Unless the brand picked its own colour for the visitor's bubbles.
         (visitorBubbleColor ? '' : meRules(doodle[2], inLight) + meRules(doodle[0], inDark))
@@ -1414,7 +1416,8 @@
       botBubbleColor ? (
         '.msg.them{background:' + botBubbleColor + '!important;color:' + (isDarkHex(botBubbleColor) ? '#fff' : '#111827') + '!important}'
       ) : '',
-      '.powered-by{flex-shrink:0;padding:2px 12px 8px;text-align:center;font-size:11px;color:var(--muted);background:var(--bg)}',
+      '.powered-by{position:relative;flex-shrink:0;padding:2px 12px 8px;text-align:center;font-size:11px;color:var(--muted);background:var(--bg)}',
+      '.view.active:has(.log-wrap)~.powered-by{background:none}',
       '.powered-by a{color:var(--sub);text-decoration:none;font-weight:500}',
       '.powered-by a:hover{text-decoration:underline;color:var(--text)}',
       '@media (prefers-reduced-motion:reduce){.panel,.panel.open,.bubble,.bubble svg,.view.active,.msg,.typing,.typing-row,.typing-dot{transition:none!important;animation:none!important}}',
@@ -3203,6 +3206,7 @@
       var h = form.offsetHeight;
       var nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       log.style.paddingBottom = (h ? h + 6 : 16) + 'px';
+      log.style.setProperty('--low', (h ? Math.round(h / 2) : -12) + 'px');  // messages end behind the box
       jumpBtn.style.bottom = (h ? h + 6 : 12) + 'px';
       if (nearEnd) log.scrollTop = log.scrollHeight;
     };

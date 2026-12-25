@@ -831,6 +831,9 @@ function inBlocks(rows: ReactNode[]): ReactNode[] {
 const CLOCK = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
 /** Messages of a long chat drawn at first, and added each time its top comes near. */
 const DRAWN = 100;
+/** This close to the top, older ones are added at the next pause in scrolling, or at once. */
+const OLDER_SOON_PX = 3500;
+const OLDER_NOW_PX = 1200;
 const SEARCH_HINTS = ['Messages', 'Customer names', 'Email addresses', 'Internal notes'];
 const ARTICLE_HINTS = ['Article titles', 'Words in articles'];
 const MERGE_HINTS = ['Customer names', 'Email addresses', 'Last messages'];
@@ -1894,9 +1897,14 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
 
   // Only the end of a long chat is drawn, and more as you scroll up: with a thousand messages
   // every key press would otherwise redraw them all. Steps of 50, so it rarely moves.
-  const [drawnFrom, setDrawnFrom] = useState<{ chat: string | null; at: number } | null>(null);
+  // Kept outside React's state: only remembering it must not draw this whole page again, which was
+  // felt as a hitch on the first turn of the wheel.
+  const drawnFromRef = useRef<{ chat: string | null; at: number } | null>(null);
+  const [, drawAgain] = useState(0);
+  const drawnFrom = drawnFromRef.current;
   const isLongChat = shownMessages.length > DRAWN;
-  let drawFrom = isLongChat ? shownMessages[Math.floor((shownMessages.length - DRAWN) / 50) * 50].created_at_ms : 0;
+  const newestFrom = isLongChat ? shownMessages[Math.floor((shownMessages.length - DRAWN) / 50) * 50].created_at_ms : 0;
+  let drawFrom = newestFrom;
   if (drawnFrom && drawnFrom.chat === activeSubId) drawFrom = Math.min(drawFrom, drawnFrom.at);
   if (isLongChat && activeChatMatchId !== null) {
     const match = shownMessages.findIndex((m) => m.id === activeChatMatchId);
@@ -1906,18 +1914,37 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   const firstDrawn = isLongChat ? Math.max(0, shownMessages.findIndex((m) => m.created_at_ms >= drawFrom)) : 0;
   const longChatRef = useRef<(box: HTMLElement) => void>(() => {});
   const trimTimer = useRef(0);
+  const olderTimer = useRef(0);
+  const drawOlder = (box: HTMLElement, count: number) => {
+    prependRef.current = { height: box.scrollHeight, top: box.scrollTop };
+    drawnFromRef.current = { chat: activeSubId, at: shownMessages[Math.max(0, firstDrawn - count)].created_at_ms };
+    flushSync(() => drawAgain((n) => n + 1));
+  };
+  const olderSoonRef = useRef<(box: HTMLElement) => void>(() => {});
+  olderSoonRef.current = (box) => {
+    if (box.scrollTop > OLDER_SOON_PX || box.scrollHeight - box.scrollTop - box.clientHeight < 64) return;
+    if (firstDrawn > 0) drawOlder(box, DRAWN);
+    else if (hasOlder) void loadOlder();
+  };
   longChatRef.current = (box) => {
     window.clearTimeout(trimTimer.current);
+    window.clearTimeout(olderTimer.current);
+    // Adding messages takes a moment, so it is done while the scrolling pauses.
+    olderTimer.current = window.setTimeout(() => olderSoonRef.current(box), 120);
     if (!isLongChat) return;
+    const kept = drawnFromRef.current;
     if (box.scrollHeight - box.scrollTop - box.clientHeight < 64) {
       // Back at the newest message for a moment: the old ones aren't needed any more.
-      if (drawnFrom) trimTimer.current = window.setTimeout(() => setDrawnFrom(null), 600);
-    } else if (firstDrawn > 0 && box.scrollTop < 2500) {
-      prependRef.current = { height: box.scrollHeight, top: box.scrollTop };
-      const at = shownMessages[Math.max(0, firstDrawn - DRAWN)].created_at_ms;
-      flushSync(() => setDrawnFrom({ chat: activeSubId, at }));
-    } else if (!drawnFrom || drawnFrom.chat !== activeSubId || drawnFrom.at > drawFrom) {
-      setDrawnFrom({ chat: activeSubId, at: drawFrom }); // reading: nothing may go away above
+      if (kept) {
+        trimTimer.current = window.setTimeout(() => {
+          drawnFromRef.current = null;
+          if (kept.at < newestFrom) drawAgain((n) => n + 1);
+        }, 600);
+      }
+    } else if (firstDrawn > 0 && box.scrollTop < OLDER_NOW_PX) {
+      drawOlder(box, 40); // no pause so far, and the top is close: a few now
+    } else if (!kept || kept.chat !== activeSubId || kept.at > drawFrom) {
+      drawnFromRef.current = { chat: activeSubId, at: drawFrom }; // reading: nothing may go away above
     }
   };
   useEffect(() => {
@@ -1927,6 +1954,7 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     box.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.clearTimeout(trimTimer.current);
+      window.clearTimeout(olderTimer.current);
       box.removeEventListener('scroll', onScroll);
     };
   }, [activeSubId]);
@@ -2598,9 +2626,11 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
       const d = await res.json();
       const box = messagesBoxRef.current;
       if (box) prependRef.current = { height: box.scrollHeight, top: box.scrollTop };
+      const older = (d.messages || []) as MessageItem[];
+      if (older.length) drawnFromRef.current = { chat: sub, at: older[0].created_at_ms };
       setMessages((cur) => {
         const have = new Set(cur.map((m) => m.id));
-        return [...((d.messages || []) as MessageItem[]).filter((m) => !have.has(m.id)), ...cur];
+        return [...older.filter((m) => !have.has(m.id)), ...cur];
       });
       setHasOlder(Boolean(d.has_more));
     } catch {
@@ -5137,6 +5167,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
             {/* Message Stream: runs on a little behind the reply box, so messages slide under its edge. */}
             <div
               ref={messagesBoxRef}
+              // Scrolled by the browser itself: the app's gliding wheel answers late, and here the
+              // messages already move softly.
+              data-lenis-prevent
               // Its own solid background lets the browser slide the messages as one picture instead of
               // painting them again on every frame.
               className={`flex-1 px-3 md:px-6 pt-4 md:pt-5 -mb-[34px] pb-[50px] md:pb-[54px] overflow-y-auto no-scrollbar relative ${
