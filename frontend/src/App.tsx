@@ -8,6 +8,7 @@ import type { Account } from './Gate';
 import { savedTheme, saveTheme, type ThemeMode } from './theme';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import TwoFactorDialog from './components/TwoFactorDialog';
+import RecoveryEmailDialog from './components/RecoveryEmailDialog';
 import {
   NotificationPrompt,
   getNotifySoundEnabled,
@@ -28,6 +29,7 @@ import {
   Settings as SettingsIcon,
   LogOut,
   KeyRound,
+  Mail,
   ShieldCheck,
   FolderKanban,
   BookOpen,
@@ -278,6 +280,7 @@ export default function App({ account, onSignedOut }: AppProps) {
 
   const role: UserRole = account.role === 'agent' ? 'agent' : 'admin';
   const username = account.username;
+  const mainAdmin = account.main_admin === true;
   const [avatarUrl, setAvatarUrl] = useState<string | null>(account.avatar_url || null);
   const avatarSmall = smallPhoto(avatarUrl) ?? null;
   const photoColour = usePhotoColour(avatarSmall);
@@ -395,6 +398,7 @@ export default function App({ account, onSignedOut }: AppProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [phoneCode, setPhoneCode] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   // Kept on screen for a moment after closing, so the card can shrink back into the photo.
   const [profileShown, setProfileShown] = useState(false);
@@ -1137,6 +1141,19 @@ export default function App({ account, onSignedOut }: AppProps) {
         <ShieldCheck className={`${icon} pi-key`} />
         <span className="flex-1">Phone code</span>
       </button>
+      {mainAdmin && (
+        <button
+          type="button"
+          onClick={() => {
+            closeAccount();
+            setRecoveryEmail(true);
+          }}
+          className={row}
+        >
+          <Mail className={`${icon} pi-key`} />
+          <span className="flex-1">Recovery email</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => {
@@ -1698,6 +1715,7 @@ export default function App({ account, onSignedOut }: AppProps) {
         }}
       />
       <NotificationPrompt />
+      {recoveryEmail && <RecoveryEmailDialog onClose={() => setRecoveryEmail(false)} />}
       {phoneCode && <TwoFactorDialog onClose={() => setPhoneCode(false)} />}
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       {/* Main Content Area */}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useSlideAway } from './PopUp';
@@ -49,6 +49,35 @@ export function PasswordInput({
   );
 }
 
+/** A 6-digit code that was sent by email. */
+export function MailCodeInput({
+  value,
+  onChange,
+  label = '6-digit code from the email',
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  label?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={label}
+      aria-label={label}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      minLength={6}
+      maxLength={10}
+      required
+      autoFocus={autoFocus}
+      className={accountInput}
+    />
+  );
+}
+
 export default function AccountDialog({
   title,
   onClose,
@@ -62,6 +91,16 @@ export default function AccountDialog({
   children: (close: () => void, phone: boolean) => ReactNode;
 }) {
   const { phone, open, close } = useSlideAway(onClose);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (phone || stay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phone, stay]);
   if (phone) {
     return (
       <MobileBottomSheet

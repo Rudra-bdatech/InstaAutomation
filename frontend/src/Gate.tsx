@@ -12,6 +12,8 @@ export interface Account {
   username: string;
   role: string;
   avatar_url: string | null;
+  /** The first account, which has no teammate card: its email is set under its own picture. */
+  main_admin?: boolean;
 }
 
 const SIGNED_IN_BEFORE = 'ha:signed-in';

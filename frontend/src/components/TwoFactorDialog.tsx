@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, Copy, Download, ShieldCheck } from 'lucide-react';
 import { api, jsonBody } from '../api';
 import { qrCode } from '../qr';
-import AccountDialog, { PasswordInput, accountButton, accountInput } from './AccountDialog';
+import AccountDialog, { MailCodeInput, PasswordInput, accountButton, accountInput } from './AccountDialog';
 
 /* The phone code at sign-in: turn it on (password, scan, first code, backup codes) or off. */
 
-type Step = 'loading' | 'off' | 'scan' | 'codes' | 'on' | 'renew' | 'turnoff';
+type Step = 'loading' | 'off' | 'mail' | 'scan' | 'codes' | 'on' | 'renew' | 'turnoff';
 
 const quiet =
   'inline-flex flex-1 items-center justify-center gap-1.5 min-h-[44px] md:min-h-[36px] rounded-full md:rounded-lg bg-white/[0.06] px-3 text-sm text-zinc-200 hover:bg-white/[0.1]';
@@ -57,6 +57,7 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
   const [code, setCode] = useState('');
   const [key, setKey] = useState({ secret: '', uri: '' });
   const [backup, setBackup] = useState<string[]>([]);
+  const [mailedTo, setMailedTo] = useState('');
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +128,15 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
           {step === 'loading' && (problem || <div className="h-24" aria-busy="true" />)}
 
           {step === 'off' && (
-            <form className="space-y-3" onSubmit={(e) => send(e, 'setup', { password }, (d) => { setKey(d); go('scan'); })}>
+            <form className="space-y-3" onSubmit={(e) => send(e, 'setup', { password }, (d) => {
+              if (d.status === 'email_code') {
+                setMailedTo(d.to); // the password stays: it is sent again with the code
+                setStep('mail');
+                return;
+              }
+              setKey(d);
+              go('scan');
+            })}>
               <p className={note}>
                 After your password, HelpAssist also asks for a 6-digit code from your phone. Someone who finds out your
                 password still can’t get in.
@@ -138,6 +147,19 @@ export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
               <PasswordInput value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" autoFocus={!phone} />
               {problem}
               <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Continue'}</button>
+            </form>
+          )}
+
+          {step === 'mail' && (
+            <form className="space-y-3" onSubmit={(e) => send(e, 'setup', { password, email_code: code }, (d) => { setKey(d); go('scan'); })}>
+              <p className={note}>
+                We sent a code to <span className="text-zinc-200">{mailedTo}</span>. Type it here to go on. It can take a
+                minute to arrive.
+              </p>
+              <MailCodeInput value={code} onChange={setCode} autoFocus={!phone} />
+              {problem}
+              <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Continue'}</button>
+              <button type="button" onClick={() => go('off')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Start again</button>
             </form>
           )}
 

@@ -47,10 +47,18 @@ from app.core.security import (
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import TeamUser
-from app.services import two_factor
-from app.services.account_email import send_reset
+from app.services import recovery, two_factor
+from app.services.account_email import (
+    MAIN_ADMIN_ID,
+    admin_link_secret,
+    send_admin_reset,
+    send_alert,
+    send_code,
+    send_reset,
+)
 from app.services.audit import record
 from app.services.email import domain_accepts_mail, email_configured
+from app.services.tickets import EMAIL_RE
 from app.services.two_factor import TwoFactor
 
 logger = logging.getLogger(__name__)
@@ -244,9 +252,157 @@ async def logout(
     return {"status": "ok"}
 
 
+# ---- the main admin's recovery email ----
+
+
+async def _save_admin_hash(db: AsyncSession, new_hash: str) -> None:
+    row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
+    if row is None:
+        db.add(AppSetting(key=ADMIN_HASH_KEY, value=new_hash))
+    else:
+        row.value = new_hash
+    await db.commit()
+
+
+async def _alert_admin(db: AsyncSession, request: Request, what: str, to: str = "") -> None:
+    """Tell the owner by email. The change is already made, so a failure is only logged."""
+    try:
+        if email_configured() and (email := to or await recovery.get_email(db)):
+            await send_alert(email, what, client_ip(request))
+    except Exception:
+        logger.exception("Telling the admin about %r failed", what)
+
+
+async def _mail_code(purpose: str, email: str, reason: str) -> None:
+    if not email_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This server can't send emails yet, so the code can't be sent.",
+        )
+    if not await recovery.may_send(purpose):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many codes sent. Try again in 15 minutes.",
+        )
+    try:
+        await send_code(email, await recovery.new_code(purpose, email), reason)
+    except Exception as exc:
+        logger.exception("Sending the admin a code failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The email couldn't be sent. Try again in a minute.",
+        ) from exc
+
+
+WRONG_MAIL_CODE = "That code isn't right, or it expired. Check the newest email, or start again."
+
+
+async def _mail_code_step(
+    db: AsyncSession, purpose: str, code: str, reason: str
+) -> dict[str, str] | None:
+    """Main admin with a recovery email: first call sends the code and says so, the next one
+    checks it. None = go ahead."""
+    email = await recovery.get_email(db)
+    if not email:
+        return None
+    if not code.strip():
+        await _mail_code(purpose, email, reason)
+        return {"status": "email_code", "to": recovery.masked(email)}
+    if not await recovery.check_codes((purpose, email, code)):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_MAIL_CODE)
+    return None
+
+
+async def _main_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    if user.get("uid") is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only for the main admin account."
+        )
+    return user
+
+
+def _new_email_key() -> str:
+    return "instaflow:admin-mail-code:new-address"
+
+
+class RecoveryEmail(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+    email: str = Field(min_length=3, max_length=254)
+
+
+class RecoveryConfirm(BaseModel):
+    code: str = Field(min_length=6, max_length=16)
+    old_code: str = Field(default="", max_length=16)
+
+
+@router.get("/api/auth/recovery-email")
+async def recovery_email_state(
+    _user: dict[str, Any] = Depends(_main_admin), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    return {
+        "email": recovery.masked(await recovery.get_email(db)),
+        "can_send": email_configured(),
+    }
+
+
+@router.post("/api/auth/recovery-email")
+async def set_recovery_email(
+    body: RecoveryEmail,
+    request: Request,
+    user: dict[str, Any] = Depends(_main_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Send a code to the new address, and one to the present address if there is one: only
+    someone who can open both may move it."""
+    await _check_own_password(db, request, user, body.password)
+    email, old = body.email.strip().lower(), await recovery.get_email(db)
+    if not EMAIL_RE.match(email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid email."
+        )
+    if email == old:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That's already your recovery email."
+        )
+    if email_configured() and not await domain_accepts_mail(email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That email's domain doesn't accept mail. Check the address.",
+        )
+    if old:
+        await _mail_code("move-from", old, f"replace your recovery email with {email}")
+    await _mail_code("move-to", email, "make this the recovery email of the admin account")
+    await get_redis().set(_new_email_key(), email, ex=recovery.CODE_SECONDS)
+    return {"to": recovery.masked(email), "old": recovery.masked(old)}
+
+
+@router.post("/api/auth/recovery-email/confirm")
+async def confirm_recovery_email(
+    body: RecoveryConfirm,
+    request: Request,
+    user: dict[str, Any] = Depends(_main_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    email, old = await get_redis().get(_new_email_key()), await recovery.get_email(db)
+    wanted = [("move-to", email or "", body.code)]
+    if old:
+        wanted.append(("move-from", old, body.old_code))
+    if not await recovery.check_codes(*wanted) or not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_MAIL_CODE)
+    await recovery.save_email(db, email)
+    await get_redis().delete(_new_email_key())
+    shown = recovery.masked(email)
+    await record(db, request, str(user["sub"]), "Set the recovery email", shown)
+    if old:
+        await _alert_admin(db, request, f"The recovery email was changed to {shown}", to=old)
+    return {"email": shown}
+
+
 class PasswordChange(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+    # Main admin with a recovery email: the code sent there.
+    email_code: str = Field(default="", max_length=16)
 
 
 @router.post("/api/auth/password")
@@ -278,16 +434,17 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Pick a new password that's different from the current one.",
         )
+    if member is None and (
+        asked := await _mail_code_step(db, "password", body.email_code, "change the password")
+    ):
+        return asked
     new_hash = hash_password(body.new_password)
     if member is not None:
         member.password_hash = new_hash
+        await db.commit()
     else:
-        row = await db.scalar(select(AppSetting).where(AppSetting.key == ADMIN_HASH_KEY))
-        if row is None:
-            db.add(AppSetting(key=ADMIN_HASH_KEY, value=new_hash))
-        else:
-            row.value = new_hash
-    await db.commit()
+        await _save_admin_hash(db, new_hash)
+        await _alert_admin(db, request, "The password was changed")
     await record(db, request, username, "Changed their password")
     # Every other device is now signed out; keep this one signed in with the new password.
     _set_session_cookie(response, username, str(user["role"]), uid, new_hash)
@@ -305,6 +462,10 @@ class PasswordCheck(BaseModel):
 
 class CodeCheck(BaseModel):
     code: str = Field(min_length=6, max_length=32)
+
+
+class SetUp(PasswordCheck):
+    email_code: str = Field(default="", max_length=16)
 
 
 class TurnOff(PasswordCheck, CodeCheck):
@@ -343,7 +504,7 @@ async def two_factor_state(
 
 @router.post("/api/auth/two-factor/setup")
 async def two_factor_setup(
-    body: PasswordCheck,
+    body: SetUp,
     request: Request,
     user: dict[str, Any] = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -352,6 +513,10 @@ async def two_factor_setup(
     await _check_own_password(db, request, user, body.password)
     if (await two_factor.load(db, user.get("uid"))).enabled:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="It's already on.")
+    if user.get("uid") is None and (
+        asked := await _mail_code_step(db, "phone", body.email_code, "set up the phone code")
+    ):
+        return asked
     secret = two_factor.new_secret()
     await get_redis().set(_setup_key(user), encrypt(secret), ex=SETUP_SECONDS)
     return {"secret": secret, "uri": two_factor.setup_uri(str(user["sub"]), secret)}
@@ -379,6 +544,8 @@ async def two_factor_enable(
     await two_factor.save(db, uid, TwoFactor(secret, True, prints))
     await get_redis().delete(_setup_key(user))
     await record(db, request, username, "Turned on the phone code")
+    if uid is None:
+        await _alert_admin(db, request, "The phone code at sign-in was turned on")
     return {"backup_codes": codes}
 
 
@@ -416,6 +583,8 @@ async def two_factor_disable(
         await _phone_code_ok(db, request, username, uid, tf, body.code)
         await two_factor.save(db, uid, TwoFactor())
         await record(db, request, username, "Turned off the phone code")
+        if uid is None:
+            await _alert_admin(db, request, "The phone code at sign-in was turned off")
     return {"status": "ok"}
 
 
@@ -444,6 +613,13 @@ async def _send_reset_quietly(user: TeamUser) -> None:
         logger.exception("Password reset email to teammate %s failed", user.id)
 
 
+async def _send_admin_reset_quietly(email: str, password_hash: str) -> None:
+    try:
+        await send_admin_reset(email, password_hash)
+    except Exception:
+        logger.exception("Password reset email to the main admin failed")
+
+
 @router.post("/api/auth/forgot")
 async def forgot_password(
     body: ForgotRequest,
@@ -463,6 +639,13 @@ async def forgot_password(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many requests. Try again in 15 minutes.",
         )
+    admin_email = await recovery.get_email(db)
+    if admin_email and (
+        login == get_settings().ADMIN_USERNAME or login.lower() == admin_email
+    ):
+        saved = await db.scalar(select(AppSetting.value).where(AppSetting.key == ADMIN_HASH_KEY))
+        if saved and await _under_limit("instaflow:forgot:user:admin", FORGOT_LIMIT_PER_ACCOUNT):
+            background.add_task(_send_admin_reset_quietly, admin_email, saved)
     user = await db.scalar(
         select(TeamUser).where(
             TeamUser.is_active.is_(True),
@@ -486,11 +669,21 @@ class SetPassword(LinkCheck):
     new_password: str = Field(min_length=8, max_length=128)
 
 
-async def _user_for_link(db: AsyncSession, token: str) -> tuple[TeamUser, str]:
+async def _user_for_link(db: AsyncSession, token: str) -> tuple[TeamUser | None, str]:
+    """The teammate a link belongs to; None is the main admin."""
     parsed = read_password_link_token(token)
     user = None
     if parsed is not None:
         uid, fingerprint, purpose = parsed
+        if uid == MAIN_ADMIN_ID:
+            saved = await db.scalar(
+                select(AppSetting.value).where(AppSetting.key == ADMIN_HASH_KEY)
+            )
+            email = await recovery.get_email(db)
+            if saved and email and password_link_matches(
+                fingerprint, admin_link_secret(saved, email)
+            ):
+                return None, purpose
         user = await db.scalar(
             select(TeamUser).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
         )
@@ -505,6 +698,9 @@ async def check_password_link(
 ) -> dict[str, str]:
     """Tell the set-password page whose link this is, before they type anything."""
     user, purpose = await _user_for_link(db, body.token)
+    if user is None:
+        name = get_settings().ADMIN_USERNAME
+        return {"username": name, "display_name": name, "purpose": purpose}
     return {"username": user.username, "display_name": user.display_name, "purpose": purpose}
 
 
@@ -514,12 +710,18 @@ async def set_password_from_link(
 ) -> dict[str, str]:
     """Set a password from an invite or reset link. The link stops working afterwards."""
     user, _purpose = await _user_for_link(db, body.token)
-    user.password_hash = hash_password(body.new_password)
-    user.invite_pending = False
-    await db.commit()
-    await get_redis().delete(f"instaflow:login-fail:user:{user.username.lower()}")
-    await record(db, request, user.username, "Set a password from an email link")
-    return {"status": "ok", "username": user.username}
+    if user is None:
+        username = get_settings().ADMIN_USERNAME
+        await _save_admin_hash(db, hash_password(body.new_password))
+        await _alert_admin(db, request, "The password was reset from an email link")
+    else:
+        username = user.username
+        user.password_hash = hash_password(body.new_password)
+        user.invite_pending = False
+        await db.commit()
+    await get_redis().delete(f"instaflow:login-fail:user:{username.lower()}")
+    await record(db, request, username, "Set a password from an email link")
+    return {"status": "ok", "username": username}
 
 
 class AvatarUpdate(BaseModel):
@@ -567,6 +769,7 @@ async def me(
         "role": role,
         "display_name": display_name,
         "avatar_url": avatar_url,
+        "main_admin": user.get("uid") is None,
     }
 
 

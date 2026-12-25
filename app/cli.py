@@ -5,6 +5,10 @@
 Lost the phone and the backup codes of the main admin? Turn the phone code off with:
 
     python -m app.cli reset-admin-two-factor
+
+Can't open the main admin's recovery email any more? Remove it, then set a new one:
+
+    python -m app.cli reset-admin-recovery-email
 """
 
 import asyncio
@@ -16,6 +20,7 @@ from sqlalchemy import delete, select
 from app.core.database import AsyncSessionLocal
 from app.core.security import hash_password
 from app.models.setting import AppSetting
+from app.services.recovery import EMAIL_KEY
 from app.services.two_factor import ADMIN_KEY
 
 ADMIN_HASH_KEY = "admin_password_hash"
@@ -31,19 +36,26 @@ async def _save(password: str) -> None:
         await db.commit()
 
 
-async def _two_factor_off() -> None:
+async def _forget(key: str) -> None:
     async with AsyncSessionLocal() as db:
-        await db.execute(delete(AppSetting).where(AppSetting.key == ADMIN_KEY))
+        await db.execute(delete(AppSetting).where(AppSetting.key == key))
         await db.commit()
 
 
 def main() -> None:
     if sys.argv[1:] == ["reset-admin-two-factor"]:
-        asyncio.run(_two_factor_off())
+        asyncio.run(_forget(ADMIN_KEY))
         print("Done. Sign in with just the password, then set the phone code up again.")
         return
+    if sys.argv[1:] == ["reset-admin-recovery-email"]:
+        asyncio.run(_forget(EMAIL_KEY))
+        print("Done. Sign in and set a new recovery email.")
+        return
     if sys.argv[1:] != ["reset-admin-password"]:
-        print("Usage: python -m app.cli reset-admin-password | reset-admin-two-factor")
+        print(
+            "Usage: python -m app.cli reset-admin-password | reset-admin-two-factor"
+            " | reset-admin-recovery-email"
+        )
         sys.exit(2)
     password = getpass.getpass("New admin password (8+ characters): ")
     if len(password) < 8:
