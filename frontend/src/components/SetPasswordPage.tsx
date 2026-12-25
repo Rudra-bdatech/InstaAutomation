@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const GREEN = '#34d399';
+const BLUE = '#0a84ff';
 const RED = '#fb7185';
 
 type LinkInfo = { username: string; display_name: string; purpose: 'invite' | 'reset' };
@@ -60,20 +60,20 @@ export default function SetPasswordPage() {
   };
 
   const field =
-    'w-full rounded-xl px-4 py-3 text-[15px] text-white placeholder-zinc-500 outline-none focus:border-emerald-400/60';
+    'w-full rounded-xl px-4 py-3 text-[15px] text-white placeholder-zinc-500 outline-none focus:border-[#0a84ff]/70';
   const fieldStyle: React.CSSProperties = {
     background: 'rgba(255,255,255,0.04)',
     border: '1px solid rgba(255,255,255,0.08)',
   };
   const button =
     'mt-5 w-full min-h-[48px] rounded-xl text-[15px] font-semibold hover:brightness-110 disabled:opacity-70';
-  const buttonStyle: React.CSSProperties = { background: GREEN, color: '#04140d' };
+  const buttonStyle: React.CSSProperties = { background: BLUE, color: '#fff' };
   const goToSignIn = () => window.location.assign('/');
 
   return (
     <div
       className="min-h-dvh flex items-center justify-center p-4"
-      style={{ background: 'radial-gradient(60% 50% at 50% 40%, rgba(52,211,153,0.10), transparent 70%), #070708' }}
+      style={{ background: 'radial-gradient(60% 50% at 50% 40%, rgba(10,132,255,0.14), transparent 70%), #070708' }}
     >
       <div
         className="w-full max-w-[380px] rounded-[28px] px-7 py-7"

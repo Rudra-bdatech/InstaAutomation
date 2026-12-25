@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import LoginInput from './LoginInput';
-import { isFestive, LoginBackdrop, SantaHat } from './LoginScene';
+import { FESTIVE, LoginBackdrop, SantaHat } from './LoginScene';
 
 // The sign-in card is the HelpAssist robot's head: antenna, ears, and a visor with two eyes.
 // It wakes up when the page opens. The eyes follow the pointer and the letters you type, blink now
@@ -9,7 +9,7 @@ import { isFestive, LoginBackdrop, SantaHat } from './LoginScene';
 
 type Mood = 'asleep' | 'open' | 'shy' | 'thinking' | 'error' | 'happy';
 
-const GREEN = '#34d399';
+const BLUE = '#45a3ff';
 const RED = '#fb7185';
 
 interface Props {
@@ -33,7 +33,6 @@ export default function LoginPage({ username, setUsername, password, setPassword
   const [showPassword, setShowPassword] = useState(false);
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [festive] = useState(() => isFestive());
   // 0 = asleep, 1 = the antenna lights up, 2 = eyes open.
   const [awake, setAwake] = useState(() =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 2 : 0,
@@ -116,7 +115,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
               : 'open';
   const capsNote = capsLock && passwordFocused && !forgot && !busy && !happy;
   const checkCapsLock = (e: React.KeyboardEvent | React.MouseEvent) => setCapsLock(e.getModifierState('CapsLock'));
-  const eyeColor = mood === 'error' ? RED : GREEN;
+  const eyeColor = mood === 'error' ? RED : BLUE;
   const lit = awake > 0 || mood !== 'asleep';
   const closed = mood === 'shy' || mood === 'asleep' || (blink && mood !== 'thinking');
   // Showing the password: the robot politely looks away.
@@ -163,21 +162,22 @@ export default function LoginPage({ username, setUsername, password, setPassword
   };
 
   const field =
-    'w-full rounded-xl px-4 py-3 text-[15px] leading-[22px] text-white outline-none';
+    'w-full rounded-xl px-4 py-3 text-[15px] leading-[22px] outline-none';
   const fieldStyle: React.CSSProperties = {
-    background: 'rgba(255,255,255,0.04)',
+    color: 'var(--ha-ink)',
+    background: 'var(--ha-field)',
     border: '1px solid transparent', // LoginInput draws the outline
   };
 
   return (
     <div
-      className="relative min-h-dvh flex items-center justify-center p-4 overflow-hidden"
-      style={{ background: '#070708' }}
+      className="ha-login relative min-h-dvh flex items-center justify-center p-4 overflow-clip"
+      style={{ background: 'var(--ha-bg)' }}
     >
-      <LoginBackdrop festive={festive} />
+      <LoginBackdrop festive={FESTIVE} />
       <style>{`
         @keyframes ha-shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-10px)} 40%{transform:translateX(9px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(4px)} }
-        @keyframes ha-pulse { 0%,100%{opacity:1; box-shadow:0 0 14px ${GREEN}} 50%{opacity:.55; box-shadow:0 0 6px ${GREEN}} }
+        @keyframes ha-pulse { 0%,100%{opacity:1; box-shadow:0 0 14px var(--ha-bulb)} 50%{opacity:.55; box-shadow:0 0 6px var(--ha-bulb)} }
         @keyframes ha-fade { from{opacity:0; letter-spacing:.6em; filter:blur(3px)} to{opacity:1; letter-spacing:.42em; filter:none} }
         @keyframes ha-line { from{opacity:0; transform:scaleX(.2)} to{opacity:1; transform:none} }
         @keyframes ha-rise { from{opacity:0; transform:translateY(14px) scale(.98)} to{opacity:1; transform:none} }
@@ -187,6 +187,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
         @keyframes ha-ring { from{opacity:.7; transform:scale(1)} to{opacity:0; transform:scale(4.2)} }
         @keyframes ha-tip { 0%,100%{transform:rotate(0)} 25%{transform:rotate(14deg)} 55%{transform:rotate(-10deg)} 80%{transform:rotate(5deg)} }
         @keyframes ha-tip-idle { 0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(3deg)} }
+        .ha-link:hover { color: var(--ha-ink); }
+        .ha-link { color: var(--ha-muted); }
         @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
       `}</style>
 
@@ -205,7 +207,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
           <div
             className="relative h-3.5 w-3.5 rounded-full ha-anim"
             style={{
-              background: lit ? eyeColor : '#2b2d31',
+              background: lit ? (mood === 'error' ? RED : 'var(--ha-bulb)') : 'var(--ha-off)',
               animation: lit ? `ha-pulse ${mood === 'thinking' ? '.6s' : '2.4s'} ease-in-out infinite` : undefined,
               transition: 'background .3s',
             }}
@@ -215,24 +217,24 @@ export default function LoginPage({ username, setUsername, password, setPassword
               <span
                 key={mood === 'happy' ? 'happy' : 'awake'}
                 className="absolute inset-0 rounded-full ha-anim"
-                style={{ border: `1.5px solid ${GREEN}`, opacity: 0, animation: 'ha-ring .8s ease-out' }}
+                style={{ border: '1.5px solid var(--ha-bulb)', opacity: 0, animation: 'ha-ring .8s ease-out' }}
               />
             )}
           </div>
-          <div className="h-10 w-[3px] rounded-full" style={{ background: 'rgba(255,255,255,0.14)' }} />
+          <div className="h-10 w-[3px] rounded-full" style={{ background: 'var(--ha-stem)' }} />
         </div>
 
         <form
           onSubmit={submit}
           className="relative rounded-[34px] px-7 pb-7 pt-6 ha-anim"
           style={{
-            background: 'linear-gradient(180deg, #17181b 0%, #111214 100%)',
-            border: '1px solid rgba(255,255,255,0.08)',
-            boxShadow: '0 30px 80px -20px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.06)',
+            background: 'var(--ha-head)',
+            border: '1px solid var(--ha-line)',
+            boxShadow: 'var(--ha-head-shadow)',
             animation: shake ? 'ha-shake .5s ease' : happy ? 'ha-nod .5s ease' : undefined,
           }}
         >
-          {festive && <SantaHat swing={shake || happy} />}
+          {FESTIVE && <SantaHat swing={shake || happy} />}
           {/* Ears */}
           {[-1, 1].map((side) => (
             <div
@@ -241,8 +243,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
               className="absolute top-14 h-14 w-2.5 rounded-full"
               style={{
                 [side < 0 ? 'left' : 'right']: -7,
-                background: '#1b1c20',
-                border: '1px solid rgba(255,255,255,0.08)',
+                background: 'var(--ha-ear)',
+                border: '1px solid var(--ha-line)',
               }}
             />
           ))}
@@ -254,7 +256,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
             data-mood={mood}
             className="mx-auto h-[92px] overflow-hidden rounded-[24px]"
             style={{
-              background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
+              background: 'radial-gradient(80% 90% at 50% 30%, #0d1320 0%, #08090a 100%)',
               border: '1px solid rgba(255,255,255,0.06)',
               boxShadow: 'inset 0 2px 10px rgba(0,0,0,0.6)',
             }}
@@ -271,9 +273,9 @@ export default function LoginPage({ username, setUsername, password, setPassword
                   width="38"
                   height="26"
                   viewBox="0 0 38 26"
-                  style={{ margin: '0 -4px', overflow: 'visible', filter: `drop-shadow(0 0 7px ${GREEN}99)`, animation: 'ha-smile .2s ease-out' }}
+                  style={{ margin: '0 -4px', overflow: 'visible', filter: `drop-shadow(0 0 7px ${BLUE}99)`, animation: 'ha-smile .2s ease-out' }}
                 >
-                  <path d="M5 21 C8 2 30 2 33 21" fill="none" stroke={GREEN} strokeWidth="8" strokeLinecap="round" />
+                  <path d="M5 21 C8 2 30 2 33 21" fill="none" stroke={BLUE} strokeWidth="8" strokeLinecap="round" />
                 </svg>
               ) : (
               <div
@@ -301,8 +303,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
             <h1
               className="ha-anim text-[24px]"
               style={{
-                color: '#ffffff',
-                fontWeight: 300,
+                color: 'var(--ha-ink)',
+                fontWeight: 'var(--ha-word)',
                 letterSpacing: '0.42em',
                 marginRight: '-0.42em', // letter-spacing adds space after the last letter
                 fontFamily: "'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif",
@@ -321,9 +323,9 @@ export default function LoginPage({ username, setUsername, password, setPassword
             >
               <defs>
                 <linearGradient id="ha-line-fade" x1="0" x2="1" y1="0" y2="0">
-                  <stop offset="0" stopColor="#fff" stopOpacity="0" />
-                  <stop offset="0.5" stopColor="#fff" stopOpacity="0.9" />
-                  <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="0" stopColor="var(--ha-ink)" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="var(--ha-ink)" stopOpacity="0.9" />
+                  <stop offset="1" stopColor="var(--ha-ink)" stopOpacity="0" />
                 </linearGradient>
               </defs>
               {/* Tapered line: thickest in the middle, fading to nothing at the ends. */}
@@ -375,12 +377,12 @@ export default function LoginPage({ username, setUsername, password, setPassword
                 onClick={() => setShowPassword((v) => !v)}
                 className="absolute right-2.5 top-1/2 z-[3] -translate-y-1/2 flex h-7 w-10 items-center justify-center gap-1 rounded-lg transition-colors hover:brightness-125 focus:outline-none"
                 style={{
-                  background: 'radial-gradient(80% 90% at 50% 30%, #0e1512 0%, #08090a 100%)',
+                  background: 'radial-gradient(80% 90% at 50% 30%, #0d1320 0%, #08090a 100%)',
                   border: showPassword
-                    ? '1px solid rgba(52,211,153,0.45)'
+                    ? '1px solid rgba(69,163,255,0.45)'
                     : '1px solid rgba(255,255,255,0.08)',
                   boxShadow: showPassword
-                    ? '0 0 10px -2px rgba(52,211,153,0.4), inset 0 1px 4px rgba(0,0,0,0.6)'
+                    ? '0 0 10px -2px rgba(69,163,255,0.4), inset 0 1px 4px rgba(0,0,0,0.6)'
                     : 'inset 0 1px 4px rgba(0,0,0,0.6)',
                 }}
               >
@@ -393,8 +395,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
                       width: 8,
                       height: showPassword ? 10 : 2.5,
                       borderRadius: showPassword ? 3 : 999,
-                      background: showPassword ? GREEN : 'rgba(52,211,153,0.55)',
-                      boxShadow: showPassword ? `0 0 8px ${GREEN}` : 'none',
+                      background: showPassword ? BLUE : 'rgba(69,163,255,0.55)',
+                      boxShadow: showPassword ? `0 0 8px ${BLUE}` : 'none',
                       transition: 'height .16s ease, border-radius .16s ease, background .2s, box-shadow .2s',
                     }}
                   />
@@ -404,7 +406,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
                 <p
                   id="ha-caps"
                   role="status"
-                  className="absolute left-1 top-full mt-[3px] text-[11.5px] leading-[14px] text-amber-300"
+                  className="absolute left-1 top-full mt-[3px] text-[11.5px] leading-[14px]"
+                  style={{ color: 'var(--ha-warn)' }}
                 >
                   Caps Lock is on
                 </p>
@@ -414,12 +417,12 @@ export default function LoginPage({ username, setUsername, password, setPassword
           </div>
 
           {shownError && (
-            <p className={`${capsNote ? 'mt-6' : 'mt-3'} text-center text-[13px]`} style={{ color: RED }} role="alert">
+            <p className={`${capsNote ? 'mt-6' : 'mt-3'} text-center text-[13px]`} style={{ color: 'var(--ha-bad)' }} role="alert">
               {shownError === 'Invalid credentials' ? 'That username or password isn’t right.' : shownError}
             </p>
           )}
           {forgot && forgotMsg?.ok && (
-            <p className="mt-3 text-center text-[13px]" style={{ color: GREEN }} role="status">
+            <p className="mt-3 text-center text-[13px]" style={{ color: 'var(--ha-ok)' }} role="status">
               {forgotMsg.text}
             </p>
           )}
@@ -428,14 +431,14 @@ export default function LoginPage({ username, setUsername, password, setPassword
             type="submit"
             disabled={busy}
             className="mt-5 w-full min-h-[48px] rounded-xl text-[15px] font-semibold transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70"
-            style={{ background: GREEN, color: '#04140d', boxShadow: '0 8px 24px -8px rgba(52,211,153,0.6)' }}
+            style={{ background: 'var(--ha-button)', color: 'var(--ha-button-ink)', boxShadow: 'var(--ha-button-shadow)' }}
           >
             {forgot ? (busy ? 'Sending…' : 'Send reset link') : busy ? 'Signing in…' : 'Sign in'}
           </button>
           <button
             type="button"
             onClick={() => switchMode(!forgot)}
-            className="mt-3 block w-full text-center text-[13px] text-zinc-400 hover:text-white transition-colors"
+            className="mt-3 block w-full text-center text-[13px] ha-link transition-colors"
           >
             {forgot ? 'Back to sign in' : 'Forgot password?'}
           </button>

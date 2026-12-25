@@ -1518,6 +1518,9 @@ html {
   --zoom-chat: #0f1012;
   --zoom-shadow: 0 24px 70px rgb(0 0 0 / 0.5);
 }
+/* Before the login page: its own background, so nothing flashes. */
+.login-wait { background: #070708; }
+html[data-theme='light'] .login-wait { background: #5aa9f8; }
 html[data-theme='light'] {
   --zoom-row: #f5f6f6;
   --zoom-chat: #fff;

@@ -787,7 +787,7 @@ export default function App() {
   if (authed === null) {
     return (
       // At "/" nobody is signed in yet, most likely: the login page is next, not the app.
-      window.location.pathname === '/' ? <div className="min-h-dvh bg-[#0a0a0a]" /> : <BoneApp />
+      window.location.pathname === '/' ? <div className="login-wait min-h-dvh" /> : <BoneApp />
     );
   }
 
