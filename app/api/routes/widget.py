@@ -42,6 +42,7 @@ from app.api.routes.projects import (
 )
 from app.api.routes.projects import (
     clean_path_rules,
+    clean_privacy_url,
     clean_suggested,
 )
 from app.api.routes.projects import (
@@ -72,6 +73,8 @@ from app.services import updates as updates_svc
 from app.services.bot import ticket_flow
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.conversations import (
+    CLOSED,
+    apply_status,
     delete_conversation,
     lock_lead,
     publish_status,
@@ -226,6 +229,10 @@ class TicketsIn(BaseModel):
 # Message attachments the visitor's widget understands (citations, buttons, ticket markers,
 # and images a teammate sends from the Inbox).
 VISITOR_ATTACHMENTS = ("source", "actions", "ticket", "image", "video", "file", "article")
+
+
+def _can_end_chat(project: Project) -> bool:
+    return (project.widget_settings or {}).get("end_chat") is not False
 
 
 def _clean_email(email: str | None) -> str | None:
@@ -495,6 +502,10 @@ async def widget_test_page(
     springy_messages: str = "",
     email_ask: str = "",
     back_time: str = "",
+    end_chat: str = "",
+    bot_name: str = "",
+    privacy_url: str = "",
+    privacy_text: str = "",
     proactive_enabled: str = "",
     proactive_message: str = "",
     proactive_delay_seconds: str = "",
@@ -598,6 +609,7 @@ async def widget_test_page(
         ("springy-messages", springy_messages),
         ("email-ask", email_ask),
         ("back-time", back_time),
+        ("end-chat", end_chat),
         ("proactive-enabled", proactive_enabled),
     ):
         if raw_val in {"true", "false"}:
@@ -608,6 +620,13 @@ async def widget_test_page(
         attrs.append(f"data-proactive-delay-seconds='{_clamp_offset(proactive_delay_seconds, 5)}'")
     if proactive_rules.strip():
         attrs.append(f"data-proactive-rules='{html.escape(proactive_rules.strip()[:6000], quote=True)}'")
+    if bot_name.strip():
+        attrs.append(f"data-bot-name='{html.escape(bot_name.strip()[:40], quote=True)}'")
+    clean_privacy = clean_privacy_url(privacy_url)
+    if clean_privacy:
+        attrs.append(f"data-privacy-url='{html.escape(clean_privacy, quote=True)}'")
+    if privacy_text.strip():
+        attrs.append(f"data-privacy-text='{html.escape(privacy_text.strip()[:120], quote=True)}'")
     if away_text.strip():
         attrs.append(f"data-away-text='{html.escape(away_text.strip()[:120], quote=True)}'")
     if csat_prompt.strip():
@@ -857,6 +876,13 @@ async def widget_config(
         # this existed keeps it until they switch this on.
         "back_time": bool(ws.get("back_time", not str(ws.get("away_text") or "").strip())),
         "back_at_ms": ticket_svc.next_open_ms(project, now_ms),
+        # Visitors can end a chat themselves from the menu, and then rate it.
+        "end_chat": _can_end_chat(project),
+        # Above the bot's messages, so visitors can tell it from the team.
+        "bot_name": str(ws.get("bot_name") or "").strip()[:40],
+        # Under the typing box until the first message. No link: no line.
+        "privacy_url": clean_privacy_url(ws.get("privacy_url")),
+        "privacy_text": str(ws.get("privacy_text") or "").strip()[:120],
         "csat_prompt": str(ws.get("csat_prompt") or "").strip()[:120],
         "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],
         "home_subtitle": str(ws.get("home_subtitle") or "How can we help?")[:100],
@@ -1297,6 +1323,33 @@ async def widget_rate(
     except ticket_flow.TicketFormError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return {"ticket": ticket_svc.public_view(ticket)}
+
+
+class EndIn(BaseModel):
+    token: str
+
+
+@router.post("/api/widget/end")
+async def widget_end(
+    body: EndIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """The visitor ends the chat themselves. An open ticket stays open."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    if not _can_end_chat(project):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="This chat can't be ended here."
+        )
+    lead = await _visitor_lead(db, project, visitor)
+    await lock_lead(db, lead)
+    if lead.conversation_status != CLOSED:
+        now_ms = int(time.time() * 1000)
+        apply_status(lead, CLOSED, now_ms)
+        lead.metadata_json = {**(lead.metadata_json or {}), "visitor_ended_at": now_ms}
+        await db.commit()
+        await publish_status(lead)
+    return {"conversation_status": lead.conversation_status}
 
 
 @router.post("/api/widget/reopen")

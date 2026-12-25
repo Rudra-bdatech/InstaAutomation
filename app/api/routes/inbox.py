@@ -818,6 +818,8 @@ async def get_thread(
             "snoozed_until": lead.snoozed_until,
             "created_at_ms": int(lead.created_at.timestamp() * 1000) if lead.created_at else None,
             "closed_at": lead.closed_at,
+            "ended_by_visitor": bool(lead.closed_at)
+            and meta.get("visitor_ended_at") == lead.closed_at,
             "first_reply_at": first_reply,
             "last_reply_at": last_reply,
             "bot_paused_until": _bot_paused_until(lead, now_ms),

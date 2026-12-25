@@ -125,6 +125,10 @@ export interface ProjectDetail extends ProjectSummary {
     springy_messages?: boolean;
     email_ask?: boolean;
     back_time?: boolean;
+    end_chat?: boolean;
+    bot_name?: string;
+    privacy_url?: string;
+    privacy_text?: string;
     proactive_enabled?: boolean;
     proactive_message?: string;
     proactive_delay_seconds?: number;

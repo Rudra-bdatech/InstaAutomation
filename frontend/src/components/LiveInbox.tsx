@@ -379,6 +379,7 @@ interface LeadDetails {
   } | null;
   created_at_ms?: number | null;
   closed_at?: number | null;
+  ended_by_visitor?: boolean;
   first_reply_at?: number | null;
   last_reply_at?: number | null;
   status: string;
@@ -4786,6 +4787,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     <span className="truncate">
                       {who?.email || (who?.channel === 'web' ? 'Website visitor' : who?.channel === 'email' ? 'Email' : who?.channel === 'whatsapp' ? 'WhatsApp' : who?.channel === 'telegram' ? 'Telegram' : 'Instagram DM')}
                     </span>
+                    {leadDetails?.ended_by_visitor && activeStatus === 'closed' && (
+                      <span className="shrink-0">· Ended by visitor</span>
+                    )}
                     {leadDetails?.assigned_to && (
                       <span className="hidden sm:inline shrink-0 text-zinc-500">
                         · Assigned to {teamMembers.find((m) => m.username === leadDetails.assigned_to)?.display_name || leadDetails.assigned_to}

@@ -1,5 +1,6 @@
 """Project (workspace) management: create, rename, settings, Instagram disconnect."""
 
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -57,6 +58,10 @@ _CHAT_EDITOR_KEYS = frozenset(
         "springy_messages",
         "email_ask",
         "back_time",
+        "end_chat",
+        "bot_name",
+        "privacy_url",
+        "privacy_text",
         "proactive_enabled",
         "proactive_message",
         "proactive_delay_seconds",
@@ -179,6 +184,20 @@ def clean_suggested(raw: Any) -> dict[str, Any]:
         if len(rules) >= MAX_SUGGESTED_RULES:
             break
     return {"article_ids": _article_ids(raw.get("article_ids")), "rules": rules}
+
+
+def clean_privacy_url(raw: Any) -> str:
+    """The privacy policy's address: http(s) or a page of the same site; anything else is dropped."""
+    url = str(raw or "").strip()[:300]
+    if not url or re.search(r"\s", url):
+        return ""
+    if url.lower().startswith(("http://", "https://")):
+        return url
+    if url.startswith("/") and not url.startswith("//"):
+        return url
+    if re.match(r"[\w-]+(\.[\w-]+)+([/?#]|$)", url):
+        return f"https://{url}"
+    return ""
 
 
 def clean_home_links(raw: Any) -> list[dict[str, Any]]:
@@ -522,6 +541,8 @@ async def update_chat_editor(
                 merged[k] = clean_proactive_rules(v)
             elif k in ("hide_on_paths", "show_only_on_paths"):
                 merged[k] = clean_path_rules(v)
+            elif k == "privacy_url":
+                merged[k] = clean_privacy_url(v)
             elif k == "suggested_articles":
                 merged[k] = clean_suggested(v)
             elif k in (
@@ -533,6 +554,7 @@ async def update_chat_editor(
                 "springy_messages",
                 "email_ask",
                 "back_time",
+                "end_chat",
             ):
                 merged[k] = bool(v)
             else:
@@ -595,6 +617,8 @@ async def update_project(
         for key in ("hide_on_paths", "show_only_on_paths"):
             if key in incoming:
                 ws[key] = clean_path_rules(ws[key])
+        if "privacy_url" in incoming:
+            ws["privacy_url"] = clean_privacy_url(ws["privacy_url"])
         if "suggested_articles" in incoming:
             ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
         for key in (
@@ -606,6 +630,7 @@ async def update_project(
             "springy_messages",
             "email_ask",
             "back_time",
+            "end_chat",
             "banners_enabled",
             "gravatar_photos",
         ):

@@ -759,6 +759,10 @@ async def widget_bot_reply(
                     Lead.project_id == project_id, Lead.subscriber_id == subscriber_id
                 )
             )
+            # The visitor ended the chat right after asking: they have left, so stay quiet.
+            ended = lead is not None and (lead.metadata_json or {}).get("visitor_ended_at")
+            if ended and lead.conversation_status == "closed" and ended >= now_ms:
+                return
             if project is not None and lead is not None:
                 await run_bot(db, project, lead, text, now_ms)
 

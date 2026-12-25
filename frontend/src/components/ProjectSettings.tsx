@@ -634,6 +634,10 @@ interface PreviewValues {
   springyMessages: boolean;
   emailAsk: boolean;
   backTime: boolean;
+  endChat: boolean;
+  botName: string;
+  privacyUrl: string;
+  privacyText: string;
   proactiveEnabled: boolean;
   proactiveMessage: string;
   proactiveDelaySeconds: number;
@@ -862,6 +866,9 @@ function LivePreview({
 
     const chatChanged =
       values.greeting !== prev.greeting ||
+      values.botName !== prev.botName ||
+      values.privacyUrl !== prev.privacyUrl ||
+      values.privacyText !== prev.privacyText ||
       values.inputPlaceholder !== prev.inputPlaceholder ||
       values.showAttachments !== prev.showAttachments ||
       values.showEmoji !== prev.showEmoji ||
@@ -938,6 +945,10 @@ function LivePreview({
       if (values?.springyMessages != null) params.set('springy_messages', String(values.springyMessages));
       if (values?.emailAsk != null) params.set('email_ask', String(values.emailAsk));
       if (values?.backTime != null) params.set('back_time', String(values.backTime));
+      if (values?.endChat != null) params.set('end_chat', String(values.endChat));
+      if (values?.botName) params.set('bot_name', values.botName);
+      if (values?.privacyUrl) params.set('privacy_url', values.privacyUrl);
+      if (values?.privacyText) params.set('privacy_text', values.privacyText);
       if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
       if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
       if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
@@ -1008,6 +1019,10 @@ function LivePreview({
     values?.springyMessages,
     values?.emailAsk,
     values?.backTime,
+    values?.endChat,
+    values?.botName,
+    values?.privacyUrl,
+    values?.privacyText,
     values?.proactiveEnabled,
     values?.proactiveMessage,
     values?.proactiveDelaySeconds,
@@ -1418,6 +1433,9 @@ const EDITOR_VIEW: Record<EditorPage, PreviewMode> = {
   help: 'home', messages: 'chat', waiting: 'home', popup: 'launcher', where: 'launcher',
 };
 
+/** A web address or a page of the same site ("/privacy"), as the server accepts it. */
+const PRIVACY_LINK = /^(https?:\/\/\S+|\/(?!\/)\S*)$/i;
+
 function ChatEditorSettings({
   project,
   onSave,
@@ -1495,6 +1513,10 @@ function ChatEditorSettings({
   const [emailAsk, setEmailAsk] = useState<boolean>(ws.email_ask ?? true);
   const savedBackTime = ws.back_time ?? !ws.away_text; // as the server decides until it is saved
   const [backTime, setBackTime] = useState<boolean>(savedBackTime);
+  const [endChat, setEndChat] = useState<boolean>(ws.end_chat ?? true);
+  const [botName, setBotName] = useState(ws.bot_name ?? '');
+  const [privacyUrl, setPrivacyUrl] = useState(ws.privacy_url ?? '');
+  const [privacyText, setPrivacyText] = useState(ws.privacy_text ?? '');
   const hours = project.ticket_settings;
   const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
   const [proactiveMessage, setProactiveMessage] = useState(
@@ -1609,6 +1631,10 @@ function ChatEditorSettings({
       springyMessages,
       emailAsk,
       backTime,
+      endChat,
+      botName: botName.trim(),
+      privacyUrl: privacyUrl.trim(),
+      privacyText: privacyText.trim(),
       proactiveEnabled,
       proactiveMessage: proactiveMessage.trim(),
       proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
@@ -1675,6 +1701,10 @@ function ChatEditorSettings({
     springyMessages,
     emailAsk,
     backTime,
+    endChat,
+    botName,
+    privacyUrl,
+    privacyText,
     proactiveEnabled,
     proactiveMessage,
     proactiveDelaySeconds,
@@ -1744,6 +1774,10 @@ function ChatEditorSettings({
       springy_messages: springyMessages,
       email_ask: emailAsk,
       back_time: backTime,
+      end_chat: endChat,
+      bot_name: botName.trim(),
+      privacy_url: PRIVACY_LINK.test(privacyUrl.trim()) ? privacyUrl.trim() : '',
+      privacy_text: privacyText.trim(),
       proactive_enabled: proactiveEnabled,
       proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
       proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
@@ -1864,7 +1898,9 @@ function ChatEditorSettings({
             headerGradientAngle !== (ws.header_gradient_angle ?? 135)))) ||
       showPoweredBy !== Boolean(ws.show_powered_by) ||
       poweredByText !== (ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist') ||
-      poweredByUrl !== (ws.powered_by_url ?? ''),
+      poweredByUrl !== (ws.powered_by_url ?? '') ||
+      (PRIVACY_LINK.test(privacyUrl.trim()) ? privacyUrl.trim() : '') !== (ws.privacy_url ?? '') ||
+      privacyText.trim() !== (ws.privacy_text ?? ''),
     text:
       bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
       fontFamily !== savedFont ||
@@ -1909,6 +1945,7 @@ function ChatEditorSettings({
       launcherLogoUrl !== (ws.launcher_logo_url ?? ''),
     messages:
       greeting !== (ws.greeting ?? '') ||
+      botName.trim() !== (ws.bot_name ?? '') ||
       inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
       showAttachments !== (ws.show_attachments ?? true) ||
       showEmoji !== (ws.show_emoji ?? true) ||
@@ -1920,6 +1957,7 @@ function ChatEditorSettings({
       awayText !== (ws.away_text ?? '') ||
       emailAsk !== (ws.email_ask ?? true) ||
       backTime !== savedBackTime ||
+      endChat !== (ws.end_chat ?? true) ||
       csatPrompt !== (ws.csat_prompt ?? ''),
     popup:
       proactiveEnabled !== Boolean(ws.proactive_enabled) ||
@@ -2250,6 +2288,40 @@ function ChatEditorSettings({
                   </div>
                 </div>
               )}
+              <div className="py-1">
+                <label htmlFor="privacy-link" className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1 mt-2">
+                  <span>Privacy policy link <span className="text-zinc-500 font-normal">· optional</span></span>
+                  <InfoTip text="Adds a small line under the typing box until the visitor sends a first message, and under the name and email form. Leave it empty to hide the line." />
+                </label>
+                <input
+                  id="privacy-link"
+                  value={privacyUrl}
+                  onChange={(e) => setPrivacyUrl(e.target.value)}
+                  onBlur={() => {
+                    const link = privacyUrl.trim();
+                    if (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(link)) setPrivacyUrl(`https://${link}`);
+                  }}
+                  placeholder="https://yoursite.com/privacy"
+                  maxLength={300}
+                  className={inputCls}
+                />
+                {privacyUrl.trim() && !PRIVACY_LINK.test(privacyUrl.trim()) && (
+                  <p className="text-[11px] text-rose-400 mt-1">Enter a full link, like https://yoursite.com/privacy</p>
+                )}
+                {PRIVACY_LINK.test(privacyUrl.trim()) && (
+                  <div className="mt-2">
+                    <label htmlFor="privacy-text" className="block text-xs text-zinc-400 mb-1">Privacy line</label>
+                    <input
+                      id="privacy-text"
+                      value={privacyText}
+                      onChange={(e) => setPrivacyText(e.target.value)}
+                      placeholder="By chatting, you agree to our privacy policy."
+                      maxLength={120}
+                      className={inputCls}
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           </>)}
           {topic('text', <>
@@ -3055,6 +3127,22 @@ function ChatEditorSettings({
           </>)}
           {topic('messages', <>
             <div>
+              <label htmlFor="bot-name" className="block text-xs text-zinc-400 mb-1">
+                Bot name <span className="text-zinc-500 font-normal">· optional</span>
+              </label>
+              <input
+                id="bot-name"
+                value={botName}
+                onChange={(e) => setBotName(e.target.value)}
+                placeholder="Maya"
+                maxLength={40}
+                className={inputCls}
+              />
+              <p className="text-[11px] text-zinc-500 mt-1 leading-relaxed">
+                Shown above the bot's messages, so visitors can tell it from your team.
+              </p>
+            </div>
+            <div>
               <label className="block text-xs text-zinc-400 mb-1">
                 Greeting <span className="text-zinc-500 font-normal">· each new line creates a separate bubble</span>
               </label>
@@ -3177,6 +3265,15 @@ function ChatEditorSettings({
                   </p>
                 </div>
                 <Switch checked={emailAsk} onChange={setEmailAsk} label="Offer replies by email" />
+              </div>
+              <div className="flex items-start justify-between gap-4 mt-3">
+                <div>
+                  <div className="text-xs text-zinc-300">Visitors can end the chat</div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                    Adds “End chat” to the menu in the chat, then asks for a rating. Open tickets stay open.
+                  </p>
+                </div>
+                <Switch checked={endChat} onChange={setEndChat} label="Visitors can end the chat" />
               </div>
             </div>
           </>)}

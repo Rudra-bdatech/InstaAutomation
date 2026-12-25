@@ -1723,7 +1723,7 @@ export default function App() {
         <div className="w-full">
           <NotificationBell
             panelClass="absolute left-full ml-2.5 bottom-0"
-            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors w-full px-[9px] gap-2 overflow-hidden`}
+            buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors w-full px-[9px] gap-2 ${sidebarOpen ? 'nb-row' : 'nb-row-folded'}`}
             label="Notifications"
             folded={!sidebarOpen}
             showProjectName={projects.length > 1}

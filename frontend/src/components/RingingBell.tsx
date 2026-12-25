@@ -19,7 +19,7 @@ export function BellCount({ count, inRow = false }: { count: number; inRow?: boo
   const [last, setLast] = useState(count);
   if (count > 0 && count !== last) setLast(count);
   return (
-    <span aria-hidden className={`nb-badge ${inRow ? 'nb-in-row' : ''} ${count > 0 ? '' : 'nb-none'}`}>
+    <span aria-hidden className={`nb-badge ${inRow ? 'nb-in-row' : last > 99 ? 'nb-long' : ''} ${count > 0 ? '' : 'nb-none'}`}>
       <span key={last} className="nb-number">{last > 99 ? '99+' : last}</span>
     </span>
   );

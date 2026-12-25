@@ -1136,3 +1136,85 @@ async def test_waiting_visitor_can_leave_an_email(
     await db_session.refresh(lead)
     assert lead.email == "asha@example.com"
     assert (await _session(api_client, token))["known_email"] is True
+
+
+async def test_visitor_ends_the_chat_and_rates_it(
+    api_client: AsyncClient, db_session: AsyncSession, site_project: Project
+) -> None:
+    token = create_widget_token(WidgetVisitor(site_project.id, "v1"))
+    headers = {"Origin": SITE}
+
+    async def post(path: str, **body: Any) -> tuple[int, dict[str, Any]]:
+        r = await api_client.post(
+            f"/api/widget/{path}", json={"token": token, **body}, headers=headers
+        )
+        return r.status_code, r.json()
+
+    assert (await post("end"))[0] == 400  # nothing written yet
+    lead = Lead(project_id=site_project.id, subscriber_id="web:v1", channel="web", needs_human=True)
+    db_session.add(lead)
+    await db_session.commit()
+    assert (await post("rate", rating=5))[0] == 400  # still open
+
+    assert await post("end") == (200, {"conversation_status": "closed"})
+    await db_session.refresh(lead)
+    closed_at = lead.closed_at
+    assert (lead.conversation_status, lead.needs_human) == ("closed", False)
+    assert closed_at and lead.metadata_json["visitor_ended_at"] == closed_at
+    # Pressed twice: nothing changes the second time.
+    assert (await post("end"))[0] == 200
+    await db_session.refresh(lead)
+    assert lead.closed_at == closed_at
+    assert (await post("rate", rating=5))[0] == 200
+    assert (await _session(api_client, token))["conversation_status"] == "closed"
+    # Writing again opens it again.
+    assert (await post("messages", text="One more thing"))[0] == 200
+    await db_session.refresh(lead)
+    assert lead.conversation_status == "open"
+
+    site_project.widget_settings = {**(site_project.widget_settings or {}), "end_chat": False}
+    await db_session.commit()
+    assert (await post("end"))[0] == 403
+    await db_session.refresh(lead)
+    assert lead.conversation_status == "open"
+
+
+async def test_bot_name_and_privacy_line_settings(
+    api_client: AsyncClient, db_session: AsyncSession, site_project: Project
+) -> None:
+    async def config() -> dict[str, Any]:
+        r = await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})
+        return dict(r.json())
+
+    before = await config()
+    assert (before["bot_name"], before["privacy_url"], before["end_chat"]) == ("", "", True)
+    site_project.widget_settings = {
+        **(site_project.widget_settings or {}),
+        "bot_name": "  Maya  ",
+        "privacy_url": "example.com/privacy",
+        "privacy_text": "Read our privacy policy",
+    }
+    await db_session.commit()
+    after = await config()
+    assert after["bot_name"] == "Maya"
+    assert after["privacy_url"] == "https://example.com/privacy"
+    assert after["privacy_text"] == "Read our privacy policy"
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("https://a.com/p", "https://a.com/p"),
+        ("/privacy", "/privacy"),
+        ("a.com", "https://a.com"),
+        ("//evil.com", ""),
+        ("javascript:alert(1)", ""),
+        ("a.com:javascript", ""),
+        ("our policy", ""),
+        (None, ""),
+    ],
+)
+def test_privacy_link_is_cleaned(raw: Any, clean: str) -> None:
+    from app.api.routes.projects import clean_privacy_url
+
+    assert clean_privacy_url(raw) == clean

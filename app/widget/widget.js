@@ -106,7 +106,7 @@
   loadConfig(0)
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt', 'home-cover'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt', 'bot-name', 'privacy-url', 'privacy-text', 'home-cover'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -142,7 +142,7 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages', 'email-ask', 'back-time'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages', 'email-ask', 'back-time', 'end-chat'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -602,6 +602,10 @@
           .filter(Boolean)
       : [];
     var customAwayText = String(config.away_text || '').trim().slice(0, 120);
+    var botName = String(config.bot_name || '').trim().slice(0, 40);
+    var rawPrivacyUrl = String(config.privacy_url || '').trim();
+    var privacyUrl = /^(https?:\/\/|\/(?!\/))/i.test(rawPrivacyUrl) ? rawPrivacyUrl : '';
+    var privacyText = String(config.privacy_text || '').trim().slice(0, 120) || 'By chatting, you agree to our privacy policy.';
     var customCsatPrompt = String(config.csat_prompt || '').trim().slice(0, 120);
     var homeHeadline = String(config.home_headline || 'Hi there 👋').slice(0, 60);
     var homeSubtitle = String(config.home_subtitle || 'How can we help?').slice(0, 100);
@@ -1053,6 +1057,10 @@
       '.contact.show{display:flex}.form.hide{display:none}',
       '.closed-bar{position:relative;display:none;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 16px;border-top:1px solid var(--line);background:var(--bg);text-align:center}',
       '.closed-bar.show{display:flex}',
+      '.end-ask .cta{width:auto;flex:1;padding:11px 14px}.end-row{display:flex;gap:8px;width:100%}',
+      '.privacy{margin:0;text-align:center;font-size:11px;line-height:1.4;color:var(--muted)}',
+      '.form .privacy{padding:7px 8px 0}.form .privacy.gone{display:none}',
+      '.privacy a{color:var(--sub);text-decoration:underline;text-underline-offset:2px}.privacy a:hover{color:var(--text)}',
       '.closed-bar p{margin:0;font-size:13px;color:var(--sub)}',
       '.contact p{margin:0;font-size:13px;color:var(--sub)}',
       '.field{border:1px solid var(--field-border);border-radius:12px;padding:10px 12px;font-size:14px;color:var(--text);background:var(--field);width:100%}',
@@ -1155,6 +1163,8 @@
       '.msg-time{font-size:11px;margin-top:4px;padding:0 6px}',
       // Teammate replies: name above the group, face beside the last bubble
       '.msg-author{font-size:12px;font-weight:500;color:var(--muted);margin:0 0 3px 38px}',
+      '.msg-author.bot{margin-left:4px}',
+      '.bot-tag{margin-left:6px;padding:1px 6px;border-radius:999px;border:1px solid var(--line);font-size:10px}',
       '.msg-row{display:flex;align-items:flex-end;gap:8px;width:100%;max-width:100%}',
       '.msg-row .msg{max-width:calc(82% - 36px);min-width:0;flex:0 1 auto}',
       '.msg-av{width:28px;height:28px;border-radius:50%;flex-shrink:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:var(--surface);border:1px solid var(--line);font-size:10.5px;font-weight:700;color:var(--text)}',
@@ -1511,6 +1521,8 @@
     var CLOSE_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    var END_ICON =
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-5.7A8.4 8.4 0 1 1 21 11.5z"/><path d="m10 9 5 5m0-5-5 5"/></svg>';
     var DOWNLOAD_ICON =
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
@@ -2945,6 +2957,11 @@
     headMenu.appendChild(expandItem);
     headMenu.appendChild(searchMenuItem);
     headMenu.appendChild(transcriptMenuItem);
+    var endMenuItem = el('button', 'head-menu-item');
+    endMenuItem.type = 'button';
+    endMenuItem.setAttribute('role', 'menuitem');
+    endMenuItem.innerHTML = END_ICON + '<span>End chat</span>';
+    headMenu.appendChild(endMenuItem);
 
     head.appendChild(headLeft);
     head.appendChild(actions);
@@ -3018,6 +3035,27 @@
     logWrap.appendChild(log);
     logWrap.appendChild(jumpBtn);
 
+    // "By chatting, you agree to our privacy policy.": the words "privacy policy" are the link, or
+    // the whole line when the team wrote it without them.
+    function privacyLine() {
+      var p = el('p', 'privacy');
+      var at = privacyText.toLowerCase().indexOf('privacy policy');
+      var from = at < 0 ? 0 : at;
+      var to = at < 0 ? privacyText.length : at + 14;
+      p.appendChild(document.createTextNode(privacyText.slice(0, from)));
+      var a = el('a', null, privacyText.slice(from, to));
+      a.href = privacyUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      p.appendChild(a);
+      p.appendChild(document.createTextNode(privacyText.slice(to)));
+      return p;
+    }
+    var privacyEl = null;
+    // Only before the first message: after that it would just be in the way.
+    function syncPrivacy() {
+      if (privacyEl) privacyEl.classList.toggle('gone', Boolean(state.hasMessages));
+    }
     var contact = el('form', 'contact');
     contact.appendChild(el('p', null, 'Please share your name and email so we can follow up.'));
     var nameField = el('input', 'field');
@@ -3038,6 +3076,7 @@
     contact.appendChild(nameField);
     contact.appendChild(emailField);
     contact.appendChild(startBtn);
+    if (privacyUrl) contact.appendChild(privacyLine());
 
     var form = el('form', 'form');
     var composer = el('div', 'composer');
@@ -3432,6 +3471,7 @@
     composer.appendChild(composerBar);
     form.appendChild(emojiPop);
     form.appendChild(composer);
+    if (privacyUrl) { privacyEl = privacyLine(); form.appendChild(privacyEl); }
 
     // Shown instead of the message box once the team closes the conversation.
     var closedBar = el('div', 'closed-bar');
@@ -3443,6 +3483,21 @@
     newConvBtn.type = 'button';
     closedBar.appendChild(newConvBtn);
 
+    // "End chat" asks once first, in the same place, so a slip never ends a conversation.
+    var endAsk = el('div', 'closed-bar end-ask');
+    endAsk.setAttribute('role', 'group');
+    endAsk.setAttribute('aria-label', 'End chat');
+    var endAskText = el('p');
+    var keepBtn = el('button', 'cta ghost', 'Keep chatting');
+    keepBtn.type = 'button';
+    var endBtn = el('button', 'cta', 'End chat');
+    endBtn.type = 'button';
+    var endRow = el('div', 'end-row');
+    endRow.appendChild(keepBtn);
+    endRow.appendChild(endBtn);
+    endAsk.appendChild(endAskText);
+    endAsk.appendChild(endRow);
+
     var ticketBanner = el('div', 'tbanner');
     chatView.appendChild(head);
     chatView.appendChild(chatSearchBar);
@@ -3450,6 +3505,7 @@
     chatView.appendChild(logWrap);
     chatView.appendChild(contact);
     chatView.appendChild(closedBar);
+    chatView.appendChild(endAsk);
     logWrap.appendChild(form);
     // Keep room under the last message for the floating typing box, and the jump button above it.
     var fitToComposer = function () {
@@ -4082,7 +4138,7 @@
       var following = isNearBottom();  // before a long reply makes the bottom far away
       hideTyping();
       clearChoices();
-      if (role === 'lead') state.hasMessages = true;
+      if (role === 'lead') { state.hasMessages = true; syncPrivacy(); }
       else state.replyCount = (state.replyCount || 0) + 1;
       var side = role === 'lead' ? 'me' : 'them';
       var who = role === 'agent' && agent && agent.name ? agent : null;
@@ -4210,6 +4266,11 @@
         row.appendChild(bubbleEl);
         group.appendChild(row);
       } else {
+        if (role !== 'lead' && botName && !sameRun) {
+          var named = el('div', 'msg-author bot', botName);
+          if (!/\b(bot|ai|assistant)\b/i.test(botName)) named.appendChild(el('span', 'bot-tag', 'Bot'));
+          group.appendChild(named);
+        }
         group.appendChild(bubbleEl);
       }
       var timeStr = formatClock(createdAtMs);
@@ -4435,7 +4496,8 @@
             chosen = n;
             paint(n);
             extra.style.display = 'flex';
-            comment.focus();
+            comment.focus({ preventScroll: true });
+            scroll();  // "Send rating" must be in view
           });
           buttons.push(b);
           stars.appendChild(b);
@@ -4482,7 +4544,7 @@
       reopenBtn.classList.toggle('hidden', !reopenable);
       closedBar.querySelector('p').textContent = reopenable
         ? 'Ticket #' + t.number + ' is resolved. Not fixed? Reopen it within 3 days.'
-        : 'This conversation has been closed.';
+        : state.ended ? 'You ended this chat.' : 'This conversation has been closed.';
     }
 
     reopenBtn.addEventListener('click', function () {
@@ -4743,6 +4805,9 @@
     }
     function showClosed(closed) {
       state.closed = closed;
+      if (!closed) state.ended = false;
+      endAsk.classList.remove('show');
+      setLastTicket(state.lastTicket);
       closedBar.classList.toggle('show', closed);
       if (closed) {
         form.classList.add('hide');
@@ -4819,7 +4884,7 @@
           }
           if (m && m.type === 'status') {
             // Closed by the team: show it right away. Snoozing is internal, so ignore it.
-            if (m.status === 'closed') { hideTyping(); showClosed(true); }
+            if (m.status === 'closed') { if (!state.closed) { hideTyping(); showClosed(true); } }
             else if (m.status === 'open' && state.closed) showClosed(false);
             return;
           }
@@ -4866,6 +4931,7 @@
             return;
           }
           var hasImage = m && Array.isArray(m.sources) && m.sources.some(function (x) { return x && (x.type === 'image' || x.type === 'file' || x.type === 'video' || x.type === 'article'); });
+          if (m && m.role === 'bot' && state.ended) return;  // it was still writing when they left
           if (m && (m.text || hasImage)) {
             if (m.role === 'agent') {
               state.humanHandoff = true;
@@ -4960,6 +5026,8 @@
       state.knownPhone = Boolean(data.known_phone);
       setTicket(data.ticket);
       setTeamLive(data.team_live, data.reply_time, data.back_at_ms);
+      state.ended = false;
+      syncPrivacy();
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
       setWaiting(data.waiting);
@@ -5033,7 +5101,7 @@
           proactiveBubble.textContent = '';
           proactiveBubble.appendChild(makeAvatar());
           var pBody = el('div', 'np-body');
-          pBody.appendChild(el('div', 'np-name', config.title));
+          pBody.appendChild(el('div', 'np-name', botName || config.title));
           pBody.appendChild(el('div', 'np-text', activeProactive.message));
           proactiveBubble.appendChild(pBody);
           var pClose = el('button', 'np-close', '×');
@@ -5202,7 +5270,7 @@
       var who = m.role === 'agent' && m.agent && m.agent.name ? m.agent : null;
       preview.appendChild(who ? agentAvatar(who) : makeAvatar());
       var body = el('div', 'np-body');
-      body.appendChild(el('div', 'np-name', who ? who.name : config.title));
+      body.appendChild(el('div', 'np-name', who ? who.name : m.role === 'bot' && botName ? botName : config.title));
       var files = Array.isArray(m.sources) ? m.sources : [];
       var sentArticle = files.filter(function (f) { return f && f.type === 'article'; })[0];
       var text = (m.text || '').trim() || (sentArticle ? '📖 ' + (sentArticle.title || 'Help article') : files.some(function (f) { return f && f.type === 'image'; }) ? '📷 Photo' : files.length ? '📄 File' : '');
@@ -5309,8 +5377,45 @@
       headMenu.classList.toggle('open', open);
       moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
+    function askToEnd(show) {
+      if (show) {
+        var t = state.ticket;
+        endAskText.textContent = 'End this chat?' + (t && t.number ? ' Your ticket #' + t.number + ' stays open.' : '');
+      }
+      endAsk.classList.toggle('show', show);
+      form.classList.toggle('hide', show || state.closed || contact.classList.contains('show'));
+      scroll();
+      if (show) keepBtn.focus();
+      else if (!state.closed) input.focus();
+    }
+    endMenuItem.addEventListener('click', function () {
+      setHeadMenu(false);
+      stopVoice(true);
+      askToEnd(true);
+    });
+    keepBtn.addEventListener('click', function () { askToEnd(false); });
+    endBtn.addEventListener('click', function () {
+      endBtn.disabled = true;
+      var ending = state.token;
+      state.ended = true;  // before the answer: the live "closed" may arrive first
+      postJson('/api/widget/end', { token: ending })
+        .then(function () {
+          if (state.token !== ending) return;
+          hideTyping();
+          clearChoices();
+          setWaiting(false);
+          if (!state.closed) showClosed(true);
+        })
+        .catch(function (err) {
+          state.ended = false;
+          askToEnd(false);
+          note(err.message || 'Could not end the chat. Please try again.');
+        })
+        .finally(function () { endBtn.disabled = false; });
+    });
     moreBtn.addEventListener('click', function (e) {
       e.stopPropagation();
+      endMenuItem.style.display = config.end_chat && state.hasMessages && !state.closed && !contact.classList.contains('show') ? '' : 'none';
       setHeadMenu(!headMenu.classList.contains('open'));
     });
     closeHeadBtn.addEventListener('click', function () {
@@ -5377,7 +5482,7 @@
       setHeadMenu(false);
       var lines = [];
       Array.prototype.forEach.call(log.querySelectorAll('.msg-group'), function (g) {
-        var who = g.classList.contains('me') ? 'You' : ((g.querySelector('.msg-author') && g.querySelector('.msg-author').textContent) || config.title);
+        var who = g.classList.contains('me') ? 'You' : (g.getAttribute('data-agent') || botName || config.title);
         var msg = g.querySelector('.msg');
         var time = g.querySelector('.msg-time');
         var body = msg ? (msg.innerText || msg.textContent || '').trim() : '';

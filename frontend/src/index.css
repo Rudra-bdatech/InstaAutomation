@@ -680,24 +680,29 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 .nb-full { fill-opacity: 1 }
 .nb-badge {
   position: absolute;
-  top: -8px;
-  left: 12px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
+  /* Beside the bell's shoulder, never on it, however wide the number is. */
+  top: -8.5px;
+  left: 14.5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
   border-radius: 999px;
   background: #ff3b30;
   color: #fff;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   overflow: hidden;
   /* A gap in the sidebar's own colour keeps the number and the bell apart. */
-  box-shadow: 0 0 0 2px var(--nb-gap, #141416);
+  box-shadow: 0 0 0 1.5px var(--nb-gap, #141416);
   transition: transform 440ms var(--bounce), opacity 140ms ease;
 }
+.nb-long { top: -11px; left: 12px; padding: 0 3px; font-size: 9.5px; letter-spacing: -0.2px }
+/* Clips the row's words while the sidebar folds, but leaves room for the number on the bell. */
+.nb-row { clip-path: inset(-12px 0 0 0 round 12px) }
+.nb-row-folded { clip-path: inset(-12px -8px 0 0) }
 .nb-in-row { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; font-size: 12px; line-height: 20px; box-shadow: none }
 .nb-none { transform: scale(0); opacity: 0; transition: transform 200ms ease-in, opacity 200ms ease-in }
 .nb-number { display: block; animation: nb-roll 340ms var(--pop) }
