@@ -332,6 +332,16 @@ class AvatarUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=1024)
 
 
+@router.get("/api/auth/session")
+async def session(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, Any] | None:
+    """Who is signed in, or null. The page asks this first, so signed out isn't an error."""
+    try:
+        user = await get_current_user(request.cookies.get(SESSION_COOKIE_NAME), db)
+    except HTTPException:
+        return None
+    return await me(user, db)
+
+
 @router.get("/api/auth/me")
 async def me(
     user: dict[str, Any] = Depends(get_current_user),

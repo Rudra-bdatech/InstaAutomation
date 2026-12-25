@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from arq import create_pool
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
@@ -124,6 +124,9 @@ def create_app() -> FastAPI:
         headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
         headers.setdefault("X-Content-Type-Options", "nosniff")
         headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        # Their names change with their contents, so browsers can keep them for good.
+        if request.url.path.startswith("/assets/") and response.status_code == 200:
+            headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
         if settings.is_public:
             headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         return response
@@ -206,6 +209,9 @@ def create_app() -> FastAPI:
             is_page = target.name == "index.html"
             if target.is_relative_to(static_root) and target.is_file() and not is_page:
                 return FileResponse(target)
+            # Programs look here for files we don't have; the page would only confuse them.
+            if full_path.startswith(".well-known/"):
+                raise HTTPException(status_code=404, detail="Not found")
             # The page must be checked again on every visit, or browsers keep showing the
             # old app for hours after a deploy. Its files in /assets have unique names.
             return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})

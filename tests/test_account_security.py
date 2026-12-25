@@ -112,3 +112,13 @@ async def test_teammate_can_change_their_own_password(
     assert res.status_code == 200
     assert await _login(api_client, "asha", "old-pass-1") == 401
     assert await _login(api_client, "asha", "new-pass-22") == 200
+
+
+async def test_session_answers_null_when_signed_out(api_client: AsyncClient) -> None:
+    """The login page asks who is signed in; nobody is a normal answer, not an error."""
+    api_client.cookies.clear()
+    res = await api_client.get("/api/auth/session")
+    assert res.status_code == 200 and res.json() is None
+    api_client.cookies.set("instaflow_session", "made-up")
+    assert (await api_client.get("/api/auth/session")).json() is None
+    assert (await api_client.get("/api/auth/me")).status_code == 401

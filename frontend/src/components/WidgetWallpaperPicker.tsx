@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import type { ChatWallpaper } from '../api';
-import { CHAT_THEMES, DOODLE_TILE } from './chatThemes';
+import { TILE as DOODLE_TILE } from '../doodles';
+import { CHAT_THEMES } from './chatThemes';
 
 /* The website chatbot's wallpaper: none, mesh, or one of the doodle themes the Inbox has.
    Small previews, seen the way a visitor sees them: their own bubbles on the right. */

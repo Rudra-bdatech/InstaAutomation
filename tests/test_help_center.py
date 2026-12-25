@@ -229,7 +229,10 @@ async def test_public_site(api_client: AsyncClient, db_session: AsyncSession) ->
     assert "ask us in the chat" in empty and "/widget.js" in empty
     sitemap = (await api_client.get("/help/acme-shop/sitemap.xml")).text
     assert url in sitemap and "Secret" not in sitemap
-    assert "Sitemap:" in (await api_client.get("/robots.txt")).text
+    robots = (await api_client.get("/robots.txt")).text
+    assert "Sitemap:" in robots and "Disallow: /\n" in robots and "Allow: /$\n" in robots
+    llms = (await api_client.get("/llms.txt")).text
+    assert llms.startswith("# HelpAssist") and "/help/acme-shop)" in llms
 
     # Views count once per visitor; votes can be changed.
     api_client.cookies.clear()

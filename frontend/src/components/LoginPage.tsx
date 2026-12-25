@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import LoginInput from './LoginInput';
 import { FESTIVE, LoginBackdrop, SantaHat } from './LoginScene';
 
@@ -21,11 +22,14 @@ interface Props {
   /** The password was right: smile and nod, just before `leaving`. */
   happy?: boolean;
   leaving?: boolean;
+  light: boolean;
+  onTheme: (theme: 'light' | 'dark') => void;
   onSubmit: (e: React.FormEvent) => void | Promise<void>;
 }
 
-export default function LoginPage({ username, setUsername, password, setPassword, error, happy = false, leaving = false, onSubmit }: Props) {
+export default function LoginPage({ username, setUsername, password, setPassword, error, happy = false, leaving = false, light, onTheme, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
+  const antennaRef = useRef<HTMLDivElement | null>(null);
   const [capsLock, setCapsLock] = useState(false);
   const [look, setLook] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
@@ -161,6 +165,23 @@ export default function LoginPage({ username, setUsername, password, setPassword
     setPasswordFocused(false);
   };
 
+  // The antenna wobbles, the robot blinks, and the colours fade over.
+  const switchTheme = () => {
+    const change = () => flushSync(() => onTheme(light ? 'dark' : 'light'));
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      change();
+      return;
+    }
+    antennaRef.current?.animate(
+      [0, 9, -7, 4, -2, 0].map((deg) => ({ transform: `rotate(${deg}deg)`, easing: 'ease-in-out' })),
+      { duration: 700 },
+    );
+    setBlink(true);
+    window.setTimeout(() => setBlink(false), 260);
+    if (document.startViewTransition) document.startViewTransition(change);
+    else change();
+  };
+
   const field =
     'w-full rounded-xl px-4 py-3 text-[15px] leading-[22px] outline-none';
   const fieldStyle: React.CSSProperties = {
@@ -171,6 +192,7 @@ export default function LoginPage({ username, setUsername, password, setPassword
 
   return (
     <div
+      role="main"
       className="ha-login relative min-h-dvh flex items-center justify-center p-4 overflow-clip"
       style={{ background: 'var(--ha-bg)' }}
     >
@@ -187,9 +209,16 @@ export default function LoginPage({ username, setUsername, password, setPassword
         @keyframes ha-ring { from{opacity:.7; transform:scale(1)} to{opacity:0; transform:scale(4.2)} }
         @keyframes ha-tip { 0%,100%{transform:rotate(0)} 25%{transform:rotate(14deg)} 55%{transform:rotate(-10deg)} 80%{transform:rotate(5deg)} }
         @keyframes ha-tip-idle { 0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(3deg)} }
+        /* Easy to hit: the ball stays small, the area around it is a full fingertip. */
+        .ha-ball { cursor: pointer; transition: scale .3s var(--pop); -webkit-tap-highlight-color: transparent; }
+        .ha-ball::before { content: ''; position: absolute; inset: -15px; border-radius: 999px; }
+        .ha-ball:active { scale: .85; }
+        .ha-ball:focus-visible { outline: 2px solid var(--ha-ink); outline-offset: 7px; }
+        @media (hover: hover) { .ha-ball:hover { scale: 1.2; } }
+        ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; }
         .ha-link:hover { color: var(--ha-ink); }
         .ha-link { color: var(--ha-muted); }
-        @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye { transition: none !important; } }
+        @media (prefers-reduced-motion: reduce) { .ha-anim { animation: none !important; } .ha-eye, .ha-ball { transition: none !important; } }
       `}</style>
 
       <div
@@ -202,28 +231,6 @@ export default function LoginPage({ username, setUsername, password, setPassword
           transition: 'transform .4s var(--glide), opacity .36s ease, filter .36s ease',
         }}
       >
-        {/* Antenna */}
-        <div className="absolute left-1/2 top-0 -translate-x-1/2 flex flex-col items-center" aria-hidden>
-          <div
-            className="relative h-3.5 w-3.5 rounded-full ha-anim"
-            style={{
-              background: lit ? (mood === 'error' ? RED : 'var(--ha-bulb)') : 'var(--ha-off)',
-              animation: lit ? `ha-pulse ${mood === 'thinking' ? '.6s' : '2.4s'} ease-in-out infinite` : undefined,
-              transition: 'background .3s',
-            }}
-          >
-            {/* A ring of light when it wakes up, and again when the password is right. */}
-            {lit && mood !== 'error' && (
-              <span
-                key={mood === 'happy' ? 'happy' : 'awake'}
-                className="absolute inset-0 rounded-full ha-anim"
-                style={{ border: '1.5px solid var(--ha-bulb)', opacity: 0, animation: 'ha-ring .8s ease-out' }}
-              />
-            )}
-          </div>
-          <div className="h-10 w-[3px] rounded-full" style={{ background: 'var(--ha-stem)' }} />
-        </div>
-
         <form
           onSubmit={submit}
           className="relative rounded-[34px] px-7 pb-7 pt-6 ha-anim"
@@ -443,6 +450,38 @@ export default function LoginPage({ username, setUsername, password, setPassword
             {forgot ? 'Back to sign in' : 'Forgot password?'}
           </button>
         </form>
+
+        {/* Antenna: its ball switches between light and dark. After the form, so Tab still
+            starts at the username. */}
+        <div ref={antennaRef} className="absolute left-1/2 top-0 -ml-[7px] flex w-3.5 flex-col items-center" style={{ transformOrigin: '50% 100%' }}>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={switchTheme}
+            aria-label={light ? 'Switch to dark mode' : 'Switch to light mode'}
+            className="ha-ball relative h-3.5 w-3.5 rounded-full outline-none"
+          >
+            <span
+              aria-hidden
+              className="absolute inset-0 rounded-full ha-anim"
+              style={{
+                background: lit ? (mood === 'error' ? RED : 'var(--ha-bulb)') : 'var(--ha-off)',
+                animation: lit ? `ha-pulse ${mood === 'thinking' ? '.6s' : '2.4s'} ease-in-out infinite` : undefined,
+                transition: 'background .3s',
+              }}
+            />
+            {/* A ring of light when it wakes up, and again when the password is right. */}
+            {lit && mood !== 'error' && (
+              <span
+                key={mood === 'happy' ? 'happy' : 'awake'}
+                aria-hidden
+                className="absolute inset-0 rounded-full ha-anim"
+                style={{ border: '1.5px solid var(--ha-bulb)', opacity: 0, animation: 'ha-ring .8s ease-out' }}
+              />
+            )}
+          </button>
+          <div aria-hidden className="h-10 w-[3px] rounded-full" style={{ background: 'var(--ha-stem)' }} />
+        </div>
       </div>
     </div>
   );

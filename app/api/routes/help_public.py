@@ -287,14 +287,35 @@ async def help_sitemap(slug: str, db: AsyncSession = Depends(get_db)) -> Respons
 
 @router.get("/robots.txt", include_in_schema=False)
 async def robots(db: AsyncSession = Depends(get_db)) -> Response:
-    """Only the help sites are for search engines; the dashboard stays out."""
+    """The front page and the help sites are for search engines; the dashboard stays out."""
     slugs = (
         await db.scalars(select(Project.help_slug).where(Project.help_slug.is_not(None)))
     ).all()
     base = get_settings().BASE_URL.rstrip("/")
-    lines = ["User-agent: *", "Allow: /help/", "Disallow: /", ""]
+    lines = ["User-agent: *", "Allow: /$", "Allow: /help/", "Allow: /llms.txt", "Disallow: /", ""]
     lines += [f"Sitemap: {base}/help/{s}/sitemap.xml" for s in slugs]
     return Response("\n".join(lines) + "\n", media_type="text/plain")
+
+
+@router.get("/llms.txt", include_in_schema=False)
+async def llms(db: AsyncSession = Depends(get_db)) -> Response:
+    """The same for AI assistants: what this site is, and the help sites they may read."""
+    slugs = (
+        await db.scalars(select(Project.help_slug).where(Project.help_slug.is_not(None)))
+    ).all()
+    base = get_settings().BASE_URL.rstrip("/")
+    text = (
+        "# HelpAssist\n\n"
+        "> HelpAssist brings customer chats from websites, Instagram, WhatsApp and email into one"
+        " team inbox, with a bot that answers first.\n\n"
+        "The dashboard is for signed-in team members only. The help sites are public.\n\n"
+        f"## Pages\n\n- [Sign in]({base}/): the team's login page\n"
+    )
+    if slugs:
+        text += "\n## Help sites\n\n" + "".join(
+            f"- [Help: {s}]({base}/help/{s}): public help articles\n" for s in slugs
+        )
+    return Response(text, media_type="text/plain; charset=utf-8")
 
 
 # --- JSON for the page's own scripts ------------------------------------------------------

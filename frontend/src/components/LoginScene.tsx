@@ -1,4 +1,9 @@
-import { doodleWallpaper, DOODLE_TILE } from './chatThemes';
+import { useEffect } from 'react';
+import { LiveFrost } from './LiveFrost';
+
+// The chats' doodle wallpaper as a ready-made file (doodles.ts would have to draw it first).
+const DOODLE_TILE = 540;
+const WALLS = { dark: '/widget/doodles/171c25.svg', light: '/widget/doodles/86c2fc.svg' };
 
 /* Every colour of the login page that differs between dark and light. The robot's screen (visor and
    password button) is the same in both: its glowing eyes need a dark screen. */
@@ -10,10 +15,10 @@ const COLOURS = `
     --ha-head: linear-gradient(180deg, #17181b 0%, #111214 100%); --ha-ear: #1b1c20; --ha-stem: rgba(255,255,255,.14); --ha-off: #2b2d31;
     --ha-head-shadow: 0 30px 80px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06);
     --ha-snow: 255 255 255; --ha-hat-shadow: rgba(0,0,0,.45);
-    --ha-button: #0a84ff; --ha-button-ink: #fff; --ha-button-shadow: 0 8px 24px -8px rgba(10,132,255,.65);
+    --ha-button: #0071e3; --ha-button-ink: #fff; --ha-button-shadow: 0 8px 24px -8px rgba(10,132,255,.65);
     --ha-ice: #b5dbff;
     --ha-bulb: #45a3ff; --ha-word: 300;
-    --ha-wall: ${doodleWallpaper('#171c25')};
+    --ha-wall: url('${WALLS.dark}');
     --ha-glow: radial-gradient(60% 50% at 50% 42%, rgba(10,132,255,.14), transparent 70%), radial-gradient(75% 75% at 50% 45%, transparent 35%, rgba(7,7,8,.85) 100%);
   }
   html[data-theme='light'] .ha-login {
@@ -27,7 +32,7 @@ const COLOURS = `
     --ha-button: #0b0e14; --ha-button-ink: #fff; --ha-button-shadow: 0 12px 26px -10px rgba(4,28,64,.6);
     --ha-ice: #fff;
     --ha-bulb: #fff; --ha-word: 400;
-    --ha-wall: ${doodleWallpaper('#86c2fc')};
+    --ha-wall: url('${WALLS.light}');
     --ha-glow: radial-gradient(55% 60% at 50% 45%, rgba(236,246,255,.75), transparent 75%), linear-gradient(160deg, rgba(125,196,255,.35), transparent 45%, rgba(10,82,190,.45) 100%);
   }
 `;
@@ -140,6 +145,13 @@ function Ice() {
 }
 
 export function LoginBackdrop({ festive }: { festive: boolean }) {
+  // The other theme's wallpaper, so it is there at once when the antenna is tapped.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const src of Object.values(WALLS)) new Image().src = src;
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
       <style>{COLOURS}</style>
@@ -148,6 +160,7 @@ export function LoginBackdrop({ festive }: { festive: boolean }) {
         @keyframes ha-snow { to { transform: translate3d(0, var(--tile), 0); } }
         @keyframes ha-fall { to { transform: translate3d(0, 100%, 0); } }
         ${FORMING}
+        @media (max-width: 640px) { .ha-frost { zoom: .6; } }
         /* Finished: a small glint. */
         @keyframes ha-glint { 0%, 27% { transform: none; } 28.5% { transform: scale(1.16); } 31%, 100% { transform: none; } }
         @keyframes ha-turn { to { transform: rotate(var(--turn)); } }
@@ -168,6 +181,7 @@ export function LoginBackdrop({ festive }: { festive: boolean }) {
         style={{ background: 'var(--ha-glow)' }}
       />
       {festive && <Ice />}
+      {festive && <LiveFrost />}
       {festive &&
         SNOW.map((l) => (
           <div

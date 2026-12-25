@@ -4,7 +4,8 @@ import { stopSending } from './outbox';
 import { zoomBackToRow, zoomIntoChat, zoomIntoFlow } from './zoomTransition';
 import { forgetReload, keptValue, useKeptState } from './reloadMemory';
 import { BoneApp, BonePage } from './components/Skeleton';
-import LoginPage from './components/LoginPage';
+import type { Account } from './Gate';
+import { savedTheme, saveTheme, type ThemeMode } from './theme';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
 import {
   NotificationPrompt,
@@ -146,7 +147,6 @@ type Tab =
   | 'team'
   | 'settings';
 type UserRole = 'admin' | 'agent';
-type ThemeMode = 'light' | 'dark' | 'system';
 
 const VALID_TABS: readonly Tab[] = [
   'dashboard',
@@ -224,7 +224,13 @@ interface MessageItem {
 }
 
 
-export default function App() {
+export interface AppProps {
+  account: Account;
+  onSignedOut: () => void;
+}
+
+/** The app for someone who is signed in (Gate.tsx shows the login page to everyone else). */
+export default function App({ account, onSignedOut }: AppProps) {
   /** Stops the smooth wheel scrolling mid-glide, or it would carry the next page down with it. */
   const stopGlideRef = useRef<() => void>(() => undefined);
   useEffect(() => {
@@ -268,10 +274,9 @@ export default function App() {
     };
   }, []);
 
-  const [authed, setAuthed] = useState<boolean | null>(null);
-  const [role, setRole] = useState<UserRole>('admin');
-  const [username, setUsername] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const role: UserRole = account.role === 'agent' ? 'agent' : 'admin';
+  const username = account.username;
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(account.avatar_url || null);
   const avatarSmall = smallPhoto(avatarUrl) ?? null;
   const photoColour = usePhotoColour(avatarSmall);
   // Away: no new chats come to you, and you don't show as online on the website.
@@ -280,10 +285,6 @@ export default function App() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [password, setPassword] = useState('');
-  const [loginError, setLoginError] = useState('');
-  const [loginZoomOut, setLoginZoomOut] = useState(false);
-  const [loginHappy, setLoginHappy] = useState(false);
 
   const [tab, showTab] = useState<Tab>(() => parsePath().tab);
   // Every way back from a chat opened in Contacts or Tickets (Back, the menu, the browser)
@@ -379,7 +380,9 @@ export default function App() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(() => getNotifySoundEnabled());
-  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<{ prompt: () => Promise<void> } | null>(
+    () => window.haInstallPrompt ?? null, // the browser may offer it before the app has loaded
+  );
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -406,21 +409,10 @@ export default function App() {
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   useEffect(() => setJustSet(''), [mobileProfileOpen]);
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      const saved = localStorage.getItem('instaflow_theme');
-      return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  const [theme, setTheme] = useState<ThemeMode>(savedTheme);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('instaflow_theme', theme);
-    } catch {
-      /* ignore */
-    }
+    saveTheme(theme);
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const resolved = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme;
@@ -470,9 +462,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authed) return;
     void getWebPushEnabled().then(setPushOn);
-  }, [authed, profileOpen, mobileProfileOpen]);
+  }, [profileOpen, mobileProfileOpen]);
 
   useEffect(() => {
     const onPrompt = (e: Event) => {
@@ -484,13 +475,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authed === false) {
-      if (window.location.pathname !== '/' && !window.location.search) {
-        window.history.replaceState(null, '', '/');
-      }
-      return;
-    }
-    if (!authed) return;
     const nextPath =
       editingFlowId !== null
         ? `/flows/${editingFlowId}`
@@ -502,7 +486,7 @@ export default function App() {
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, '', nextPath);
     }
-  }, [authed, tab, editingFlowId, settingsSection, automationsSection]);
+  }, [tab, editingFlowId, settingsSection, automationsSection]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -532,34 +516,12 @@ export default function App() {
     }
   }, [role, tab]);
 
-  const loadMe = useCallback(async (asked?: Promise<Response>) => {
-    try {
-      const r = await (asked ?? fetch('/api/auth/me'));
-      if (!r.ok) {
-        setAuthed(false);
-        return;
-      }
-      const data = await r.json().catch(() => null);
-      const nextRole = data?.role === 'agent' ? 'agent' : 'admin';
-      setRole(nextRole);
-      if (data?.username) setUsername(data.username);
-      setAvatarUrl(data?.avatar_url || null);
-      void fetch('/api/inbox/away')
-        .then((a) => (a.ok ? a.json() : null))
-        .then((a) => setAway(Boolean(a?.away)))
-        .catch(() => undefined);
-      if (nextRole === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(parsePath().tab)) {
-        setTab('inbox');
-      }
-      setAuthed(true);
-    } catch {
-      setAuthed(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void loadMe();
-  }, [loadMe]);
+    void fetch('/api/inbox/away')
+      .then((a) => (a.ok ? a.json() : null))
+      .then((a) => setAway(Boolean(a?.away)))
+      .catch(() => undefined);
+  }, []);
 
   const selectProject = useCallback((id: number) => {
     storeProjectId(id);
@@ -628,11 +590,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authed) loadProjects();
-  }, [authed, loadProjects]);
+    loadProjects();
+  }, [loadProjects]);
 
   useEffect(() => {
-    if (!authed || projectId === null || role !== 'admin') return;
+    if (projectId === null || role !== 'admin') return;
     if (tab !== 'dashboard') return;
     let live = true;
     setSummary(null);
@@ -648,10 +610,10 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [authed, role, tab, projectId]);
+  }, [role, tab, projectId]);
 
   useEffect(() => {
-    if (!authed || projectId === null || role !== 'admin') return;
+    if (projectId === null || role !== 'admin') return;
     if (tab !== 'flows') return;
     let live = true;
     api('/api/flows')
@@ -666,14 +628,14 @@ export default function App() {
       live = false;
     };
     // Also after the editor closes: names, status and runs may have changed.
-  }, [authed, role, tab, projectId, editingFlowId === null]);
+  }, [role, tab, projectId, editingFlowId === null]);
 
   useEffect(() => {
     setContacts([]);
   }, [projectId]);
 
   useEffect(() => {
-    if (!authed || projectId === null || role !== 'admin') return;
+    if (projectId === null || role !== 'admin') return;
     if (tab !== 'contacts') return;
     let live = true;
     const timer = window.setTimeout(() => {
@@ -690,7 +652,7 @@ export default function App() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [authed, role, tab, contactSearch, projectId]);
+  }, [role, tab, contactSearch, projectId]);
 
   // Every page opens at its top. (A refresh isn't opening: reloadMemory.ts goes back to the spot.)
   const page = [tab, tab === 'settings' && settingsSection, tab === 'flows' && automationsSection].join();
@@ -720,39 +682,6 @@ export default function App() {
     }
   }, [role, tab, projects, projectId]);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError('');
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    }).catch(() => null);
-    if (!res) {
-      setLoginError('Couldn’t reach the server. Check your internet and try again.');
-    } else if (res.ok) {
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      // The account loads while the robot nods and zooms out, so the goodbye costs no extra wait.
-      const me = fetch('/api/auth/me');
-      me.catch(() => undefined);
-      setLoginHappy(true);
-      if (!reduced) {
-        await new Promise((r) => window.setTimeout(r, 420));
-        setLoginZoomOut(true);
-        await new Promise((r) => window.setTimeout(r, 360));
-      }
-      setAvatarUrl(null);
-      await loadMe(me);
-      setLoginZoomOut(false);
-      setLoginHappy(false);
-    } else if (res.status === 429) {
-      const data = await res.json().catch(() => null);
-      setLoginError(typeof data?.detail === 'string' ? data.detail : 'Too many attempts. Try again later.');
-    } else {
-      setLoginError('Invalid credentials');
-    }
-  };
-
   const handleCreateFlow = async (channels: string[], template: { id: string; name: string } | null) => {
     const res = await api('/api/flows', {
       method: 'POST',
@@ -774,7 +703,7 @@ export default function App() {
   // Sound, desktop alert and tab-title count for new customer messages, on every page.
   useInboxNotifications({
     projectId,
-    enabled: Boolean(authed),
+    enabled: true,
     tab,
     username,
     openThread: (subId) => {
@@ -784,36 +713,10 @@ export default function App() {
     },
   });
 
-  if (authed === null) {
-    return (
-      // At "/" nobody is signed in yet, most likely: the login page is next, not the app.
-      window.location.pathname === '/' ? <div className="login-wait min-h-dvh" /> : <BoneApp />
-    );
-  }
-
-  if (!authed) {
-    return (
-      <LoginPage
-        username={username}
-        setUsername={setUsername}
-        password={password}
-        setPassword={setPassword}
-        error={loginError}
-        happy={loginHappy}
-        leaving={loginZoomOut}
-        onSubmit={handleLogin}
-      />
-    );
-  }
-
   const handleLogout = async () => {
     stopSending();
     await fetch('/api/auth/logout', { method: 'POST' });
-    setAuthed(false);
-    setRole('admin');
-    setAvatarUrl(null);
-    setPassword('');
-    setProfileOpen(false);
+    onSignedOut();
   };
 
   if (projectId === null) {

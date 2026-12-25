@@ -85,7 +85,8 @@ export default function LoginInput({ label, value, onChange, type = 'text', clas
     const box = inputRef.current;
     const text = textRef.current;
     if (!box || !text) return;
-    text.parentElement!.style.transform = `translateX(${-box.scrollLeft}px)`;
+    // Empty: nothing to measure (asking would make the browser lay the page out twice).
+    text.parentElement!.style.transform = box.value ? `translateX(${-box.scrollLeft}px)` : '';
     if (document.activeElement !== box || box.selectionStart !== box.selectionEnd) {
       setCaret(null);
       return;
