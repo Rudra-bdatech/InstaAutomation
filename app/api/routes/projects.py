@@ -54,6 +54,7 @@ _CHAT_EDITOR_KEYS = frozenset(
         "show_voice",
         "help_tab",
         "sound_enabled",
+        "springy_messages",
         "proactive_enabled",
         "proactive_message",
         "proactive_delay_seconds",
@@ -520,7 +521,14 @@ async def update_chat_editor(
                 merged[k] = clean_path_rules(v)
             elif k == "suggested_articles":
                 merged[k] = clean_suggested(v)
-            elif k in ("show_on_mobile", "help_tab", "home_ask", "home_stretch", "help_icons"):
+            elif k in (
+                "show_on_mobile",
+                "help_tab",
+                "home_ask",
+                "home_stretch",
+                "help_icons",
+                "springy_messages",
+            ):
                 merged[k] = bool(v)
             else:
                 merged[k] = v
@@ -590,6 +598,7 @@ async def update_project(
             "home_ask",
             "home_stretch",
             "help_icons",
+            "springy_messages",
             "banners_enabled",
             "gravatar_photos",
         ):

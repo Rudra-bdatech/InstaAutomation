@@ -484,6 +484,7 @@ async def widget_test_page(
     show_voice: str = "",
     help_tab: str = "",
     sound_enabled: str = "",
+    springy_messages: str = "",
     proactive_enabled: str = "",
     proactive_message: str = "",
     proactive_delay_seconds: str = "",
@@ -584,6 +585,7 @@ async def widget_test_page(
         ("show-voice", show_voice),
         ("help-tab", help_tab),
         ("sound-enabled", sound_enabled),
+        ("springy-messages", springy_messages),
         ("proactive-enabled", proactive_enabled),
     ):
         if raw_val in {"true", "false"}:
@@ -829,6 +831,7 @@ async def widget_config(
         "show_attachments": True if ws.get("show_attachments") is None else bool(ws.get("show_attachments")),
         "show_emoji": True if ws.get("show_emoji") is None else bool(ws.get("show_emoji")),
         "show_voice": True if ws.get("show_voice") is None else bool(ws.get("show_voice")),
+        "springy_messages": ws.get("springy_messages") is not False,
         "sound_enabled": True if ws.get("sound_enabled") is None else bool(ws.get("sound_enabled")),
         "proactive_enabled": bool(ws.get("proactive_enabled")),
         "proactive_message": str(ws.get("proactive_message") or "Need help? Ask us anything!")[:160],
@@ -1019,6 +1022,7 @@ async def widget_session(
         "team_live": await ticket_svc.team_live(project, now_ms),
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "human_handoff": human_handoff,
+        "bot_paused": bot_paused,
         "assigned_agent": assigned_agent,
         "agent_seen_at_ms": (lead.metadata_json or {}).get("agent_seen_at_ms")
         if lead is not None
@@ -1481,6 +1485,24 @@ async def widget_upload(
     return stored
 
 
+def handoff_frame(data: dict[str, Any]) -> dict[str, Any] | None:
+    """Tell the visitor who has their chat now. None for any other change to the chat (a tag,
+    "Needs reply", a note): the teammate they are talking to is still there."""
+    if "assigned_agent" not in data:
+        return None
+    raw_agent = data["assigned_agent"]
+    agent = (
+        {
+            "name": raw_agent.get("name"),
+            "initials": raw_agent.get("initials"),
+            "avatar_url": _face_url(raw_agent.get("avatar_url")),
+        }
+        if isinstance(raw_agent, dict)
+        else None
+    )
+    return {"type": "handoff", "human_handoff": bool(agent), "agent": agent}
+
+
 @router.websocket("/ws/widget")
 async def widget_socket(websocket: WebSocket) -> None:
     """Live replies (bot and human) for one visitor's conversation."""
@@ -1522,26 +1544,14 @@ async def widget_socket(websocket: WebSocket) -> None:
             )
             return
         if event.get("type") == "bot.resumed":
-            await websocket.send_json({"type": "handoff", "human_handoff": False, "agent": None})
+            await websocket.send_json(
+                {"type": "handoff", "human_handoff": False, "agent": None, "bot_paused": False}
+            )
             return
         if event.get("type") == "lead.updated":
-            raw_agent = data.get("assigned_agent")
-            clean_agent = (
-                {
-                    "name": raw_agent.get("name"),
-                    "initials": raw_agent.get("initials"),
-                    "avatar_url": _face_url(raw_agent.get("avatar_url")),
-                }
-                if isinstance(raw_agent, dict)
-                else None
-            )
-            await websocket.send_json(
-                {
-                    "type": "handoff",
-                    "human_handoff": bool(clean_agent),
-                    "agent": clean_agent,
-                }
-            )
+            frame = handoff_frame(data)
+            if frame is not None:
+                await websocket.send_json(frame)
             return
         if event.get("type") == "agent.seen":
             await websocket.send_json({"type": "seen", "at_ms": data.get("at_ms")})

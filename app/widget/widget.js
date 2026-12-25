@@ -142,7 +142,7 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -971,7 +971,10 @@
       '.head-left{display:flex;align-items:center;gap:10px;min-width:0}',
       '.head-info{min-width:0;display:flex;flex-direction:column;gap:2px}',
       '.title{font-weight:600;font-size:15px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}',
-      '.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);line-height:1}',
+      '.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);line-height:1.25}',
+      // One line always: with several faces beside it, a second line would make the header taller.
+      '.status .dot{flex-shrink:0}',
+      '.status span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.dot{width:7px;height:7px;border-radius:50%;background:#22c55e}',
       '.actions{display:flex;align-items:center;gap:2px;flex-shrink:0}',
       '.icon-btn{background:transparent;border:0;color:var(--sub);cursor:pointer;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease}',
@@ -1107,7 +1110,7 @@
       '.title-row{display:flex;align-items:center;gap:6px;min-width:0}',
       '.live-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;box-shadow:0 0 8px rgba(34,197,94,.7);flex-shrink:0;opacity:0;transform:scale(0);transition:opacity .25s ease,transform .3s cubic-bezier(.34,1.56,.64,1)}',
       '.live-dot.on{opacity:1;transform:scale(1)}',
-      '.status-fold{display:grid;grid-template-rows:1fr;opacity:1;perspective:420px;transition:grid-template-rows .38s cubic-bezier(.32,.72,0,1),opacity .26s ease}',
+      '.status-fold{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr;opacity:1;perspective:420px;transition:grid-template-rows .38s cubic-bezier(.32,.72,0,1),opacity .26s ease}',
       '.status-fold.folded{grid-template-rows:0fr;opacity:0;pointer-events:none}',
       '.status-fold-inner{overflow:hidden;min-height:0;transform-origin:top center;transform:rotateX(0deg);transition:transform .42s cubic-bezier(.32,.72,0,1)}',
       '.status-fold.folded .status-fold-inner{transform:rotateX(-85deg)}',
@@ -1234,6 +1237,11 @@
       '.head-avatars{display:flex;align-items:center;flex-shrink:0}',
       '.head-avatars .team-av{width:30px;height:30px;border-radius:50%;border:2px solid var(--bg);background:var(--surface);color:var(--text);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}',
       '.head-avatars .team-av+.team-av{margin-left:-10px}',
+      // Same size and outline as one face alone, so the header doesn't move when someone joins.
+      '.head-avatars.people .team-av{width:36px;height:36px;border:1px solid var(--line);color:var(--accent-fg);font-size:12px;box-shadow:0 0 0 2px var(--bg)}',
+      '.head-avatars.people .team-av+.team-av{margin-left:-6px}',
+      '@media (prefers-reduced-motion:no-preference){.head-avatars .joins{animation:faceJoins .32s cubic-bezier(.22,1,.36,1)}}',
+      '@keyframes faceJoins{from{opacity:0;transform:translateX(-10px) scale(.7)}}',
       '.head-avatars .team-av img{width:100%;height:100%;object-fit:cover;display:block}',
       '.home-avatars{display:flex;align-items:center;margin-bottom:16px}',
       '.home-avatars .team-av{width:46px;height:46px;border-radius:50%;border:2.5px solid var(--bg);background:var(--surface);color:var(--text);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.15)}',
@@ -2752,7 +2760,28 @@
     }
     function renderHeadAvatar() {
       headAvatarWrap.textContent = '';
-      headAvatarWrap.appendChild(buildAvatarNode(Boolean(state.humanHandoff), state.assignedAgent || null));
+      var people = state.humanHandoff ? peopleHere() : [];
+      if (people.length < 2) {
+        headAvatarWrap.appendChild(buildAvatarNode(Boolean(state.humanHandoff), people[0] || null));
+        state.headFaces = people.length;
+        return;
+      }
+      var stack = el('div', 'head-avatars people');
+      people.forEach(function (p) { stack.appendChild(makeTeamCircle(p)); });
+      if (people.length > (state.headFaces || 0) && state.headFaces && !state.replaying) stack.lastChild.classList.add('joins');
+      state.headFaces = people.length;
+      headAvatarWrap.appendChild(stack);
+    }
+    // Who the visitor is talking to: the teammate who has the chat, then the others who wrote
+    // since the bot last did. The three newest, so the title keeps its room.
+    function peopleHere() {
+      var owner = state.assignedAgent;
+      var others = (state.joined || []).filter(function (p) { return !owner || p.name !== owner.name; });
+      return owner ? [owner].concat(others.slice(-2)) : others.slice(-3);
+    }
+    function personJoined(agent) {
+      if (!agent || !agent.name) return;
+      state.joined = (state.joined || []).filter(function (p) { return p.name !== agent.name; }).concat([agent]);
     }
     var headAvatar = headAvatarWrap;
     renderHeadAvatar();
@@ -3549,6 +3578,7 @@
       if (state.replaying || !isOnScreen() || !canMove()) { change(); return; }
       var kids = Array.prototype.slice.call(log.children, -14).filter(function (k) { return k !== typing; });
       var before = kids.map(function (k) { return k.getBoundingClientRect().top; });
+      if (isNearBottom()) springs.rest();  // from where they are now, this takes over
       change();
       gliding.forEach(function (a) { a.cancel(); });  // still on its way: go on from where it is
       var after = kids.map(function (k) { return k.isConnected ? k.getBoundingClientRect().top : null; });
@@ -3654,6 +3684,129 @@
       return av;
     }
 
+    // Messages hang together by soft springs: while the chat is scrolled by hand the gaps between
+    // them open a little, more the faster it goes, and close again when it stops. One spring for
+    // all of them, each moved by how far it is from the edge the chat moves to: gaps only ever
+    // open, so messages never touch.
+    var springs = (function () {
+      var FINGER = { pull: 0.24, most: 36 };
+      var WHEEL = { pull: 0.18, most: 28 };  // goes in steps, so a little less
+      var SPEED = 12;
+      var DAMPING = 0.75;  // under 1: a hair too far, then it settles, also when a finger pauses
+      var LONG = 150;  // far more than is ever loaded: moving them would make a slow phone stutter
+      var NEAR = 200;  // a fast flick brings messages in from this far before the next frame
+      var feel = WHEEL;
+      var byHand = -1e9;  // a flick goes on by itself after the finger is gone
+      var last = 0;
+      var moved = 0;
+      var at = 0;
+      var speed = 0;
+      var frame = 0;
+      var before = 0;
+      var room = 0;
+      var rows = [];
+      var measured = null;
+      var shifted = [];
+      function calm(node) { node.style.translate = ''; node.style.willChange = ''; }
+      function rest() {
+        if (frame) cancelAnimationFrame(frame);
+        frame = at = speed = moved = 0;
+        byHand = -1e9;
+        measured = null;
+        shifted.forEach(calm);
+        shifted = [];
+      }
+      // Offsets, not what is on screen: messages may be on their way somewhere at this moment.
+      function measure() {
+        var now = [log.childElementCount, log.scrollHeight, log.clientWidth, log.lastElementChild];
+        if (measured && now.every(function (v, i) { return v === measured[i]; })) return;
+        measured = now;
+        room = parseFloat(getComputedStyle(log).paddingBottom) || 0;
+        var from = log.offsetTop;
+        rows = Array.prototype.map.call(log.children, function (node) {
+          var top = node.offsetTop - from;
+          return { node: node, top: top, bottom: top + node.offsetHeight };
+        });
+      }
+      function step(time) {
+        frame = 0;
+        var left = Math.min(0.05, Math.max(0.001, (time - before) / 1000));
+        before = time;
+        at += moved * feel.pull;
+        moved = 0;
+        while (left > 0) {
+          var dt = Math.min(left, 0.008);
+          speed += (-SPEED * SPEED * at - 2 * DAMPING * SPEED * speed) * dt;
+          at += speed * dt;
+          left -= dt;
+        }
+        if (Math.abs(at) < 0.15 && Math.abs(speed) < 4) {
+          var hand = byHand;
+          rest();
+          byHand = hand;  // maybe only a slow moment of the same scroll
+          return;
+        }
+        measure();
+        var high = log.clientHeight;
+        var top = log.scrollTop;
+        // Never past the free space under the last message, which would make the chat longer.
+        var most = at > 0 ? Math.min(feel.most, Math.max(0, room - 4)) : feel.most;
+        var swing = most > 0 ? most * Math.tanh(at / most) : 0;
+        var seen = [];
+        // The first message near the window, without going through a long chat one by one.
+        var i = 0;
+        for (var to = rows.length; i < to;) {
+          var mid = (i + to) >> 1;
+          if (rows[mid].bottom < top - NEAR) i = mid + 1; else to = mid;
+        }
+        for (; i < rows.length; i += 1) {
+          var row = rows[i];
+          if (row.top > top + high + NEAR) break;
+          var part = Math.min(1, Math.max(0, (swing > 0 ? row.top - top : top + high - row.bottom) / high));
+          if (shifted.indexOf(row.node) < 0) row.node.style.willChange = 'translate';
+          row.node.style.translate = '0 ' + (swing * part).toFixed(2) + 'px';
+          seen.push(row.node);
+        }
+        shifted.forEach(function (node) { if (seen.indexOf(node) < 0) calm(node); });
+        shifted = seen;
+        frame = requestAnimationFrame(step);
+      }
+      if (config.springy_messages !== false && 'translate' in log.style) {
+        log.addEventListener('scroll', function () {
+          // A phone bounces past the ends: that is not scrolling.
+          var top = Math.min(Math.max(0, log.scrollTop), Math.max(0, log.scrollHeight - log.clientHeight));
+          var by = top - last;
+          last = top;
+          var now = performance.now();
+          if (now - byHand > 140 || !canMove()) return;
+          byHand = now;
+          if (!by || Math.abs(by) > log.clientHeight / 2) return;  // that far at once is a jump
+          if (log.childElementCount > LONG) return;
+          moved += by;
+          if (!frame) {
+            before = now;
+            frame = requestAnimationFrame(step);
+          }
+        }, { passive: true });
+        log.addEventListener('wheel', function (e) {
+          if (e.ctrlKey) return;
+          feel = WHEEL;
+          byHand = performance.now();
+        }, { passive: true });
+        log.addEventListener('touchmove', function (e) {
+          if (e.touches.length !== 1) return;
+          feel = FINGER;
+          byHand = performance.now();
+        }, { passive: true });
+        // With a mouse, a press is the scroll bar or a button: no longer the same scroll.
+        logWrap.addEventListener('pointerdown', function (e) {
+          if (e.pointerType !== 'touch') byHand = -1e9;
+        }, { passive: true });
+        jumpBtn.addEventListener('click', function () { byHand = -1e9; });
+      }
+      return { rest: rest };
+    })();
+
     // agent: { name, initials, avatar_url } of the teammate who sent an Inbox reply.
     function add(role, text, sources, createdAtMs, agent) {
       var dots = typing && role !== 'lead' && isOnScreen() && (typing.classList.contains('typing') ? typing : typing.querySelector('.typing'));
@@ -3663,6 +3816,7 @@
       if (dotsAt && made) fromDots(made, dotsAt);
     }
     function addNow(role, text, sources, createdAtMs, agent) {
+      if (role === 'lead') springs.rest();
       var following = isNearBottom();  // before a long reply makes the bottom far away
       hideTyping();
       clearChoices();
@@ -4324,6 +4478,9 @@
           }
           if (m && m.type === 'handoff') {
             state.humanHandoff = Boolean(m.human_handoff);
+            if (typeof m.bot_paused === 'boolean') state.botPaused = m.bot_paused;
+            // Given to someone else, or back to the bot: whoever was here before has left.
+            if (!m.agent || !state.assignedAgent || m.agent.name !== state.assignedAgent.name) state.joined = [];
             state.assignedAgent = m.agent || null;
             renderHeadAvatar();
             syncCurrentThreadHandoff();
@@ -4333,7 +4490,9 @@
           if (m && (m.text || hasImage)) {
             if (m.role === 'agent') {
               state.humanHandoff = true;
+              state.botPaused = true;
               if (m.agent && !state.assignedAgent) state.assignedAgent = m.agent;
+              personJoined(m.agent);
               renderHeadAvatar();
               syncCurrentThreadHandoff();
             }
@@ -4381,7 +4540,14 @@
       saveToken(data.token);
       state.hasMessages = Boolean(data.messages && data.messages.length);
       state.humanHandoff = Boolean(data.human_handoff);
+      state.botPaused = Boolean(data.bot_paused);
       state.assignedAgent = data.assigned_agent || null;
+      state.joined = [];
+      state.headFaces = 0;
+      (data.messages || []).forEach(function (m) {
+        if (m.role === 'agent') personJoined(m.agent);
+        else if (m.role === 'bot') state.joined = [];
+      });
       state.agentSeenAt = Number(data.agent_seen_at_ms) || 0;
       state.chatRated = Boolean(data.chat_rated);
       state.sentSeenAt = 0;
@@ -5065,7 +5231,8 @@
           } else {
             // The dots come once the message has landed, unless it is answered by then.
             setTimeout(function () {
-              if ((state.replyCount || 0) === repliesBefore && !state.closed) showTyping();
+              // Not once a person has taken over: the bot is quiet, and their own dots show when they type.
+              if ((state.replyCount || 0) === repliesBefore && !state.closed && !state.botPaused) showTyping();
             }, Math.max(0, sentAt + 420 - Date.now()));
           }
         })

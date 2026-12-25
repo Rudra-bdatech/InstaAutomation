@@ -122,6 +122,7 @@ export interface ProjectDetail extends ProjectSummary {
     help_tab?: boolean;
     suggested_articles?: { article_ids?: number[]; rules?: { page: string; article_ids: number[] }[] };
     sound_enabled?: boolean;
+    springy_messages?: boolean;
     proactive_enabled?: boolean;
     proactive_message?: string;
     proactive_delay_seconds?: number;

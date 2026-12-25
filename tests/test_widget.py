@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.routes.widget import DOODLE_WALLPAPERS
+from app.api.routes.widget import DOODLE_WALLPAPERS, handoff_frame
 from app.core.config import get_settings
 from app.core.security import WidgetVisitor, create_widget_token, widget_identity_hash
 from app.models.lead import Lead
@@ -232,8 +232,27 @@ async def test_agent_reply_to_website_chat_skips_instagram(
     assert lead is not None
     await db_session.refresh(lead)
     assert lead.needs_human is False and lead.bot_paused_at is not None
+    # The chatbot then shows no typing dots of its own: the bot is quiet.
+    again = await _session(api_client, create_widget_token(WidgetVisitor(site_project.id, "v1")))
+    assert again["bot_paused"] is True
     threads = (await api_client.get("/api/inbox/threads")).json()
     assert threads[0]["channel"] == "web"
+
+
+def test_only_a_change_of_teammate_changes_the_visitors_header() -> None:
+    # A tag or "Needs reply" must not look as if the teammate left.
+    for other in ({"needs_human": True}, {"tags": ["vip"]}, {"assigned_to": "asha"}, {}):
+        assert handoff_frame(other) is None
+    joined = handoff_frame(
+        {"assigned_agent": {"name": "Asha", "initials": "A", "avatar_url": None, "email": "x@y.z"}}
+    )
+    assert joined == {
+        "type": "handoff",
+        "human_handoff": True,
+        "agent": {"name": "Asha", "initials": "A", "avatar_url": ""},
+    }
+    left = handoff_frame({"assigned_to": None, "assigned_agent": None})
+    assert left == {"type": "handoff", "human_handoff": False, "agent": None}
 
 
 async def _send(client: AsyncClient, token: str, text: str = "hi", **extra: Any) -> Any:
@@ -909,6 +928,8 @@ async def test_home_extras_are_off_until_switched_on(
         return tuple(cfg[k] for k in ("home_ask", "home_cover", "home_cover_url", "help_icons"))
 
     assert await extras() == (False, "none", "", False)
+    # The soft movement while scrolling is there from the start, and can be switched off.
+    assert (await api_client.get(url, headers=hdr)).json()["springy_messages"] is True
 
     s = get_settings()
     login = await api_client.post(
@@ -925,12 +946,15 @@ async def test_home_extras_are_off_until_switched_on(
                 "home_cover": "image",
                 "home_cover_url": photo,
                 "help_icons": True,
+                "springy_messages": 0,
             }
         },
     )
     assert saved.status_code == 200
+    assert saved.json()["widget_settings"]["springy_messages"] is False
     assert saved.json()["widget_settings"]["home_ask"] is True
     assert saved.json()["widget_settings"]["home_stretch"] is True
+    assert (await api_client.get(url, headers=hdr)).json()["springy_messages"] is False
     small = "https://res.cloudinary.com/demo/image/upload/c_limit,w_960,h_960,q_auto,f_auto/v1/cover.jpg"
     assert await extras() == (True, "image", small, True)
 
@@ -951,8 +975,10 @@ async def test_home_extras_are_off_until_switched_on(
             "home_stretch": "true",
             "home_cover": "color",
             "help_icons": "false",
+            "springy_messages": "false",
         },
     )
+    assert "data-springy-messages='false'" in page.text
     assert "data-home-ask='true'" in page.text
     assert "data-home-stretch='true'" in page.text
     assert "data-home-cover='color'" in page.text
