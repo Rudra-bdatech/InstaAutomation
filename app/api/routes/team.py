@@ -235,6 +235,9 @@ async def update_teammate(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You can't remove your own admin access. Ask another admin.",
         )
+    if admin.get("uid") == user.id and body.password is not None:
+        # That way asks for the current password; this one would let an open screen be enough.
+        raise _bad("To change your own password, click your picture and choose Change password.")
     if body.is_admin is not None:
         user.is_admin = body.is_admin
     if body.display_name is not None:
@@ -321,12 +324,14 @@ async def send_password_link(
 async def reset_two_factor(
     user_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_admin),
 ) -> dict[str, Any]:
     """They lost their phone: sign-in asks only for the password until they set it up again."""
     user = await db.scalar(select(TeamUser).where(TeamUser.id == user_id))
     if user is None:
         raise _bad("Teammate not found", status.HTTP_404_NOT_FOUND)
+    if admin.get("uid") == user.id:
+        raise _bad("To turn off your own phone code, click your picture and choose Phone code.")
     user.totp_secret, user.totp_enabled, user.totp_backup = None, False, None
     await db.commit()
     audit_note(user.display_name)

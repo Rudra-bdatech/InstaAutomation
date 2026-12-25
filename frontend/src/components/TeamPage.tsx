@@ -303,6 +303,9 @@ export function TeamPage({
     }
   };
 
+  // Your own card: nobody can switch off, demote or remove themselves.
+  const editingMe = username === currentUsername && editing !== 'new';
+
   // The main admin account isn't a teammate that can be edited here, so only the project's list has it.
   const mainAdmin = people?.find((p) => p.role === 'admin' && !members.some((m) => m.username === p.username));
 
@@ -319,16 +322,17 @@ export function TeamPage({
     const status: CardStatus = !m.is_active ? 'disabled' : m.invite_pending ? 'invited' : statusOf(person);
     const outside = people !== null && !person;
     const mail = Boolean(m.email && m.is_active);
+    const me = m.username === currentUsername; // your own password and phone code: under your picture
     const actions: CardAction[] = [
       { label: 'Edit', icon: Pencil, onClick: () => openEdit(m) },
       ...handOver.action(m.username, m.display_name),
       ...(mail && !m.invite_pending
         ? [{ label: 'Send password reset link', icon: KeyRound, onClick: () => void sendLink(m) }]
         : []),
-      ...(m.two_factor
+      ...(m.two_factor && !me
         ? [{ label: 'Lost phone: turn off phone code', icon: ShieldOff, onClick: () => setLostPhoneId(m.id) }]
         : []),
-      { label: 'Remove', icon: Trash2, danger: true, onClick: () => setConfirmDeleteId(m.id) },
+      ...(me ? [] : [{ label: 'Remove', icon: Trash2, danger: true, onClick: () => setConfirmDeleteId(m.id) }]),
     ];
     const assigned = m.project_ids.flatMap((id) => {
       const name = projects.find((p) => p.id === id)?.name;
@@ -435,11 +439,11 @@ export function TeamPage({
         name={m.display_name}
         avatarUrl={m.avatar_url}
         role={m.is_admin ? 'admin' : 'agent'}
-        you={m.username === currentUsername}
+        you={me}
         status={status}
         counts={body ? undefined : { chats: person?.open_chats, tickets: person?.open_tickets }}
         onOpen={(list) =>
-          onOpenWork(list, { username: m.username, name: m.display_name, you: m.username === currentUsername })
+          onOpenWork(list, { username: m.username, name: m.display_name, you: me })
         }
         teams={person?.teams}
         actions={actions}
@@ -613,6 +617,8 @@ export function TeamPage({
                 <p className="text-xs text-zinc-500">
                   They’ll get an email with a link to pick their own password. The link works for 7 days.
                 </p>
+              ) : editingMe ? (
+                <p className="text-xs text-zinc-500">To change your password, click your picture and choose Change password.</p>
               ) : (
                 <input
                   type="password"
@@ -692,7 +698,7 @@ export function TeamPage({
                   </div>
                 )}
               </div>
-              <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
+              {!editingMe && <label className="flex items-start gap-2 text-xs text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isAdmin}
@@ -705,8 +711,8 @@ export function TeamPage({
                     Full access: every project, settings, team and reports. Give this only to people you trust.
                   </span>
                 </span>
-              </label>
-              {editing !== 'new' && (
+              </label>}
+              {editing !== 'new' && !editingMe && (
                 <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"

@@ -89,6 +89,16 @@ async def test_extra_admin_gets_full_access_until_removed(
     # They can't take away their own admin rights.
     own = await api_client.patch(f"/api/team/{manager_id}", json={"is_admin": False})
     assert own.status_code == 400
+    # Nor remove themselves, nor get round their own password and phone code.
+    assert (await api_client.delete(f"/api/team/{manager_id}")).status_code == 400
+    own = await api_client.patch(f"/api/team/{manager_id}", json={"password": "another-pass"})
+    assert own.status_code == 400
+    assert (await api_client.post(f"/api/team/{manager_id}/reset-two-factor")).status_code == 400
+    own = await api_client.patch(
+        f"/api/team/{manager_id}",
+        json={"display_name": "The Manager", "is_admin": True, "is_active": True},
+    )
+    assert own.status_code == 200 and own.json()["display_name"] == "The Manager"
     manager_cookies = dict(api_client.cookies)
 
     # The main admin removes it: the manager's existing session loses admin access at once.
