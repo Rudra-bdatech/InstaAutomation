@@ -1,6 +1,7 @@
 """The public help site at /help/<project> (server-rendered so Google can read it)."""
 
 import json
+import secrets
 import time
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from app.api.deps import get_current_admin
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.guards import page_csp
 from app.core.redis import get_redis
 from app.models.help import HelpArticle, HelpCollection, HelpFeedback, HelpSearch
 from app.models.project import Project
@@ -57,7 +59,10 @@ def _ctx(request: Request, project: Project, **extra: Any) -> dict[str, Any]:
 
 
 def _page(name: str, ctx: dict[str, Any], status_code: int = 200) -> HTMLResponse:
+    nonce = secrets.token_urlsafe(12)
+    ctx["nonce"] = nonce
     response = templates.TemplateResponse(ctx["request"], name, ctx, status_code=status_code)
+    response.headers["Content-Security-Policy"] = page_csp(nonce)
     response.headers["Cache-Control"] = "public, max-age=60"
     return response
 

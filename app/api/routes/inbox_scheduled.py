@@ -20,8 +20,8 @@ from app.core.redis import publish_inbox_event
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.scheduled_reply import FAILED, SCHEDULED, SENDING, ScheduledReply
-from app.models.team import TeamUser
-from app.services.chat_access import lead_visible
+from app.models.team import ProjectMember, TeamUser
+from app.services.chat_access import lead_visible, scope_for
 
 logger = logging.getLogger(__name__)
 
@@ -218,15 +218,34 @@ async def _claim(db: AsyncSession, reply_id: int, from_status: tuple[str, ...]) 
     return bool(getattr(res, "rowcount", 0))
 
 
-async def _author_still_allowed(db: AsyncSession, author: dict[str, Any]) -> bool:
+async def _author_still_allowed(
+    db: AsyncSession, author: dict[str, Any], project: Project, subscriber_id: str
+) -> bool:
+    """They still have an account, and can still open this chat."""
     uid = author.get("uid")
     if author.get("role") != "agent" and uid is None:
         return True  # the main admin
     if not isinstance(uid, int):
         return False
-    return (
-        await db.scalar(select(TeamUser.id).where(TeamUser.id == uid, TeamUser.is_active.is_(True)))
-    ) is not None
+    person = await db.scalar(
+        select(TeamUser).where(TeamUser.id == uid, TeamUser.is_active.is_(True))
+    )
+    if person is None or person.is_admin:
+        return person is not None
+    member = await db.scalar(
+        select(ProjectMember.project_id).where(
+            ProjectMember.user_id == uid, ProjectMember.project_id == project.id
+        )
+    )
+    if member is None:
+        return False
+    scope = await scope_for(db, project.id, person.username)
+    if scope is None:
+        return True
+    lead = await db.scalar(
+        select(Lead).where(Lead.project_id == project.id, Lead.subscriber_id == subscriber_id)
+    )
+    return scope.allows(lead)
 
 
 async def deliver(
@@ -242,7 +261,7 @@ async def deliver(
     sender = user or author
     if project is None:
         error = "The project no longer exists."
-    elif user is None and not await _author_still_allowed(db, author):
+    elif user is None and not await _author_still_allowed(db, author, project, sub):
         error = "The teammate who scheduled this no longer has access."
     else:
         body = ManualReplyRequest(text=row.text, cc=row.cc, bcc=list(row.bcc or []) or None)

@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.models.project import Project
 from app.services import email_channel as mail
 from app.services import microsoft_mail
+from app.services.audit import audited
 from app.services.email_inbox import mailbox_connected
 
 router = APIRouter(prefix="/api/email", tags=["email"])
@@ -76,7 +77,10 @@ async def get_email_settings(
     return await _view(project, db)
 
 
-@router.put("/settings")
+@router.put(
+    "/settings",
+    dependencies=[Depends(audited("Connected the mailbox"))],
+)
 async def save_email_settings(
     body: EmailSettingsIn,
     project: Project = Depends(get_project),
@@ -223,7 +227,10 @@ async def save_email_tracking(
     return await _view(project, db)
 
 
-@router.delete("/settings")
+@router.delete(
+    "/settings",
+    dependencies=[Depends(audited("Disconnected the mailbox"))],
+)
 async def disconnect_email(
     project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
@@ -260,7 +267,10 @@ async def get_microsoft_app(
     return await _app_view(db)
 
 
-@router.put("/microsoft-app")
+@router.put(
+    "/microsoft-app",
+    dependencies=[Depends(audited("Saved the Microsoft app details"))],
+)
 async def save_microsoft_app(
     body: MicrosoftAppIn,
     db: AsyncSession = Depends(get_db),
@@ -287,7 +297,10 @@ async def save_microsoft_app(
     return await _app_view(db)
 
 
-@router.delete("/microsoft-app")
+@router.delete(
+    "/microsoft-app",
+    dependencies=[Depends(audited("Removed the Microsoft app details"))],
+)
 async def delete_microsoft_app(
     db: AsyncSession = Depends(get_db), _admin: dict[str, Any] = Depends(get_current_admin)
 ) -> dict[str, Any]:

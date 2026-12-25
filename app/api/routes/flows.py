@@ -16,6 +16,7 @@ from app.models.lead import LeadTag
 from app.models.project import Project
 from app.models.team import TeamUser
 from app.services import custom_fields
+from app.services.audit import audited
 from app.services.flow.chat import CHANNELS, CHAT_TRIGGERS, flow_channels
 from app.services.flow.dryrun import DryRun
 from app.services.flow.history import runs
@@ -388,7 +389,10 @@ async def flow_history(
     return await runs(db, flow, before=before, problems=problems)
 
 
-@router.delete("/{flow_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{flow_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted an automation"))],
+)
 async def delete_flow(
     flow_id: int,
     db: AsyncSession = Depends(get_db),

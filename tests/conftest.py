@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 
+import bcrypt
 import fakeredis.aioredis
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -20,6 +21,13 @@ def no_real_gemini(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never call the real Gemini with the key from .env (it spends the free quota and
     makes results random). A test that needs Gemini sets a fake key and patches the call."""
     monkeypatch.setattr(get_settings(), "GEMINI_API_KEY", "")
+
+
+@pytest.fixture(autouse=True)
+def quick_passwords(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Scrambling a password is slow on purpose. Tests sign in all the time: use fewer rounds."""
+    real = bcrypt.gensalt
+    monkeypatch.setattr(bcrypt, "gensalt", lambda rounds=12: real(rounds=4))
 
 
 @pytest.fixture

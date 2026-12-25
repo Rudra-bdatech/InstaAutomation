@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import time
 import uuid
 from typing import Any
@@ -10,6 +11,8 @@ from typing import Any
 import redis.asyncio as aioredis
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def inbox_project_channel(project_id: int) -> str:
@@ -44,6 +47,25 @@ def get_redis() -> aioredis.Redis:
             decode_responses=True,
         )
     return _redis_pool
+
+
+def _signed_out_key(token: str) -> str:
+    # Without its last part, the signature: that one can be spelled in more than one way.
+    signed = token.rsplit(".", 1)[0]
+    return f"instaflow:signed-out:{hashlib.sha256(signed.encode()).hexdigest()[:40]}"
+
+
+async def end_session(token: str, seconds: int) -> None:
+    """Signing out: this cookie stops working everywhere, also a stolen copy of it."""
+    await get_redis().set(_signed_out_key(token), "1", ex=seconds)
+
+
+async def session_ended(token: str) -> bool:
+    try:
+        return bool(await get_redis().exists(_signed_out_key(token)))
+    except aioredis.RedisError:
+        logger.exception("Could not check whether a session was signed out")
+        return False  # the signature, account and password are still checked
 
 
 def set_redis_client(client: aioredis.Redis) -> None:

@@ -19,6 +19,7 @@ from app.models.lead import Lead, LeadTag
 from app.models.message import Message
 from app.models.project import Project
 from app.services import custom_fields as cf
+from app.services.audit import audited
 from app.services.chat_access import lead_visible
 from app.services.chat_rounds import period_start_ms
 from app.services.tickets import lead_phone
@@ -95,7 +96,10 @@ def _rating(lead: Lead) -> tuple[Any, Any]:
     return "", ""
 
 
-@router.get("/contacts.csv")
+@router.get(
+    "/contacts.csv",
+    dependencies=[Depends(audited("Downloaded contacts"))],
+)
 async def export_contacts(
     q: str = "",
     channel: Literal["all", "web", "instagram", "email", "whatsapp", "telegram"] = "all",
@@ -150,7 +154,10 @@ async def export_contacts(
     return _csv(header, rows, f"{_slug(project)}-contacts.csv")
 
 
-@router.get("/chats.csv")
+@router.get(
+    "/chats.csv",
+    dependencies=[Depends(audited("Downloaded chats"))],
+)
 async def export_chats(
     days: int = Query(default=30, ge=1, le=365),
     tz_offset_min: int = Query(default=330, ge=-720, le=840),
@@ -248,7 +255,10 @@ async def export_chats(
     return _csv(header, rows, f"{_slug(project)}-chats-last-{days}-days.csv")
 
 
-@router.get("/transcript/{subscriber_id}.txt")
+@router.get(
+    "/transcript/{subscriber_id}.txt",
+    dependencies=[Depends(audited("Downloaded transcript"))],
+)
 async def export_transcript(
     subscriber_id: str,
     tz_offset_min: int = Query(default=330, ge=-720, le=840),

@@ -18,6 +18,7 @@ from app.models.inbox_team import InboxTeam
 from app.models.lead import Lead
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.models.ticket import Ticket
 
 SCOPE_ALL = "all"
 SCOPE_TEAMS = "teams"
@@ -118,3 +119,16 @@ def visible_clause(project: Project) -> list[ColumnElement[bool]]:
     """Extra WHERE conditions for a Lead query (none for people who see every chat)."""
     scope = pinned_scope(project)
     return [] if scope is None else [scope.clause()]
+
+
+async def ticket_visible(db: AsyncSession, project: Project, ticket: Ticket) -> bool:
+    """Team-only teammates see tickets of chats they can see, and tickets given to them."""
+    scope = pinned_scope(project)
+    if scope is None or ticket.assignee == scope.username or ticket.team_id in scope.team_ids:
+        return True
+    lead = await db.scalar(
+        select(Lead).where(
+            Lead.project_id == project.id, Lead.subscriber_id == ticket.subscriber_id
+        )
+    )
+    return scope.allows(lead)

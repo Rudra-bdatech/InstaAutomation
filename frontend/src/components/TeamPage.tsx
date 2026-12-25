@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
 import { smallBtn, useHandOver, workText } from './HandOver';
 import { BoneRows } from './Skeleton';
-import { KeyRound, Mail, Pencil, Plus, Trash2, Upload, UsersRound, X } from 'lucide-react';
+import { KeyRound, Mail, Pencil, Plus, ShieldOff, Trash2, Upload, UsersRound, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
+import { ActivityCard } from './ActivityCard';
 import { useRevealScroll } from './revealScroll';
 import {
   TEAM_GRID,
@@ -27,6 +28,8 @@ interface TeamMember {
   is_admin?: boolean;
   email?: string | null;
   invite_pending?: boolean;
+  /** Their sign-in also asks for a code from their phone. */
+  two_factor?: boolean;
   project_ids: number[];
   /** Per project id: sees "all" chats or only "teams" chats. */
   project_scopes?: Record<string, ChatScope>;
@@ -270,6 +273,19 @@ export function TeamPage({
     // Counted again after some of it was handed over.
   }, [leaving, handOver.overview]);
 
+  const [lostPhoneId, setLostPhoneId] = useState<number | null>(null);
+  const turnOffCode = async (m: TeamMember) => {
+    setLostPhoneId(null);
+    setError(null);
+    const res = await api(`/api/team/${m.id}/reset-two-factor`, { method: 'POST' }).catch(() => null);
+    if (!res?.ok) {
+      setError('Could not turn off the phone code');
+      return;
+    }
+    setNotice(`${m.display_name} can sign in with just their password now.`);
+    await load();
+  };
+
   const remove = async (m: TeamMember) => {
     setDeleting(true);
     setError(null);
@@ -309,6 +325,9 @@ export function TeamPage({
       ...(mail && !m.invite_pending
         ? [{ label: 'Send password reset link', icon: KeyRound, onClick: () => void sendLink(m) }]
         : []),
+      ...(m.two_factor
+        ? [{ label: 'Lost phone: turn off phone code', icon: ShieldOff, onClick: () => setLostPhoneId(m.id) }]
+        : []),
       { label: 'Remove', icon: Trash2, danger: true, onClick: () => setConfirmDeleteId(m.id) },
     ];
     const assigned = m.project_ids.flatMap((id) => {
@@ -346,6 +365,30 @@ export function TeamPage({
               type="button"
               disabled={deleting}
               onClick={() => setConfirmDeleteId(null)}
+              className="apple-press min-h-[36px] text-[13px] px-4 rounded-full bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      );
+    } else if (lostPhoneId === m.id) {
+      body = (
+        <div role="alertdialog" aria-label={`Turn off the phone code of ${m.display_name}?`} className="ios-view-push space-y-2.5">
+          <p className="text-[13px] leading-[18px] text-zinc-300">
+            Only do this if you’re sure it’s really {m.display_name} asking. They can set the code up again afterwards.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void turnOffCode(m)}
+              className="apple-press min-h-[36px] text-[13px] font-medium px-4 rounded-full bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
+            >
+              Turn off
+            </button>
+            <button
+              type="button"
+              onClick={() => setLostPhoneId(null)}
               className="apple-press min-h-[36px] text-[13px] px-4 rounded-full bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]"
             >
               Cancel
@@ -576,9 +619,9 @@ export function TeamPage({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={
-                    editing === 'new' ? 'Password (min 6 characters)' : 'New password (leave blank to keep)'
+                    editing === 'new' ? 'Password (min 8 characters)' : 'New password (leave blank to keep)'
                   }
-                  minLength={editing === 'new' ? 6 : undefined}
+                  minLength={8}
                   required={editing === 'new'}
                   className={inputCls}
                 />
@@ -741,6 +784,9 @@ export function TeamPage({
           text="Teammates answer chats with their own login, and only see the projects you choose."
           action={editing === null ? { label: 'Add teammate', onClick: openNew } : undefined}
         />
+      )}
+      {loaded && !error && (
+        <ActivityCard names={Object.fromEntries(members.map((m) => [m.username, m.display_name]))} />
       )}
     </div>
   );

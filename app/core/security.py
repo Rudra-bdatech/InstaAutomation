@@ -30,20 +30,24 @@ def verify_meta_signature(raw_body: bytes, signature_header: str | None, app_sec
     return hmac.compare_digest(computed_hex, expected_hex)
 
 
+def _bcrypt_bytes(password: str) -> bytes:
+    return password.encode("utf-8")[:72]  # bcrypt reads no further, and refuses longer input
+
+
 def hash_password(password: str) -> str:
     """Hash a plaintext password using bcrypt."""
     salt = bcrypt.gensalt(rounds=12)
-    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+    return bcrypt.hashpw(_bcrypt_bytes(password), salt).decode("utf-8")
 
 
 def verify_password(plain_password: str, stored_password: str) -> bool:
     """Verify a password against a bcrypt hash or plain constant-time fallback."""
     if stored_password.startswith("$2b$") or stored_password.startswith("$2a$"):
         return bcrypt.checkpw(
-            plain_password.encode("utf-8"),
+            _bcrypt_bytes(plain_password),
             stored_password.encode("utf-8"),
         )
-    return hmac.compare_digest(plain_password, stored_password)
+    return hmac.compare_digest(plain_password.encode(), stored_password.encode())
 
 
 def _get_serializer() -> URLSafeTimedSerializer:
@@ -63,7 +67,8 @@ def create_session_token(
     signs out every older session (including a stolen cookie).
     """
     serializer = _get_serializer()
-    payload: dict[str, Any] = {"sub": username, "role": role}
+    # "n" makes every sign-in its own, so signing out ends only that one.
+    payload: dict[str, Any] = {"sub": username, "role": role, "n": secrets.token_hex(6)}
     if user_id is not None:
         payload["uid"] = user_id
     if password_hash:

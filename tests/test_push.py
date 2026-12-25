@@ -63,7 +63,7 @@ async def test_push_subscribe_and_project_scoping(
     sub_admin = await api_client.post(
         "/api/push/subscribe",
         json={
-            "endpoint": "https://push.example/admin-1",
+            "endpoint": "https://fcm.googleapis.com/admin-1",
             "keys": {"p256dh": "BAdminKey12345678", "auth": "auth1234"},
         },
     )
@@ -71,7 +71,7 @@ async def test_push_subscribe_and_project_scoping(
     assert (await api_client.get("/api/push/vapid-key")).json()["subscribed"] is True
 
     # Alice & Bob subscribe
-    for uname, ep in [("alice", "https://push.example/alice-1"), ("bob", "https://push.example/bob-1")]:
+    for uname, ep in [("alice", "https://fcm.googleapis.com/alice-1"), ("bob", "https://fcm.googleapis.com/bob-1")]:
         await api_client.post("/api/auth/logout")
         assert (
             await api_client.post(
@@ -94,7 +94,7 @@ async def test_push_subscribe_and_project_scoping(
 
     # Unsubscribe bob
     unsub = await api_client.post(
-        "/api/push/unsubscribe", json={"endpoint": "https://push.example/bob-1"}
+        "/api/push/unsubscribe", json={"endpoint": "https://fcm.googleapis.com/bob-1"}
     )
     assert unsub.status_code == 200
     remaining = list((await db_session.scalars(select(PushSubscription))).all())
@@ -105,7 +105,7 @@ async def test_deliver_and_prune_expired_subscription(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     await _login_admin(api_client)
-    for ep in ("https://push.example/ok-1", "https://push.example/gone-2"):
+    for ep in ("https://fcm.googleapis.com/ok-1", "https://fcm.googleapis.com/gone-2"):
         assert (
             await api_client.post(
                 "/api/push/subscribe",
@@ -138,4 +138,4 @@ async def test_deliver_and_prune_expired_subscription(
 
     # 410 Gone subscription must be pruned automatically
     after = list((await db_session.scalars(select(PushSubscription))).all())
-    assert [s.endpoint for s in after] == ["https://push.example/ok-1"]
+    assert [s.endpoint for s in after] == ["https://fcm.googleapis.com/ok-1"]

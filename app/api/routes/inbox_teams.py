@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.models.inbox_team import InboxTeam
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
+from app.services.audit import audited
 from app.services.chat_access import SCOPE_TEAMS, team_only_scopes
 
 router = APIRouter(prefix="/api/inbox/teams", tags=["inbox-teams"])
@@ -243,7 +244,10 @@ async def update_team(
     return team_out(team)
 
 
-@router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{team_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a team"))],
+)
 async def delete_team(
     team_id: int,
     db: AsyncSession = Depends(get_db),

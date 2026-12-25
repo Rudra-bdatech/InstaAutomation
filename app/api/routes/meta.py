@@ -1,5 +1,6 @@
 """Meta Webhook ingress endpoints (`GET /meta` verification, `POST /meta` event ingestion)."""
 
+import hmac
 import json
 import time
 from typing import Any
@@ -7,7 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import PlainTextResponse
 
-from app.core.config import get_settings
+from app.core.config import DEFAULT_VERIFY_TOKEN, get_settings
 from app.core.security import verify_meta_signature
 
 router = APIRouter(tags=["meta-webhook"])
@@ -21,7 +22,10 @@ async def verify_webhook(
 ) -> Response:
     """Meta Webhook subscription handshake."""
     settings = get_settings()
-    if hub_mode == "subscribe" and hub_verify_token == settings.META_VERIFY_TOKEN:
+    # The example word is public, so a live site needs its own.
+    usable = not (settings.is_public and settings.META_VERIFY_TOKEN == DEFAULT_VERIFY_TOKEN)
+    right = hmac.compare_digest((hub_verify_token or "").encode(), settings.META_VERIFY_TOKEN.encode())
+    if hub_mode == "subscribe" and usable and settings.META_VERIFY_TOKEN and right:
         return PlainTextResponse(content=hub_challenge or "", status_code=200)
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid verify token")
 

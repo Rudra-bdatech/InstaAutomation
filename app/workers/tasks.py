@@ -21,6 +21,7 @@ from app.models.project import Project
 from app.models.setting import ErrorLog
 from app.services import ticket_ai
 from app.services.alerts import send_alert
+from app.services.audit import prune as prune_audit
 from app.services.bot import guidance, ig_buttons, ticket_flow
 from app.services.bot.citations import strip_citations
 from app.services.bot.crawler import sync_source
@@ -95,7 +96,8 @@ async def _connected_projects(db: AsyncSession) -> list[Project]:
     rows = await db.scalars(
         select(Project).where(Project.ig_token.is_not(None), Project.ig_user_id.is_not(None))
     )
-    return list(rows.all())
+    # An unreadable key (SESSION_SECRET was changed) counts as not connected.
+    return [p for p in rows.all() if p.ig_token]
 
 
 async def _continue_from_button(
@@ -478,6 +480,7 @@ async def prune_flow_history(ctx: dict[str, Any]) -> None:
     """Cron: forget automation runs older than 30 days."""
     async with AsyncSessionLocal() as db:
         await prune(db)
+        await prune_audit(db, int(time.time() * 1000))
 
 
 async def run_due_flows(ctx: dict[str, Any]) -> None:

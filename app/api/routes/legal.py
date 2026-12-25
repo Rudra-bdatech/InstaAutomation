@@ -4,16 +4,28 @@ Written in plain words. The owner and contact address come from settings (LEGAL_
 LEGAL_CONTACT_EMAIL) so they can change without a code change.
 """
 
+import base64
+import hashlib
+import hmac
+import json
+import secrets
 from html import escape
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.database import get_db
+from app.models.lead import Lead
+from app.models.project import Project
+from app.services.audit import record
+from app.services.conversations import delete_conversation, schedule_media_cleanup
 
 router = APIRouter(tags=["legal"])
 
-LAST_UPDATED = "10 December 2026"
+LAST_UPDATED = "25 December 2026"
 
 _STYLE = """
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:760px;
@@ -114,6 +126,8 @@ copy (CC), the subject, the message and allowed attachments.</li>
 <li>Name, username, profile photo and an encrypted (hashed) password.</li>
 <li>Settings, help articles, saved answers and the notes and replies your team writes.</li>
 <li>Browser notification settings if you turn notifications on.</li>
+<li>A record of sign-ins and important changes (who, what, when and the internet address),
+kept for 180 days to keep accounts safe.</li>
 </ul>
 
 <h2>3. Connected mailboxes (Gmail, Outlook and others)</h2>
@@ -188,7 +202,8 @@ you ask us (see below). Location lookups are cached for up to 7 days.</p>
 <h2>8. Security</h2>
 <ul>
 <li>All connections use HTTPS.</li>
-<li>Mailbox passwords and sign-in keys are encrypted; team passwords are hashed.</li>
+<li>Mailbox passwords, Instagram keys and sign-in keys are encrypted; team passwords are
+hashed.</li>
 <li>Each brand's data is kept separate, and team members only see the brands they are added
 to.</li>
 </ul>
@@ -302,9 +317,49 @@ deleted.</li>
     )
 
 
+def _signed_user(signed: str) -> str | None:
+    """Whose data Meta asks us to delete. Only Meta can sign it, with our app's secret."""
+    s = get_settings()
+    signature, _, payload = signed.partition(".")
+    try:
+        given = base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4))
+        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except ValueError:
+        return None
+    for key in (s.META_APP_SECRET, s.INSTAGRAM_APP_SECRET):
+        ours = hmac.new(key.encode(), payload.encode(), hashlib.sha256).digest()
+        if key and hmac.compare_digest(ours, given):
+            user = data.get("user_id") if isinstance(data, dict) else None
+            return str(user) if user else None
+    return None
+
+
 @router.post("/data-deletion")
-async def data_deletion_callback() -> dict[str, str]:
-    """Meta automated data deletion callback."""
-    settings = get_settings()
-    base = settings.BASE_URL.rstrip("/")
-    return {"url": f"{base}/data-deletion", "confirmation_code": "instaflow-deleted"}
+async def data_deletion_callback(
+    request: Request,
+    signed_request: str = Form(max_length=4096),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Meta asks us to delete someone's data: their Instagram chats with every project, and the
+    connection itself if it was their own account."""
+    user_id = _signed_user(signed_request)
+    if user_id is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Invalid signature")
+    chats = (
+        await db.scalars(
+            select(Lead.project_id).where(
+                Lead.subscriber_id == user_id, Lead.channel == "instagram"
+            )
+        )
+    ).all()
+    for project_id in chats:
+        media = await delete_conversation(db, project_id, user_id)
+        await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
+    project = await db.scalar(select(Project).where(Project.ig_user_id == user_id))
+    if project is not None:
+        project.ig_token = project.ig_user_id = project.ig_page_id = project.ig_handle = None
+        await db.commit()
+    code = secrets.token_hex(8)
+    await record(db, request, "Meta", "Deleted a person's Instagram data", f"Request {code}")
+    base = get_settings().BASE_URL.rstrip("/")
+    return {"url": f"{base}/data-deletion", "confirmation_code": code}

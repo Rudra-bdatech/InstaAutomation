@@ -2,6 +2,7 @@
 
 import html
 import json
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import HTMLResponse
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.guards import page_csp
 from app.core.security import verify_email_optout_token
 from app.models.lead import Lead
 from app.models.project import Project
@@ -42,7 +44,8 @@ async def hosted_chat(key: str, db: AsyncSession = Depends(get_db)) -> HTMLRespo
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     # json.dumps + escaping "<" keeps the key safe inside the script tag.
     js_key = json.dumps(project.widget_key).replace("<", "\\u003c")
-    script = f"""<script>
+    nonce = secrets.token_urlsafe(12)
+    script = f"""<script nonce="{nonce}">
 (function () {{
   var key = {js_key};
   var m = /[#&]t=([^&]+)/.exec(location.hash);
@@ -59,7 +62,8 @@ async def hosted_chat(key: str, db: AsyncSession = Depends(get_db)) -> HTMLRespo
   document.body.appendChild(s);
 }})();
 </script>"""
-    return HTMLResponse(_page(project.name or "Chat", script), headers=NO_INDEX)
+    headers = {**NO_INDEX, "Content-Security-Policy": page_csp(nonce)}
+    return HTMLResponse(_page(project.name or "Chat", script), headers=headers)
 
 
 async def _optout_lead(db: AsyncSession, token: str) -> tuple[Project, Lead]:

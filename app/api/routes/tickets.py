@@ -27,8 +27,9 @@ from app.models.ticket import Ticket, TicketEvent
 from app.services import custom_fields as cf
 from app.services import ticket_ai
 from app.services import tickets as svc
+from app.services.audit import audited
 from app.services.bot.ticket_flow import notify_status, tell_customers
-from app.services.chat_access import lead_visible, pinned_scope
+from app.services.chat_access import lead_visible, pinned_scope, ticket_visible
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.notifications import add_notifications, contact_name, project_usernames
 
@@ -83,22 +84,9 @@ async def _ticket(db: AsyncSession, project: Project, ticket_id: int) -> Ticket:
     ticket = await db.scalar(
         select(Ticket).where(Ticket.id == ticket_id, Ticket.project_id == project.id)
     )
-    if ticket is None or not await _ticket_visible(db, project, ticket):
+    if ticket is None or not await ticket_visible(db, project, ticket):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found")
     return ticket
-
-
-async def _ticket_visible(db: AsyncSession, project: Project, ticket: Ticket) -> bool:
-    """Team-only teammates see tickets of chats they can see, and tickets given to them."""
-    scope = pinned_scope(project)
-    if scope is None or ticket.assignee == scope.username or ticket.team_id in scope.team_ids:
-        return True
-    lead = await db.scalar(
-        select(Lead).where(
-            Lead.project_id == project.id, Lead.subscriber_id == ticket.subscriber_id
-        )
-    )
-    return scope.allows(lead)
 
 
 def _contact(lead: Lead | None) -> dict[str, Any]:
@@ -481,7 +469,7 @@ async def _similar_visible(db: AsyncSession, project: Project, item: dict[str, A
     other = await db.scalar(
         select(Ticket).where(Ticket.id == item.get("id"), Ticket.project_id == project.id)
     )
-    return other is not None and await _ticket_visible(db, project, other)
+    return other is not None and await ticket_visible(db, project, other)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -640,7 +628,10 @@ async def update_tickets(
 
 
 
-@router.post("/delete")
+@router.post(
+    "/delete",
+    dependencies=[Depends(audited("Deleted tickets"))],
+)
 async def delete_tickets(
     body: DeleteTickets,
     db: AsyncSession = Depends(get_db),

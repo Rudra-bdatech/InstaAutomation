@@ -16,6 +16,7 @@ from app.models.inbox_view import InboxView
 from app.models.lead import LeadTag
 from app.models.project import Project
 from app.models.saved_reply import SavedReply
+from app.services.audit import audited
 
 router = APIRouter(prefix="/api/tags", tags=["tags"])
 
@@ -173,7 +174,10 @@ class DeleteTags(BaseModel):
     tags: list[str] = Field(min_length=1, max_length=100)
 
 
-@router.post("/delete")
+@router.post(
+    "/delete",
+    dependencies=[Depends(audited("Deleted tags"))],
+)
 async def delete_tags(
     body: DeleteTags,
     db: AsyncSession = Depends(get_db),

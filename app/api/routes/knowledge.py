@@ -25,6 +25,7 @@ from app.core.database import get_db
 from app.models.help import HelpArticle
 from app.models.knowledge import BotMiss, BotReplyLog, KnowledgeDoc, KnowledgeItem
 from app.models.project import Project
+from app.services.audit import audited
 from app.services.bot import guidance
 from app.services.bot.crawler import validate_public_url
 from app.services.bot.health import bot_health
@@ -270,7 +271,10 @@ async def update_qa(
     return _qa_out(item)
 
 
-@router.delete("/qa/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/qa/{item_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a saved answer"))],
+)
 async def delete_qa(
     item_id: int,
     db: AsyncSession = Depends(get_db),
@@ -543,7 +547,10 @@ async def set_site_page(
     return _doc_out(site, list(pages))
 
 
-@router.delete("/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/docs/{doc_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a knowledge document"))],
+)
 async def delete_doc(
     doc_id: int,
     db: AsyncSession = Depends(get_db),

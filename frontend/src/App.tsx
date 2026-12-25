@@ -7,6 +7,7 @@ import { BoneApp, BonePage } from './components/Skeleton';
 import type { Account } from './Gate';
 import { savedTheme, saveTheme, type ThemeMode } from './theme';
 import ChangePasswordDialog from './components/ChangePasswordDialog';
+import TwoFactorDialog from './components/TwoFactorDialog';
 import {
   NotificationPrompt,
   getNotifySoundEnabled,
@@ -27,6 +28,7 @@ import {
   Settings as SettingsIcon,
   LogOut,
   KeyRound,
+  ShieldCheck,
   FolderKanban,
   BookOpen,
   LifeBuoy,
@@ -392,6 +394,7 @@ export default function App({ account, onSignedOut }: AppProps) {
   const [contactSearch, setContactSearch] = useKeptState('contacts.search', '');
   const [profileOpen, setProfileOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [phoneCode, setPhoneCode] = useState(false);
   const profileRef = useRef<HTMLDivElement | null>(null);
   // Kept on screen for a moment after closing, so the card can shrink back into the photo.
   const [profileShown, setProfileShown] = useState(false);
@@ -1127,6 +1130,17 @@ export default function App({ account, onSignedOut }: AppProps) {
         type="button"
         onClick={() => {
           closeAccount();
+          setPhoneCode(true);
+        }}
+        className={row}
+      >
+        <ShieldCheck className={`${icon} pi-key`} />
+        <span className="flex-1">Phone code</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          closeAccount();
           void handleLogout();
         }}
         className={`${row.replace(/text-zinc-\d+/, 'text-rose-300')} account-out`}
@@ -1684,6 +1698,7 @@ export default function App({ account, onSignedOut }: AppProps) {
         }}
       />
       <NotificationPrompt />
+      {phoneCode && <TwoFactorDialog onClose={() => setPhoneCode(false)} />}
       {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
       {/* Main Content Area */}
       {tab === 'inbox' ? (

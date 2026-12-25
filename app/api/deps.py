@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.redis import session_ended
 from app.core.security import password_fingerprint, verify_session_token
 from app.models.project import Project
 from app.models.setting import AppSetting
@@ -33,6 +34,8 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session",
         )
+    if await session_ended(instaflow_session):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Signed out")
     uid = payload.get("uid")
     # Teammates and extra admins have an account row: disabling it (or removing admin rights)
     # takes effect on their very next request. Only the main admin has no row.

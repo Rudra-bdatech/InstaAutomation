@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.project import Project
 from app.services import whatsapp as wa
+from app.services.audit import audited
 
 router = APIRouter(tags=["whatsapp"])
 
@@ -78,7 +79,10 @@ class ConnectIn(BaseModel):
     import_contacts: bool = False
 
 
-@router.post("/api/whatsapp/connect")
+@router.post(
+    "/api/whatsapp/connect",
+    dependencies=[Depends(audited("Started linking WhatsApp", merge=True))],
+)
 async def connect_whatsapp(
     body: ConnectIn,
     project: Project = Depends(get_project),
@@ -104,7 +108,10 @@ async def connect_whatsapp(
     return await _view(db, project, live)
 
 
-@router.post("/api/whatsapp/disconnect")
+@router.post(
+    "/api/whatsapp/disconnect",
+    dependencies=[Depends(audited("Disconnected WhatsApp"))],
+)
 async def disconnect_whatsapp(
     project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:

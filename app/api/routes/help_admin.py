@@ -26,6 +26,7 @@ from app.services import help_ai
 from app.services import help_center as hc
 from app.services import help_import as importer
 from app.services import help_site as site
+from app.services.audit import audited
 from app.services.bot.crawler import validate_public_url
 
 router = APIRouter(prefix="/api/help", tags=["help-center"])
@@ -297,7 +298,10 @@ async def update_collection(
     return _collection_out(c)
 
 
-@router.delete("/collections/{cid}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/collections/{cid}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a help collection"))],
+)
 async def delete_collection(
     cid: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
 ) -> None:
@@ -854,7 +858,10 @@ async def discard_changes(
     return _article_out(project, a, full=True)
 
 
-@router.delete("/articles/{article_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/articles/{article_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a help article"))],
+)
 async def delete_article(
     article_id: int, project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
 ) -> None:

@@ -1,5 +1,6 @@
 """Admin authentication and Meta OAuth login routes."""
 
+import contextlib
 import json
 import logging
 import re
@@ -28,9 +29,11 @@ from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_use
 from app.api.routes.team import clean_avatar_url
 from app.core.client_ip import client_ip
 from app.core.config import DEFAULT_ADMIN_PASSWORD, get_settings
+from app.core.crypto import decrypt, encrypt
 from app.core.database import get_db
-from app.core.redis import get_redis
+from app.core.redis import end_session, get_redis
 from app.core.security import (
+    SESSION_MAX_AGE_SECONDS,
     create_oauth_state,
     create_session_token,
     hash_password,
@@ -39,12 +42,16 @@ from app.core.security import (
     read_password_link_token,
     verify_oauth_state,
     verify_password,
+    verify_session_token,
 )
 from app.models.project import Project
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import TeamUser
+from app.services import two_factor
 from app.services.account_email import send_reset
+from app.services.audit import record
 from app.services.email import domain_accepts_mail, email_configured
+from app.services.two_factor import TwoFactor
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +61,10 @@ router = APIRouter(tags=["auth"])
 class LoginRequest(BaseModel):
     """Admin console login credentials."""
 
-    username: str
-    password: str
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=1024)
+    # From the phone app, or a backup code: only for accounts that turned it on.
+    code: str = Field(default="", max_length=32)
 
 
 ADMIN_HASH_KEY = "admin_password_hash"  # same key app/cli.py resets
@@ -90,11 +99,50 @@ async def _check_lockout(uname: str, ip: str) -> None:
             )
 
 
-async def _record_failure(uname: str, ip: str) -> None:
+async def _record_failure(uname: str, ip: str) -> bool:
+    """True when this try was the one that locked the username for this address."""
     r = get_redis()
+    counts = []
     for key, _limit in _fail_limits(uname, ip):
-        if int(await r.incr(key)) == 1:
+        counts.append(int(await r.incr(key)))
+        if counts[-1] == 1:
             await r.expire(key, LOCKOUT_SECONDS)
+    return counts[0] == MAX_FAILED_LOGINS
+
+
+# Wrong phone codes for one account, from anywhere. Whoever gets here knows the password, so
+# this is stricter than for passwords.
+MAX_WRONG_CODES = 10
+
+
+def _codes_key(uname: str) -> str:
+    return f"instaflow:2fa:fail:{uname.lower()}"
+
+
+async def _phone_code_ok(
+    db: AsyncSession, request: Request, uname: str, uid: int | None, tf: TwoFactor, code: str
+) -> None:
+    """Accept the code, or raise. Wrong ones count towards the same lockout as passwords."""
+    r = get_redis()
+    if int(await r.get(_codes_key(uname)) or 0) >= MAX_WRONG_CODES:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many wrong codes. Try again in 15 minutes.",
+        )
+    kind = await two_factor.check(uid, tf, code)
+    if kind is None:
+        if int(await r.incr(_codes_key(uname))) == 1:
+            await r.expire(_codes_key(uname), LOCKOUT_SECONDS)
+        if await _record_failure(uname, client_ip(request)):
+            await record(db, request, uname, "Locked for 15 minutes", "Too many wrong codes")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That code isn't right. Type the newest one from your phone.",
+        )
+    if kind == "backup":
+        await two_factor.save(db, uid, tf)
+        await record(db, request, uname, "Used a backup code", f"{len(tf.backup)} left")
+    await r.delete(_codes_key(uname))
 
 
 async def _admin_password_ok(db: AsyncSession, password: str) -> bool:
@@ -143,7 +191,10 @@ async def login(
         # Check a dummy hash for unknown usernames so both cases take the same time.
         stored = member.password_hash if member is not None else _DUMMY_HASH
         if not verify_password(body.password, stored) or member is None:
-            await _record_failure(uname, ip)
+            if await _record_failure(uname, ip):
+                await record(
+                    db, request, uname, "Locked for 15 minutes", "Too many wrong passwords"
+                )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid username or password",
@@ -152,8 +203,15 @@ async def login(
         user_id = member.id
         password_hash = member.password_hash
 
+    tf = await two_factor.load(db, user_id)
+    if tf.enabled:
+        if not body.code.strip():
+            return {"status": "code"}  # the password is right: now ask for the phone code
+        await _phone_code_ok(db, request, uname, user_id, tf, body.code)
+
     await get_redis().delete(_fail_limits(uname, ip)[0][0])
     _set_session_cookie(response, uname, role, user_id, password_hash)
+    await record(db, request, uname, "Signed in")
     return {"status": "ok", "username": uname, "role": role}
 
 
@@ -171,8 +229,17 @@ def _set_session_cookie(
 
 
 @router.post("/api/auth/logout")
-async def logout(response: Response) -> dict[str, str]:
-    """Clear session cookie."""
+async def logout(
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """End this sign-in for good: a copy of the cookie stops working too."""
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    payload = verify_session_token(token) if token else None
+    if token and payload:
+        with contextlib.suppress(HTTPException):  # already ended or changed: nothing to record
+            user = await get_current_user(token, db)
+            await end_session(token, SESSION_MAX_AGE_SECONDS)
+            await record(db, request, str(user["sub"]), "Signed out")
     response.delete_cookie(key=SESSION_COOKIE_NAME)
     return {"status": "ok"}
 
@@ -221,8 +288,134 @@ async def change_password(
         else:
             row.value = new_hash
     await db.commit()
+    await record(db, request, username, "Changed their password")
     # Every other device is now signed out; keep this one signed in with the new password.
     _set_session_cookie(response, username, str(user["role"]), uid, new_hash)
+    return {"status": "ok"}
+
+
+# ---- the phone code at sign-in ----
+
+SETUP_SECONDS = 15 * 60
+
+
+class PasswordCheck(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class CodeCheck(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+class TurnOff(PasswordCheck, CodeCheck):
+    pass
+
+
+async def _check_own_password(
+    db: AsyncSession, request: Request, user: dict[str, Any], password: str
+) -> None:
+    username, ip = str(user["sub"]), client_ip(request)
+    await _check_lockout(username, ip)
+    uid = user.get("uid")
+    if uid is None:
+        ok = await _admin_password_ok(db, password)
+    else:
+        member = await db.get(TeamUser, uid)
+        ok = member is not None and verify_password(password, member.password_hash)
+    if not ok:
+        await _record_failure(username, ip)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Your password isn't right."
+        )
+
+
+def _setup_key(user: dict[str, Any]) -> str:
+    return f"instaflow:2fa:setup:{user['uid'] if user.get('uid') is not None else 'admin'}"
+
+
+@router.get("/api/auth/two-factor")
+async def two_factor_state(
+    user: dict[str, Any] = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> dict[str, Any]:
+    tf = await two_factor.load(db, user.get("uid"))
+    return {"enabled": tf.enabled, "backup_left": len(tf.backup) if tf.enabled else 0}
+
+
+@router.post("/api/auth/two-factor/setup")
+async def two_factor_setup(
+    body: PasswordCheck,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """The key to add to the phone app. Nothing changes until a first code proves it works."""
+    await _check_own_password(db, request, user, body.password)
+    if (await two_factor.load(db, user.get("uid"))).enabled:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="It's already on.")
+    secret = two_factor.new_secret()
+    await get_redis().set(_setup_key(user), encrypt(secret), ex=SETUP_SECONDS)
+    return {"secret": secret, "uri": two_factor.setup_uri(str(user["sub"]), secret)}
+
+
+@router.post("/api/auth/two-factor/enable")
+async def two_factor_enable(
+    body: CodeCheck,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    """The phone's first code: turns it on and gives the backup codes, shown only now."""
+    uid, username = user.get("uid"), str(user["sub"])
+    saved = await get_redis().get(_setup_key(user))
+    secret = decrypt(saved) if saved else None
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="That took too long. Start again."
+        )
+    if (await two_factor.load(db, uid)).enabled:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="It's already on.")
+    await _phone_code_ok(db, request, username, uid, TwoFactor(secret), body.code)
+    codes, prints = two_factor.make_backup_codes()
+    await two_factor.save(db, uid, TwoFactor(secret, True, prints))
+    await get_redis().delete(_setup_key(user))
+    await record(db, request, username, "Turned on the phone code")
+    return {"backup_codes": codes}
+
+
+@router.post("/api/auth/two-factor/backup-codes")
+async def two_factor_new_backup_codes(
+    body: CodeCheck,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    """Eight new backup codes; the old ones stop working."""
+    uid, username = user.get("uid"), str(user["sub"])
+    tf = await two_factor.load(db, uid)
+    if not tf.enabled:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="It's not on.")
+    await _phone_code_ok(db, request, username, uid, tf, body.code)
+    codes, tf.backup = two_factor.make_backup_codes()
+    await two_factor.save(db, uid, tf)
+    await record(db, request, username, "Made new backup codes")
+    return {"backup_codes": codes}
+
+
+@router.post("/api/auth/two-factor/disable")
+async def two_factor_disable(
+    body: TurnOff,
+    request: Request,
+    user: dict[str, Any] = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Needs the password and a code, so a borrowed computer isn't enough to turn it off."""
+    uid, username = user.get("uid"), str(user["sub"])
+    await _check_own_password(db, request, user, body.password)
+    tf = await two_factor.load(db, uid)
+    if tf.enabled:
+        await _phone_code_ok(db, request, username, uid, tf, body.code)
+        await two_factor.save(db, uid, TwoFactor())
+        await record(db, request, username, "Turned off the phone code")
     return {"status": "ok"}
 
 
@@ -317,7 +510,7 @@ async def check_password_link(
 
 @router.post("/api/auth/set-password")
 async def set_password_from_link(
-    body: SetPassword, db: AsyncSession = Depends(get_db)
+    body: SetPassword, request: Request, db: AsyncSession = Depends(get_db)
 ) -> dict[str, str]:
     """Set a password from an invite or reset link. The link stops working afterwards."""
     user, _purpose = await _user_for_link(db, body.token)
@@ -325,6 +518,7 @@ async def set_password_from_link(
     user.invite_pending = False
     await db.commit()
     await get_redis().delete(f"instaflow:login-fail:user:{user.username.lower()}")
+    await record(db, request, user.username, "Set a password from an email link")
     return {"status": "ok", "username": user.username}
 
 
@@ -607,6 +801,7 @@ def _back_to_settings(**params: str) -> RedirectResponse:
 
 @router.get("/auth/meta/callback")
 async def meta_oauth_callback(
+    request: Request,
     code: str | None = Query(default=None),
     state: str | None = Query(default=None),
     error_description: str | None = Query(default=None),
@@ -646,6 +841,9 @@ async def meta_oauth_callback(
     project.ig_page_id = account.page_id
     project.ig_handle = account.handle or None
     await db.commit()
+    await record(
+        db, request, str(_admin["sub"]), "Connected Instagram", account.handle, project.name
+    )
     return _back_to_settings(connected="1")
 
 

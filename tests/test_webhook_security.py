@@ -23,8 +23,11 @@ def test_verify_meta_signature_invalid() -> None:
     assert verify_meta_signature(b"{}", None, "test_secret_123") is False
 
 
-async def test_meta_webhook_handshake(api_client: AsyncClient) -> None:
+async def test_meta_webhook_handshake(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     settings = get_settings()
+    monkeypatch.setattr(settings, "META_VERIFY_TOKEN", "our-own-word")
     resp = await api_client.get(
         "/meta",
         params={

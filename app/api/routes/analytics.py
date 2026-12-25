@@ -27,6 +27,7 @@ from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
+from app.services.audit import audited
 from app.services.chat_rounds import load_rounds, period_start_ms
 from app.services.conversations import delete_conversation, schedule_media_cleanup
 from app.services.tickets import ACTIVE, lead_phone
@@ -180,7 +181,10 @@ class DeleteContactsRequest(BaseModel):
     subscriber_ids: list[str] = Field(min_length=1, max_length=50)
 
 
-@router.post("/contacts/delete")
+@router.post(
+    "/contacts/delete",
+    dependencies=[Depends(audited("Deleted contacts"))],
+)
 async def delete_contacts(
     body: DeleteContactsRequest,
     request: Request,

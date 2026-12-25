@@ -22,6 +22,7 @@ from app.core.database import get_db
 from app.models.project import Project
 from app.models.update import ProjectUpdate, UpdateReaction
 from app.services import updates as svc
+from app.services.audit import audited
 from app.services.help_center import clean_html
 
 router = APIRouter(tags=["updates"])
@@ -235,7 +236,10 @@ async def change_update(
     return _out(post, counts.get(post.id, {}), _now())
 
 
-@router.delete("/api/updates/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/api/updates/{post_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted an update"))],
+)
 async def delete_update(
     post_id: int, db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
 ) -> None:

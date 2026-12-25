@@ -13,8 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.api.deps import SESSION_COOKIE_NAME
 from app.api.routes import (
     analytics,
+    audit,
     auth,
     banners,
     custom_fields,
@@ -53,6 +55,7 @@ from app.api.routes import (
 )
 from app.core.config import get_settings
 from app.core.database import engine
+from app.core.guards import LimitBody, app_csp, page_csp, same_site
 from app.core.redis import close_redis
 from app.services.flow.engine import set_default_schedule
 from app.workers.arq_settings import get_redis_settings
@@ -121,7 +124,15 @@ def create_app() -> FastAPI:
         headers = response.headers
         # Only this site may frame its pages (the Chat Editor previews /widget/test).
         headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-        headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        kind = headers.get("content-type", "")
+        if kind.startswith("text/html") and request.url.path not in ("/docs", "/redoc"):
+            headers.setdefault("Content-Security-Policy", page_csp())
+            headers.setdefault(
+                "Permissions-Policy",
+                "microphone=(self), camera=(), geolocation=(), payment=(), usb=()",
+            )
+        else:
+            headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
         headers.setdefault("X-Content-Type-Options", "nosniff")
         headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         # Their names change with their contents, so browsers can keep them for good.
@@ -154,7 +165,21 @@ def create_app() -> FastAPI:
             response.headers["Access-Control-Max-Age"] = "600"
         return response
 
+    @app.middleware("http")
+    async def own_pages_only(request: Request, call_next: Any) -> Response:
+        """Another website can't make a signed-in browser change something here."""
+        if (
+            request.method not in ("GET", "HEAD", "OPTIONS")
+            and SESSION_COOKIE_NAME in request.cookies
+            and not request.url.path.startswith("/api/widget/")
+            and not same_site(request.headers.get("origin"), request.headers.get("host"))
+        ):
+            return JSONResponse({"detail": "This must be done on HelpAssist itself."}, 403)
+        answer: Response = await call_next(request)
+        return answer
+
     app.add_middleware(CompressBigAnswers)
+    app.add_middleware(LimitBody)  # added last: it looks at every request first
 
     # Register routers
     app.include_router(health.router)
@@ -170,6 +195,7 @@ def create_app() -> FastAPI:
     app.include_router(projects.router)
     app.include_router(push.router)
     app.include_router(team.router)
+    app.include_router(audit.router)
     app.include_router(knowledge.router)
     app.include_router(saved_replies.router)
     app.include_router(tags.router)
@@ -203,7 +229,7 @@ def create_app() -> FastAPI:
         static_root = STATIC_DIR.resolve()
 
         @app.get("/{full_path:path}", include_in_schema=False)
-        async def serve_spa(full_path: str) -> FileResponse:
+        async def serve_spa(full_path: str, request: Request) -> FileResponse:
             # Never serve anything outside the built site, e.g. "/..%2f..%2fapp/core/config.py".
             target = (static_root / full_path).resolve()
             is_page = target.name == "index.html"
@@ -214,7 +240,13 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=404, detail="Not found")
             # The page must be checked again on every visit, or browsers keep showing the
             # old app for hours after a deploy. Its files in /assets have unique names.
-            return FileResponse(static_root / "index.html", headers={"Cache-Control": "no-cache"})
+            return FileResponse(
+                static_root / "index.html",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Content-Security-Policy": app_csp(request.url.netloc),
+                },
+            )
 
     return app
 

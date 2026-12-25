@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_project
+from app.api.routes.exports import _cell
 from app.api.routes.widget import (
     EMAIL_RE,
     _check_origin,
@@ -27,6 +28,7 @@ from app.core.database import get_db
 from app.models.banner import BannerSignup, WebsiteBanner
 from app.models.project import Project
 from app.services import banners as svc
+from app.services.audit import audited
 
 router = APIRouter(tags=["banners"])
 
@@ -203,7 +205,10 @@ async def reorder_banners(
     return {"status": "ok"}
 
 
-@router.delete("/api/banners/{banner_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/api/banners/{banner_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a banner"))],
+)
 async def delete_banner(
     banner_id: int, db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
 ) -> Response:
@@ -243,7 +248,10 @@ async def list_signups(
     ]
 
 
-@router.get("/api/banners/{banner_id}/signups.csv")
+@router.get(
+    "/api/banners/{banner_id}/signups.csv",
+    dependencies=[Depends(audited("Downloaded banner emails"))],
+)
 async def signups_csv(
     banner_id: int, db: AsyncSession = Depends(get_db), project: Project = Depends(get_project)
 ) -> Response:
@@ -260,7 +268,7 @@ async def signups_csv(
     writer.writerow(["Email", "Page", "Date (UTC)"])
     for r in rows:
         when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(r.created_at_ms / 1000))
-        writer.writerow([r.email, r.page_url or "", when])
+        writer.writerow([_cell(r.email), _cell(r.page_url), when])
     slug = "".join(c if c.isalnum() else "-" for c in banner.name.lower()).strip("-") or "banner"
     return Response(
         content="﻿" + buf.getvalue(),

@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from py_vapid import Vapid
@@ -27,6 +27,27 @@ logger = logging.getLogger(__name__)
 
 VAPID_PRIV_KEY = "vapid_private_pem"
 VAPID_PUB_KEY = "vapid_public_key"
+
+
+# The browsers' own notification services. We never send to any other address: a made-up one
+# could point at a private machine next to our server.
+_PUSH_HOSTS = (
+    "fcm.googleapis.com", "android.googleapis.com", "jmt17.google.com",
+    "push.services.mozilla.com", "notify.windows.com", "push.apple.com",
+)
+
+
+def is_push_service(endpoint: str) -> bool:
+    try:
+        parts = urlsplit(endpoint)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and port in (None, 443)
+        and any(host == h or host.endswith("." + h) for h in _PUSH_HOSTS)
+    )
 
 
 async def ensure_vapid_keys(db: AsyncSession) -> tuple[str, str]:
@@ -82,6 +103,7 @@ async def deliver_to_subs(
     db: AsyncSession, subs: list[PushSubscription], title: str, body: str, tag: str, url: str
 ) -> int:
     """Deliver a Web Push notification to the given subscriptions and prune expired ones."""
+    subs = [s for s in subs if is_push_service(s.endpoint)]  # also those saved before the check
     if not subs:
         return 0
     priv_pem, _ = await ensure_vapid_keys(db)

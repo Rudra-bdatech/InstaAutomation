@@ -18,6 +18,7 @@ from app.api.routes.inbox_scheduled import thread_scheduled
 from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
+from app.core.guards import same_site
 from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
@@ -33,8 +34,9 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import custom_fields as cf
 from app.services import tickets as ticket_svc
+from app.services.audit import audited
 from app.services.bot.respond import BOT_PAUSE_MS
-from app.services.chat_access import lead_visible, scope_for, visible_clause
+from app.services.chat_access import lead_visible, scope_for, ticket_visible, visible_clause
 from app.services.chat_routing import waiting_since_many
 from app.services.chat_summary import rewrite_reply, summarize_chat
 from app.services.conversations import (
@@ -1037,7 +1039,7 @@ async def link_ticket(
     ticket = await db.scalar(
         select(Ticket).where(Ticket.project_id == project.id, Ticket.id == body.ticket_id)
     )
-    if ticket is None:
+    if ticket is None or not await ticket_visible(db, project, ticket):
         raise HTTPException(status_code=404, detail="Ticket not found")
     if ticket.subscriber_id == subscriber_id:
         raise HTTPException(status_code=400, detail="That ticket already belongs to this chat.")
@@ -1710,7 +1712,10 @@ async def block_contact(
     return {"status": lead.status}
 
 
-@router.delete("/api/inbox/threads/{subscriber_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/api/inbox/threads/{subscriber_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a chat"))],
+)
 async def delete_thread(
     subscriber_id: str,
     request: Request,
@@ -2297,6 +2302,9 @@ async def _ws_access(session: str, pid: int) -> int | None:
 @router.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket) -> None:
     """Real-time stream of one project's inbox events, for logged-in admins or assigned agents."""
+    if not same_site(websocket.headers.get("origin"), websocket.headers.get("host")):
+        await websocket.close(code=4403)  # another website trying to use this browser's sign-in
+        return
     session = websocket.cookies.get(SESSION_COOKIE_NAME)
     project_id = websocket.query_params.get("project_id", "")
     if not session or not project_id.isdigit():

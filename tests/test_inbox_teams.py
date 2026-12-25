@@ -279,7 +279,7 @@ async def test_any_open_page_is_online_for_the_team_only(
     )
     for presence in ("0", "1"):
         await inbox.inbox_websocket(SimpleNamespace(  # type: ignore[arg-type]
-            cookies={inbox.SESSION_COOKIE_NAME: "x"}, accept=AsyncMock(),
+            headers={}, cookies={inbox.SESSION_COOKIE_NAME: "x"}, accept=AsyncMock(),
             query_params={"project_id": str(project.id), "presence": presence},
         ))
     assert seen == {"0": ({"priya"}, set()), "1": ({"priya"}, {"priya"})}

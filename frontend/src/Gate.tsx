@@ -55,6 +55,9 @@ export default function Gate() {
   const [light, setLight] = useState(() => resolveTheme(savedTheme()) === 'light');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  // The password was right, and this account also wants the code from their phone.
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [happy, setHappy] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -85,6 +88,8 @@ export default function Gate() {
     }
     setLight(resolveTheme(savedTheme()) === 'light');
     setPassword('');
+    setAskCode(false);
+    setCode('');
     setAccount(null);
   }, []);
 
@@ -99,10 +104,14 @@ export default function Gate() {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, code: askCode ? code : '' }),
     }).catch(() => null);
+    const answer = await res?.json().catch(() => null);
     if (!res) {
       setError('Couldn’t reach the server. Check your internet and try again.');
+    } else if (res.ok && answer?.status === 'code') {
+      setCode('');
+      setAskCode(true);
     } else if (res.ok) {
       // The account loads while the robot nods and zooms out, so the goodbye costs no extra wait.
       const me = askSession();
@@ -119,8 +128,10 @@ export default function Gate() {
       setLeaving(false);
       setHappy(false);
     } else if (res.status === 429) {
-      const data = await res.json().catch(() => null);
-      setError(typeof data?.detail === 'string' ? data.detail : 'Too many attempts. Try again later.');
+      setError(typeof answer?.detail === 'string' ? answer.detail : 'Too many attempts. Try again later.');
+    } else if (res.status === 400 && typeof answer?.detail === 'string') {
+      setError(answer.detail); // the phone code
+      setCode('');
     } else {
       setError('Invalid credentials');
     }
@@ -139,6 +150,14 @@ export default function Gate() {
         setUsername={setUsername}
         password={password}
         setPassword={setPassword}
+        askCode={askCode}
+        code={code}
+        setCode={setCode}
+        onBack={() => {
+          setAskCode(false);
+          setPassword('');
+          setError('');
+        }}
         error={error}
         happy={happy}
         leaving={leaving}

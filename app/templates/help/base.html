@@ -186,7 +186,7 @@ mark{background:color-mix(in srgb,var(--brand) 22%,transparent);color:inherit;bo
     <span>Powered by HelpAssist</span>
   </div>
 </div></footer>
-<script>
+<script nonce="{{ nonce }}">
 (function(){
   var input=document.getElementById('q'),box=document.getElementById('results'),api={{ search_api|tojson }};
   var timer=null,logTimer=null,seq=0,items=[],active=-1;

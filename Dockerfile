@@ -40,8 +40,8 @@ COPY app/ ./app/
 # Copy compiled frontend SPA into app/static
 COPY --from=frontend-builder /frontend/dist ./app/static
 
-# Non-root user for security
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+# Non-root user for security. The app's files stay root's, so a break-in can't change them.
+RUN useradd -m -u 1000 appuser
 USER appuser
 
 EXPOSE 8000
@@ -49,4 +49,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --ws-max-size 65536 --no-server-header"]

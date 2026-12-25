@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.models.project import Project
 from app.services import telegram as tg
+from app.services.audit import audited
 
 router = APIRouter(tags=["telegram"])
 
@@ -59,7 +60,10 @@ class ConnectIn(BaseModel):
     restart: bool = False
 
 
-@router.post("/api/telegram/connect")
+@router.post(
+    "/api/telegram/connect",
+    dependencies=[Depends(audited("Started linking Telegram", merge=True))],
+)
 async def connect_telegram(
     body: ConnectIn, project: Project = Depends(get_project)
 ) -> dict[str, Any]:
@@ -108,7 +112,10 @@ async def telegram_password(
     return _view(project, live)
 
 
-@router.post("/api/telegram/disconnect")
+@router.post(
+    "/api/telegram/disconnect",
+    dependencies=[Depends(audited("Disconnected Telegram"))],
+)
 async def disconnect_telegram(
     project: Project = Depends(get_project), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:

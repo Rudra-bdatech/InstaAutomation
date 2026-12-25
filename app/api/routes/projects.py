@@ -20,6 +20,7 @@ from app.models.lead import Lead
 from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
+from app.services.audit import audited
 from app.services.chatbot_rules import clean_chatbot_rules, rule_stats
 from app.services.conversations import schedule_media_cleanup
 from app.services.media.cleanup import delete_unused_media, forget_cached, project_media
@@ -422,7 +423,10 @@ async def projects_overview(
     return out
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(audited("Created a project"))],
+)
 async def create_project(
     body: ProjectCreate,
     db: AsyncSession = Depends(get_db),
@@ -524,7 +528,10 @@ async def chat_editor_help_articles(
     return {"published": len(rows), "articles": articles}
 
 
-@router.patch("/{project_id}/chat-editor")
+@router.patch(
+    "/{project_id}/chat-editor",
+    dependencies=[Depends(audited("Changed the chatbot", merge=True))],
+)
 async def update_chat_editor(
     project_id: int,
     body: ChatEditorUpdate,
@@ -566,7 +573,10 @@ async def update_chat_editor(
     return _chat_editor_detail(project)
 
 
-@router.patch("/{project_id}")
+@router.patch(
+    "/{project_id}",
+    dependencies=[Depends(audited("Changed project settings", merge=True))],
+)
 async def update_project(
     project_id: int,
     body: ProjectUpdate,
@@ -664,7 +674,10 @@ async def _clear_project_redis(project_id: int) -> None:
         pass
 
 
-@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{project_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Deleted a project"))],
+)
 async def delete_project(
     project_id: int,
     request: Request,
@@ -688,7 +701,10 @@ async def delete_project(
         await delete_unused_media(db, media)
 
 
-@router.post("/{project_id}/disconnect-instagram")
+@router.post(
+    "/{project_id}/disconnect-instagram",
+    dependencies=[Depends(audited("Disconnected Instagram"))],
+)
 async def disconnect_instagram(
     project_id: int,
     db: AsyncSession = Depends(get_db),
@@ -849,7 +865,10 @@ async def instagram_stats(
     }
 
 
-@router.post("/{project_id}/widget-key")
+@router.post(
+    "/{project_id}/widget-key",
+    dependencies=[Depends(audited("Made a new widget key"))],
+)
 async def regenerate_widget_key(
     project_id: int,
     db: AsyncSession = Depends(get_db),
@@ -861,7 +880,10 @@ async def regenerate_widget_key(
     return _detail(project)
 
 
-@router.post("/{project_id}/widget-secret")
+@router.post(
+    "/{project_id}/widget-secret",
+    dependencies=[Depends(audited("Made a new widget secret"))],
+)
 async def regenerate_widget_secret(
     project_id: int,
     db: AsyncSession = Depends(get_db),

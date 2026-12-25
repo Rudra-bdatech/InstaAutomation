@@ -8,6 +8,7 @@ from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Float, Integer, Stri
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.crypto import EncryptedText
 from app.core.database import Base
 
 JSONVariant = JSON().with_variant(JSONB(), "postgresql")
@@ -36,7 +37,7 @@ class Project(Base):
     ig_user_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     ig_page_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     ig_handle: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    ig_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ig_token: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
     comments_watermark: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

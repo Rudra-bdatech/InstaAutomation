@@ -18,6 +18,12 @@ interface Props {
   setUsername: (v: string) => void;
   password: string;
   setPassword: (v: string) => void;
+  /** Second step: the 6-digit code from their phone (or a backup code). */
+  askCode: boolean;
+  code: string;
+  setCode: (v: string) => void;
+  /** Back to the password. */
+  onBack: () => void;
   error: string;
   /** The password was right: smile and nod, just before `leaving`. */
   happy?: boolean;
@@ -27,7 +33,7 @@ interface Props {
   onSubmit: (e: React.FormEvent) => void | Promise<void>;
 }
 
-export default function LoginPage({ username, setUsername, password, setPassword, error, happy = false, leaving = false, light, onTheme, onSubmit }: Props) {
+export default function LoginPage({ username, setUsername, password, setPassword, askCode, code, setCode, onBack, error, happy = false, leaving = false, light, onTheme, onSubmit }: Props) {
   const visorRef = useRef<HTMLDivElement | null>(null);
   const antennaRef = useRef<HTMLDivElement | null>(null);
   const [capsLock, setCapsLock] = useState(false);
@@ -158,6 +164,9 @@ export default function LoginPage({ username, setUsername, password, setPassword
     const data = await res.json().catch(() => null);
     setForgotMsg({ ok: false, text: typeof data?.detail === 'string' ? data.detail : 'Something went wrong. Try again.' });
   };
+
+  // The code replaces the password box: its "typing a password" face is over.
+  useEffect(() => setPasswordFocused(false), [askCode]);
 
   const switchMode = (next: boolean) => {
     setForgot(next);
@@ -346,6 +355,29 @@ export default function LoginPage({ username, setUsername, password, setPassword
           </div>
 
           <div className="mt-7 space-y-4">
+            {askCode ? (
+              <>
+                <p className="text-center text-[13.5px] leading-[19px]" style={{ color: 'var(--ha-muted)' }}>
+                  Open the code app on your phone and type the 6 digits for HelpAssist. No phone? Use a backup code.
+                </p>
+                <LoginInput
+                  key="code"
+                  label="Code from your phone"
+                  value={code}
+                  onChange={(e) => {
+                    setCode(e.target.value);
+                    readAlong(e.target);
+                  }}
+                  onSelect={(e) => readAlong(e.currentTarget)}
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  autoFocus
+                  maxLength={16}
+                  className={field}
+                  style={fieldStyle}
+                />
+              </>
+            ) : (
             <LoginInput
               label={forgot ? 'Username or email' : 'Username'}
               value={username}
@@ -358,7 +390,8 @@ export default function LoginPage({ username, setUsername, password, setPassword
               className={field}
               style={fieldStyle}
             />
-            {!forgot && (
+            )}
+            {!forgot && !askCode && (
             <div className="relative">
               <LoginInput
                 label="Password"
@@ -440,14 +473,14 @@ export default function LoginPage({ username, setUsername, password, setPassword
             className="mt-5 w-full min-h-[48px] rounded-xl text-[15px] font-semibold transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70"
             style={{ background: 'var(--ha-button)', color: 'var(--ha-button-ink)', boxShadow: 'var(--ha-button-shadow)' }}
           >
-            {forgot ? (busy ? 'Sending…' : 'Send reset link') : busy ? 'Signing in…' : 'Sign in'}
+            {forgot ? (busy ? 'Sending…' : 'Send reset link') : busy ? (askCode ? 'Checking…' : 'Signing in…') : askCode ? 'Continue' : 'Sign in'}
           </button>
           <button
             type="button"
-            onClick={() => switchMode(!forgot)}
+            onClick={() => (askCode ? onBack() : switchMode(!forgot))}
             className="mt-3 block w-full text-center text-[13px] ha-link transition-colors"
           >
-            {forgot ? 'Back to sign in' : 'Forgot password?'}
+            {forgot || askCode ? 'Back to sign in' : 'Forgot password?'}
           </button>
         </form>
 

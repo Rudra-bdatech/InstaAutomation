@@ -72,7 +72,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script>
+<script nonce="{{ nonce }}">
 (function(){
   var base={{ api_base|tojson }},key='ha-help-vote-{{ a.id }}',preview={{ 'true' if preview else 'false' }};
   if(!preview)try{navigator.sendBeacon?navigator.sendBeacon(base+'/view'):fetch(base+'/view',{method:'POST',keepalive:true})}catch(e){}
@@ -102,7 +102,7 @@
 })();
 </script>
 {% if widget_key %}
-<script src="/widget.js" data-key="{{ widget_key }}" async></script>
-<script>document.getElementById('chat').addEventListener('click',function(e){e.stopPropagation();setTimeout(function(){if(window.HelpAssistChat)window.HelpAssistChat.open()},0)});</script>
+<script nonce="{{ nonce }}" src="/widget.js" data-key="{{ widget_key }}" async></script>
+<script nonce="{{ nonce }}">document.getElementById('chat').addEventListener('click',function(e){e.stopPropagation();setTimeout(function(){if(window.HelpAssistChat)window.HelpAssistChat.open()},0)});</script>
 {% endif %}
 {% endblock %}

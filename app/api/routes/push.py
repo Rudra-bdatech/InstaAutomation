@@ -3,14 +3,14 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.push import PushSubscription
-from app.services.push import deliver_to_subs, ensure_vapid_keys
+from app.services.push import deliver_to_subs, ensure_vapid_keys, is_push_service
 
 router = APIRouter(prefix="/api/push", tags=["push"])
 
@@ -23,6 +23,13 @@ class PushKeys(BaseModel):
 class SubscribeIn(BaseModel):
     endpoint: str = Field(min_length=12, max_length=1024)
     keys: PushKeys
+
+    @field_validator("endpoint")
+    @classmethod
+    def _real_push_service(cls, v: str) -> str:
+        if not is_push_service(v):
+            raise ValueError("This browser's notification service isn't supported")
+        return v
 
 
 class UnsubscribeIn(BaseModel):

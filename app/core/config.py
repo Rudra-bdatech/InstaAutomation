@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SESSION_SECRET = "dev-insecure-secret-change-in-production"
 DEFAULT_ADMIN_PASSWORD = "admin123"
+DEFAULT_VERIFY_TOKEN = "instaflow-verify-token"
 
 
 class Settings(BaseSettings):
@@ -31,6 +32,9 @@ class Settings(BaseSettings):
 
     # Security
     SESSION_SECRET: str = DEFAULT_SESSION_SECRET
+    # After changing SESSION_SECRET, the value it had before: saved mailbox and Instagram logins
+    # were encrypted with it. It is only used to read those, never to sign anyone in.
+    SESSION_SECRET_OLD: str = ""
     ADMIN_USERNAME: str = "admin"
     ADMIN_PASSWORD: str = DEFAULT_ADMIN_PASSWORD
 
@@ -43,7 +47,7 @@ class Settings(BaseSettings):
     # Meta / Instagram Graph API
     META_APP_ID: str = ""
     META_APP_SECRET: str = ""
-    META_VERIFY_TOKEN: str = "instaflow-verify-token"
+    META_VERIFY_TOKEN: str = DEFAULT_VERIFY_TOKEN
     META_LOGIN_CONFIG_ID: str = ""
     # "Connect with Instagram" (Instagram Login, no Facebook Page): Meta shows this app's own
     # Instagram app ID and secret under Instagram > API setup. Empty = use META_APP_ID/SECRET.
@@ -108,7 +112,9 @@ class Settings(BaseSettings):
     def _require_real_secret(self) -> "Settings":
         # Everyone can read the default secret here, and it signs admin logins.
         if self.is_public and (
-            self.SESSION_SECRET == DEFAULT_SESSION_SECRET or len(self.SESSION_SECRET) < 32
+            self.SESSION_SECRET == DEFAULT_SESSION_SECRET
+            or self.SESSION_SECRET.startswith("change-this")  # the example in .env.example
+            or len(self.SESSION_SECRET) < 32
         ):
             raise ValueError(
                 "SESSION_SECRET must be set to a random value of at least 32 characters "

@@ -8,9 +8,7 @@ over the mailbox's own SMTP, so customers see a normal email from support@brand.
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
-import hashlib
 import html
 import imaplib
 import ipaddress
@@ -26,9 +24,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid, parseaddr
 from typing import Any
 
-from cryptography.fernet import Fernet, InvalidToken
-
-from app.core.config import get_settings
+from app.core.crypto import decrypt, encrypt
 
 logger = logging.getLogger(__name__)
 
@@ -80,21 +76,15 @@ class MailboxError(Exception):
 # --- Password encryption ------------------------------------------------------------------------
 
 
-def _fernet() -> Fernet:
-    secret = get_settings().SESSION_SECRET.encode()
-    key = base64.urlsafe_b64encode(hashlib.sha256(b"helpassist-mailbox:" + secret).digest())
-    return Fernet(key)
-
-
 def encrypt_password(password: str) -> str:
-    return _fernet().encrypt(password.encode()).decode()
+    return encrypt(password)
 
 
 def decrypt_password(token: str) -> str:
-    try:
-        return _fernet().decrypt(token.encode()).decode()
-    except (InvalidToken, ValueError) as exc:
-        raise MailboxError("Saved password can't be read. Please reconnect the mailbox.") from exc
+    password = decrypt(token)
+    if password is None:
+        raise MailboxError("Saved password can't be read. Please reconnect the mailbox.")
+    return password
 
 
 # --- Settings -----------------------------------------------------------------------------------

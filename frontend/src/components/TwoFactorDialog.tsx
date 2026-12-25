@@ -1,0 +1,223 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Check, Copy, Download, ShieldCheck } from 'lucide-react';
+import { api, jsonBody } from '../api';
+import { qrCode } from '../qr';
+import AccountDialog, { PasswordInput, accountButton, accountInput } from './AccountDialog';
+
+/* The phone code at sign-in: turn it on (password, scan, first code, backup codes) or off. */
+
+type Step = 'loading' | 'off' | 'scan' | 'codes' | 'on' | 'renew' | 'turnoff';
+
+const quiet =
+  'inline-flex flex-1 items-center justify-center gap-1.5 min-h-[44px] md:min-h-[36px] rounded-full md:rounded-lg bg-white/[0.06] px-3 text-sm text-zinc-200 hover:bg-white/[0.1]';
+const note = 'text-[13px] leading-[19px] text-zinc-400';
+
+function QrPicture({ text }: { text: string }) {
+  const squares = useMemo(() => qrCode(text), [text]);
+  if (!squares) return null;
+  const n = squares.length;
+  const path = squares.flatMap((row, r) => row.map((on, c) => (on ? `M${c + 4} ${r + 4}h1v1h-1z` : ''))).join('');
+  // Always dark on white, also in dark mode: phones read that best.
+  return (
+    <svg
+      viewBox={`0 0 ${n + 8} ${n + 8}`}
+      role="img"
+      aria-label="QR code to scan with your phone app"
+      shapeRendering="crispEdges"
+      className="mx-auto block h-[196px] w-[196px] rounded-xl"
+    >
+      <rect width="100%" height="100%" fill="#ffffff" />
+      <path d={path} fill="#000000" />
+    </svg>
+  );
+}
+
+function CodeInput({ value, onChange, backup, autoFocus }: { value: string; onChange: (v: string) => void; backup?: boolean; autoFocus?: boolean }) {
+  const label = backup ? 'Code from your phone, or a backup code' : '6-digit code from the app';
+  return (
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={label}
+      aria-label={label}
+      inputMode={backup ? 'text' : 'numeric'}
+      autoComplete="one-time-code"
+      maxLength={16}
+      required
+      autoFocus={autoFocus}
+      className={accountInput}
+    />
+  );
+}
+
+export default function TwoFactorDialog({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState<Step>('loading');
+  const [left, setLeft] = useState(0);
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [key, setKey] = useState({ secret: '', uri: '' });
+  const [backup, setBackup] = useState<string[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const go = (next: Step) => {
+    setPassword('');
+    setCode('');
+    setError(null);
+    setCopied(false);
+    setStep(next);
+  };
+
+  const load = async () => {
+    const res = await api('/api/auth/two-factor').catch(() => null);
+    const data = res?.ok ? await res.json() : null;
+    if (!data) return setError('Couldn’t reach the server. Close this and try again.');
+    setLeft(data.backup_left);
+    go(data.enabled ? 'on' : 'off');
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** Send, and hand over the answer; anything wrong is shown. */
+  const send = async (e: FormEvent, path: string, body: object, then: (data: any) => void) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const res = await api(`/api/auth/two-factor/${path}`, { method: 'POST', ...jsonBody(body) }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    if (res?.ok) then(data);
+    else setError(typeof data?.detail === 'string' ? data.detail : 'Check what you typed and try again.');
+  };
+  const showBackup = (data: { backup_codes: string[] }) => {
+    setBackup(data.backup_codes);
+    go('codes');
+  };
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(backup.join('\n'));
+      setCopied(true);
+    } catch {
+      setError('Couldn’t copy. Write them down or download them.');
+    }
+  };
+  const download = () => {
+    const url = URL.createObjectURL(
+      new Blob([`HelpAssist backup codes. Each one works once.\r\n\r\n${backup.join('\r\n')}\r\n`], { type: 'text/plain' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'helpassist-backup-codes.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const problem = error && <p className="text-xs text-rose-300" role="alert">{error}</p>;
+  const title = step === 'codes' ? 'Save your backup codes' : 'Phone code';
+
+  return (
+    <AccountDialog title={title} onClose={onClose} stay={step === 'codes'}>
+      {(close, phone) => (
+        <>
+          {step === 'loading' && (problem || <div className="h-24" aria-busy="true" />)}
+
+          {step === 'off' && (
+            <form className="space-y-3" onSubmit={(e) => send(e, 'setup', { password }, (d) => { setKey(d); go('scan'); })}>
+              <p className={note}>
+                After your password, HelpAssist also asks for a 6-digit code from your phone. Someone who finds out your
+                password still can’t get in.
+              </p>
+              <p className={note}>
+                You need a free app such as Google Authenticator or Microsoft Authenticator. First, type your password.
+              </p>
+              <PasswordInput value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" autoFocus={!phone} />
+              {problem}
+              <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Continue'}</button>
+            </form>
+          )}
+
+          {step === 'scan' && (
+            <form className="space-y-3" onSubmit={(e) => send(e, 'enable', { code }, showBackup)}>
+              <p className={note}>1. In the app on your phone, tap + and scan this:</p>
+              <QrPicture text={key.uri} />
+              <p className={`${note} text-center`}>
+                Can’t scan? Type this key:
+                <span className="mt-1 block select-all break-all font-mono text-[12.5px] text-zinc-200">
+                  {key.secret.match(/.{1,4}/g)?.join(' ')}
+                </span>
+              </p>
+              <p className={note}>2. Type the code the app shows:</p>
+              <CodeInput value={code} onChange={setCode} autoFocus={!phone} />
+              {problem}
+              <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Turn on'}</button>
+            </form>
+          )}
+
+          {step === 'codes' && (
+            <div className="space-y-3">
+              <p className={note}>
+                Lost your phone? One of these gets you in. Each works once, and they are shown only now, so keep them
+                somewhere safe.
+              </p>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-white/[0.04] px-4 py-3 text-center font-mono text-[14px] text-white">
+                {backup.map((c) => <li key={c} className="select-all">{c}</li>)}
+              </ul>
+              <div className="flex gap-2">
+                <button type="button" onClick={copy} className={quiet}>
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied ? 'Copied' : 'Copy'}
+                </button>
+                <button type="button" onClick={download} className={quiet}><Download className="h-4 w-4" /> Download</button>
+              </div>
+              {problem}
+              <button type="button" onClick={() => { setLeft(backup.length); setBackup([]); go('on'); }} className={accountButton}>
+                I saved them
+              </button>
+            </div>
+          )}
+
+          {step === 'on' && (
+            <div className="space-y-4">
+              <p className="flex items-center gap-2 text-sm text-emerald-300">
+                <ShieldCheck className="h-4 w-4 shrink-0" /> On. Signing in asks for a code from your phone.
+              </p>
+              <p className={left < 3 ? 'text-[13px] text-amber-400' : note}>
+                {left} backup {left === 1 ? 'code' : 'codes'} left.
+              </p>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => go('renew')} className={quiet}>New backup codes</button>
+                <button type="button" onClick={() => go('turnoff')} className={quiet}>Turn off</button>
+              </div>
+              <button type="button" onClick={close} className={accountButton}>Done</button>
+            </div>
+          )}
+
+          {step === 'renew' && (
+            <form className="space-y-3" onSubmit={(e) => send(e, 'backup-codes', { code }, showBackup)}>
+              <p className={note}>You get eight new codes, and the old ones stop working.</p>
+              <CodeInput value={code} onChange={setCode} backup autoFocus={!phone} />
+              {problem}
+              <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Make new codes'}</button>
+              <button type="button" onClick={() => go('on')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Back</button>
+            </form>
+          )}
+
+          {step === 'turnoff' && (
+            <form className="space-y-3" onSubmit={(e) => send(e, 'disable', { password, code }, () => go('off'))}>
+              <p className={note}>Signing in will ask only for your password again.</p>
+              <PasswordInput value={password} onChange={setPassword} placeholder="Your password" autoComplete="current-password" autoFocus={!phone} />
+              <CodeInput value={code} onChange={setCode} backup />
+              {problem}
+              <button type="submit" disabled={busy} className={accountButton}>{busy ? 'Checking…' : 'Turn off'}</button>
+              <button type="button" onClick={() => go('on')} className="block w-full text-center text-[13px] text-zinc-400 hover:text-white">Back</button>
+            </form>
+          )}
+        </>
+      )}
+    </AccountDialog>
+  );
+}

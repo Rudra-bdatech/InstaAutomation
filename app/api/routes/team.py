@@ -18,6 +18,7 @@ from app.models.notification import Notification
 from app.models.project import Project
 from app.models.team import ProjectMember, TeamUser
 from app.services.account_email import send_invite, send_reset
+from app.services.audit import audit_note, audited
 from app.services.email import domain_accepts_mail, email_configured
 from app.services.tickets import EMAIL_RE
 
@@ -30,7 +31,7 @@ class TeamCreate(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     display_name: str = Field(min_length=1, max_length=128)
     # Leave the password out to email the teammate an invite instead.
-    password: str | None = Field(default=None, min_length=6, max_length=128)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
     email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
@@ -41,7 +42,7 @@ class TeamCreate(BaseModel):
 
 class TeamUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=128)
-    password: str | None = Field(default=None, min_length=6, max_length=128)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
     email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
@@ -110,6 +111,7 @@ async def _member_out(db: AsyncSession, user: TeamUser) -> dict[str, Any]:
         "is_admin": user.is_admin,
         "email": user.email,
         "invite_pending": user.invite_pending,
+        "two_factor": user.totp_enabled,
         "project_ids": pids,
         "project_scopes": {str(m.project_id): m.scope for m in rows},
     }
@@ -137,6 +139,7 @@ async def list_team(
             "is_admin": u.is_admin,
             "email": u.email,
             "invite_pending": u.invite_pending,
+            "two_factor": u.totp_enabled,
             "project_ids": by_user.get(u.id, []),
             "project_scopes": scopes.get(u.id, {}),
         }
@@ -144,7 +147,10 @@ async def list_team(
     ]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(audited("Added a teammate"))],
+)
 async def create_teammate(
     body: TeamCreate,
     db: AsyncSession = Depends(get_db),
@@ -199,6 +205,7 @@ async def create_teammate(
         )
     await db.commit()
     await db.refresh(user)
+    audit_note(user.display_name)
     out = await _member_out(db, user)
     if invite:
         try:
@@ -210,7 +217,10 @@ async def create_teammate(
     return out
 
 
-@router.patch("/{user_id}")
+@router.patch(
+    "/{user_id}",
+    dependencies=[Depends(audited("Changed a teammate"))],
+)
 async def update_teammate(
     user_id: int,
     body: TeamUpdate,
@@ -270,11 +280,15 @@ async def update_teammate(
             if m.project_id in body.project_scopes:
                 m.scope = body.project_scopes[m.project_id]
     await db.commit()
+    audit_note(user.display_name)
     await db.refresh(user)
     return await _member_out(db, user)
 
 
-@router.post("/{user_id}/send-link")
+@router.post(
+    "/{user_id}/send-link",
+    dependencies=[Depends(audited("Sent a password link"))],
+)
 async def send_password_link(
     user_id: int,
     db: AsyncSession = Depends(get_db),
@@ -300,7 +314,29 @@ async def send_password_link(
     return {"status": "ok", "kind": "invite" if user.invite_pending else "reset"}
 
 
-@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/{user_id}/reset-two-factor",
+    dependencies=[Depends(audited("Turned off a teammate's phone code"))],
+)
+async def reset_two_factor(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    _admin: dict[str, Any] = Depends(get_current_admin),
+) -> dict[str, Any]:
+    """They lost their phone: sign-in asks only for the password until they set it up again."""
+    user = await db.scalar(select(TeamUser).where(TeamUser.id == user_id))
+    if user is None:
+        raise _bad("Teammate not found", status.HTTP_404_NOT_FOUND)
+    user.totp_secret, user.totp_enabled, user.totp_backup = None, False, None
+    await db.commit()
+    audit_note(user.display_name)
+    return await _member_out(db, user)
+
+
+@router.delete(
+    "/{user_id}", status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(audited("Removed a teammate"))],
+)
 async def delete_teammate(
     user_id: int,
     db: AsyncSession = Depends(get_db),
@@ -317,6 +353,7 @@ async def delete_teammate(
     # A future account with the same username must not inherit these.
     await db.execute(delete(Notification).where(Notification.username == user.username))
     await db.execute(delete(HandedOver).where(HandedOver.owner == user.username))
+    audit_note(user.display_name)
     await db.delete(user)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
