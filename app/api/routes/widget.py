@@ -494,6 +494,7 @@ async def widget_test_page(
     sound_enabled: str = "",
     springy_messages: str = "",
     email_ask: str = "",
+    back_time: str = "",
     proactive_enabled: str = "",
     proactive_message: str = "",
     proactive_delay_seconds: str = "",
@@ -596,6 +597,7 @@ async def widget_test_page(
         ("sound-enabled", sound_enabled),
         ("springy-messages", springy_messages),
         ("email-ask", email_ask),
+        ("back-time", back_time),
         ("proactive-enabled", proactive_enabled),
     ):
         if raw_val in {"true", "false"}:
@@ -851,6 +853,10 @@ async def widget_config(
         "show_only_on_paths": clean_path_rules(ws.get("show_only_on_paths")),
         "show_on_mobile": ws.get("show_on_mobile") is not False,
         "away_text": str(ws.get("away_text") or "").strip()[:120],
+        # "We're back tomorrow at 10 am" while closed. A team that wrote its own away text before
+        # this existed keeps it until they switch this on.
+        "back_time": bool(ws.get("back_time", not str(ws.get("away_text") or "").strip())),
+        "back_at_ms": ticket_svc.next_open_ms(project, now_ms),
         "csat_prompt": str(ws.get("csat_prompt") or "").strip()[:120],
         "home_headline": str(ws.get("home_headline") or "Hi there 👋")[:60],
         "home_subtitle": str(ws.get("home_subtitle") or "How can we help?")[:100],
@@ -1039,6 +1045,7 @@ async def widget_session(
             and (lead.metadata_json or {})["conversation_rating"].get("closed_at") == lead.closed_at
         ),
         "team_live": await ticket_svc.team_live(project, now_ms),
+        "back_at_ms": ticket_svc.next_open_ms(project, now_ms),
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
         "human_handoff": human_handoff,
         "bot_paused": bot_paused,
@@ -1101,6 +1108,7 @@ async def widget_presence(
     now_ms = int(time.time() * 1000)
     return {
         "team_live": await ticket_svc.team_live(project, now_ms),
+        "back_at_ms": ticket_svc.next_open_ms(project, now_ms),
         "reply_time": await ticket_svc.reply_time(db, project.id, now_ms),
     }
 

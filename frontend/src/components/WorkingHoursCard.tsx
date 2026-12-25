@@ -65,7 +65,7 @@ export function WorkingHoursCard({
       <div className={card}>
         <p className="text-xs text-zinc-400">
           The chatbot shows <span className="text-emerald-300">“Team online”</span> when someone has the Inbox open. When nobody
-          does, it shows “Team away” and offers visitors to raise a ticket (reply within 24 hours).
+          does, it shows your away text and offers visitors to raise a ticket.
         </p>
         <div className="flex items-center justify-between gap-4 pt-1 border-t border-white/[0.06]">
           <span className="text-sm text-zinc-200 pt-3">Only show “Team online” during working hours</span>
@@ -79,6 +79,9 @@ export function WorkingHoursCard({
         </div>
         {s.hours_enabled && (
           <div className="space-y-3">
+            <p className="text-xs text-zinc-500">
+              Outside these hours visitors can see when you're back. Switch it on or off in Chat Editor, under Waiting & rating.
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {DAYS.map((label, i) => (
                 <button

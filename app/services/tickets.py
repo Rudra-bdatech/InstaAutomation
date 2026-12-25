@@ -113,6 +113,21 @@ def within_working_hours(project: Project, at_ms: int) -> bool:
     return bool(s["start"] <= local.strftime("%H:%M") < s["end"])
 
 
+def next_open_ms(project: Project, at_ms: int) -> int | None:
+    """When the team is back, if it is outside working hours now (None: open, or no hours set)."""
+    s = ticket_settings(project)
+    if within_working_hours(project, at_ms):
+        return None
+    offset = timedelta(minutes=s["tz_offset_minutes"])
+    hour, minute = (int(x) for x in s["start"].split(":"))
+    local = datetime.fromtimestamp(at_ms / 1000, UTC) + offset
+    for ahead in range(8):  # the same weekday again is a week away
+        opens = (local + timedelta(days=ahead)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if opens > local and opens.weekday() in s["days"]:
+            return int((opens - offset).timestamp() * 1000)
+    return None
+
+
 def working_ms_between(project: Project, start_ms: int, end_ms: int) -> int:
     """Time between two moments that falls inside working hours (all of it if hours are off).
 

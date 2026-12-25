@@ -56,6 +56,7 @@ _CHAT_EDITOR_KEYS = frozenset(
         "sound_enabled",
         "springy_messages",
         "email_ask",
+        "back_time",
         "proactive_enabled",
         "proactive_message",
         "proactive_delay_seconds",
@@ -467,6 +468,7 @@ def _chat_editor_detail(p: Project) -> dict[str, Any]:
         "widget_settings": {
             k: v for k, v in ws.items() if k in _CHAT_EDITOR_KEYS or k == "team_chat_editor"
         },
+        "ticket_settings": ticket_settings(p),  # the hours, for "We're back tomorrow at 10 am"
     }
 
 
@@ -530,6 +532,7 @@ async def update_chat_editor(
                 "help_icons",
                 "springy_messages",
                 "email_ask",
+                "back_time",
             ):
                 merged[k] = bool(v)
             else:
@@ -602,6 +605,7 @@ async def update_project(
             "help_icons",
             "springy_messages",
             "email_ask",
+            "back_time",
             "banners_enabled",
             "gravatar_photos",
         ):

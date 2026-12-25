@@ -366,3 +366,53 @@ async def test_teammate_ticket_runs_ticket_raised_rules(
         await db_session.scalars(select(LeadTag.tag).where(LeadTag.subscriber_id == "web:t"))
     ).all()
     assert list(tags) == ["ticket"]
+
+
+async def test_closed_team_says_when_it_is_back(
+    api_client: AsyncClient, shop: Project, db_session: AsyncSession
+) -> None:
+    hour = 3_600_000
+    day = 24 * hour
+    midnight = NOW - 13 * hour - hour // 2  # Friday 00:00 in India
+
+    def back(at: int, **hours: Any) -> int | None:
+        shop.ticket_settings = {
+            "hours_enabled": True, "days": [0, 1, 2, 3, 4], "start": "10:00", "end": "19:00",
+            "tz_offset_minutes": 330, **hours,
+        }  # fmt: skip
+        return svc.next_open_ms(shop, at)
+
+    assert back(midnight + 9 * hour) == midnight + 10 * hour  # early: today
+    assert back(midnight + 10 * hour) is None  # just opened
+    assert back(midnight + 19 * hour) == midnight + 3 * day + 10 * hour  # Friday evening: Monday
+    assert back(midnight + 19 * hour, days=[4, 5]) == midnight + day + 10 * hour  # tomorrow
+    assert back(midnight + 19 * hour, days=[4]) == midnight + 7 * day + 10 * hour  # next Friday
+    assert back(midnight + 20 * hour, start="09:30") == midnight + 3 * day + 9 * hour + hour // 2
+    # The team's own days count, not UTC's: 02:00 Saturday in India is still Friday in UTC.
+    assert back(midnight + 26 * hour, days=[5]) == midnight + day + 10 * hour
+    assert back(midnight, days=[]) is None  # never open: nothing to promise
+    assert back(midnight, hours_enabled=False) is None
+
+    # The chatbot is told; a team that already wrote its own away text keeps it until it switches.
+    headers = {"Origin": SITE}
+
+    async def config() -> dict[str, Any]:
+        return dict((await api_client.get("/api/widget/key123/config", headers=headers)).json())
+
+    shop.ticket_settings = {**svc.DEFAULT_SETTINGS, "hours_enabled": True, "days": []}
+    shop.widget_settings = {}
+    await db_session.commit()
+    assert (await config())["back_time"] is True
+    assert (await config())["back_at_ms"] is None
+    shop.widget_settings = {"away_text": "Call us on Monday"}
+    await db_session.commit()
+    assert (await config())["back_time"] is False
+    shop.widget_settings = {"away_text": "Call us on Monday", "back_time": True}
+    await db_session.commit()
+    assert (await config())["back_time"] is True
+    with patch("app.services.tickets.within_working_hours", return_value=False):
+        shop.ticket_settings = {**svc.DEFAULT_SETTINGS, "hours_enabled": True}
+        await db_session.commit()
+        presence = (await api_client.get("/api/widget/key123/presence", headers=headers)).json()
+    assert presence["team_live"] is False
+    assert presence["back_at_ms"] > 0

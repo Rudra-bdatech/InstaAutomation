@@ -124,6 +124,7 @@ export interface ProjectDetail extends ProjectSummary {
     sound_enabled?: boolean;
     springy_messages?: boolean;
     email_ask?: boolean;
+    back_time?: boolean;
     proactive_enabled?: boolean;
     proactive_message?: string;
     proactive_delay_seconds?: number;

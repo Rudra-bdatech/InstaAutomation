@@ -142,7 +142,7 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages', 'email-ask'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages', 'email-ask', 'back-time'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -4562,7 +4562,10 @@
       hideEmailAsk();  // the form asks for the email itself
       var f = el('form', 'tform');
       f.appendChild(el('div', 'tform-title', 'Raise a ticket'));
-      f.appendChild(el('p', 'tform-hint', 'Our team will reply within 24 hours.'));
+      var back = backText();
+      f.appendChild(el('p', 'tform-hint', back
+        ? back + ' and will reply then.'
+        : customAwayText || 'Our team will reply within 24 hours.'));
       var emailIn = null;
       var phoneIn = null;
       var alwaysAsk = Boolean(config.always_ask_ticket_contact);
@@ -4629,13 +4632,30 @@
       scroll();
       setTimeout(function () { (emailIn || phoneIn || videoIn).focus(); }, 30);
     }
+    // "We're back tomorrow at 10 am", in the visitor's own time. Empty while the team's hours are on.
+    function backText() {
+      var at = config.back_time && state.backAt;
+      if (!at || at <= Date.now()) return '';
+      var d = new Date(at), today = new Date();
+      today.setHours(0, 0, 0, 0);
+      var day = new Date(at);
+      day.setHours(0, 0, 0, 0);
+      var ahead = Math.round((day - today) / 86400000);
+      var name = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+      var min = d.getMinutes();
+      var when = ((d.getHours() % 12) || 12) + (min ? ':' + (min < 10 ? '0' : '') + min : '') + (d.getHours() < 12 ? '\u00a0am' : '\u00a0pm');
+      return "We're back " + (ahead <= 0 ? 'today' : ahead === 1 ? 'tomorrow' : (ahead >= 7 ? 'next ' : '') + name) + ' at\u00a0' + when;
+    }
+    // One line at a time, so two promises never clash: online: how fast the team replies. Closed:
+    // when it is back. Otherwise (open, but nobody online): the away text.
     // reply: "replies in under an hour" etc., worked out from real reply times (or null).
-    function setTeamLive(live, reply) {
+    function setTeamLive(live, reply, backAt) {
+      if (backAt !== undefined) state.backAt = backAt;
       state.teamLive = Boolean(live);
       if (typeof reply === 'string' && reply) state.replyTime = reply;
       titleDot.classList.toggle('on', state.teamLive);
       statusFold.classList.toggle('folded', state.teamLive);
-      var awayText = customAwayText || customResponseTime || 'We reply within 24 hours';
+      var awayText = backText() || customAwayText || customResponseTime || 'We reply within 24 hours';
       if (!statusRow.firstChild) {
         statusRow.appendChild(el('span', 'dot away'));
         statusRow.appendChild(el('span', null, awayText));
@@ -4657,7 +4677,7 @@
     function refreshPresence() {
       fetch(base + '/api/widget/' + encodeURIComponent(key) + '/presence')
         .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { if (d) setTeamLive(d.team_live, d.reply_time); })
+        .then(function (d) { if (d) setTeamLive(d.team_live, d.reply_time, d.back_at_ms); })
         .catch(function () { /* keep the last known status */ });
     }
     setInterval(function () { if (panel.classList.contains('open')) refreshPresence(); }, 30000);
@@ -4939,7 +4959,7 @@
       state.knownEmail = Boolean(data.known_email);
       state.knownPhone = Boolean(data.known_phone);
       setTicket(data.ticket);
-      setTeamLive(data.team_live, data.reply_time);
+      setTeamLive(data.team_live, data.reply_time, data.back_at_ms);
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
       setWaiting(data.waiting);

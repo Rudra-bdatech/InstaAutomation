@@ -71,6 +71,7 @@ import {
   type LauncherStyle,
   type ProactiveRule,
   type ProjectDetail,
+  type TicketSettings,
   type WidgetPosition,
   type WidgetTheme,
 } from '../api';
@@ -371,6 +372,7 @@ export function ProjectSettings({
             onPreviewChange={setPreview}
             nav={editorNav}
             onUndo={() => setEditorKey((k) => k + 1)}
+            onOpenGeneral={role === 'admin' ? () => onSectionChange?.('general') : undefined}
           />
         </section>
 
@@ -631,6 +633,7 @@ interface PreviewValues {
   soundEnabled: boolean;
   springyMessages: boolean;
   emailAsk: boolean;
+  backTime: boolean;
   proactiveEnabled: boolean;
   proactiveMessage: string;
   proactiveDelaySeconds: number;
@@ -846,6 +849,8 @@ function LivePreview({
       values.headerUnderline !== prev.headerUnderline ||
       values.headerUnderlineHome !== prev.headerUnderlineHome ||
       values.responseTimeText !== prev.responseTimeText ||
+      values.awayText !== prev.awayText ||
+      values.backTime !== prev.backTime ||
       values.helpTab !== prev.helpTab ||
       values.homeAsk !== prev.homeAsk ||
       values.homeStretch !== prev.homeStretch ||
@@ -932,6 +937,7 @@ function LivePreview({
       if (values?.soundEnabled != null) params.set('sound_enabled', String(values.soundEnabled));
       if (values?.springyMessages != null) params.set('springy_messages', String(values.springyMessages));
       if (values?.emailAsk != null) params.set('email_ask', String(values.emailAsk));
+      if (values?.backTime != null) params.set('back_time', String(values.backTime));
       if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
       if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
       if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
@@ -1001,6 +1007,7 @@ function LivePreview({
     values?.soundEnabled,
     values?.springyMessages,
     values?.emailAsk,
+    values?.backTime,
     values?.proactiveEnabled,
     values?.proactiveMessage,
     values?.proactiveDelaySeconds,
@@ -1369,6 +1376,22 @@ function buildAiPrompt(opts: {
 }
 
 /** Visual appearance & launcher settings for the website chat widget (Chat Editor page). */
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** "10:00" → "10 am", as visitors read it. */
+function clock(time: string): string {
+  const [h, m] = time.split(':').map(Number);
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+/** "Mon–Fri, 10 am to 7 pm" */
+function hoursLabel(s: TicketSettings): string {
+  const days = [...s.days].sort((a, b) => a - b);
+  const inARow = days.length > 2 && days[days.length - 1] - days[0] === days.length - 1;
+  const names = inARow ? `${DAY_NAMES[days[0]]}–${DAY_NAMES[days[days.length - 1]]}` : days.map((d) => DAY_NAMES[d]).join(', ');
+  return `${names || 'no days'}, ${clock(s.start)} to ${clock(s.end)}`;
+}
+
 const EDITOR_PAGES = [
   'brand', 'text', 'wallpaper', 'button', 'home', 'links', 'help', 'messages', 'waiting', 'popup', 'where',
 ] as const;
@@ -1402,9 +1425,11 @@ function ChatEditorSettings({
   onPreviewChange,
   nav,
   onUndo,
+  onOpenGeneral,
 }: {
   nav: ReturnType<typeof useTopicPage<EditorPage>>;
   onUndo: () => void;
+  onOpenGeneral?: () => void;
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   saved: string | null;
@@ -1468,6 +1493,9 @@ function ChatEditorSettings({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(ws.sound_enabled ?? true);
   const [springyMessages, setSpringyMessages] = useState<boolean>(ws.springy_messages ?? true);
   const [emailAsk, setEmailAsk] = useState<boolean>(ws.email_ask ?? true);
+  const savedBackTime = ws.back_time ?? !ws.away_text; // as the server decides until it is saved
+  const [backTime, setBackTime] = useState<boolean>(savedBackTime);
+  const hours = project.ticket_settings;
   const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
   const [proactiveMessage, setProactiveMessage] = useState(
     ws.proactive_message ?? 'Need help? Ask us anything!',
@@ -1580,6 +1608,7 @@ function ChatEditorSettings({
       soundEnabled,
       springyMessages,
       emailAsk,
+      backTime,
       proactiveEnabled,
       proactiveMessage: proactiveMessage.trim(),
       proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
@@ -1645,6 +1674,7 @@ function ChatEditorSettings({
     soundEnabled,
     springyMessages,
     emailAsk,
+    backTime,
     proactiveEnabled,
     proactiveMessage,
     proactiveDelaySeconds,
@@ -1713,6 +1743,7 @@ function ChatEditorSettings({
       sound_enabled: soundEnabled,
       springy_messages: springyMessages,
       email_ask: emailAsk,
+      back_time: backTime,
       proactive_enabled: proactiveEnabled,
       proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
       proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
@@ -1888,6 +1919,7 @@ function ChatEditorSettings({
       responseTimeText !== (ws.response_time_text ?? '') ||
       awayText !== (ws.away_text ?? '') ||
       emailAsk !== (ws.email_ask ?? true) ||
+      backTime !== savedBackTime ||
       csatPrompt !== (ws.csat_prompt ?? ''),
     popup:
       proactiveEnabled !== Boolean(ws.proactive_enabled) ||
@@ -3074,46 +3106,67 @@ function ChatEditorSettings({
             </div>
           </>)}
           {topic('waiting', <>
+            <p className="text-xs text-zinc-500">Visitors see one of these at a time, under the chat title and on Home.</p>
             <div>
-              <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
-                <span>How fast you reply</span>
-                <InfoTip text="Optional custom status line under the chat title (leave blank to use your live team availability status)." />
-              </label>
+              <label htmlFor="reply-online" className="block text-xs text-zinc-400 mb-1">When someone is online</label>
               <input
+                id="reply-online"
                 value={responseTimeText}
                 onChange={(e) => setResponseTimeText(e.target.value)}
-                placeholder="Typically replies in under 5 minutes"
+                placeholder="Automatic, from your real reply times"
                 maxLength={80}
                 className={inputCls}
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+            <div>
+              <label htmlFor="reply-away" className="block text-xs text-zinc-400 mb-1">
+                {backTime && hours?.hours_enabled ? 'When nobody is online during your hours' : 'When nobody is online'}
+              </label>
+              <input
+                id="reply-away"
+                value={awayText}
+                onChange={(e) => setAwayText(e.target.value)}
+                placeholder={responseTimeText.trim() || 'We reply within 24 hours'}
+                maxLength={120}
+                className={inputCls}
+              />
+            </div>
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-1.5 mb-1">
-                  <label className="text-xs text-zinc-400">When your team is away</label>
-                  <InfoTip text="Shown in Home & Chat header when your team is away. Leave blank for default." />
-                </div>
-                <input
-                  value={awayText}
-                  onChange={(e) => setAwayText(e.target.value)}
-                  placeholder="We reply within 24 hours"
-                  maxLength={120}
-                  className={inputCls}
-                />
+                <div className="text-xs text-zinc-400">When you're closed, say when you're back</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  {hours?.hours_enabled ? (
+                    <>
+                      Outside your hours ({hoursLabel(hours)}) visitors see{' '}
+                      {backTime ? `“We're back tomorrow at ${clock(hours.start)}”, in their own time zone.` : 'the text above.'}
+                    </>
+                  ) : (
+                    <>
+                      Works once your working hours are set in General & Setup, under Team availability.{' '}
+                      {onOpenGeneral && (
+                        <button type="button" onClick={onOpenGeneral} className="text-sky-400 hover:underline">
+                          Open General & Setup
+                        </button>
+                      )}
+                    </>
+                  )}
+                </p>
               </div>
-              <div>
-                <div className="flex items-center gap-1.5 mb-1">
-                  <label className="text-xs text-zinc-400">Rating question</label>
-                  <InfoTip text="Question shown when asking a visitor to rate a closed chat or resolved ticket." />
-                </div>
-                <input
-                  value={csatPrompt}
-                  onChange={(e) => setCsatPrompt(e.target.value)}
-                  placeholder="How did we do?"
-                  maxLength={120}
-                  className={inputCls}
-                />
-              </div>
+              <Switch checked={backTime} onChange={setBackTime} label="When closed, say when you're back" />
+            </div>
+            <div className="pt-3 border-t border-white/[0.06]">
+              <label htmlFor="rating-question" className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+                <span>Rating question</span>
+                <InfoTip text="Question shown when asking a visitor to rate a closed chat or resolved ticket." />
+              </label>
+              <input
+                id="rating-question"
+                value={csatPrompt}
+                onChange={(e) => setCsatPrompt(e.target.value)}
+                placeholder="How did we do?"
+                maxLength={120}
+                className={inputCls}
+              />
             </div>
             <div className="pt-3 border-t border-white/[0.06]">
               <div className="flex items-start justify-between gap-4">
