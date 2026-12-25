@@ -21,16 +21,21 @@ export function SideList<Id extends string>({
   groups,
   page,
   onOpen,
+  scrolls = false,
 }: {
   label: string;
   groups: { title: string; rows: SideRow<Id>[] }[];
   page: Id | null;
   onOpen: (id: Id) => void;
+  /** The card stays put and its rows scroll inside when they don't all fit. */
+  scrolls?: boolean;
 }) {
   return (
     <nav
       aria-label={label}
-      className="relative flex flex-col gap-0.5 p-1.5 bg-white/[0.04] border border-white/[0.03] rounded-[22px]"
+      className={`relative flex flex-col gap-0.5 p-1.5 bg-white/[0.04] border border-white/[0.03] rounded-[22px] ${
+        scrolls ? 'max-h-full overflow-y-auto overscroll-contain no-scrollbar [&>*]:shrink-0' : ''
+      }`}
     >
       <SlidingPill activeKey={page} className="!rounded-[15px] bg-white/[0.09]" />
       {groups.map((g, gi) => (
@@ -46,7 +51,7 @@ export function SideList<Id extends string>({
                 onClick={() => onOpen(r.id)}
                 data-active={active}
                 aria-current={active ? 'true' : undefined}
-                className={`relative z-10 min-h-[42px] flex items-center gap-2.5 pl-[7px] pr-2.5 rounded-[15px] text-left transition-colors ${active ? '' : 'hover:bg-white/[0.04]'}`}
+                className={`relative z-10 min-h-[42px] ${scrolls ? '[@media(max-height:760px)]:min-h-[40px]' : ''} flex items-center gap-2.5 pl-[7px] pr-2.5 rounded-[15px] text-left transition-colors ${active ? '' : 'hover:bg-white/[0.04]'}`}
               >
                 <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${r.tint}`}>
                   <Icon className="w-[18px] h-[18px]" />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, Sparkles, Square } from 'lucide-react';
+import { Check, Mic, Sparkles, X } from 'lucide-react';
 
 import { api } from '../api';
 
@@ -19,6 +19,9 @@ type SpeechRecognitionLike = {
   start: () => void;
   stop: () => void;
   abort: () => void;
+  onaudiostart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
   onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
   onerror: ((e: { error: string }) => void) | null;
   onend: (() => void) | null;
@@ -46,8 +49,7 @@ export function sameWords(heard: string, cleaned: string): boolean {
   return realWords(heard) === realWords(cleaned);
 }
 
-const SILENCE_STOP_MS = 6000;
-const BARS = 28;
+const SILENCE_STOP_MS = 12000; // the same as in the visitors' chat
 const UNDO_MS = 30000;
 
 /** Join spoken words onto what is already typed: a space between, a capital after a sentence. */
@@ -74,7 +76,19 @@ type Session = {
   applied: string; // the reply box after the browser's words went in
 };
 
-type Meter = { ctx: AudioContext; stream: MediaStream; raf: number };
+type Meter = { ctx: AudioContext; stream: MediaStream };
+
+/** What the sound wave draws from. A ref, so the page isn't redrawn with every bar. */
+type Sound = {
+  analyser: AnalyserNode | null;
+  began: number; // 0 until the microphone is allowed
+  talking: boolean;
+  heardUntil: number;
+};
+const SILENT: Sound = { analyser: null, began: 0, talking: false, heardUntil: 0 };
+
+/** Phones lend the microphone to one listener only, so there the wave follows the words instead. */
+const touchOnly = () => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
 export function useDictation(text: string, setText: (t: string) => void) {
   const [supported] = useState(() => typeof window !== 'undefined' && speechCtor() !== null);
@@ -84,9 +98,6 @@ export function useDictation(text: string, setText: (t: string) => void) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [undoText, setUndoText] = useState<{ cleaned: string; raw: string } | null>(null);
-  const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
-  const [seconds, setSeconds] = useState(0);
-  const [metered, setMetered] = useState(false);
 
   const textRef = useRef(text);
   textRef.current = text;
@@ -100,17 +111,15 @@ export function useDictation(text: string, setText: (t: string) => void) {
   const finishingRef = useRef(false);
   const silenceRef = useRef<number | undefined>(undefined);
   const audioRef = useRef<Meter | null>(null);
-  const tickRef = useRef<number | undefined>(undefined);
+  const soundRef = useRef<Sound>({ ...SILENT });
   const abortRef = useRef<AbortController | null>(null);
 
   const releaseAudio = () => {
     const a = audioRef.current;
     audioRef.current = null;
     if (!a) return;
-    cancelAnimationFrame(a.raf);
     a.stream.getTracks().forEach((t) => t.stop());
     void a.ctx.close().catch(() => undefined);
-    setMetered(false);
   };
 
   const armSilence = () => {
@@ -167,11 +176,10 @@ export function useDictation(text: string, setText: (t: string) => void) {
     finishingRef.current = true;
     activeRef.current = false;
     window.clearTimeout(silenceRef.current);
-    window.clearInterval(tickRef.current);
+    soundRef.current = { ...SILENT };
     recRef.current = null;
     setListening(false);
     setInterim('');
-    setLevels(Array(BARS).fill(0));
     const session = sessionRef.current;
     sessionRef.current = null;
     releaseAudio();
@@ -180,8 +188,9 @@ export function useDictation(text: string, setText: (t: string) => void) {
     await polish(session);
   };
 
-  // A live sound wave from the microphone's loudness. Optional: if it fails, the bars idle-animate.
+  // The microphone's loudness, for the wave. Optional: without it the wave moves with the words.
   const startAudio = async () => {
+    if (touchOnly() || audioRef.current) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!activeRef.current) {
@@ -190,29 +199,12 @@ export function useDictation(text: string, setText: (t: string) => void) {
       }
       const ctx = new AudioContext();
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.7;
+      analyser.fftSize = 512;
       ctx.createMediaStreamSource(stream).connect(analyser);
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      let last = 0;
-      const loop = (t: number) => {
-        if (!audioRef.current) return;
-        audioRef.current.raf = requestAnimationFrame(loop);
-        if (t - last < 60) return;
-        last = t;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const level = Math.min(1, Math.sqrt(sum / data.length) * 4.5);
-        setLevels((prev) => [...prev.slice(1), level]);
-      };
-      audioRef.current = { ctx, stream, raf: requestAnimationFrame(loop) };
-      setMetered(true);
+      audioRef.current = { ctx, stream };
+      soundRef.current.analyser = analyser;
     } catch {
-      /* no meter: the bars fall back to a gentle idle wave */
+      /* no meter: the wave moves with the words */
     }
   };
 
@@ -236,6 +228,7 @@ export function useDictation(text: string, setText: (t: string) => void) {
     rec.onresult = (e) => {
       armSilence();
       if (cancelledRef.current) return;
+      soundRef.current.heardUntil = performance.now() + 500;
       let pending = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -254,6 +247,19 @@ export function useDictation(text: string, setText: (t: string) => void) {
         }
       }
       setInterim(pending.trim());
+    };
+    rec.onaudiostart = () => {
+      // The microphone is allowed: the time starts now.
+      if (recRef.current !== rec || soundRef.current.began) return;
+      soundRef.current.began = Date.now();
+      armSilence();
+      void startAudio();
+    };
+    rec.onspeechstart = () => {
+      soundRef.current.talking = true;
+    };
+    rec.onspeechend = () => {
+      soundRef.current.talking = false;
     };
     rec.onerror = (e) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
@@ -275,11 +281,7 @@ export function useDictation(text: string, setText: (t: string) => void) {
       sessionRef.current = null;
       return;
     }
-    armSilence();
     setListening(true);
-    setSeconds(0);
-    tickRef.current = window.setInterval(() => setSeconds((s) => s + 1), 1000);
-    void startAudio();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -298,6 +300,15 @@ export function useDictation(text: string, setText: (t: string) => void) {
     recRef.current?.abort();
   }, []);
 
+  /** The cross: stop, and put the reply box back as it was before talking. */
+  const discard = useCallback(() => {
+    const session = sessionRef.current;
+    if (session && textRef.current === session.applied && session.applied !== session.base) {
+      setTextRef.current(session.base);
+    }
+    cancel();
+  }, [cancel]);
+
   /** Put back the words exactly as the browser heard them. */
   const undo = useCallback(() => {
     setUndoText((u) => {
@@ -312,7 +323,6 @@ export function useDictation(text: string, setText: (t: string) => void) {
       abortRef.current?.abort();
       recRef.current?.abort();
       window.clearTimeout(silenceRef.current);
-      window.clearInterval(tickRef.current);
       releaseAudio();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -349,12 +359,11 @@ export function useDictation(text: string, setText: (t: string) => void) {
     error,
     notice,
     canUndo: undoText !== null,
-    levels,
-    seconds,
-    metered,
+    sound: soundRef,
     start,
     stop,
     cancel,
+    discard,
     undo,
   };
 }
@@ -401,124 +410,154 @@ export function DictationStatus({
 }
 
 const STYLE = `
-@keyframes ha-mic-ring { 0% { transform: scale(1); opacity: .55 } 100% { transform: scale(2.1); opacity: 0 } }
-@keyframes ha-mic-idle { 0%,100% { transform: scaleY(.25) } 50% { transform: scaleY(.9) } }
 @keyframes ha-mic-bar-in { from { opacity: 0; transform: translateY(6px) scale(.98) } to { opacity: 1; transform: none } }
-@keyframes ha-mic-dot { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
-.ha-mic-ring { animation: ha-mic-ring 1.6s cubic-bezier(.2,.6,.3,1) infinite }
-.ha-mic-ring-2 { animation-delay: .8s }
+@keyframes ha-mic-open { from { opacity: 0; clip-path: inset(0 100% 0 0) } to { opacity: 1; clip-path: inset(0) } }
+@keyframes ha-mic-pop { from { opacity: 0; transform: scale(.6) } }
 .ha-mic-bar-in { animation: ha-mic-bar-in .28s cubic-bezier(.2,.8,.2,1) both }
-.ha-mic-dot { animation: ha-mic-dot 1.2s ease-in-out infinite }
-.ha-mic-idle { animation: ha-mic-idle 1.1s ease-in-out infinite }
+.ha-mic-open { animation: ha-mic-open .32s cubic-bezier(.22,1,.36,1) }
+.ha-mic-pop { animation: ha-mic-pop .24s cubic-bezier(.34,1.4,.64,1) }
 @keyframes ha-mic-shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
 @keyframes ha-mic-spark { 0%,100% { transform: scale(1) rotate(0); opacity: .8 } 50% { transform: scale(1.18) rotate(12deg); opacity: 1 } }
 .ha-mic-shimmer { background: linear-gradient(90deg, #a1a1aa 0%, #a1a1aa 35%, #f5f3ff 50%, #a1a1aa 65%, #a1a1aa 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ha-mic-shimmer 1.6s linear infinite }
 .ha-mic-spark { animation: ha-mic-spark 1.2s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) {
-  .ha-mic-ring, .ha-mic-idle, .ha-mic-bar-in, .ha-mic-dot, .ha-mic-shimmer, .ha-mic-spark { animation: none }
+  .ha-mic-open, .ha-mic-pop, .ha-mic-bar-in, .ha-mic-shimmer, .ha-mic-spark { animation: none }
   .ha-mic-shimmer { color: #d4d4d8 }
 }
 `;
 
-/** The mic button for the reply toolbar: grey when idle, red with pulsing rings while listening. */
-export function MicButton({
-  listening,
-  onToggle,
-  disabled = false,
-}: {
-  listening: boolean;
-  onToggle: () => void;
-  disabled?: boolean;
-}) {
-  const label = listening ? 'Stop voice typing' : 'Voice typing: talk and it becomes text';
+/** The mic button for the reply toolbar. While it listens, VoiceBar takes the toolbar's place. */
+export function MicButton({ onStart }: { onStart: () => void }) {
   return (
     <button
       type="button"
-      aria-label={label}
-      aria-pressed={listening || undefined}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`group relative apple-press h-8 w-8 rounded-full inline-flex items-center justify-center shrink-0 transition-colors duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
-        listening ? 'bg-rose-500 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.08]'
-      }`}
+      aria-label="Voice typing: talk and it becomes text"
+      onClick={onStart}
+      className="group relative apple-press h-8 w-8 rounded-full inline-flex items-center justify-center shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
     >
-      <style>{STYLE}</style>
-      {listening && (
-        <>
-          <span aria-hidden className="ha-mic-ring absolute inset-0 rounded-full bg-rose-500/60" />
-          <span aria-hidden className="ha-mic-ring ha-mic-ring-2 absolute inset-0 rounded-full bg-rose-500/60" />
-        </>
-      )}
-      <span className="relative">{listening ? <Square className="w-3 h-3 fill-current" /> : <Mic className="w-4 h-4" />}</span>
+      <Mic className="w-4 h-4" />
       <span
         role="tooltip"
         className="pointer-events-none absolute bottom-full mb-2 right-0 whitespace-nowrap rounded-lg bg-zinc-800 px-2 py-1 text-[11px] text-zinc-100 opacity-0 group-hover:opacity-100 transition-opacity z-50"
       >
-        {listening ? 'Stop' : 'Voice typing'}
+        Voice typing
       </span>
     </button>
   );
 }
 
-/** Shown above the toolbar while listening: live sound wave, the words being heard, time. */
-export function ListeningBar({
-  interim,
-  levels,
-  seconds,
-  live,
-  placeholder = 'Listening… start talking',
+const STEP = 5; // px from bar to bar
+const EVERY = 70; // ms per bar
+
+/** One bar every 70 ms, new ones on the right, gliding left. Quiet moments are dots.
+ *  The visitors' chat draws the same wave (drawWave in widget.js). */
+function SoundWave({ sound }: { sound: React.MutableRefObject<Sound> }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const g = canvas?.getContext('2d');
+    if (!canvas || !g) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const data = new Uint8Array(512);
+    const bars: number[] = [];
+    let level = 0;
+    let last = 0;
+    let raf = 0;
+    const draw = (now: number) => {
+      raf = requestAnimationFrame(draw);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w) return;
+      if (!last || now - last > 1000) last = now;
+      while (now - last >= EVERY) {
+        last += EVERY;
+        const { analyser, talking, heardUntil } = sound.current;
+        let loud = 0;
+        if (analyser && analyser.context.state === 'running') {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const d of data) sum += ((d - 128) / 128) ** 2;
+          loud = Math.min(1, Math.max(0, Math.sqrt(sum / data.length) - 0.008) * 6);
+        } else if (talking || now < heardUntil) {
+          loud = 0.25 + Math.random() * 0.5;
+        }
+        level += (loud - level) * (loud > level ? 0.7 : 0.4);
+        bars.push(level);
+        if (bars.length > 400) bars.shift();
+      }
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      g.strokeStyle = getComputedStyle(canvas).color;
+      g.lineWidth = 2.5;
+      g.lineCap = 'round';
+      const slide = still ? 0 : ((now - last) / EVERY) * STEP;
+      for (let k = 0; k * STEP < w + STEP; k++) {
+        const x = w - 2 - k * STEP - slide + STEP;
+        if (x > w - 1.5 || x < 1.5) continue;
+        const l = bars[bars.length - 1 - k] ?? 0;
+        const half = Math.max(0.01, l * (h / 2 - 2));
+        g.globalAlpha = (0.35 + Math.min(0.65, l * 1.6)) * Math.min(1, x / 28); // fades out at the left
+        g.beginPath();
+        g.moveTo(x, h / 2 - half);
+        g.lineTo(x, h / 2 + half);
+        g.stroke();
+      }
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [sound]);
+  return <canvas ref={canvasRef} aria-hidden className="ha-mic-open flex-1 min-w-0 w-0 h-8 text-zinc-200" />;
+}
+
+/** Takes the toolbar's place while listening: cancel, the sound wave, the time, done. */
+export function VoiceBar({
+  sound,
+  doneClass,
   onStop,
   onCancel,
 }: {
-  interim: string;
-  levels: number[];
-  seconds: number;
-  /** True when the wave follows the real microphone; false shows a gentle idle wave. */
-  live: boolean;
-  placeholder?: string;
+  sound: React.MutableRefObject<Sound>;
+  doneClass: string;
   onStop: () => void;
   onCancel: () => void;
 }) {
-  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const { began } = sound.current;
+      setSeconds(began ? Math.floor((Date.now() - began) / 1000) : 0);
+    }, 250);
+    return () => window.clearInterval(t);
+  }, [sound]);
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="ha-mic-bar-in mt-1.5 mb-1 flex items-center gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.07] px-3 py-2"
-    >
+    <div role="group" aria-label="Listening" className="flex items-center gap-2 pt-2">
       <style>{STYLE}</style>
-      <span className="ha-mic-dot w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-      <div className="flex items-center gap-[2px] h-6 shrink-0" aria-hidden>
-        {levels.map((l, i) => (
-          <span
-            key={i}
-            className={`w-[3px] h-6 rounded-full bg-rose-400 origin-center transition-transform duration-100 ${live ? '' : 'ha-mic-idle'}`}
-            style={
-              live
-                ? { transform: `scaleY(${Math.max(0.12, l)})`, opacity: 0.45 + l * 0.55 }
-                : { animationDelay: `${(i % 7) * 0.12}s`, opacity: 0.6 }
-            }
-          />
-        ))}
-      </div>
-      <p className="flex-1 min-w-0 truncate text-[13px] italic text-zinc-400">
-        {interim || placeholder}
-      </p>
-      <span className="text-[11px] tabular-nums text-rose-300/80 shrink-0">{time}</span>
       <button
         type="button"
         onClick={onCancel}
-        className="hidden sm:inline text-[11px] text-zinc-500 hover:text-zinc-200 shrink-0"
-        title="Esc"
+        aria-label="Cancel voice typing"
+        title="Cancel (Esc)"
+        className="ha-mic-pop w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
       >
-        Cancel
+        <X className="w-[18px] h-[18px]" />
       </button>
+      <SoundWave sound={sound} />
+      <span className="text-xs tabular-nums text-zinc-400 shrink-0">
+        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+      </span>
       <button
         type="button"
         onClick={onStop}
-        className="apple-press text-[12px] font-medium px-2.5 py-1 rounded-full bg-rose-500 text-white hover:bg-rose-400 shrink-0"
+        aria-label="Done, keep the words"
+        title="Done (Enter)"
+        className={`ha-mic-pop w-[30px] h-[30px] rounded-full flex items-center justify-center shrink-0 shadow-sm active:scale-95 ${doneClass}`}
       >
-        Done
+        <Check className="w-4 h-4 stroke-[2.5]" />
       </button>
     </div>
   );

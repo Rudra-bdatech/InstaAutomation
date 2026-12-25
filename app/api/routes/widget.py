@@ -672,10 +672,7 @@ async def widget_test_page(
             attrs.append("data-open='1'")
             if view in {"home", "messages", "chat", "updates"}:
                 attrs.append(f"data-view='{view}'")
-        body = (
-            "<p style='font-size:13px;color:#6b7280'>Live preview. Chats you send here are "
-            "real and appear in your Inbox.</p>"
-        )
+        body = ""  # the dashboard says beside it that these chats are real
     else:
         body = (
             "<h1 style='font-size:20px'>Widget preview</h1>"

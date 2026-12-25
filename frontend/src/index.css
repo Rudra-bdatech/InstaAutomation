@@ -353,7 +353,11 @@
   background-color: #18181b !important;
   color: #ffffff !important;
 }
-:root[data-theme="light"] .bg-white[class*="text-[#0a0a0a]"]:hover {
+:root[data-theme="light"] .bg-white[class*="disabled:bg-white/"]:disabled {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+  color: #a1a1aa !important;
+}
+:root[data-theme="light"] .bg-white[class*="text-[#0a0a0a]"]:not(:disabled):hover {
   background-color: #3f3f46 !important;
 }
 
@@ -453,7 +457,8 @@
 /* Light mode for the new card style (rounded-[22px]: Overview, Projects, Knowledge).
    Dark mode gets its depth from glows; on white those turn into grey smudges, so light mode
    uses white cards with a very soft shadow, and crisp light shadows on the icon tiles. */
-:root[data-theme="light"] main [class*="rounded-[22px]"] {
+:root[data-theme="light"] main [class*="rounded-[22px]"],
+:root[data-theme="light"] .topic-cards [class*="rounded-[22px]"] {
   background-color: #ffffff !important;
   border-color: rgba(0, 0, 0, 0.06) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.04) !important;

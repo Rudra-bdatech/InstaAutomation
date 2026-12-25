@@ -8,18 +8,27 @@ import { usePhone } from './SwipeChatRow';
  * page per topic); computers like the Mac's (the list on the left, the chosen topic beside it).
  */
 
-export type GeneralPage = 'ai' | 'website' | 'hours' | 'replies' | 'teams' | 'fields' | 'banners' | 'photos';
+const GENERAL_PAGES = ['ai', 'website', 'hours', 'replies', 'teams', 'fields', 'banners', 'photos'] as const;
+export type GeneralPage = (typeof GENERAL_PAGES)[number];
 
-const pageOf = (state: unknown) =>
-  (state as { settingsPage?: GeneralPage } | null)?.settingsPage ?? null;
+function pageOf<Id extends string>(state: unknown, ids: readonly Id[]): Id | null {
+  const page = (state as { settingsPage?: Id } | null)?.settingsPage;
+  return page && ids.includes(page) ? page : null;
+}
+
+/** What scrolls the topics: a part of the page marked for it, or the whole page. */
+const scrollerOf = (box: HTMLElement | null) =>
+  box?.querySelector<HTMLElement>('[data-topic-scroll]') ?? box?.closest('main') ?? null;
 
 /**
  * Which topic is open (null: the phone's list). It is kept in the browser's history, so the phone's own
  * back button or swipe goes back to the list, and a refresh stays on the topic.
  */
-export function useGeneralPage() {
+export const useGeneralPage = () => useTopicPage<GeneralPage>(GENERAL_PAGES, 'ai');
+
+export function useTopicPage<Id extends string>(ids: readonly Id[], first: Id) {
   const phone = usePhone();
-  const [page, setPage] = useState<GeneralPage | null>(() => pageOf(window.history.state));
+  const [page, setPage] = useState<Id | null>(() => pageOf(window.history.state, ids));
   const [cameBack, setCameBack] = useState(false);
   const [moved, setMoved] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
@@ -27,13 +36,13 @@ export function useGeneralPage() {
   const shown = useRef(page);
 
   useEffect(() => {
-    const onPop = (e: PopStateEvent) => setPage(pageOf(e.state));
+    const onPop = (e: PopStateEvent) => setPage(pageOf(e.state, ids));
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, []);
+  }, [ids]);
 
-  const open = useCallback((next: GeneralPage) => {
-    listAt.current = phone ? (box.current?.closest('main')?.scrollTop ?? 0) : 0;
+  const open = useCallback((next: Id) => {
+    listAt.current = phone ? (scrollerOf(box.current)?.scrollTop ?? 0) : 0;
     if (phone) window.history.pushState({ settingsPage: next }, '', window.location.pathname);
     // Computers: choosing a topic is not a step to go back through.
     else window.history.replaceState({ settingsPage: next, noList: true }, '', window.location.pathname);
@@ -53,21 +62,21 @@ export function useGeneralPage() {
     shown.current = page;
     setCameBack(page === null);
     setMoved(true);
-    const main = box.current?.closest('main');
+    const main = scrollerOf(box.current);
     if (main) main.scrollTop = page === null ? listAt.current : 0;
   }, [page]);
 
-  return { phone, page: phone ? page : (page ?? 'ai'), cameBack, moved, box, open, back };
+  return { phone, page: phone ? page : (page ?? first), cameBack, moved, box, open, back };
 }
 
 export type GeneralRow = SideRow<GeneralPage>;
 
-interface ListProps {
-  groups: { title: string; rows: GeneralRow[] }[];
-  onOpen: (id: GeneralPage) => void;
+interface ListProps<Id extends string> {
+  groups: { title: string; rows: SideRow<Id>[] }[];
+  onOpen: (id: Id) => void;
 }
 
-export function SettingsPhoneList({ groups, cameBack, onOpen }: ListProps & { cameBack: boolean }) {
+export function SettingsPhoneList<Id extends string>({ groups, cameBack, onOpen }: ListProps<Id> & { cameBack: boolean }) {
   return (
     <div className={`space-y-5 ${cameBack ? 'ios-view-pop' : ''}`}>
       {groups.map((g) => (
@@ -104,7 +113,7 @@ export function SettingsPhoneList({ groups, cameBack, onOpen }: ListProps & { ca
   );
 }
 
-export function SettingsBack({ onBack }: { onBack: () => void }) {
+export function SettingsBack({ label, onBack }: { label: string; onBack: () => void }) {
   return (
     <button
       type="button"
@@ -112,7 +121,7 @@ export function SettingsBack({ onBack }: { onBack: () => void }) {
       className="apple-press -ml-1.5 min-h-[36px] inline-flex items-center gap-0.5 pr-3 text-[15px] font-medium apple-blue-text"
     >
       <ChevronLeft className="w-5 h-5" />
-      General
+      {label}
     </button>
   );
 }
@@ -126,8 +135,8 @@ export function SettingsGroup({
   nav,
   children,
 }: {
-  id: GeneralPage;
-  nav: { page: GeneralPage | null; moved: boolean };
+  id: string;
+  nav: { page: string | null; moved: boolean };
   children: ReactNode;
 }) {
   const state = nav.page === id ? (nav.moved ? 'ios-view-push' : '') : 'hidden';

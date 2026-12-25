@@ -11,6 +11,7 @@ import {
   EyeOff,
   Globe,
   Home,
+  Image as ImageIcon,
   Link2,
   CircleUserRound,
   Megaphone,
@@ -28,6 +29,7 @@ import {
   Sun,
   Tag,
   Trash2,
+  Type,
   Users,
   ListChecks,
   UsersRound,
@@ -39,6 +41,7 @@ import {
   SettingsGroup,
   SettingsPhoneList,
   useGeneralPage,
+  useTopicPage,
   type GeneralRow,
 } from './SettingsPhoneList';
 import { CustomFieldsCard } from './CustomFields';
@@ -48,7 +51,7 @@ import { SavedRepliesCard } from './SavedRepliesCard';
 import { WorkingHoursCard } from './WorkingHoursCard';
 import RotatingText from './RotatingText';
 import OverlayScrollbar from './OverlayScrollbar';
-import { SideList } from './SideList';
+import { SideList, type SideRow } from './SideList';
 import { SWIPE_ROW, useShowActive } from './swipeRow';
 import {
   api,
@@ -161,6 +164,8 @@ export function ProjectSettings({
   const [preview, setPreview] = useState<PreviewValues | null>(null);
   const [phonePreview, setPhonePreview] = useState(false);
   const nav = useGeneralPage();
+  const editorNav = useTopicPage<EditorPage>(EDITOR_PAGES, 'brand');
+  const [editorKey, setEditorKey] = useState(0);  // a new one starts the editor again from what is saved
   const [unsaved, setUnsaved] = useState({ website: false, hours: false });
   const websiteUnsaved = useCallback((v: boolean) => setUnsaved((u) => ({ ...u, website: v })), []);
   const hoursUnsaved = useCallback((v: boolean) => setUnsaved((u) => ({ ...u, hours: v })), []);
@@ -219,6 +224,7 @@ export function ProjectSettings({
     <SettingsTabs section={isGeneral ? 'general' : 'chat-editor'} onChange={onSectionChange} showBanners={bannersOn} />
   );
 
+  const sites = project.widget_origins?.length ?? 0;  // team members aren't told the websites
   const topics: { title: string; rows: GeneralRow[] }[] = [
     {
       title: 'Chatbot',
@@ -228,9 +234,9 @@ export function ProjectSettings({
           id: 'website',
           title: 'Website chatbot',
           detail:
-            project.widget_origins.length === 0
+            sites === 0
               ? 'Not set up'
-              : `${project.widget_origins.length} ${project.widget_origins.length === 1 ? 'website' : 'websites'}`,
+              : `${sites} ${sites === 1 ? 'website' : 'websites'}`,
           unsaved: unsaved.website,
           icon: Globe,
           tint: 'bg-sky-500/15 text-sky-300',
@@ -283,16 +289,16 @@ export function ProjectSettings({
       <button
         type="button"
         onClick={() => setPhonePreview(true)}
-        className="lg:hidden apple-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[#0a0a0a] text-xs font-medium"
+        className="xl:hidden apple-press inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[#0a0a0a] text-xs font-medium"
       >
         <Eye className="w-3.5 h-3.5" />
         Preview
       </button>
     );
     return (
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col lg:flex-row gap-1.5 apple-enter">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col xl:flex-row gap-1.5 apple-enter">
         {/* Left Card: Chat Editor Controls */}
-        <section className="w-full lg:w-[34rem] shrink-0 flex-1 lg:flex-initial min-h-0 flex flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
+        <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#141416] border border-[#262629] rounded-xl overflow-hidden">
           <header className="shrink-0 px-5 py-3 md:py-0 md:h-[60px] border-b border-[#262629] flex flex-col justify-center gap-3">
             {mobileSwitcher}
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -309,7 +315,7 @@ export function ProjectSettings({
                     aria-label="Chat Editor access"
                   >
                     <span
-                      className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white/[0.14] text-white text-xs font-medium select-none"
+                      className="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full bg-white/[0.14] text-white text-xs font-medium select-none"
                       title="Admins always have access to Chat Editor"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
@@ -330,7 +336,7 @@ export function ProjectSettings({
                           'team-access',
                         )
                       }
-                      className={`inline-flex items-center gap-2 h-8 pl-3.5 pr-1.5 rounded-full text-xs font-medium transition-colors duration-200 select-none ${teamChatEditor
+                      className={`inline-flex items-center gap-2 h-7 pl-3.5 pr-1.5 rounded-full text-xs font-medium transition-colors duration-200 select-none ${teamChatEditor
                         ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35'
                         : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border border-transparent'
                         }`}
@@ -356,22 +362,23 @@ export function ProjectSettings({
               )}
             </div>
           </header>
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar relative p-4 md:p-5 space-y-4">
-            {banners}
-            <ChatEditorSettings
-              project={project}
-              onSave={save}
-              saved={saved}
-              onPreviewChange={setPreview}
-            />
-            <OverlayScrollbar keep="chat-editor" topInset={0} />
-          </div>
+          <div className="shrink-0 px-4 pt-4 empty:hidden">{banners}</div>
+          <ChatEditorSettings
+            key={editorKey}
+            project={project}
+            onSave={save}
+            saved={saved}
+            onPreviewChange={setPreview}
+            nav={editorNav}
+            onUndo={() => setEditorKey((k) => k + 1)}
+          />
         </section>
 
         {/* Right Card: Live Preview */}
         <LivePreview
           widgetKey={project.widget_key}
           values={preview}
+          topic={editorNav.page}
           phoneOpen={phonePreview}
           onPhoneClose={() => setPhonePreview(false)}
         />
@@ -381,7 +388,7 @@ export function ProjectSettings({
 
   return (
     <div ref={nav.box} className="min-w-0 space-y-4 max-md:space-y-5">
-      {nav.phone && nav.page && isGeneral ? <SettingsBack onBack={nav.back} /> : mobileSwitcher}
+      {nav.phone && nav.page && isGeneral ? <SettingsBack label="General" onBack={nav.back} /> : mobileSwitcher}
 
       {/* Main Settings Content */}
       <div className="min-w-0">
@@ -646,6 +653,7 @@ interface PreviewValues {
   homeCoverUrl: string;
   helpIcons: boolean;
   suggestedPreview: { id: number; title: string }[];
+  suggestedIds: string;
   responseTimeText: string;
   chatWallpaper: ChatWallpaper;
   bubbleStyle: BubbleStyle;
@@ -744,20 +752,29 @@ function cleanProactiveRules(list: ProactiveRule[]): ProactiveRule[] {
     .filter((x): x is ProactiveRule => x !== null);
 }
 
+type PreviewMode = 'home' | 'messages' | 'chat' | 'launcher';
+
+/** A common phone's screen, without the browser's bars. */
+const PHONE = { width: 390, height: 664 };
+/** How far below the header the cards beside the preview start. */
+const CARD_LINE = 16;
+
 function LivePreview({
   widgetKey,
   values,
+  topic,
   phoneOpen,
   onPhoneClose,
 }: {
   widgetKey: string;
   values: PreviewValues | null;
+  topic: EditorPage | null;
   phoneOpen: boolean;
   onPhoneClose: () => void;
 }) {
   const [src, setSrc] = useState('');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
-  const [previewMode, setPreviewMode] = useState<'home' | 'messages' | 'chat' | 'launcher'>('home');
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('home');
   const [hostTheme, setHostTheme] = useState<'dark' | 'light'>(() =>
     document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
   );
@@ -766,6 +783,23 @@ function LivePreview({
   const previewModeRef = useRef(previewMode);
   previewModeRef.current = previewMode;
   const skipNextReloadRef = useRef(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 }); // the room there is for the preview
+
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  // Opening a topic shows the screen it changes.
+  useEffect(() => {
+    if (topic) setPreviewMode(EDITOR_VIEW[topic]);
+  }, [topic]);
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
@@ -785,7 +819,9 @@ function LivePreview({
     if (!values) return;
     const prev = prevValuesRef.current;
     prevValuesRef.current = values;
-    if (!prev || prev === values) return;
+    // The article titles load a moment after the page does: that is no edit.
+    const edits = (v: PreviewValues) => JSON.stringify({ ...v, suggestedPreview: null });
+    if (!prev || edits(prev) === edits(values)) return;
 
     const launcherChanged =
       values.position !== prev.position ||
@@ -817,7 +853,7 @@ function LivePreview({
       values.homeCoverUrl !== prev.homeCoverUrl ||
       JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
       JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks) ||
-      JSON.stringify(values.suggestedPreview) !== JSON.stringify(prev.suggestedPreview);
+      values.suggestedIds !== prev.suggestedIds;
 
     const chatChanged =
       values.greeting !== prev.greeting ||
@@ -1006,71 +1042,91 @@ function LivePreview({
       : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
     }`;
 
-  const themeGroup = (cls: string) => (
-    <div className={`${cls} items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1`} role="group" aria-label="Website background">
-      <button type="button" onClick={() => setHostTheme('dark')} className={previewToggleCls(hostTheme === 'dark')} title="Dark website background">
-        <Moon className="w-3.5 h-3.5" />
-      </button>
-      <button type="button" onClick={() => setHostTheme('light')} className={previewToggleCls(hostTheme === 'light')} title="Light website background">
-        <Sun className="w-3.5 h-3.5" />
-      </button>
+  // The chat gets the room it has on a real page, so it opens at its real size: the page in the
+  // preview is as tall as this window, cut off just above the chat. The chat's top sits on the same
+  // line as the cards beside it. Where it can't fit, everything shrinks together instead of the
+  // chat getting shorter than visitors see it.
+  const isPhone = device === 'mobile';
+  const fills = !isPhone && box.w <= 480; // on a phone the chat fills the screen anyway
+  const windowH = window.innerHeight;
+  const chatH = Math.min(560, windowH - 112);
+  const lift = values?.bottomOffset ?? 20;
+  // From the chat's top to the page's end. Alone, the button may move up into the chat's place.
+  const need = isPhone ? PHONE.height + 12 : chatH + 66 + (previewMode === 'launcher' ? 20 : Math.max(20, lift));
+  const spare = isPhone ? -CARD_LINE : Math.min(10, Math.max(0, lift - 8)); // empty page under the button
+  const scale = fills ? 1 : Math.min(1, (box.h - CARD_LINE + spare) / need);
+  const page = isPhone
+    ? { ...PHONE, top: CARD_LINE, left: (box.w - (PHONE.width + 12) * scale) / 2 }
+    : fills
+      ? { width: box.w, height: box.h, top: 0, left: 0 }
+      : { width: box.w / scale, height: windowH, top: CARD_LINE + (need - windowH) * scale, left: 0 };
+
+  const screens = (
+    <div className="grid grid-cols-4 xl:flex gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Screen to preview">
+      {(
+        [
+          ['home', 'Home'],
+          ['messages', 'Messages'],
+          ['chat', 'Chat'],
+          ['launcher', 'Button'],
+        ] as const
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => setPreviewMode(id)}
+          aria-pressed={previewMode === id}
+          className={`${previewToggleCls(previewMode === id)} justify-center`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
+  const roundBtn =
+    'apple-press w-[38px] h-[38px] rounded-full items-center justify-center bg-white/[0.05] border border-white/[0.08] text-zinc-300 hover:text-white hover:bg-white/[0.1] transition-colors';
+  const deviceLabel = isPhone ? 'Shown on a phone. Switch to a computer' : 'Shown on a computer. Switch to a phone';
+  const themeLabel = hostTheme === 'dark' ? 'Dark website. Switch to a light one' : 'Light website. Switch to a dark one';
 
   return (
     <aside
-      className={`${phoneOpen ? 'fixed inset-0 z-[70] flex' : 'hidden'} lg:static lg:z-auto lg:flex flex-1 min-w-0 min-h-0 flex-col bg-[#141416] lg:border border-[#262629] lg:rounded-xl overflow-hidden`}
+      className={`${phoneOpen ? 'fixed inset-0 z-[70] flex' : 'hidden'} xl:static xl:z-auto xl:flex xl:w-[524px] xl:shrink-0 min-h-0 flex-col bg-[#141416] xl:border border-[#262629] xl:rounded-xl overflow-hidden`}
     >
-      <div className="shrink-0 px-4 lg:px-5 py-2.5 lg:py-0 lg:h-[60px] border-b border-[#262629] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center justify-between gap-3 w-full lg:w-auto">
-          <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-white">Live preview</h2>
-          <div className="lg:hidden flex items-center gap-2">
-            {themeGroup('inline-flex')}
-            <button
-              type="button"
-              onClick={onPhoneClose}
-              className="apple-press h-9 px-4 rounded-full bg-white text-[#0a0a0a] text-xs font-semibold"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-          <div className="hidden lg:inline-flex items-center gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview device">
-            <button type="button" onClick={() => setDevice('desktop')} className={previewToggleCls(device === 'desktop')} title="Desktop size">
-              <Monitor className="w-3.5 h-3.5" />
-              <span>Desktop</span>
-            </button>
-            <button type="button" onClick={() => setDevice('mobile')} className={previewToggleCls(device === 'mobile')} title="Mobile size">
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Mobile</span>
-            </button>
-          </div>
-          {themeGroup('hidden lg:inline-flex')}
-          <div className="flex lg:inline-flex w-full lg:w-auto items-center justify-between gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Preview state">
-            <button type="button" onClick={() => setPreviewMode('home')} className={previewToggleCls(previewMode === 'home')}>
-              Home
-            </button>
-            <button type="button" onClick={() => setPreviewMode('messages')} className={previewToggleCls(previewMode === 'messages')}>
-              Messages
-            </button>
-            <button type="button" onClick={() => setPreviewMode('chat')} className={previewToggleCls(previewMode === 'chat')}>
-              Chat
-            </button>
-            <button type="button" onClick={() => setPreviewMode('launcher')} className={previewToggleCls(previewMode === 'launcher')}>
-              Launcher
-            </button>
-          </div>
+      <div className="shrink-0 px-4 py-2.5 xl:py-0 xl:h-[60px] border-b border-[#262629] flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-1.5 text-[17px] font-semibold tracking-[-0.02em] text-white">
+          Preview
+          <InfoTip
+            text={`Chats you send here are real and appear in your Inbox. ${
+              scale < 0.995 ? `Shown at ${Math.round(scale * 100)}% so it fits this window.` : 'Shown at its real size.'
+            }`}
+          />
+        </h2>
+        <div className="hidden xl:block">{screens}</div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => setDevice(isPhone ? 'desktop' : 'mobile')} className={`hidden xl:inline-flex ${roundBtn}`} title={deviceLabel} aria-label={deviceLabel}>
+            {isPhone ? <Smartphone className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
+          </button>
+          <button type="button" onClick={() => setHostTheme(hostTheme === 'dark' ? 'light' : 'dark')} className={`inline-flex ${roundBtn}`} title={themeLabel} aria-label={themeLabel}>
+            {hostTheme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onPhoneClose}
+            className="xl:hidden apple-press h-9 px-4 rounded-full bg-white text-[#0a0a0a] text-xs font-semibold"
+          >
+            Done
+          </button>
         </div>
       </div>
-      <div className="flex-1 min-h-0 p-2 lg:p-4 flex items-center justify-center">
+      <div className="xl:hidden shrink-0 p-3">{screens}</div>
+      <div ref={boxRef} className={`flex-1 min-h-0 relative overflow-hidden ${hostTheme === 'light' ? 'bg-[#f4f4f5]' : 'bg-[#1e1e20]'}`}>
         <div
-          className={`overflow-hidden bg-white/[0.04] transition-all duration-200 ${device === 'mobile'
-            ? 'w-[375px] max-w-full h-full max-h-[700px] rounded-[32px] border-[6px] border-zinc-800 shadow-2xl'
-            : 'w-full h-full rounded-[18px] border border-white/[0.06]'
-            }`}
+          className={`absolute origin-top-left overflow-hidden ${
+            isPhone ? 'box-content rounded-[32px] border-[6px] border-zinc-800 shadow-2xl' : ''
+          }`}
+          style={{ ...page, transform: scale < 1 ? `scale(${scale})` : undefined }}
         >
-          {src && <iframe key={src} src={src} title="Chat widget live preview" className="w-full h-full border-0" />}
+          {src && box.h > 0 && <iframe key={src} src={src} title="Widget preview" className="w-full h-full block" />}
         </div>
       </div>
     </aside>
@@ -1313,12 +1369,42 @@ function buildAiPrompt(opts: {
 }
 
 /** Visual appearance & launcher settings for the website chat widget (Chat Editor page). */
+const EDITOR_PAGES = [
+  'brand', 'text', 'wallpaper', 'button', 'home', 'links', 'help', 'messages', 'waiting', 'popup', 'where',
+] as const;
+type EditorPage = (typeof EDITOR_PAGES)[number];
+type EditorRow = SideRow<EditorPage>;
+
+const EDITOR_INFO: Record<EditorPage, string> = {
+  brand: 'The name, logo and colours visitors see, light or dark, and the small line at the bottom.',
+  text: 'Fonts, text size, and the shape and colour of the message bubbles.',
+  wallpaper: 'The background behind the messages.',
+  button: 'The round button that opens the chat: where it sits on your website and how it looks.',
+  home: 'The first screen visitors see: its headline, cover picture and layout.',
+  links: 'Questions visitors can tap instead of typing, and cards that open a page of your website.',
+  help: 'Let visitors find answers in your Help Center without leaving the chat.',
+  messages: "The bot's first message, and what visitors can use while they write.",
+  waiting: 'What visitors read while they wait for your team, and how you ask for a rating afterwards.',
+  popup: 'A small message next to the chat button that invites visitors to chat.',
+  where: 'Which pages and devices show the chat. The preview here always shows it.',
+};
+
+/** The screen the live preview turns to when a topic is opened. */
+const EDITOR_VIEW: Record<EditorPage, PreviewMode> = {
+  brand: 'home', text: 'chat', wallpaper: 'chat', button: 'launcher', home: 'home', links: 'home',
+  help: 'home', messages: 'chat', waiting: 'home', popup: 'launcher', where: 'launcher',
+};
+
 function ChatEditorSettings({
   project,
   onSave,
   saved,
   onPreviewChange,
+  nav,
+  onUndo,
 }: {
+  nav: ReturnType<typeof useTopicPage<EditorPage>>;
+  onUndo: () => void;
   project: ProjectDetail;
   onSave: (data: Record<string, unknown>, label: string) => Promise<void>;
   saved: string | null;
@@ -1515,6 +1601,7 @@ function ChatEditorSettings({
       homeCover,
       homeCoverUrl: homeCoverUrl.trim(),
       helpIcons,
+      suggestedIds: suggestedIds.join(),
       suggestedPreview: suggestedIds
         .map((id) => ({ id, title: titleOf(id) ?? '' }))
         .filter((a) => a.title),
@@ -1728,75 +1815,129 @@ function ChatEditorSettings({
       },
     });
 
-  const lookDirty =
-    title !== (ws.title ?? '') ||
-    color !== (ws.color ?? '#111827') ||
-    headerStyle !== (ws.header_style ?? 'default') ||
-    (headerStyle !== 'default' && headerColor !== (ws.header_color || '#071b3d')) ||
-    (headerStyle === 'solid' && headerSolidHeight !== (ws.header_solid_height ?? 50)) ||
-    (headerStyle === 'gradient' &&
-      (headerColor2 !== (ws.header_color_2 || ws.color || '#0b5cff') ||
-        headerGradientType !== (ws.header_gradient_type ?? 'glow') ||
-        headerGradientHeight !== (ws.header_gradient_height ?? 80) ||
-        (headerGradientType === 'custom' &&
-          headerGradientAngle !== (ws.header_gradient_angle ?? 135)))) ||
-    greeting !== (ws.greeting ?? '') ||
-    avatarUrl !== (ws.avatar_url ?? '') ||
-    theme !== (ws.theme ?? 'light');
+  /** What was typed but not saved yet, topic by topic. */
+  const dirty: Record<EditorPage, boolean> = {
+    brand:
+      title !== (ws.title ?? '') ||
+      color !== (ws.color ?? '#111827') ||
+      avatarUrl !== (ws.avatar_url ?? '') ||
+      theme !== (ws.theme ?? 'light') ||
+      headerStyle !== (ws.header_style ?? 'default') ||
+      (headerStyle !== 'default' && headerColor !== (ws.header_color || '#071b3d')) ||
+      (headerStyle === 'solid' && headerSolidHeight !== (ws.header_solid_height ?? 50)) ||
+      (headerStyle === 'gradient' &&
+        (headerColor2 !== (ws.header_color_2 || ws.color || '#0b5cff') ||
+          headerGradientType !== (ws.header_gradient_type ?? 'glow') ||
+          headerGradientHeight !== (ws.header_gradient_height ?? 80) ||
+          (headerGradientType === 'custom' &&
+            headerGradientAngle !== (ws.header_gradient_angle ?? 135)))) ||
+      showPoweredBy !== Boolean(ws.show_powered_by) ||
+      poweredByText !== (ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist') ||
+      poweredByUrl !== (ws.powered_by_url ?? ''),
+    text:
+      bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
+      fontFamily !== savedFont ||
+      headingFont !== savedHeadingFont ||
+      textSize !== savedTextSize ||
+      visitorBubbleColor !== (ws.visitor_bubble_color ?? '') ||
+      botBubbleColor !== (ws.bot_bubble_color ?? ''),
+    wallpaper: chatWallpaper !== (ws.chat_wallpaper ?? 'none'),
+    home:
+      homeHeadline !== (ws.home_headline ?? 'Hi there 👋') ||
+      homeSubtitle !== (ws.home_subtitle ?? 'How can we help?') ||
+      homeHeadlineColor !== (ws.home_headline_color ?? '') ||
+      homeSubtitleColor !== (ws.home_subtitle_color ?? '') ||
+      homeLogoPosition !== (ws.home_logo_position ?? 'left') ||
+      headerAlign !== (ws.header_align ?? 'left') ||
+      headerUnderline !== Boolean(ws.header_underline) ||
+      headerUnderlineHome !== Boolean(ws.header_underline_home) ||
+      homeAsk !== Boolean(ws.home_ask) ||
+      homeStretch !== Boolean(ws.home_stretch) ||
+      homeCover !== (ws.home_cover ?? 'none') ||
+      homeCoverUrl.trim() !== (ws.home_cover_url ?? ''),
+    links:
+      JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
+      JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
+      JSON.stringify(cleanHomeLinks(homeLinks)) !==
+      JSON.stringify(cleanHomeLinks(ws.home_links ?? [])),
+    help:
+      helpTab !== Boolean(ws.help_tab) ||
+      helpIcons !== Boolean(ws.help_icons) ||
+      JSON.stringify(suggestedPayload) !==
+        JSON.stringify({
+          article_ids: ws.suggested_articles?.article_ids ?? [],
+          rules: ws.suggested_articles?.rules ?? [],
+        }),
+    button:
+      position !== (ws.position ?? 'right') ||
+      clampOffset(sideOffset) !== (ws.side_offset ?? 20) ||
+      clampOffset(bottomOffset) !== (ws.bottom_offset ?? 20) ||
+      launcherStyle !== (ws.launcher_style ?? 'circle') ||
+      launcherLabel !== (ws.launcher_label ?? 'Chat with us') ||
+      launcherIcon !== (ws.launcher_icon ?? 'robot') ||
+      launcherLogoUrl !== (ws.launcher_logo_url ?? ''),
+    messages:
+      greeting !== (ws.greeting ?? '') ||
+      inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
+      showAttachments !== (ws.show_attachments ?? true) ||
+      showEmoji !== (ws.show_emoji ?? true) ||
+      showVoice !== (ws.show_voice ?? true) ||
+      soundEnabled !== (ws.sound_enabled ?? true) ||
+      springyMessages !== (ws.springy_messages ?? true),
+    waiting:
+      responseTimeText !== (ws.response_time_text ?? '') ||
+      awayText !== (ws.away_text ?? '') ||
+      emailAsk !== (ws.email_ask ?? true) ||
+      csatPrompt !== (ws.csat_prompt ?? ''),
+    popup:
+      proactiveEnabled !== Boolean(ws.proactive_enabled) ||
+      proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
+      clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5) ||
+      JSON.stringify(cleanProactiveRules(proactiveRules)) !==
+      JSON.stringify(cleanProactiveRules(ws.proactive_rules ?? [])),
+    where:
+      showOnMobile !== (ws.show_on_mobile !== false) ||
+      JSON.stringify(linesToList(hideOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.hide_on_paths))) ||
+      JSON.stringify(linesToList(showOnlyOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.show_only_on_paths))),
+  };
 
-  const launcherDirty =
-    position !== (ws.position ?? 'right') ||
-    clampOffset(sideOffset) !== (ws.side_offset ?? 20) ||
-    clampOffset(bottomOffset) !== (ws.bottom_offset ?? 20) ||
-    launcherStyle !== (ws.launcher_style ?? 'circle') ||
-    launcherLabel !== (ws.launcher_label ?? 'Chat with us') ||
-    launcherIcon !== (ws.launcher_icon ?? 'robot') ||
-    launcherLogoUrl !== (ws.launcher_logo_url ?? '');
-
-  const homeDirty =
-    homeHeadline !== (ws.home_headline ?? 'Hi there 👋') ||
-    homeSubtitle !== (ws.home_subtitle ?? 'How can we help?') ||
-    homeHeadlineColor !== (ws.home_headline_color ?? '') ||
-    homeSubtitleColor !== (ws.home_subtitle_color ?? '') ||
-    homeLogoPosition !== (ws.home_logo_position ?? 'left') ||
-    headerAlign !== (ws.header_align ?? 'left') ||
-    headerUnderline !== Boolean(ws.header_underline) ||
-    headerUnderlineHome !== Boolean(ws.header_underline_home) ||
-    responseTimeText !== (ws.response_time_text ?? '') ||
-    helpTab !== Boolean(ws.help_tab) ||
-    homeAsk !== Boolean(ws.home_ask) ||
-    homeStretch !== Boolean(ws.home_stretch) ||
-    homeCover !== (ws.home_cover ?? 'none') ||
-    homeCoverUrl.trim() !== (ws.home_cover_url ?? '') ||
-    helpIcons !== Boolean(ws.help_icons) ||
-    JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
-    JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
-    JSON.stringify(cleanHomeLinks(homeLinks)) !==
-    JSON.stringify(cleanHomeLinks(ws.home_links ?? [])) ||
-    JSON.stringify(suggestedPayload) !==
-      JSON.stringify({
-        article_ids: ws.suggested_articles?.article_ids ?? [],
-        rules: ws.suggested_articles?.rules ?? [],
-      });
-
-  const composerDirty =
-    inputPlaceholder !== (ws.input_placeholder ?? 'Ask a question…') ||
-    showAttachments !== (ws.show_attachments ?? true) ||
-    showEmoji !== (ws.show_emoji ?? true) ||
-    showVoice !== (ws.show_voice ?? true) ||
-    soundEnabled !== (ws.sound_enabled ?? true) ||
-    springyMessages !== (ws.springy_messages ?? true) ||
-    emailAsk !== (ws.email_ask ?? true) ||
-    proactiveEnabled !== Boolean(ws.proactive_enabled) ||
-    proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
-    clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5) ||
-    JSON.stringify(cleanProactiveRules(proactiveRules)) !==
-    JSON.stringify(cleanProactiveRules(ws.proactive_rules ?? [])) ||
-    awayText !== (ws.away_text ?? '') ||
-    showOnMobile !== (ws.show_on_mobile !== false) ||
-    JSON.stringify(linesToList(hideOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.hide_on_paths))) ||
-    JSON.stringify(linesToList(showOnlyOnPaths)) !== JSON.stringify(linesToList(listToLines(ws.show_only_on_paths))) ||
-    csatPrompt !== (ws.csat_prompt ?? '');
+  const row = (id: EditorPage, title: string, icon: EditorRow['icon'], tint: string, detail?: string): EditorRow => ({
+    id, title, icon, tint, detail, unsaved: dirty[id],
+  });
+  const onOff = (on: boolean) => (on ? 'On' : 'Off');
+  const groups: { title: string; rows: EditorRow[] }[] = [
+    {
+      title: 'Look',
+      rows: [
+        row('brand', 'Logo & colours', Palette, 'bg-sky-500/15 text-sky-300'),
+        row('text', 'Text & bubbles', Type, 'bg-violet-500/15 text-violet-300'),
+        row('wallpaper', 'Wallpaper', ImageIcon, 'bg-teal-500/15 text-teal-300'),
+      ],
+    },
+    {
+      title: 'Screens',
+      rows: [
+        row('button', 'Chat button', MousePointerClick, 'bg-emerald-500/15 text-emerald-300'),
+        row('home', 'Home screen', Home, 'bg-amber-500/15 text-amber-300'),
+        row('links', 'Questions & links', Link2, 'bg-sky-500/15 text-sky-300'),
+        row('help', 'Help articles', BookOpen, 'bg-violet-500/15 text-violet-300', onOff(helpTab)),
+      ],
+    },
+    {
+      title: 'Chatting',
+      rows: [
+        row('messages', 'Messages', MessageSquare, 'bg-emerald-500/15 text-emerald-300'),
+        row('waiting', 'Waiting & rating', Clock, 'bg-amber-500/15 text-amber-300'),
+      ],
+    },
+    {
+      title: 'On your website',
+      rows: [
+        row('popup', 'Welcome pop-up', Megaphone, 'bg-teal-500/15 text-teal-300', onOff(proactiveEnabled)),
+        row('where', 'Where it shows', Globe, 'bg-sky-500/15 text-sky-300'),
+      ],
+    },
+  ];
 
   // A doodle wallpaper brings its own visitor bubble colour, unless one is picked below.
   // "Auto" follows each visitor's device; here it is shown in the dashboard's own mode.
@@ -1809,1386 +1950,1372 @@ function ChatEditorSettings({
   const greyBrand = Math.max(r, g, b) < 70 || (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b) < 0.35;
   const wallpaperAccent = visitorBubbleColor || (greyBrand ? '#007aff' : color);
 
-  const isBrandingDefault =
-    chatWallpaper === 'none' &&
+  const isTextDefault =
     bubbleStyle === 'rounded' &&
     fontFamily === 'system' &&
     headingFont === '' &&
     textSize === 'medium' &&
     visitorBubbleColor === '' &&
-    botBubbleColor === '' &&
-    !showPoweredBy &&
-    poweredByText === 'Powered by HelpAssist' &&
-    poweredByUrl === '';
+    botBubbleColor === '';
 
-  const resetBrandingDefaults = () => {
-    setChatWallpaper('none');
+  const resetText = () => {
     setBubbleStyle('rounded');
     setFontFamily('system');
     setHeadingFont('');
     setTextSize('medium');
     setVisitorBubbleColor('');
     setBotBubbleColor('');
-    setShowPoweredBy(false);
-    setPoweredByText('Powered by HelpAssist');
-    setPoweredByUrl('');
   };
 
-  const brandingDirty =
-    chatWallpaper !== (ws.chat_wallpaper ?? 'none') ||
-    bubbleStyle !== (ws.bubble_style ?? 'rounded') ||
-    fontFamily !== savedFont ||
-    headingFont !== savedHeadingFont ||
-    textSize !== savedTextSize ||
-    visitorBubbleColor !== (ws.visitor_bubble_color ?? '') ||
-    botBubbleColor !== (ws.bot_bubble_color ?? '') ||
-    showPoweredBy !== Boolean(ws.show_powered_by) ||
-    poweredByText !== (ws.powered_by_text && ws.powered_by_text !== LEGACY_POWERED_BY ? ws.powered_by_text : 'Powered by HelpAssist') ||
-    poweredByUrl !== (ws.powered_by_url ?? '');
-
-  const saveCard = (label: string) => () => onSave(buildPayload(), label);
+  // Phones: the list, then a page per topic. Computers: the list, and the chosen topic beside it.
+  const rows = groups.flatMap((g) => g.rows);
+  const unsaved = rows.filter((r) => r.unsaved);
+  const topic = (id: EditorPage, children: React.ReactNode) => {
+    const row = rows.find((r) => r.id === id)!;
+    const Icon = row.icon;
+    return (
+      <SettingsGroup id={id} nav={nav}>
+        <SectionTitle icon={<Icon />} tint={row.tint} title={row.title} info={EDITOR_INFO[id]} />
+        <div className={card}>{children}</div>
+      </SettingsGroup>
+    );
+  };
 
   return (
-    <>
-      <SectionTitle
-        icon={<Palette className="w-4 h-4 text-sky-300" />}
-        tint="bg-sky-500/15"
-        title="How does it look?"
-        info="Customize the widget title, colours, greeting, avatar, and theme"
-      />
-      <div className={card}>
-        <div className="grid grid-cols-[1fr_auto] gap-3">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Accent colour</label>
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Accent colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
-          </div>
+    <div ref={nav.box} className="topic-cards flex-1 min-h-0 flex">
+      {!nav.phone && (
+        <div className="w-[252px] shrink-0 min-h-0 p-4 pr-0">
+          <SideList label="Chat Editor topics" groups={groups} page={nav.page} onOpen={nav.open} scrolls />
         </div>
-        <div className="space-y-2.5">
-          <label className="block text-xs text-zinc-400">Header & Home background</label>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Header style">
-              {HEADER_STYLES.map((hs) => (
-                <button
-                  key={hs.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={headerStyle === hs.id}
-                  onClick={() => setHeaderStyle(hs.id)}
-                  className={chipBtn(headerStyle === hs.id)}
-                >
-                  {hs.label}
-                </button>
-              ))}
-            </div>
-            {headerStyle === 'solid' && (
-              <input
-                type="color"
-                value={headerColor}
-                onChange={(e) => setHeaderColor(e.target.value)}
-                aria-label="Header colour"
-                className="h-[34px] w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
-              />
-            )}
-          </div>
-          {headerStyle === 'solid' && (
-            <div className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/[0.06] p-3">
-              <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
-                Colour height
-              </span>
-              <input
-                type="range"
-                min={10}
-                max={100}
-                step={10}
-                value={headerSolidHeight}
-                onChange={(e) => setHeaderSolidHeight(Number(e.target.value))}
-                aria-label="Colour height"
-                className="flex-1 accent-white"
-              />
-              <span className="text-xs text-zinc-200 w-10 text-right">{headerSolidHeight}%</span>
+      )}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <div data-topic-scroll className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar relative p-4">
+          {nav.phone && !nav.page && <SettingsPhoneList groups={groups} cameBack={nav.cameBack} onOpen={nav.open} />}
+          {nav.phone && nav.page && (
+            <div className="mb-3">
+              <SettingsBack label="Chat Editor" onBack={nav.back} />
             </div>
           )}
-          {headerStyle === 'gradient' && (
-            <div className="space-y-2.5 rounded-xl bg-black/20 border border-white/[0.06] p-3">
-              <div className="flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
-                  <span>Start</span>
-                  <input
-                    type="color"
-                    value={headerColor}
-                    onChange={(e) => setHeaderColor(e.target.value)}
-                    aria-label="Gradient start colour"
-                    className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
-                  />
-                </label>
-                <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
-                  <span>Glow / End</span>
-                  <input
-                    type="color"
-                    value={headerColor2}
-                    onChange={(e) => setHeaderColor2(e.target.value)}
-                    aria-label="Gradient end colour"
-                    className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
-                  />
-                </label>
+          {topic('brand', <>
+            <div className="grid grid-cols-[1fr_auto] gap-3">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Chat title</label>
+                <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={project.name} maxLength={60} className={inputCls} />
               </div>
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Gradient style">
-                {GRADIENT_TYPES.map((gt) => (
-                  <button
-                    key={gt.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={headerGradientType === gt.id}
-                    onClick={() => setHeaderGradientType(gt.id)}
-                    className={chipBtn(headerGradientType === gt.id)}
-                  >
-                    {gt.label}
-                  </button>
-                ))}
-              </div>
-              {headerGradientType === 'custom' && (
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-zinc-400">Angle</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={360}
-                    value={headerGradientAngle}
-                    onChange={(e) => setHeaderGradientAngle(Number(e.target.value))}
-                    className="flex-1 accent-white"
-                  />
-                  <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientAngle}°</span>
-                </div>
-              )}
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
-                  Gradient height
-                </span>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  step={10}
-                  value={headerGradientHeight}
-                  onChange={(e) => setHeaderGradientHeight(Number(e.target.value))}
-                  aria-label="Gradient height"
-                  className="flex-1 accent-white"
-                />
-                <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientHeight}%</span>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Accent colour</label>
+                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} aria-label="Accent colour" className="h-[42px] w-16 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer" />
               </div>
             </div>
-          )}
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">
-            Greeting <span className="text-zinc-500 font-normal">· each new line creates a separate bubble</span>
-          </label>
-          <textarea
-            rows={3}
-            value={greeting}
-            onChange={(e) => setGreeting(e.target.value)}
-            placeholder={'Hi! How can we help you today?\nAsk me anything.'}
-            maxLength={500}
-            className={`${inputCls} resize-y min-h-[72px]`}
-          />
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
-          <div className="flex flex-wrap items-center gap-2">
-            {avatarUrl.trim().startsWith('http') && (
-              <img
-                src={avatarUrl.trim()}
-                alt=""
-                className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
-              />
-            )}
-            <input
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
-              placeholder="https://yoursite.com/logo.png or upload"
-              maxLength={1000}
-              className={`${inputCls} flex-1 min-w-[160px]`}
-            />
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void uploadAvatar(file);
-              }}
-            />
-            <button
-              type="button"
-              disabled={uploadingAvatar}
-              onClick={() => avatarInputRef.current?.click()}
-              className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
-            >
-              {uploadingAvatar ? 'Uploading…' : 'Upload'}
-            </button>
-            {avatarUrl.trim() && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAvatarUrl('');
-                  void onSave(buildPayload({ avatar_url: '' }), 'chat-editor');
-                }}
-                className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
-        </div>
-        <div>
-          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
-            <span>Theme</span>
-            <InfoTip text="Light or dark to match each visitor's phone or computer. The preview follows your own device." />
-          </label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
-            {THEMES.map((t) => (
-              <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!lookDirty} onClick={saveCard('chat-look')} className={primaryBtn}>
-            Save
-          </button>
-          {saved === 'chat-look' && <span className="text-xs text-emerald-400">Saved</span>}
-        </div>
-      </div>
-
-      <SectionTitle
-        icon={<MousePointerClick className="w-4 h-4 text-emerald-300" />}
-        tint="bg-emerald-500/15"
-        title="Launcher & Positioning"
-        info="Where the chat bubble sits on your website and how it looks"
-      />
-      <div className={card}>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Position</label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher position">
-            {POSITIONS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={position === p.id}
-                onClick={() => setPosition(p.id)}
-                className={chipBtn(position === p.id)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Side spacing (px)</label>
-            <input
-              type="number"
-              min={0}
-              max={120}
-              value={sideOffset}
-              onChange={(e) => setSideOffset(Number(e.target.value))}
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Bottom spacing (px)</label>
-            <input
-              type="number"
-              min={0}
-              max={120}
-              value={bottomOffset}
-              onChange={(e) => setBottomOffset(Number(e.target.value))}
-              className={inputCls}
-            />
-          </div>
-        </div>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Launcher style</label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher style">
-            {LAUNCHER_STYLES.map((ls) => (
-              <button
-                key={ls.id}
-                type="button"
-                role="radio"
-                aria-checked={launcherStyle === ls.id}
-                onClick={() => setLauncherStyle(ls.id)}
-                className={chipBtn(launcherStyle === ls.id)}
-              >
-                {ls.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {launcherStyle === 'pill' && (
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Launcher label</label>
-            <input
-              value={launcherLabel}
-              onChange={(e) => setLauncherLabel(e.target.value)}
-              placeholder="Chat with us"
-              maxLength={30}
-              className={inputCls}
-            />
-          </div>
-        )}
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Launcher icon</label>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher icon">
-            {LAUNCHER_ICONS.map((li) => (
-              <button
-                key={li.id}
-                type="button"
-                role="radio"
-                aria-checked={launcherIcon === li.id}
-                onClick={() => setLauncherIcon(li.id)}
-                className={chipBtn(launcherIcon === li.id)}
-              >
-                {li.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {launcherIcon === 'logo' && (
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Launcher logo (under 5 MB)</label>
-            <div className="flex flex-wrap items-center gap-2">
-              {launcherLogoUrl.trim().startsWith('http') && (
-                <img
-                  src={launcherLogoUrl.trim()}
-                  alt=""
-                  className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
-                />
-              )}
-              <input
-                value={launcherLogoUrl}
-                onChange={(e) => setLauncherLogoUrl(e.target.value)}
-                placeholder="https://yoursite.com/launcher.png or upload"
-                maxLength={1000}
-                className={`${inputCls} flex-1 min-w-[160px]`}
-              />
-              <input
-                ref={launcherLogoInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void uploadLauncherLogo(file);
-                }}
-              />
-              <button
-                type="button"
-                disabled={uploadingLauncherLogo}
-                onClick={() => launcherLogoInputRef.current?.click()}
-                className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
-              >
-                {uploadingLauncherLogo ? 'Uploading…' : 'Upload'}
-              </button>
-              {launcherLogoUrl.trim() && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLauncherLogoUrl('');
-                    void onSave(buildPayload({ launcher_logo_url: '' }), 'chat-editor');
-                  }}
-                  className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            {launcherLogoError && <p className="text-[11px] text-rose-400 mt-1">{launcherLogoError}</p>}
-          </div>
-        )}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!launcherDirty} onClick={saveCard('chat-launcher')} className={primaryBtn}>
-            Save
-          </button>
-          {saved === 'chat-launcher' && <span className="text-xs text-emerald-400">Saved</span>}
-        </div>
-      </div>
-
-      <SectionTitle
-        icon={<Home className="w-4 h-4 text-amber-300" />}
-        tint="bg-amber-500/15"
-        title="Home Screen & Starter Prompts"
-        info="Customize the widget Home hero, response time status, and one-tap starter questions"
-      />
-      <div className={card}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 mb-1">
-              <label className="block text-xs text-zinc-400">Home headline</label>
-              <InfoTip text='Use {name} (or "Hi there") to greet logged-in visitors by first name — falls back to "there" for anonymous visitors.' />
-            </div>
-            <input
-              value={homeHeadline}
-              onChange={(e) => setHomeHeadline(e.target.value)}
-              placeholder="Hi there 👋"
-              maxLength={60}
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Home subtitle</label>
-            <input
-              value={homeSubtitle}
-              onChange={(e) => setHomeSubtitle(e.target.value)}
-              placeholder="How can we help?"
-              maxLength={100}
-              className={inputCls}
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Headline colour</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={homeHeadlineColor || '#a1a1aa'}
-                onChange={(e) => setHomeHeadlineColor(e.target.value)}
-                aria-label="Home headline colour"
-                className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
-              />
-              {homeHeadlineColor ? (
-                <button
-                  type="button"
-                  onClick={() => setHomeHeadlineColor('')}
-                  className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                >
-                  Auto
-                </button>
-              ) : (
-                <span className="text-[11px] text-zinc-500">Auto</span>
-              )}
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1">Subtitle colour</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={homeSubtitleColor || '#ffffff'}
-                onChange={(e) => setHomeSubtitleColor(e.target.value)}
-                aria-label="Home subtitle colour"
-                className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
-              />
-              {homeSubtitleColor ? (
-                <button
-                  type="button"
-                  onClick={() => setHomeSubtitleColor('')}
-                  className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                >
-                  Auto
-                </button>
-              ) : (
-                <span className="text-[11px] text-zinc-500">Auto</span>
-              )}
-            </div>
-          </div>
-        </div>
-        <div>
-          <div className="flex items-center gap-4 border-b border-white/[0.08] mb-2.5" role="tablist">
-            {(
-              [
-                { id: 'logo', label: 'Logo position' },
-                { id: 'align', label: 'Alignment' },
-                { id: 'underline', label: 'Underline' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={layoutTab === t.id}
-                onClick={() => setLayoutTab(t.id)}
-                className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 -mb-px transition-colors ${
-                  layoutTab === t.id
-                    ? 'border-white text-white'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {layoutTab === 'logo' && (
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Home logo position">
-              {HOME_LOGO_POSITIONS.map((lp) => (
-                <button
-                  key={lp.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={homeLogoPosition === lp.id}
-                  onClick={() => setHomeLogoPosition(lp.id)}
-                  className={chipBtn(homeLogoPosition === lp.id)}
-                >
-                  {lp.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {layoutTab === 'align' && (
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Heading alignment">
-              {HEADER_ALIGNS.map((ha) => (
-                <button
-                  key={ha.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={headerAlign === ha.id}
-                  onClick={() => setHeaderAlign(ha.id)}
-                  className={chipBtn(headerAlign === ha.id)}
-                >
-                  {ha.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {layoutTab === 'underline' && (
-            <div className="flex flex-wrap items-center gap-5 py-0.5">
-              <div className="flex items-center gap-2">
-                <Switch checked={headerUnderlineHome} onChange={setHeaderUnderlineHome} label="Home underline" />
-                <span className="text-xs text-zinc-300">Home</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch checked={headerUnderline} onChange={setHeaderUnderline} label="Messages and Tickets underline" />
-                <span className="text-xs text-zinc-300">Messages &amp; Tickets</span>
-              </div>
-            </div>
-          )}
-        </div>
-        <div>
-          <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
-            <span>Response time text</span>
-            <InfoTip text="Optional custom status line under the chat title (leave blank to use your live team availability status)." />
-          </label>
-          <input
-            value={responseTimeText}
-            onChange={(e) => setResponseTimeText(e.target.value)}
-            placeholder="Typically replies in under 5 minutes"
-            maxLength={80}
-            className={inputCls}
-          />
-        </div>
-        <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
-          <div className="min-w-0">
-            <div className="text-xs text-zinc-200">Question box on Home</div>
-            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-              Visitors type their question right on the first screen, instead of tapping "Send us a
-              message" first. The chat opens with it already sent.
-            </p>
-          </div>
-          <Switch checked={homeAsk} onChange={setHomeAsk} label="Question box on Home" />
-        </div>
-        <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
-          <div>
-            <div className="text-xs text-zinc-200">Cover at the top of Home</div>
-            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-              A band of colour or your own picture, with your logo on its edge.
-              {headerStyle !== 'default' && ' On Home it takes the place of the header colour.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cover at the top of Home">
-            {HOME_COVERS.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={homeCover === c.id}
-                onClick={() => setHomeCover(c.id)}
-                className={chipBtn(homeCover === c.id)}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-          {homeCover === 'image' && (
             <div>
+              <label className="block text-xs text-zinc-400 mb-1">Chatbot avatar / logo (optional)</label>
               <div className="flex flex-wrap items-center gap-2">
-                {homeCoverUrl.trim().startsWith('http') && (
+                {avatarUrl.trim().startsWith('http') && (
                   <img
-                    src={homeCoverUrl.trim()}
+                    src={avatarUrl.trim()}
                     alt=""
-                    className="w-20 h-9 rounded-lg object-cover border border-white/[0.1] shrink-0"
+                    className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
                   />
                 )}
                 <input
-                  value={homeCoverUrl}
-                  onChange={(e) => setHomeCoverUrl(e.target.value)}
-                  placeholder="https://yoursite.com/cover.jpg or upload"
-                  aria-label="Cover picture link"
+                  value={avatarUrl}
+                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  placeholder="https://yoursite.com/logo.png or upload"
                   maxLength={1000}
                   className={`${inputCls} flex-1 min-w-[160px]`}
                 />
                 <input
-                  ref={coverInputRef}
+                  ref={avatarInputRef}
                   type="file"
                   accept="image/*"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void uploadCover(file);
+                    if (file) void uploadAvatar(file);
                   }}
                 />
                 <button
                   type="button"
-                  disabled={uploadingCover}
-                  onClick={() => coverInputRef.current?.click()}
+                  disabled={uploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
                   className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
                 >
-                  {uploadingCover ? 'Uploading…' : 'Upload'}
+                  {uploadingAvatar ? 'Uploading…' : 'Upload'}
                 </button>
-              </div>
-              {coverError ? (
-                <p className="text-[11px] text-rose-400 mt-1">{coverError}</p>
-              ) : (
-                <p className="text-[11px] text-zinc-500 mt-1.5">
-                  {homeCoverUrl.trim()
-                    ? 'Wide pictures look best, about 960 × 280.'
-                    : 'Add a picture first. Until then, visitors see Home without a cover.'}
-                </p>
-              )}
-            </div>
-          )}
-          {homeCover !== 'none' && (
-            <div className="flex items-start justify-between gap-4 pt-1">
-              <div>
-                <div className="text-xs text-zinc-200">Stretchy cover</div>
-                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-                  Scroll up at the top of Home and the cover stretches like a rubber band, then springs back.
-                </p>
-              </div>
-              <Switch checked={homeStretch} onChange={setHomeStretch} label="Stretchy cover" />
-            </div>
-          )}
-        </div>
-        <div className="space-y-2 pt-3 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs text-zinc-400">Suggested starter questions (up to 4)</label>
-            {starterPrompts.length < 4 && (
-              <button
-                type="button"
-                onClick={() => setStarterPrompts((cur) => [...cur, ''])}
-                className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-              >
-                + Add question
-              </button>
-            )}
-          </div>
-          {starterPrompts.length === 0 ? (
-            <p className="text-[11px] text-zinc-500">
-              No starter questions yet. Add chips like “Pricing”, “Track order”, or “Book a demo”.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {starterPrompts.map((prompt, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    value={prompt}
-                    onChange={(e) =>
-                      setStarterPrompts((cur) => cur.map((item, i) => (i === idx ? e.target.value : item)))
-                    }
-                    placeholder={['Pricing', 'Track my order', 'Book a demo', 'Talk to support'][idx] ?? 'Starter question'}
-                    maxLength={60}
-                    className={inputCls}
-                  />
+                {avatarUrl.trim() && (
                   <button
                     type="button"
-                    onClick={() => setStarterPrompts((cur) => cur.filter((_, i) => i !== idx))}
-                    className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                    onClick={() => {
+                      setAvatarUrl('');
+                      void onSave(buildPayload({ avatar_url: '' }), 'chat-editor');
+                    }}
+                    className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
                   >
-                    Remove
+                    Clear
                   </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="flex items-center gap-1.5">
-              <label className="text-xs text-zinc-400">Custom link cards</label>
-              <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                setHomeLinks((cur) => [
-                  ...cur,
-                  { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
-                ])
-              }
-              className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-            >
-              + Add link
-            </button>
-          </div>
-          {homeLinks.length === 0 ? (
-            <p className="text-[11px] text-zinc-500">
-              No custom link cards yet. Add links like “Help Center”, “Book a demo”, or “Pricing”.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {homeLinks.map((link, idx) => {
-                const iconOptions: { id: HomeLinkIcon; label: string; Icon: typeof BookOpen }[] = [
-                  { id: 'book', label: 'Docs', Icon: BookOpen },
-                  { id: 'calendar', label: 'Demo', Icon: Calendar },
-                  { id: 'tag', label: 'Pricing', Icon: Tag },
-                  { id: 'sparkles', label: 'Feature', Icon: Sparkles },
-                  { id: 'globe', label: 'Web', Icon: Globe },
-                  { id: 'link', label: 'Link', Icon: Link2 },
-                ];
-                return (
-                  <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        {iconOptions.map(({ id, label, Icon }) => {
-                          const active = (link.icon || 'link') === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              title={label}
-                              onClick={() =>
-                                setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, icon: id } : x)))
-                              }
-                              className={`p-1.5 rounded-lg border text-xs transition-colors ${active
-                                ? 'border-white/25 bg-white/[0.12] text-white'
-                                : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
-                                }`}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {idx > 0 && (
-                          <button
-                            type="button"
-                            title="Move up"
-                            onClick={() =>
-                              setHomeLinks((cur) => {
-                                const next = [...cur];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                return next;
-                              })
-                            }
-                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {idx < homeLinks.length - 1 && (
-                          <button
-                            type="button"
-                            title="Move down"
-                            onClick={() =>
-                              setHomeLinks((cur) => {
-                                const next = [...cur];
-                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                return next;
-                              })
-                            }
-                            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setHomeLinks((cur) => cur.filter((_, i) => i !== idx))}
-                          className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        value={link.title}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
-                        }
-                        placeholder={['Help Center', 'Book a demo', 'Pricing'][idx] ?? 'Link title'}
-                        maxLength={50}
-                        className={inputCls}
-                      />
-                      <input
-                        value={link.subtitle ?? ''}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, subtitle: e.target.value } : x)))
-                        }
-                        placeholder="Subtitle (optional)"
-                        maxLength={80}
-                        className={inputCls}
-                      />
-                    </div>
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <input
-                        value={link.url}
-                        onChange={(e) =>
-                          setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))
-                        }
-                        placeholder="https://docs.yoursite.com"
-                        maxLength={500}
-                        className={`${inputCls} flex-1`}
-                      />
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={link.new_tab !== false}
-                          onChange={(e) =>
-                            setHomeLinks((cur) =>
-                              cur.map((x, i) => (i === idx ? { ...x, new_tab: e.target.checked } : x)),
-                            )
-                          }
-                          className="accent-white rounded"
-                        />
-                        Open in new tab
-                      </label>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
-          <div className="min-w-0">
-            <div className="text-xs text-zinc-200">Help tab</div>
-            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-              Adds Help next to Home and Messages, plus a "Search for help" box on Home. Visitors
-              can search and read your published Help Center articles without leaving the chat.
-              It shows once at least one article is published.
-            </p>
-            {helpTab && publishedArticles === 0 && (
-              <p className="text-[11px] text-amber-300 mt-1.5 leading-relaxed">
-                This project has no published Help Center articles yet, so visitors won't see the
-                Help tab. Publish an article in Help Center and it appears by itself.
-              </p>
-            )}
-            {helpTab && publishedArticles != null && publishedArticles > 0 && (
-              <p className="text-[11px] text-emerald-400 mt-1.5">
-                {publishedArticles} published article{publishedArticles === 1 ? '' : 's'} will show.
-              </p>
-            )}
-          </div>
-          <Switch checked={helpTab} onChange={setHelpTab} label="Help tab" />
-        </div>
-        {helpTab && (
-          <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
-            <div className="min-w-0">
-              <div className="text-xs text-zinc-200">Icons in the Help tab</div>
-              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-                Shows each collection's icon and its one-line description. Both come from your Help
-                Center.
-              </p>
-            </div>
-            <Switch checked={helpIcons} onChange={setHelpIcons} label="Icons in the Help tab" />
-          </div>
-        )}
-        <div className="pt-3 border-t border-white/[0.06] space-y-3">
-          <div>
-            <div className="text-xs text-zinc-200">Suggested articles on Home</div>
-            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-              Up to 5 articles shown on the Home screen, so visitors can find answers without typing.
-              You can show different articles on certain pages of your website.
-            </p>
-          </div>
-          {articleChoices.length === 0 ? (
-            <p className="text-[11px] text-zinc-500">
-              No published Help Center articles yet. Publish some in Help Center to suggest them here.
-            </p>
-          ) : (
-            <>
-              <ArticlePicks
-                ids={suggestedIds}
-                onChange={setSuggestedIds}
-                choices={articleChoices}
-                label="On every page"
-              />
-              {suggestedRules.map((rule, idx) => (
-                <div key={idx} className="rounded-xl bg-black/20 border border-white/[0.06] p-3 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-zinc-400 shrink-0">On page</span>
-                    <input
-                      value={rule.page}
-                      onChange={(e) =>
-                        setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, page: e.target.value } : r)))
-                      }
-                      placeholder="/pricing or /docs/*"
-                      maxLength={120}
-                      className={`${inputCls} flex-1`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSuggestedRules((cur) => cur.filter((_, i) => i !== idx))}
-                      className="text-zinc-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-white/[0.06]"
-                      aria-label="Remove this page"
-                      title="Remove this page"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <ArticlePicks
-                    ids={rule.article_ids}
-                    onChange={(ids) =>
-                      setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, article_ids: ids } : r)))
-                    }
-                    choices={articleChoices}
-                  />
-                </div>
-              ))}
-              {suggestedRules.length < 10 && (
-                <button
-                  type="button"
-                  onClick={() => setSuggestedRules((cur) => [...cur, { page: '', article_ids: [] }])}
-                  className="text-[11px] text-sky-400 hover:text-sky-300"
-                >
-                  + Different articles on a certain page
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!homeDirty} onClick={saveCard('chat-home')} className={primaryBtn}>
-            Save
-          </button>
-          {saved === 'chat-home' && <span className="text-xs text-emerald-400">Saved</span>}
-        </div>
-      </div>
-
-      <SectionTitle
-        icon={<SlidersHorizontal className="w-4 h-4 text-violet-300" />}
-        tint="bg-violet-500/15"
-        title="Composer & Behavior"
-        info="Customize the message input, toolbar icons, sound, and proactive greeting"
-      />
-      <div className={card}>
-        <div>
-          <label className="block text-xs text-zinc-400 mb-1">Input placeholder</label>
-          <input
-            value={inputPlaceholder}
-            onChange={(e) => setInputPlaceholder(e.target.value)}
-            placeholder="Ask a question…"
-            maxLength={80}
-            className={inputCls}
-          />
-        </div>
-        <div className="space-y-3 pt-1 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-2">
-            <span>File & image attachments</span>
-            <Switch checked={showAttachments} onChange={setShowAttachments} label="File and image attachments" />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-            <span>Emoji picker</span>
-            <Switch checked={showEmoji} onChange={setShowEmoji} label="Emoji picker" />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-            <span>Voice input (microphone)</span>
-            <Switch checked={showVoice} onChange={setShowVoice} label="Voice input" />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-            <span>Notification sound</span>
-            <Switch checked={soundEnabled} onChange={setSoundEnabled} label="Notification sound" />
-          </div>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-xs text-zinc-300">Springy messages</div>
-              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-                Messages move apart softly while a visitor scrolls, then settle.
-              </p>
-            </div>
-            <Switch checked={springyMessages} onChange={setSpringyMessages} label="Springy messages" />
-          </div>
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="text-xs text-zinc-300">Offer replies by email</div>
-              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
-                While a visitor waits for your team, they can leave their email to get the reply there too.
-              </p>
-            </div>
-            <Switch checked={emailAsk} onChange={setEmailAsk} label="Offer replies by email" />
-          </div>
-        </div>
-        <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-            <span className="flex items-center gap-1.5">
-              <span>Proactive greeting bubble</span>
-              <InfoTip text="Shows a small pop-up message next to the launcher after a visitor spends a few seconds on your site." />
-            </span>
-            <Switch checked={proactiveEnabled} onChange={setProactiveEnabled} label="Proactive greeting bubble" />
-          </div>
-          {proactiveEnabled && (
-            <div className="grid grid-cols-[1fr_7rem] gap-3">
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Greeting message</label>
-                <input
-                  value={proactiveMessage}
-                  onChange={(e) => setProactiveMessage(e.target.value)}
-                  placeholder="Need help? Ask us anything!"
-                  maxLength={160}
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-zinc-400 mb-1">Delay (sec)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={120}
-                  value={proactiveDelaySeconds}
-                  onChange={(e) => setProactiveDelaySeconds(Number(e.target.value))}
-                  className={inputCls}
-                />
-              </div>
-              <div className="sm:col-span-3 pt-2 border-t border-white/[0.06]">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-1.5">
-                    <label className="text-xs text-zinc-400">URL / page-targeted rules</label>
-                    <InfoTip text="Show a specific proactive message on matching URLs (e.g. /pricing or /docs). First match wins; otherwise falls back to the default message above." />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setProactiveRules((cur) => [...cur, { match: '', message: '' }])
-                    }
-                    className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
-                  >
-                    + Add URL rule
-                  </button>
-                </div>
-                {proactiveRules.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">
-                    No page rules yet. Add rules like <code className="text-zinc-300">/pricing</code> → “Questions about plans?”.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {proactiveRules.map((rule, idx) => (
-                      <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5 space-y-2">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <input
-                            value={rule.match}
-                            onChange={(e) =>
-                              setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, match: e.target.value } : x)))
-                            }
-                            placeholder="/pricing"
-                            maxLength={120}
-                            className={inputCls}
-                          />
-                          <input
-                            value={rule.message}
-                            onChange={(e) =>
-                              setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, message: e.target.value } : x)))
-                            }
-                            placeholder="Questions about plans?"
-                            maxLength={160}
-                            className={`${inputCls} sm:col-span-2`}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[11px] text-zinc-500">Delay override (sec)</span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={120}
-                              value={rule.delay_seconds ?? ''}
-                              onChange={(e) =>
-                                setProactiveRules((cur) =>
-                                  cur.map((x, i) =>
-                                    i === idx
-                                      ? { ...x, delay_seconds: e.target.value === '' ? undefined : Number(e.target.value) }
-                                      : x,
-                                  ),
-                                )
-                              }
-                              placeholder={String(proactiveDelaySeconds)}
-                              className="w-20 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs text-white"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setProactiveRules((cur) => cur.filter((_, i) => i !== idx))}
-                            className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
                 )}
               </div>
+              {avatarError && <p className="text-[11px] text-rose-400 mt-1">{avatarError}</p>}
             </div>
-          )}
-        </div>
-        <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-200">
-            <span>Where to show the chat</span>
-            <InfoTip text="Choose which pages of your website show the chat button. The live preview here always shows it." />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
-            <span className="flex items-center gap-1.5">
-              <span>Show on phones</span>
-              <InfoTip text="On phones the chat opens full screen, like an app. Turn off to hide the chat button on small screens." />
-            </span>
-            <Switch checked={showOnMobile} onChange={setShowOnMobile} label="Show on phones" />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <label className="text-xs text-zinc-400">Hide on these pages</label>
-                <InfoTip text="One page per line. /checkout also hides /checkout/payment. Use * as a wildcard, e.g. /account/*/orders. / means the home page only." />
+              <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+                <span>Theme</span>
+                <InfoTip text="Light or dark to match each visitor's phone or computer. The preview follows your own device." />
+              </label>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Chat theme">
+                {THEMES.map((t) => (
+                  <button key={t.id} type="button" role="radio" aria-checked={theme === t.id} onClick={() => setTheme(t.id)} className={chipBtn(theme === t.id)}>
+                    {t.label}
+                  </button>
+                ))}
               </div>
-              <textarea
-                value={hideOnPaths}
-                onChange={(e) => setHideOnPaths(e.target.value)}
-                placeholder={'/checkout\n/login'}
-                rows={3}
-                className={`${inputCls} resize-y font-mono text-[12px]`}
-              />
             </div>
-            <div>
-              <div className="flex items-center gap-1.5 mb-1">
-                <label className="text-xs text-zinc-400">Show only on these pages</label>
-                <InfoTip text="Optional. Leave empty to show on every page. If filled, the chat shows only on these pages (minus any hidden ones)." />
+            <div className="space-y-2.5">
+              <label className="block text-xs text-zinc-400">Header and Home background</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Header style">
+                  {HEADER_STYLES.map((hs) => (
+                    <button
+                      key={hs.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={headerStyle === hs.id}
+                      onClick={() => setHeaderStyle(hs.id)}
+                      className={chipBtn(headerStyle === hs.id)}
+                    >
+                      {hs.label}
+                    </button>
+                  ))}
+                </div>
+                {headerStyle === 'solid' && (
+                  <input
+                    type="color"
+                    value={headerColor}
+                    onChange={(e) => setHeaderColor(e.target.value)}
+                    aria-label="Header colour"
+                    className="h-[34px] w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+                  />
+                )}
               </div>
-              <textarea
-                value={showOnlyOnPaths}
-                onChange={(e) => setShowOnlyOnPaths(e.target.value)}
-                placeholder="Every page"
-                rows={3}
-                className={`${inputCls} resize-y font-mono text-[12px]`}
-              />
-            </div>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
-          <div>
-            <div className="flex items-center gap-1.5 mb-1">
-              <label className="text-xs text-zinc-400">Offline / away banner text</label>
-              <InfoTip text="Shown in Home & Chat header when your team is away. Leave blank for default." />
-            </div>
-            <input
-              value={awayText}
-              onChange={(e) => setAwayText(e.target.value)}
-              placeholder="We reply within 24 hours"
-              maxLength={120}
-              className={inputCls}
-            />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5 mb-1">
-              <label className="text-xs text-zinc-400">CSAT rating prompt</label>
-              <InfoTip text="Question shown when asking a visitor to rate a closed chat or resolved ticket." />
-            </div>
-            <input
-              value={csatPrompt}
-              onChange={(e) => setCsatPrompt(e.target.value)}
-              placeholder="How did we do?"
-              maxLength={120}
-              className={inputCls}
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
-          <button disabled={!composerDirty} onClick={saveCard('chat-composer')} className={primaryBtn}>
-            Save
-          </button>
-          {saved === 'chat-composer' && <span className="text-xs text-emerald-400">Saved</span>}
-        </div>
-      </div>
-
-      <SectionTitle
-        icon={<Sparkles className="w-4 h-4 text-emerald-300" />}
-        tint="bg-emerald-500/15"
-        title="Visual & Branding"
-        info="Fonts, text size, chat wallpaper, bubble shape and colours, and footer branding."
-      />
-      <div className={card}>
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">Body font</label>
-              <FontPicker label="Body font" value={fontFamily} onChange={(v) => setFontFamily((v || 'system') as FontFamily)} />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1.5">Heading font</label>
-              <FontPicker label="Heading font" value={headingFont} onChange={setHeadingFont} allowSame />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Message text size</label>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['small', 'Small'],
-                  ['medium', 'Medium'],
-                  ['large', 'Large'],
-                ] as const
-              ).map(([id, label]) => (
-                <button key={id} type="button" onClick={() => setTextSize(id)} className={chipBtn(textSize === id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="pt-2 border-t border-white/[0.06]">
-          <label className="block text-xs text-zinc-400 mb-1.5">Chat wallpaper</label>
-          <WidgetWallpaperPicker
-            value={chatWallpaper}
-            onChange={setChatWallpaper}
-            accent={wallpaperAccent}
-            light={wallpaperLight}
-          />
-        </div>
-        <div className="pt-2 border-t border-white/[0.06]">
-          <div>
-            <label className="block text-xs text-zinc-400 mb-1.5">Bubble corners</label>
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['rounded', 'Rounded'],
-                  ['compact', 'Compact'],
-                  ['pill', 'Pill'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setBubbleStyle(id)}
-                  className={chipBtn(bubbleStyle === id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs text-zinc-400">Visitor bubble colour</label>
-              {visitorBubbleColor && (
-                <button
-                  type="button"
-                  onClick={() => setVisitorBubbleColor('')}
-                  className="text-[11px] text-zinc-400 hover:text-white"
-                >
-                  Reset
-                </button>
+              {headerStyle === 'solid' && (
+                <div className="flex items-center gap-3 rounded-xl bg-black/20 border border-white/[0.06] p-3">
+                  <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
+                    Colour height
+                  </span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={10}
+                    value={headerSolidHeight}
+                    onChange={(e) => setHeaderSolidHeight(Number(e.target.value))}
+                    aria-label="Colour height"
+                    className="flex-1 accent-white"
+                  />
+                  <span className="text-xs text-zinc-200 w-10 text-right">{headerSolidHeight}%</span>
+                </div>
+              )}
+              {headerStyle === 'gradient' && (
+                <div className="space-y-2.5 rounded-xl bg-black/20 border border-white/[0.06] p-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                      <span>Start</span>
+                      <input
+                        type="color"
+                        value={headerColor}
+                        onChange={(e) => setHeaderColor(e.target.value)}
+                        aria-label="Gradient start colour"
+                        className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-300">
+                      <span>Glow / End</span>
+                      <input
+                        type="color"
+                        value={headerColor2}
+                        onChange={(e) => setHeaderColor2(e.target.value)}
+                        aria-label="Gradient end colour"
+                        className="h-8 w-12 bg-black/30 border border-white/[0.08] rounded-lg p-0.5 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Gradient style">
+                    {GRADIENT_TYPES.map((gt) => (
+                      <button
+                        key={gt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={headerGradientType === gt.id}
+                        onClick={() => setHeaderGradientType(gt.id)}
+                        className={chipBtn(headerGradientType === gt.id)}
+                      >
+                        {gt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {headerGradientType === 'custom' && (
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-zinc-400">Angle</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={360}
+                        value={headerGradientAngle}
+                        onChange={(e) => setHeaderGradientAngle(Number(e.target.value))}
+                        className="flex-1 accent-white"
+                      />
+                      <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientAngle}°</span>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-zinc-400 shrink-0" title="How far down the Home screen the colour reaches">
+                      Gradient height
+                    </span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={100}
+                      step={10}
+                      value={headerGradientHeight}
+                      onChange={(e) => setHeaderGradientHeight(Number(e.target.value))}
+                      aria-label="Gradient height"
+                      className="flex-1 accent-white"
+                    />
+                    <span className="text-xs text-zinc-200 w-10 text-right">{headerGradientHeight}%</span>
+                  </div>
+                </div>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={visitorBubbleColor || doodleBubble || '#007aff'}
-                onChange={(e) => setVisitorBubbleColor(e.target.value)}
-                className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
-              />
-              <span className="text-[11px] text-zinc-500">
-                {visitorBubbleColor || (doodleBubble ? 'From the wallpaper' : 'Default (accent)')}
-              </span>
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs text-zinc-400">Bot / team bubble colour</label>
-              {botBubbleColor && (
-                <button
-                  type="button"
-                  onClick={() => setBotBubbleColor('')}
-                  className="text-[11px] text-zinc-400 hover:text-white"
-                >
-                  Reset
-                </button>
+            <div className="pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between gap-4 py-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-zinc-300">Show “Powered by” footer</span>
+                  <InfoTip text="Optional small branding footer at the bottom of the widget (off for white-label)" />
+                </div>
+                <Switch checked={showPoweredBy} onChange={setShowPoweredBy} label="Show Powered by footer" />
+              </div>
+              {showPoweredBy && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Footer text</label>
+                    <input
+                      value={poweredByText}
+                      onChange={(e) => setPoweredByText(e.target.value)}
+                      placeholder="Powered by HelpAssist"
+                      maxLength={60}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Footer link (optional)</label>
+                    <input
+                      value={poweredByUrl}
+                      onChange={(e) => setPoweredByUrl(e.target.value)}
+                      placeholder="https://yoursite.com"
+                      maxLength={300}
+                      className={inputCls}
+                    />
+                  </div>
+                </div>
               )}
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={botBubbleColor || '#2c2c2e'}
-                onChange={(e) => setBotBubbleColor(e.target.value)}
-                className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
-              />
-              <span className="text-[11px] text-zinc-500">
-                {botBubbleColor || 'Default (neutral)'}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div className="pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center justify-between gap-4 py-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-zinc-300">Show “Powered by” footer</span>
-              <InfoTip text="Optional small branding footer at the bottom of the widget (off for white-label)" />
-            </div>
-            <Switch checked={showPoweredBy} onChange={setShowPoweredBy} label="Show Powered by footer" />
-          </div>
-          {showPoweredBy && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+          </>)}
+          {topic('text', <>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">Body font</label>
+                  <FontPicker label="Body font" value={fontFamily} onChange={(v) => setFontFamily((v || 'system') as FontFamily)} />
+                </div>
+                <div>
+                  <label className="block text-xs text-zinc-400 mb-1.5">Heading font</label>
+                  <FontPicker label="Heading font" value={headingFont} onChange={setHeadingFont} allowSame />
+                </div>
+              </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Footer text</label>
+                <label className="block text-xs text-zinc-400 mb-1.5">Message text size</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['small', 'Small'],
+                      ['medium', 'Medium'],
+                      ['large', 'Large'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button key={id} type="button" onClick={() => setTextSize(id)} className={chipBtn(textSize === id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="pt-2 border-t border-white/[0.06]">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1.5">Bubble corners</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ['rounded', 'Rounded'],
+                      ['compact', 'Compact'],
+                      ['pill', 'Pill'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setBubbleStyle(id)}
+                      className={chipBtn(bubbleStyle === id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-zinc-400">Visitor bubble colour</label>
+                  {visitorBubbleColor && (
+                    <button
+                      type="button"
+                      onClick={() => setVisitorBubbleColor('')}
+                      className="text-[11px] text-zinc-400 hover:text-white"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={visitorBubbleColor || doodleBubble || '#007aff'}
+                    onChange={(e) => setVisitorBubbleColor(e.target.value)}
+                    className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
+                  />
+                  <span className="text-[11px] text-zinc-500">
+                    {visitorBubbleColor || (doodleBubble ? 'From the wallpaper' : 'Default (accent)')}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-zinc-400">Bot / team bubble colour</label>
+                  {botBubbleColor && (
+                    <button
+                      type="button"
+                      onClick={() => setBotBubbleColor('')}
+                      className="text-[11px] text-zinc-400 hover:text-white"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={botBubbleColor || '#2c2c2e'}
+                    onChange={(e) => setBotBubbleColor(e.target.value)}
+                    className="w-10 h-9 rounded-lg border border-white/[0.08] bg-white/[0.04] cursor-pointer"
+                  />
+                  <span className="text-[11px] text-zinc-500">
+                    {botBubbleColor || 'Default (neutral)'}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end pt-2 border-t border-white/[0.06]">
+              <button
+                type="button"
+                disabled={isTextDefault}
+                onClick={resetText}
+                className="text-xs text-zinc-400 hover:text-white disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 rounded-full hover:bg-white/[0.06] transition-colors"
+              >
+                Reset to defaults
+              </button>
+            </div>
+          </>)}
+          {topic('wallpaper', <>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1.5">Chat wallpaper</label>
+              <WidgetWallpaperPicker
+                value={chatWallpaper}
+                onChange={setChatWallpaper}
+                accent={wallpaperAccent}
+                light={wallpaperLight}
+              />
+            </div>
+          </>)}
+          {topic('home', <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 items-end gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <label className="block text-xs text-zinc-400">Home headline</label>
+                  <InfoTip text='Use {name} (or "Hi there") to greet logged-in visitors by first name — falls back to "there" for anonymous visitors.' />
+                </div>
                 <input
-                  value={poweredByText}
-                  onChange={(e) => setPoweredByText(e.target.value)}
-                  placeholder="Powered by HelpAssist"
+                  value={homeHeadline}
+                  onChange={(e) => setHomeHeadline(e.target.value)}
+                  placeholder="Hi there 👋"
                   maxLength={60}
                   className={inputCls}
                 />
               </div>
               <div>
-                <label className="block text-xs text-zinc-400 mb-1">Footer link (optional)</label>
+                <label className="block text-xs text-zinc-400 mb-1">Home subtitle</label>
                 <input
-                  value={poweredByUrl}
-                  onChange={(e) => setPoweredByUrl(e.target.value)}
-                  placeholder="https://yoursite.com"
-                  maxLength={300}
+                  value={homeSubtitle}
+                  onChange={(e) => setHomeSubtitle(e.target.value)}
+                  placeholder="How can we help?"
+                  maxLength={100}
                   className={inputCls}
                 />
               </div>
             </div>
-          )}
+            <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
+              <div>
+                <div className="text-xs text-zinc-200">Cover at the top of Home</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  A band of colour or your own picture, with your logo on its edge.
+                  {headerStyle !== 'default' && ' On Home it takes the place of the header colour.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cover at the top of Home">
+                {HOME_COVERS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={homeCover === c.id}
+                    onClick={() => setHomeCover(c.id)}
+                    className={chipBtn(homeCover === c.id)}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              {homeCover === 'image' && (
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {homeCoverUrl.trim().startsWith('http') && (
+                      <img
+                        src={homeCoverUrl.trim()}
+                        alt=""
+                        className="w-20 h-9 rounded-lg object-cover border border-white/[0.1] shrink-0"
+                      />
+                    )}
+                    <input
+                      value={homeCoverUrl}
+                      onChange={(e) => setHomeCoverUrl(e.target.value)}
+                      placeholder="https://yoursite.com/cover.jpg or upload"
+                      aria-label="Cover picture link"
+                      maxLength={1000}
+                      className={`${inputCls} flex-1 min-w-[160px]`}
+                    />
+                    <input
+                      ref={coverInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void uploadCover(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingCover}
+                      onClick={() => coverInputRef.current?.click()}
+                      className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
+                    >
+                      {uploadingCover ? 'Uploading…' : 'Upload'}
+                    </button>
+                  </div>
+                  {coverError ? (
+                    <p className="text-[11px] text-rose-400 mt-1">{coverError}</p>
+                  ) : (
+                    <p className="text-[11px] text-zinc-500 mt-1.5">
+                      {homeCoverUrl.trim()
+                        ? 'Wide pictures look best, about 960 × 280.'
+                        : 'Add a picture first. Until then, visitors see Home without a cover.'}
+                    </p>
+                  )}
+                </div>
+              )}
+              {homeCover !== 'none' && (
+                <div className="flex items-start justify-between gap-4 pt-1">
+                  <div>
+                    <div className="text-xs text-zinc-200">Stretchy cover</div>
+                    <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                      Scroll up at the top of Home and the cover stretches like a rubber band, then springs back.
+                    </p>
+                  </div>
+                  <Switch checked={homeStretch} onChange={setHomeStretch} label="Stretchy cover" />
+                </div>
+              )}
+            </div>
+            <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
+              <div className="min-w-0">
+                <div className="text-xs text-zinc-200">Question box on Home</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  Visitors type their question right on the first screen, instead of tapping "Send us a
+                  message" first. The chat opens with it already sent.
+                </p>
+              </div>
+              <Switch checked={homeAsk} onChange={setHomeAsk} label="Question box on Home" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Headline colour</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={homeHeadlineColor || '#a1a1aa'}
+                    onChange={(e) => setHomeHeadlineColor(e.target.value)}
+                    aria-label="Home headline colour"
+                    className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+                  />
+                  {homeHeadlineColor ? (
+                    <button
+                      type="button"
+                      onClick={() => setHomeHeadlineColor('')}
+                      className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    >
+                      Auto
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-zinc-500">Auto</span>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Subtitle colour</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={homeSubtitleColor || '#ffffff'}
+                    onChange={(e) => setHomeSubtitleColor(e.target.value)}
+                    aria-label="Home subtitle colour"
+                    className="h-9 w-14 bg-black/20 border border-white/[0.08] rounded-xl p-1 cursor-pointer"
+                  />
+                  {homeSubtitleColor ? (
+                    <button
+                      type="button"
+                      onClick={() => setHomeSubtitleColor('')}
+                      className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    >
+                      Auto
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-zinc-500">Auto</span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center gap-4 border-b border-white/[0.08] mb-2.5" role="tablist">
+                {(
+                  [
+                    { id: 'logo', label: 'Logo position' },
+                    { id: 'align', label: 'Alignment' },
+                    { id: 'underline', label: 'Underline' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={layoutTab === t.id}
+                    onClick={() => setLayoutTab(t.id)}
+                    className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 -mb-px transition-colors ${
+                      layoutTab === t.id
+                        ? 'border-white text-white'
+                        : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {layoutTab === 'logo' && (
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Home logo position">
+                  {HOME_LOGO_POSITIONS.map((lp) => (
+                    <button
+                      key={lp.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={homeLogoPosition === lp.id}
+                      onClick={() => setHomeLogoPosition(lp.id)}
+                      className={chipBtn(homeLogoPosition === lp.id)}
+                    >
+                      {lp.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {layoutTab === 'align' && (
+                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Heading alignment">
+                  {HEADER_ALIGNS.map((ha) => (
+                    <button
+                      key={ha.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={headerAlign === ha.id}
+                      onClick={() => setHeaderAlign(ha.id)}
+                      className={chipBtn(headerAlign === ha.id)}
+                    >
+                      {ha.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {layoutTab === 'underline' && (
+                <div className="flex flex-wrap items-center gap-5 py-0.5">
+                  <div className="flex items-center gap-2">
+                    <Switch checked={headerUnderlineHome} onChange={setHeaderUnderlineHome} label="Home underline" />
+                    <span className="text-xs text-zinc-300">Home</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Switch checked={headerUnderline} onChange={setHeaderUnderline} label="Messages and Tickets underline" />
+                    <span className="text-xs text-zinc-300">Messages &amp; Tickets</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>)}
+          {topic('links', <>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs text-zinc-400">Questions to tap (up to 4)</label>
+                {starterPrompts.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() => setStarterPrompts((cur) => [...cur, ''])}
+                    className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                  >
+                    + Add question
+                  </button>
+                )}
+              </div>
+              {starterPrompts.length === 0 ? (
+                <p className="text-[11px] text-zinc-500">
+                  No starter questions yet. Add chips like “Pricing”, “Track order”, or “Book a demo”.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {starterPrompts.map((prompt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        value={prompt}
+                        onChange={(e) =>
+                          setStarterPrompts((cur) => cur.map((item, i) => (i === idx ? e.target.value : item)))
+                        }
+                        placeholder={['Pricing', 'Track my order', 'Book a demo', 'Talk to support'][idx] ?? 'Starter question'}
+                        maxLength={60}
+                        className={inputCls}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setStarterPrompts((cur) => cur.filter((_, i) => i !== idx))}
+                        className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs text-zinc-400">Link cards</label>
+                  <InfoTip text="Show clickable cards on the Home screen for Help Center, Pricing, Book a demo, etc." />
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setHomeLinks((cur) => [
+                      ...cur,
+                      { title: '', subtitle: '', url: '', icon: 'book', new_tab: true },
+                    ])
+                  }
+                  className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                >
+                  + Add link
+                </button>
+              </div>
+              {homeLinks.length === 0 ? (
+                <p className="text-[11px] text-zinc-500">
+                  No custom link cards yet. Add links like “Help Center”, “Book a demo”, or “Pricing”.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {homeLinks.map((link, idx) => {
+                    const iconOptions: { id: HomeLinkIcon; label: string; Icon: typeof BookOpen }[] = [
+                      { id: 'book', label: 'Docs', Icon: BookOpen },
+                      { id: 'calendar', label: 'Demo', Icon: Calendar },
+                      { id: 'tag', label: 'Pricing', Icon: Tag },
+                      { id: 'sparkles', label: 'Feature', Icon: Sparkles },
+                      { id: 'globe', label: 'Web', Icon: Globe },
+                      { id: 'link', label: 'Link', Icon: Link2 },
+                    ];
+                    return (
+                      <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1">
+                            {iconOptions.map(({ id, label, Icon }) => {
+                              const active = (link.icon || 'link') === id;
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  title={label}
+                                  onClick={() =>
+                                    setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, icon: id } : x)))
+                                  }
+                                  className={`p-1.5 rounded-lg border text-xs transition-colors ${active
+                                    ? 'border-white/25 bg-white/[0.12] text-white'
+                                    : 'border-transparent text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.05]'
+                                    }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                title="Move up"
+                                onClick={() =>
+                                  setHomeLinks((cur) => {
+                                    const next = [...cur];
+                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                    return next;
+                                  })
+                                }
+                                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {idx < homeLinks.length - 1 && (
+                              <button
+                                type="button"
+                                title="Move down"
+                                onClick={() =>
+                                  setHomeLinks((cur) => {
+                                    const next = [...cur];
+                                    [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                    return next;
+                                  })
+                                }
+                                className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setHomeLinks((cur) => cur.filter((_, i) => i !== idx))}
+                              className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            value={link.title}
+                            onChange={(e) =>
+                              setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)))
+                            }
+                            placeholder={['Help Center', 'Book a demo', 'Pricing'][idx] ?? 'Link title'}
+                            maxLength={50}
+                            className={inputCls}
+                          />
+                          <input
+                            value={link.subtitle ?? ''}
+                            onChange={(e) =>
+                              setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, subtitle: e.target.value } : x)))
+                            }
+                            placeholder="Subtitle (optional)"
+                            maxLength={80}
+                            className={inputCls}
+                          />
+                        </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <input
+                            value={link.url}
+                            onChange={(e) =>
+                              setHomeLinks((cur) => cur.map((x, i) => (i === idx ? { ...x, url: e.target.value } : x)))
+                            }
+                            placeholder="https://docs.yoursite.com"
+                            maxLength={500}
+                            className={`${inputCls} flex-1`}
+                          />
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400 shrink-0 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={link.new_tab !== false}
+                              onChange={(e) =>
+                                setHomeLinks((cur) =>
+                                  cur.map((x, i) => (i === idx ? { ...x, new_tab: e.target.checked } : x)),
+                                )
+                              }
+                              className="accent-white rounded"
+                            />
+                            Open in new tab
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>)}
+          {topic('help', <>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs text-zinc-200">Help tab</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  Adds Help next to Home and Messages, plus a "Search for help" box on Home. Visitors
+                  can search and read your published Help Center articles without leaving the chat.
+                  It shows once at least one article is published.
+                </p>
+                {helpTab && publishedArticles === 0 && (
+                  <p className="text-[11px] text-amber-300 mt-1.5 leading-relaxed">
+                    This project has no published Help Center articles yet, so visitors won't see the
+                    Help tab. Publish an article in Help Center and it appears by itself.
+                  </p>
+                )}
+                {helpTab && publishedArticles != null && publishedArticles > 0 && (
+                  <p className="text-[11px] text-emerald-400 mt-1.5">
+                    {publishedArticles} published article{publishedArticles === 1 ? '' : 's'} will show.
+                  </p>
+                )}
+              </div>
+              <Switch checked={helpTab} onChange={setHelpTab} label="Help tab" />
+            </div>
+            {helpTab && (
+              <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
+                <div className="min-w-0">
+                  <div className="text-xs text-zinc-200">Icons in the Help tab</div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                    Shows each collection's icon and its one-line description. Both come from your Help
+                    Center.
+                  </p>
+                </div>
+                <Switch checked={helpIcons} onChange={setHelpIcons} label="Icons in the Help tab" />
+              </div>
+            )}
+            <div className="pt-3 border-t border-white/[0.06] space-y-3">
+              <div>
+                <div className="text-xs text-zinc-200">Suggested articles on Home</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  Up to 5 articles shown on the Home screen, so visitors can find answers without typing.
+                  You can show different articles on certain pages of your website.
+                </p>
+              </div>
+              {articleChoices.length === 0 ? (
+                <p className="text-[11px] text-zinc-500">
+                  No published Help Center articles yet. Publish some in Help Center to suggest them here.
+                </p>
+              ) : (
+                <>
+                  <ArticlePicks
+                    ids={suggestedIds}
+                    onChange={setSuggestedIds}
+                    choices={articleChoices}
+                    label="On every page"
+                  />
+                  {suggestedRules.map((rule, idx) => (
+                    <div key={idx} className="rounded-xl bg-black/20 border border-white/[0.06] p-3 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-zinc-400 shrink-0">On page</span>
+                        <input
+                          value={rule.page}
+                          onChange={(e) =>
+                            setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, page: e.target.value } : r)))
+                          }
+                          placeholder="/pricing or /docs/*"
+                          maxLength={120}
+                          className={`${inputCls} flex-1`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setSuggestedRules((cur) => cur.filter((_, i) => i !== idx))}
+                          className="text-zinc-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-white/[0.06]"
+                          aria-label="Remove this page"
+                          title="Remove this page"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <ArticlePicks
+                        ids={rule.article_ids}
+                        onChange={(ids) =>
+                          setSuggestedRules((cur) => cur.map((r, i) => (i === idx ? { ...r, article_ids: ids } : r)))
+                        }
+                        choices={articleChoices}
+                      />
+                    </div>
+                  ))}
+                  {suggestedRules.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setSuggestedRules((cur) => [...cur, { page: '', article_ids: [] }])}
+                      className="text-[11px] text-sky-400 hover:text-sky-300"
+                    >
+                      + Different articles on a certain page
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </>)}
+          {topic('button', <>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Position</label>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Launcher position">
+                {POSITIONS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={position === p.id}
+                    onClick={() => setPosition(p.id)}
+                    className={chipBtn(position === p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Space from the side (px)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={sideOffset}
+                  onChange={(e) => setSideOffset(Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Space from the bottom (px)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={bottomOffset}
+                  onChange={(e) => setBottomOffset(Number(e.target.value))}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Button shape</label>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Button shape">
+                {LAUNCHER_STYLES.map((ls) => (
+                  <button
+                    key={ls.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={launcherStyle === ls.id}
+                    onClick={() => setLauncherStyle(ls.id)}
+                    className={chipBtn(launcherStyle === ls.id)}
+                  >
+                    {ls.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {launcherStyle === 'pill' && (
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Words on the button</label>
+                <input
+                  value={launcherLabel}
+                  onChange={(e) => setLauncherLabel(e.target.value)}
+                  placeholder="Chat with us"
+                  maxLength={30}
+                  className={inputCls}
+                />
+              </div>
+            )}
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Button icon</label>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Button icon">
+                {LAUNCHER_ICONS.map((li) => (
+                  <button
+                    key={li.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={launcherIcon === li.id}
+                    onClick={() => setLauncherIcon(li.id)}
+                    className={chipBtn(launcherIcon === li.id)}
+                  >
+                    {li.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {launcherIcon === 'logo' && (
+              <div>
+                <label className="block text-xs text-zinc-400 mb-1">Button logo (under 5 MB)</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  {launcherLogoUrl.trim().startsWith('http') && (
+                    <img
+                      src={launcherLogoUrl.trim()}
+                      alt=""
+                      className="w-9 h-9 rounded-full object-cover border border-white/[0.1] shrink-0"
+                    />
+                  )}
+                  <input
+                    value={launcherLogoUrl}
+                    onChange={(e) => setLauncherLogoUrl(e.target.value)}
+                    placeholder="https://yoursite.com/launcher.png or upload"
+                    maxLength={1000}
+                    className={`${inputCls} flex-1 min-w-[160px]`}
+                  />
+                  <input
+                    ref={launcherLogoInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void uploadLauncherLogo(file);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingLauncherLogo}
+                    onClick={() => launcherLogoInputRef.current?.click()}
+                    className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
+                  >
+                    {uploadingLauncherLogo ? 'Uploading…' : 'Upload'}
+                  </button>
+                  {launcherLogoUrl.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLauncherLogoUrl('');
+                        void onSave(buildPayload({ launcher_logo_url: '' }), 'chat-editor');
+                      }}
+                      className="shrink-0 px-3 py-2 rounded-full text-xs text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {launcherLogoError && <p className="text-[11px] text-rose-400 mt-1">{launcherLogoError}</p>}
+              </div>
+            )}
+          </>)}
+          {topic('messages', <>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">
+                Greeting <span className="text-zinc-500 font-normal">· each new line creates a separate bubble</span>
+              </label>
+              <textarea
+                rows={3}
+                value={greeting}
+                onChange={(e) => setGreeting(e.target.value)}
+                placeholder={'Hi! How can we help you today?\nAsk me anything.'}
+                maxLength={500}
+                className={`${inputCls} resize-y min-h-[72px]`}
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Hint in the typing box</label>
+              <input
+                value={inputPlaceholder}
+                onChange={(e) => setInputPlaceholder(e.target.value)}
+                placeholder="Ask a question…"
+                maxLength={80}
+                className={inputCls}
+              />
+            </div>
+            <div className="space-y-3 pt-1 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300 pt-2">
+                <span>File & image attachments</span>
+                <Switch checked={showAttachments} onChange={setShowAttachments} label="File and image attachments" />
+              </div>
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+                <span>Emoji picker</span>
+                <Switch checked={showEmoji} onChange={setShowEmoji} label="Emoji picker" />
+              </div>
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+                <span>Voice input (microphone)</span>
+                <Switch checked={showVoice} onChange={setShowVoice} label="Voice input" />
+              </div>
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+                <span>Notification sound</span>
+                <Switch checked={soundEnabled} onChange={setSoundEnabled} label="Notification sound" />
+              </div>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-xs text-zinc-300">Springy messages</div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                    Messages move apart softly while a visitor scrolls, then settle.
+                  </p>
+                </div>
+                <Switch checked={springyMessages} onChange={setSpringyMessages} label="Springy messages" />
+              </div>
+            </div>
+          </>)}
+          {topic('waiting', <>
+            <div>
+              <label className="flex items-center gap-1.5 text-xs text-zinc-400 mb-1">
+                <span>How fast you reply</span>
+                <InfoTip text="Optional custom status line under the chat title (leave blank to use your live team availability status)." />
+              </label>
+              <input
+                value={responseTimeText}
+                onChange={(e) => setResponseTimeText(e.target.value)}
+                placeholder="Typically replies in under 5 minutes"
+                maxLength={80}
+                className={inputCls}
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
+              <div>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <label className="text-xs text-zinc-400">When your team is away</label>
+                  <InfoTip text="Shown in Home & Chat header when your team is away. Leave blank for default." />
+                </div>
+                <input
+                  value={awayText}
+                  onChange={(e) => setAwayText(e.target.value)}
+                  placeholder="We reply within 24 hours"
+                  maxLength={120}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <label className="text-xs text-zinc-400">Rating question</label>
+                  <InfoTip text="Question shown when asking a visitor to rate a closed chat or resolved ticket." />
+                </div>
+                <input
+                  value={csatPrompt}
+                  onChange={(e) => setCsatPrompt(e.target.value)}
+                  placeholder="How did we do?"
+                  maxLength={120}
+                  className={inputCls}
+                />
+              </div>
+            </div>
+            <div className="pt-3 border-t border-white/[0.06]">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-xs text-zinc-300">Offer replies by email</div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                    While a visitor waits for your team, they can leave their email to get the reply there too.
+                  </p>
+                </div>
+                <Switch checked={emailAsk} onChange={setEmailAsk} label="Offer replies by email" />
+              </div>
+            </div>
+          </>)}
+          {topic('popup', <>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+                <span className="flex items-center gap-1.5">
+                  <span>Show a welcome pop-up</span>
+                  <InfoTip text="A small message next to the chat button, shown after a visitor spends a few seconds on your website." />
+                </span>
+                <Switch checked={proactiveEnabled} onChange={setProactiveEnabled} label="Show a welcome pop-up" />
+              </div>
+              {proactiveEnabled && (
+                <div className="grid grid-cols-[1fr_7rem] gap-3">
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Greeting message</label>
+                    <input
+                      value={proactiveMessage}
+                      onChange={(e) => setProactiveMessage(e.target.value)}
+                      placeholder="Need help? Ask us anything!"
+                      maxLength={160}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-zinc-400 mb-1">Delay (sec)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={proactiveDelaySeconds}
+                      onChange={(e) => setProactiveDelaySeconds(Number(e.target.value))}
+                      className={inputCls}
+                    />
+                  </div>
+                  <div className="sm:col-span-3 pt-2 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <label className="text-xs text-zinc-400">Other messages on certain pages</label>
+                        <InfoTip text="Show a specific proactive message on matching URLs (e.g. /pricing or /docs). First match wins; otherwise falls back to the default message above." />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProactiveRules((cur) => [...cur, { match: '', message: '' }])
+                        }
+                        className="apple-press shrink-0 whitespace-nowrap text-xs font-medium px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100"
+                      >
+                        + Add URL rule
+                      </button>
+                    </div>
+                    {proactiveRules.length === 0 ? (
+                      <p className="text-[11px] text-zinc-500">
+                        No page rules yet. Add rules like <code className="text-zinc-300">/pricing</code> → “Questions about plans?”.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {proactiveRules.map((rule, idx) => (
+                          <div key={idx} className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-2.5 space-y-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                value={rule.match}
+                                onChange={(e) =>
+                                  setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, match: e.target.value } : x)))
+                                }
+                                placeholder="/pricing"
+                                maxLength={120}
+                                className={inputCls}
+                              />
+                              <input
+                                value={rule.message}
+                                onChange={(e) =>
+                                  setProactiveRules((cur) => cur.map((x, i) => (i === idx ? { ...x, message: e.target.value } : x)))
+                                }
+                                placeholder="Questions about plans?"
+                                maxLength={160}
+                                className={`${inputCls} sm:col-span-2`}
+                              />
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-zinc-500">Delay override (sec)</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={120}
+                                  value={rule.delay_seconds ?? ''}
+                                  onChange={(e) =>
+                                    setProactiveRules((cur) =>
+                                      cur.map((x, i) =>
+                                        i === idx
+                                          ? { ...x, delay_seconds: e.target.value === '' ? undefined : Number(e.target.value) }
+                                          : x,
+                                      ),
+                                    )
+                                  }
+                                  placeholder={String(proactiveDelaySeconds)}
+                                  className="w-20 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-xs text-white"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setProactiveRules((cur) => cur.filter((_, i) => i !== idx))}
+                                className="px-2.5 py-1 rounded-full text-xs text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>)}
+          {topic('where', <>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-4 text-xs text-zinc-300">
+                <span className="flex items-center gap-1.5">
+                  <span>Show on phones</span>
+                  <InfoTip text="On phones the chat opens full screen, like an app. Turn off to hide the chat button on small screens." />
+                </span>
+                <Switch checked={showOnMobile} onChange={setShowOnMobile} label="Show on phones" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <label className="text-xs text-zinc-400">Hide on these pages</label>
+                    <InfoTip text="One page per line. /checkout also hides /checkout/payment. Use * as a wildcard, e.g. /account/*/orders. / means the home page only." />
+                  </div>
+                  <textarea
+                    value={hideOnPaths}
+                    onChange={(e) => setHideOnPaths(e.target.value)}
+                    placeholder={'/checkout\n/login'}
+                    rows={3}
+                    className={`${inputCls} resize-y font-mono text-[12px]`}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <label className="text-xs text-zinc-400">Show only on these pages</label>
+                    <InfoTip text="Optional. Leave empty to show on every page. If filled, the chat shows only on these pages (minus any hidden ones)." />
+                  </div>
+                  <textarea
+                    value={showOnlyOnPaths}
+                    onChange={(e) => setShowOnlyOnPaths(e.target.value)}
+                    placeholder="Every page"
+                    rows={3}
+                    className={`${inputCls} resize-y font-mono text-[12px]`}
+                  />
+                </div>
+              </div>
+            </div>
+          </>)}
+          <OverlayScrollbar keep="chat-editor" topInset={0} />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-          <div className="flex items-center gap-3">
-            <button disabled={!brandingDirty} onClick={saveCard('chat-branding')} className={primaryBtn}>
-              Save
-            </button>
-            {saved === 'chat-branding' && <span className="text-xs text-emerald-400">Saved</span>}
-          </div>
-          <button
-            type="button"
-            disabled={isBrandingDefault}
-            onClick={resetBrandingDefaults}
-            className="text-xs text-zinc-400 hover:text-white disabled:opacity-40 disabled:pointer-events-none px-3 py-1.5 rounded-full hover:bg-white/[0.06] transition-colors"
-          >
-            Reset to defaults
-          </button>
-        </div>
+        {/* One Save for everything, always in reach. */}
+        {(!nav.phone || nav.page || unsaved.length > 0) && (
+          <footer className="shrink-0 min-h-[60px] px-4 py-2 border-t border-[#262629] flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-xs text-zinc-500" role="status">
+              {unsaved.length > 0 ? (
+                <span className="text-amber-300">Not saved: {unsaved.map((r) => r.title).join(', ')}</span>
+              ) : saved === 'chat-editor' ? (
+                <span className="text-emerald-400">Saved</span>
+              ) : (
+                'Everything is saved'
+              )}
+            </p>
+            <div className="shrink-0 flex items-center gap-1.5">
+              {unsaved.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onUndo}
+                  className="apple-press min-h-[44px] md:min-h-0 px-3.5 py-2 rounded-full text-sm text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                >
+                  Undo
+                </button>
+              )}
+              <button
+                disabled={unsaved.length === 0}
+                onClick={() => void onSave(buildPayload(), 'chat-editor')}
+                className={`${primaryBtn} !w-auto`}
+              >
+                Save
+              </button>
+            </div>
+          </footer>
+        )}
       </div>
-    </>
+    </div>
   );
 }
 

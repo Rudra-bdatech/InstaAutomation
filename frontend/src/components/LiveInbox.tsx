@@ -124,7 +124,7 @@ import { JumpToLatest, type LatestHandle } from './JumpToLatest';
 import { InstagramGlyph, TelegramGlyph, WhatsAppGlyph } from './brandIcons';
 import { ChannelDot } from './ChannelDot';
 import EmojiPicker, { warmEmoji } from './EmojiPicker';
-import { DictationStatus, ListeningBar, MicButton, useDictation } from './VoiceDictation';
+import { appendSpoken, DictationStatus, MicButton, useDictation, VoiceBar } from './VoiceDictation';
 import { smallPhoto } from '../smallPhoto';
 import { useStillRows } from '../stillRows';
 
@@ -939,6 +939,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   // Voice typing: spoken words are added to the reply box, never sent by themselves.
   const dictation = useDictation(replyText, setReplyText);
   const stopDictation = dictation.cancel;
+  const finishDictation = dictation.stop;
+  const discardDictation = dictation.discard;
   // Words for one chat never land in another: switching chats stops listening.
   useEffect(() => {
     stopDictation();
@@ -946,15 +948,17 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
   useEffect(() => {
     if (!dictation.listening) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        stopDictation();
-      }
+      if (e.isComposing) return;
+      const done = e.key === 'Enter' && e.target === textareaRef.current;
+      if (e.key !== 'Escape' && !done) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (done) finishDictation(); // Enter keeps the words; a second Enter sends them
+      else discardDictation();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [dictation.listening, stopDictation]);
+  }, [dictation.listening, finishDictation, discardDictation]);
   // Email conversations: who is copied on the next reply (sent only when the teammate edits it).
   const [ccList, setCcList] = useState<string[]>([]);
   const [ccEdited, setCcEdited] = useState(false);
@@ -2006,7 +2010,8 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
     }
     el.style.height = 'auto';
     el.style.height = `${Math.min(160, Math.max(40, el.scrollHeight))}px`;
-  }, [replyText, emailExpanded]);
+    if (dictation.listening) el.scrollTop = el.scrollHeight; // keep the newest spoken words in view
+  }, [replyText, emailExpanded, dictation.listening, dictation.interim]);
 
   /** After a send: clear the box only if the agent is still on that chat. If they moved on,
    * what's in the box now is a new draft for someone else: keep it, and drop the sent one. */
@@ -6140,7 +6145,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     data-tour="reply-box"
                     ref={textareaRef}
                     rows={1}
-                    value={replyText}
+                    // While talking, the words show here as they are heard.
+                    readOnly={dictation.listening}
+                    value={dictation.listening ? appendSpoken(replyText, dictation.interim) : replyText}
                     onChange={(e) => {
                       const nextVal = e.target.value;
                       setReplyText(nextVal);
@@ -6213,7 +6220,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       }
                     }}
                     placeholder={
-                      emailExpanded && !isInternalNote
+                      dictation.listening
+                        ? 'Listening…'
+                        : emailExpanded && !isInternalNote
                         ? 'Write your email...'
                         : isInternalNote
                         ? 'Write an internal note (never shown to visitor). Type @ to mention a teammate...'
@@ -6252,16 +6261,6 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       )}
                     </div>
                   )}
-                  {dictation.listening && (
-                    <ListeningBar
-                      interim={dictation.interim}
-                      levels={dictation.levels}
-                      seconds={dictation.seconds}
-                      live={dictation.metered}
-                      onStop={dictation.stop}
-                      onCancel={dictation.cancel}
-                    />
-                  )}
                   {!dictation.listening && (
                     <DictationStatus
                       polishing={dictation.polishing}
@@ -6272,7 +6271,15 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                     />
                   )}
                   {/* On phones the emoji and article panels open above the whole box, so the draft stays in view. */}
-                  <div className={`${emailExpanded ? 'max-md:relative' : ''} flex items-center justify-between pt-2 gap-2`}>
+                  {dictation.listening && (
+                    <VoiceBar
+                      sound={dictation.sound}
+                      doneClass={isInternalNote ? 'bg-amber-400 text-zinc-950 hover:bg-amber-300' : 'send-blue hover:brightness-110'}
+                      onStop={dictation.stop}
+                      onCancel={dictation.discard}
+                    />
+                  )}
+                  <div className={`${emailExpanded ? 'max-md:relative' : ''} ${dictation.listening ? 'hidden' : 'flex'} items-center justify-between pt-2 gap-2`}>
                     <div className="flex items-center gap-1 min-w-0 flex-wrap">
                       <label className="group relative apple-press w-8 h-8 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer flex items-center justify-center shrink-0">
                         <Paperclip className="w-4 h-4" />
@@ -6623,13 +6630,9 @@ export function LiveInbox({ projectId, initialSubscriberId = null, startList = n
                       )}
                       {dictation.supported && (
                         <MicButton
-                          listening={dictation.listening}
-                          onToggle={() => {
-                            if (dictation.listening) dictation.stop();
-                            else {
-                              dictation.start();
-                              requestAnimationFrame(() => textareaRef.current?.focus());
-                            }
+                          onStart={() => {
+                            dictation.start();
+                            requestAnimationFrame(() => textareaRef.current?.focus());
                           }}
                         />
                       )}
