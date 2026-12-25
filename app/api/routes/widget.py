@@ -78,6 +78,7 @@ from app.services.conversations import (
     reopen_on_message,
     schedule_media_cleanup,
 )
+from app.services.email import email_configured
 from app.services.media.attachments import AttachmentError, store_attachment
 from app.services.media.cleanup import asset_of
 from app.services.media.small_photo import cover_photo, small_photo
@@ -195,6 +196,13 @@ class TicketIn(BaseModel):
     email: str | None = Field(default=None, max_length=256)
     phone: str | None = Field(default=None, max_length=32)
     video_url: str | None = Field(default=None, max_length=1000)
+
+
+class EmailIn(BaseModel):
+    """The email box a visitor may fill in while waiting for a person."""
+
+    token: str
+    email: str = Field(max_length=256)
 
 
 class RateIn(BaseModel):
@@ -485,6 +493,7 @@ async def widget_test_page(
     help_tab: str = "",
     sound_enabled: str = "",
     springy_messages: str = "",
+    email_ask: str = "",
     proactive_enabled: str = "",
     proactive_message: str = "",
     proactive_delay_seconds: str = "",
@@ -586,6 +595,7 @@ async def widget_test_page(
         ("help-tab", help_tab),
         ("sound-enabled", sound_enabled),
         ("springy-messages", springy_messages),
+        ("email-ask", email_ask),
         ("proactive-enabled", proactive_enabled),
     ):
         if raw_val in {"true", "false"}:
@@ -832,6 +842,8 @@ async def widget_config(
         "show_emoji": True if ws.get("show_emoji") is None else bool(ws.get("show_emoji")),
         "show_voice": True if ws.get("show_voice") is None else bool(ws.get("show_voice")),
         "springy_messages": ws.get("springy_messages") is not False,
+        # Only offered when a missed reply really can be emailed.
+        "email_ask": ws.get("email_ask") is not False and email_configured(),
         "sound_enabled": True if ws.get("sound_enabled") is None else bool(ws.get("sound_enabled")),
         "proactive_enabled": bool(ws.get("proactive_enabled")),
         "proactive_message": str(ws.get("proactive_message") or "Need help? Ask us anything!")[:160],
@@ -1038,6 +1050,9 @@ async def widget_session(
         if lead is not None
         else None,
         "known_email": bool(visitor.email or (lead is not None and lead.email)),
+        "waiting": bool(
+            lead is not None and lead.needs_human and lead.conversation_status != "closed"
+        ),
         "known_phone": bool(lead is not None and ticket_svc.lead_phone(lead)),
         "ticket": ticket_svc.public_view(ticket) if ticket is not None else None,
         "last_ticket": (
@@ -1204,6 +1219,37 @@ async def widget_ticket(
     except ticket_svc.TicketExists as exc:
         return {"ticket": ticket_svc.public_view(exc.ticket), "existing": True}
     return {"ticket": ticket_svc.public_view(ticket), "existing": False}
+
+
+@router.post("/api/widget/email")
+async def widget_email(
+    body: EmailIn, request: Request, db: AsyncSession = Depends(get_db)
+) -> dict[str, str]:
+    """The visitor wants the team's reply by email too. An email we already have stays."""
+    project, visitor = await _visitor(db, body.token)
+    _check_origin(project, _request_origin(request))
+    await _rate_limit("visitor", visitor.visitor_id, VISITOR_MESSAGES_PER_MINUTE)
+    lead = await _visitor_lead(db, project, visitor)
+    email = _clean_email(body.email)
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter a valid email."
+        )
+    if lead.email:
+        return {"status": "known"}
+    lead.email = email
+    await db.commit()
+    await publish_inbox_event(project.id, lead.subscriber_id, "lead.updated", {"email": email})
+    # A teammate may have replied just before: that reply counts too.
+    pool = getattr(request.app.state, "arq", None)
+    if pool is not None and email_configured():
+        await pool.enqueue_job(
+            "email_missed_replies_job",
+            project.id,
+            lead.subscriber_id,
+            _defer_by=get_settings().REPLY_EMAIL_DELAY_SECONDS,
+        )
+    return {"status": "saved"}
 
 
 @router.post("/api/widget/rate")
@@ -1559,6 +1605,10 @@ async def widget_socket(websocket: WebSocket) -> None:
             )
             return
         if event.get("type") == "lead.updated":
+            if "needs_human" in data:
+                await websocket.send_json(
+                    {"type": "waiting", "waiting": bool(data["needs_human"])}
+                )
             frame = handoff_frame(data)
             if frame is not None:
                 await websocket.send_json(frame)

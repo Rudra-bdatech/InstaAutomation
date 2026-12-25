@@ -1089,3 +1089,50 @@ def test_doodle_themes_match_everywhere() -> None:
     }
     assert in_widget == in_inbox
     assert set(in_widget) == DOODLE_WALLPAPERS
+
+
+async def test_waiting_visitor_can_leave_an_email(
+    api_client: AsyncClient,
+    site_project: Project,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def offered() -> bool:
+        cfg = await api_client.get("/api/widget/key123/config", headers={"Origin": SITE})
+        return bool(cfg.json()["email_ask"])
+
+    # Never promised unless emails can really be sent, and it can be switched off.
+    monkeypatch.setattr(get_settings(), "SMTP_HOST", "")
+    assert await offered() is False
+    monkeypatch.setattr(get_settings(), "SMTP_HOST", "smtp.example.com")
+    monkeypatch.setattr(get_settings(), "SES_FROM_EMAIL", "bot@example.com")
+    assert await offered() is True
+    site_project.widget_settings = {**(site_project.widget_settings or {}), "email_ask": False}
+    await db_session.commit()
+    assert await offered() is False
+
+    token = create_widget_token(WidgetVisitor(site_project.id, "v1"))
+    headers = {"Origin": SITE}
+
+    async def leave(email: str) -> tuple[int, dict[str, Any]]:
+        r = await api_client.post(
+            "/api/widget/email", json={"token": token, "email": email}, headers=headers
+        )
+        return r.status_code, r.json()
+
+    assert (await leave("asha@example.com"))[0] == 400  # nothing written yet
+    lead = Lead(project_id=site_project.id, subscriber_id="web:v1", channel="web", needs_human=True)
+    db_session.add(lead)
+    await db_session.commit()
+    before = await _session(api_client, token)
+    assert (before["waiting"], before["known_email"]) == (True, False)
+
+    assert (await leave("not an email"))[0] == 400
+    assert await leave(" Asha@Example.com ") == (200, {"status": "saved"})
+    await db_session.refresh(lead)
+    assert lead.email == "asha@example.com"
+    # An email we already have is never replaced from the chat.
+    assert await leave("someone@else.com") == (200, {"status": "known"})
+    await db_session.refresh(lead)
+    assert lead.email == "asha@example.com"
+    assert (await _session(api_client, token))["known_email"] is True

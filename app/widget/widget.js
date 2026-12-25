@@ -142,7 +142,7 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons', 'springy-messages', 'email-ask'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
@@ -1101,6 +1101,16 @@
       '.tform-row{display:flex;gap:8px;align-items:center}',
       '.tform .send{flex:1;width:auto;height:auto;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px}',
       '.tform-cancel{background:transparent;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:8px}',
+      '.ask-mail{align-self:flex-start;width:min(100%,290px);margin:12px 0 2px;padding:10px 12px 12px;border-radius:16px;border:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:8px;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
+      '.ask-mail-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub)}',
+      '.ask-mail-no{width:26px;height:26px;margin:-4px -6px -4px 0;border:0;border-radius:50%;background:transparent;color:var(--muted);font-size:17px;line-height:1;cursor:pointer}',
+      '.ask-mail-no:hover{background:var(--hover);color:var(--text)}',
+      '.ask-mail-row{display:flex;gap:6px}',
+      '.ask-mail .field{flex:1;min-width:0;padding:8px 11px}',
+      '@media (max-width:480px){.ask-mail .field{font-size:16px}}',  // smaller and iPhones zoom in
+      '.ask-mail-save{border:0;border-radius:12px;padding:0 14px;background:var(--hover);color:var(--accent-fg);font-size:13.5px;font-weight:600;cursor:pointer}',
+      '.ask-mail-save:disabled{opacity:.6}',
+      '.ask-mail .tform-err:empty{display:none}',
       '.tbanner{display:none;align-items:center;gap:8px;padding:8px 14px;font-size:12px;color:var(--sub);background:var(--surface);border-bottom:1px solid var(--line)}',
       '.tbanner.show{display:flex}',
       '.tbadge{font-weight:600;color:var(--text)}',
@@ -3821,6 +3831,8 @@
       var dotsAt = dots ? dots.getBoundingClientRect() : null;
       var made;
       glide(function () { made = addNow(role, text, sources, createdAtMs, agent); });
+      if (role === 'agent' && !state.replaying) setWaiting(false);
+      else if (!state.replaying) askEmailSoon();
       if (!made) return;
       if (dotsAt) stretchOpen(made, dotsAt);
       else if (role === 'lead' && !state.replaying && isOnScreen() && !made.classList.contains('img-only')) stretchOpen(made, null);
@@ -3841,17 +3853,17 @@
       var prevAt = prev ? Number(prev.getAttribute('data-at')) || 0 : 0;
       if (prevAt && createdAtMs && createdAtMs - prevAt >= GAP_MS) {
         var sepText = formatSeparator(createdAtMs);
-        if (sepText) log.appendChild(el('div', 'time-sep', sepText));
+        if (sepText) addLast(el('div', 'time-sep', sepText));
       }
       // "Rudra joined the conversation" when a person first replies, or another one takes over.
       if (who) {
         var agentGroups = log.querySelectorAll('[data-agent]');
         var lastAgent = agentGroups.length ? agentGroups[agentGroups.length - 1].getAttribute('data-agent') : null;
-        if (lastAgent !== who.name) log.appendChild(el('div', 'sys-note', who.name + ' joined the conversation'));
+        if (lastAgent !== who.name) addLast(el('div', 'sys-note', who.name + ' joined the conversation'));
       }
       var sameRun =
         prev &&
-        prev === log.lastElementChild &&
+        prev === lastItem() &&
         prev.getAttribute('data-sender') === sender &&
         (!prevAt || !createdAtMs || createdAtMs - prevAt < GROUP_MS);
       var group = el('div', 'msg-group' + (side === 'me' ? ' me' : '') + (sameRun ? ' cont' : ''));
@@ -3962,7 +3974,7 @@
       }
       var timeStr = formatClock(createdAtMs);
       if (timeStr) group.appendChild(el('span', 'msg-time', timeStr));
-      log.appendChild(group);
+      addLast(group);
       if (role === 'lead' && !state.replaying) renderAgentSeen();
       var lastButtons = buttons[buttons.length - 1];
       if (role !== 'lead' && lastButtons) {
@@ -3989,6 +4001,99 @@
       solved: [['Yes, that solved it', 'solved'], ['No, I still need help', 'not_solved']],
       raise_ticket: [['Yes, raise a ticket', 'raise'], ['No ticket, thanks', 'no_ticket']],
     };
+    // While they wait for a person: one small, optional line to get the reply by email too, for
+    // when they close the page. It stays under the newest message, so nothing moves around it.
+    var emailAsk = null;
+    var EMAIL_ASK_KEY = 'instaflow_email_ask_' + key;
+    function askIsShown() { return Boolean(emailAsk && emailAsk.parentNode === log); }
+    function addLast(node) { log.insertBefore(node, askIsShown() ? emailAsk : null); }
+    function lastItem() { return askIsShown() ? emailAsk.previousElementSibling : log.lastElementChild; }
+    function mayAskEmail() {
+      if (!config.email_ask || !state.waiting || !state.ready || state.knownEmail || state.ticket || state.closed) return false;
+      if (askIsShown() || contact.classList.contains('show') || log.querySelector('.tform')) return false;
+      try { return window.localStorage.getItem(EMAIL_ASK_KEY) !== 'no'; } catch (e) { return true; }
+    }
+    function askEmailSoon() {
+      clearTimeout(state.askTimer);
+      if (!mayAskEmail()) return;
+      // Buttons to choose from come first: only when those are left alone for a while.
+      var busy = log.querySelector('.choices:not(.links)');
+      state.askTimer = setTimeout(function () {
+        if (!mayAskEmail()) return;
+        if (typing || input.value.trim() || !isOnScreen()) { askEmailSoon(); return; }
+        glide(showEmailAsk);
+      }, busy ? 12000 : 2500);
+    }
+    function setWaiting(waiting) {
+      state.waiting = Boolean(waiting);
+      if (state.waiting) { askEmailSoon(); return; }
+      clearTimeout(state.askTimer);
+      // Answered: no need to ask any more, unless they are just filling it in.
+      if (askIsShown() && !emailAsk.contains(root.activeElement) && !emailAsk.querySelector('input').value) hideEmailAsk();
+    }
+    function hideEmailAsk() {
+      if (askIsShown()) glide(function () { emailAsk.remove(); });
+      emailAsk = null;
+    }
+    function showEmailAsk() {
+      var following = isNearBottom();
+      var f = el('form', 'ask-mail');
+      f.noValidate = true;
+      var top = el('div', 'ask-mail-top');
+      top.appendChild(el('span', null, 'Want the reply by email too?'));
+      var no = el('button', 'ask-mail-no', '×');
+      no.type = 'button';
+      no.setAttribute('aria-label', 'No thanks');
+      top.appendChild(no);
+      var row = el('div', 'ask-mail-row');
+      var field = el('input', 'field');
+      field.type = 'email';
+      field.placeholder = 'you@example.com';
+      field.maxLength = 256;
+      field.autocomplete = 'email';
+      field.setAttribute('aria-label', 'Your email');
+      var save = el('button', 'ask-mail-save', 'Save');
+      save.type = 'submit';
+      row.appendChild(field);
+      row.appendChild(save);
+      var err = el('div', 'tform-err');
+      err.setAttribute('role', 'alert');
+      f.appendChild(top);
+      f.appendChild(row);
+      f.appendChild(err);
+      function fail(why) {
+        var low = isNearBottom();
+        err.textContent = why;
+        if (low) scroll();
+      }
+      no.addEventListener('click', function () {
+        try { window.localStorage.setItem(EMAIL_ASK_KEY, 'no'); } catch (e) { /* asked again next time */ }
+        hideEmailAsk();
+      });
+      f.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var email = field.value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { fail('Please enter a valid email.'); field.focus(); return; }
+        err.textContent = '';
+        save.disabled = true;
+        postJson('/api/widget/email', { token: state.token, email: email })
+          .then(function (data) {
+            state.knownEmail = true;
+            var said = data.status === 'known' ? 'We’ll email you the reply too.' : 'We’ll email the reply to ' + email + ' too.';
+            glide(function () {
+              addLast(el('div', 'sys-note', '✓ ' + said));
+              f.remove();
+            });
+            emailAsk = null;
+            input.focus({ preventScroll: true });
+          })
+          .catch(function (error) { fail(error.message); })
+          .finally(function () { save.disabled = false; });
+      });
+      log.appendChild(f);
+      emailAsk = f;
+      if (following) scroll();
+    }
     function clearChoices() {
       var old = log.querySelectorAll('.choices:not(.links)');
       for (var i = 0; i < old.length; i++) old[i].remove();
@@ -4009,7 +4114,7 @@
         });
         wrap.appendChild(b);
       });
-      log.appendChild(wrap);
+      addLast(wrap);
     }
     // An automation's own buttons: links open a page and stay in the chat; quick replies are sent
     // as the visitor's words and go away once the chat moves on.
@@ -4025,7 +4130,7 @@
         a.style.textDecoration = 'none';
         links.appendChild(a);
       });
-      if (links.childNodes.length) log.appendChild(links);
+      if (links.childNodes.length) addLast(links);
       if (state.closed) return;
       var wrap = el('div', 'choices');
       (Array.isArray(button.options) ? button.options : []).forEach(function (title) {
@@ -4034,7 +4139,7 @@
         b.addEventListener('click', function () { sendChatText(String(title), false); });
         wrap.appendChild(b);
       });
-      if (wrap.childNodes.length) log.appendChild(wrap);
+      if (wrap.childNodes.length) addLast(wrap);
     }
     function postJson(path, body) {
       return fetch(base + path, {
@@ -4127,7 +4232,7 @@
           .catch(function (error) { err.textContent = error.message; })
           .finally(function () { submit.disabled = false; });
       });
-      log.appendChild(card);
+      addLast(card);
       scroll();
     }
 
@@ -4199,6 +4304,7 @@
 
     function setTicket(t) {
       state.ticket = t && (t.status === 'open' || t.status === 'pending') ? t : null;
+      if (state.ticket) hideEmailAsk();
       if (t) {
         setTicketsTabVisible(true);
         loadMyTickets();
@@ -4213,6 +4319,7 @@
     }
     function openTicketForm() {
       if (state.ticket) { note('You already have ticket #' + state.ticket.number + '. Our team will reply soon.'); return; }
+      hideEmailAsk();  // the form asks for the email itself
       var f = el('form', 'tform');
       f.appendChild(el('div', 'tform-title', 'Raise a ticket'));
       f.appendChild(el('p', 'tform-hint', 'Our team will reply within 24 hours.'));
@@ -4257,7 +4364,7 @@
       row.appendChild(cancel);
       row.appendChild(submit);
       f.appendChild(row);
-      cancel.addEventListener('click', function () { f.remove(); renderChoices('raise_ticket'); scroll(); });
+      cancel.addEventListener('click', function () { f.remove(); renderChoices('raise_ticket'); scroll(); askEmailSoon(); });
       f.addEventListener('submit', function (e) {
         e.preventDefault();
         err.textContent = '';
@@ -4278,7 +4385,7 @@
           .catch(function (error) { err.textContent = error.message; })
           .finally(function () { submit.disabled = false; });
       });
-      log.appendChild(f);
+      addLast(f);
       scroll();
       setTimeout(function () { (emailIn || phoneIn || videoIn).focus(); }, 30);
     }
@@ -4314,7 +4421,7 @@
         .catch(function () { /* keep the last known status */ });
     }
     setInterval(function () { if (panel.classList.contains('open')) refreshPresence(); }, 30000);
-    function note(text) { log.appendChild(el('div', 'note', text)); scroll(); }
+    function note(text) { addLast(el('div', 'note', text)); scroll(); }
     function typingInitials(name) {
       var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
       if (!parts.length) return 'T';
@@ -4323,7 +4430,7 @@
     }
     function showTyping(info) {
       var who = info && info.name ? String(info.name) : '';
-      if (typing && typing === log.lastElementChild && typing.getAttribute('data-who') === who) {
+      if (typing && typing === lastItem() && typing.getAttribute('data-who') === who) {
         // Still typing: keep the same dots, or they would jump at every key press.
         clearTimeout(state.typingTimer);
         state.typingTimer = setTimeout(hideTyping, who ? 4000 : 25000);
@@ -4356,13 +4463,13 @@
         col.appendChild(row);
         col.appendChild(el('div', 'typing-label', String(info.name) + ' is typing…'));
         typing = col;
-        log.appendChild(typing);
+        addLast(typing);
         scroll();
         state.typingTimer = setTimeout(hideTyping, 4000);
         return;
       }
       typing = bubble;
-      log.appendChild(typing);
+      addLast(typing);
       scroll();
       state.typingTimer = setTimeout(hideTyping, 25000);
     }
@@ -4486,7 +4593,9 @@
             renderAgentSeen();
             return;
           }
+          if (m && m.type === 'waiting') { setWaiting(m.waiting); return; }
           if (m && m.type === 'handoff') {
+            if (m.bot_paused === false) setWaiting(false);
             state.humanHandoff = Boolean(m.human_handoff);
             if (typeof m.bot_paused === 'boolean') state.botPaused = m.bot_paused;
             // Given to someone else, or back to the bot: whoever was here before has left.
@@ -4593,6 +4702,7 @@
       setTeamLive(data.team_live, data.reply_time);
       showContactForm(Boolean(data.needs_contact));
       showClosed(data.conversation_status === 'closed' && !data.needs_contact);
+      setWaiting(data.waiting);
       scroll();  // the closed bar or contact form may have shrunk the message area
       if (changed || !state.socket) { disconnect(); connect(); }
       if (pendingStarterPrompt && state.token && !contact.classList.contains('show')) {
@@ -5025,6 +5135,13 @@
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     });
     panel.addEventListener('keydown', function (e) { if (e.key === 'Escape') toggle(false); });
+    // A website with one-letter shortcuts ("s" to search) can't see that the visitor is typing in
+    // here: it would swallow those letters. What is typed in the chat stays in the chat.
+    ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+      panel.addEventListener(type, function (e) {
+        if (!e.ctrlKey && !e.metaKey && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) e.stopPropagation();
+      });
+    });
     var lastTypingSent = 0;
     function sendTyping() {
       if (!state.token || !state.hasMessages || !input.value.trim()) return;
@@ -5113,7 +5230,7 @@
       var status = el('span', 'msg-time', 'Uploading… 0%');
       group.appendChild(bubble);
       group.appendChild(status);
-      log.appendChild(group);
+      addLast(group);
       scroll();
 
       function setProgress(pct) {

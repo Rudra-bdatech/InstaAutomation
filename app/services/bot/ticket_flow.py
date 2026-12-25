@@ -192,6 +192,7 @@ async def handle_action(
     text, buttons = await handoff_reply(db, project, lead, at_ms, already_handed_off=False)
     if text:
         await deliver_bot_message(db, project, lead, text, at_ms, sources=buttons)
+    await publish_inbox_event(project.id, lead.subscriber_id, "lead.updated", {"needs_human": True})
 
 
 class TicketFormError(ValueError):

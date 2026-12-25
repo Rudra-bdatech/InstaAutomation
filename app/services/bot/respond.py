@@ -246,6 +246,10 @@ async def run_bot(db: AsyncSession, project: Project, lead: Lead, text: str, now
         )
         if handoff_text:
             await deliver_bot_message(db, project, lead, handoff_text, now_ms, sources=buttons)
+        # The website chat may now offer to send the reply by email too.
+        await publish_inbox_event(
+            project.id, lead.subscriber_id, "lead.updated", {"needs_human": True}
+        )
         return
     reply_text, sources = await cite(db, reply)
     if reply.kind == "answer" and lead.channel in ("web", "instagram"):

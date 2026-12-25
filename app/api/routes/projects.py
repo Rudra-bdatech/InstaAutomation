@@ -55,6 +55,7 @@ _CHAT_EDITOR_KEYS = frozenset(
         "help_tab",
         "sound_enabled",
         "springy_messages",
+        "email_ask",
         "proactive_enabled",
         "proactive_message",
         "proactive_delay_seconds",
@@ -528,6 +529,7 @@ async def update_chat_editor(
                 "home_stretch",
                 "help_icons",
                 "springy_messages",
+                "email_ask",
             ):
                 merged[k] = bool(v)
             else:
@@ -599,6 +601,7 @@ async def update_project(
             "home_stretch",
             "help_icons",
             "springy_messages",
+            "email_ask",
             "banners_enabled",
             "gravatar_photos",
         ):

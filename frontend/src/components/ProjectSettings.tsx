@@ -623,6 +623,7 @@ interface PreviewValues {
   helpTab: boolean;
   soundEnabled: boolean;
   springyMessages: boolean;
+  emailAsk: boolean;
   proactiveEnabled: boolean;
   proactiveMessage: string;
   proactiveDelaySeconds: number;
@@ -894,6 +895,7 @@ function LivePreview({
       if (values?.helpTab != null) params.set('help_tab', String(values.helpTab));
       if (values?.soundEnabled != null) params.set('sound_enabled', String(values.soundEnabled));
       if (values?.springyMessages != null) params.set('springy_messages', String(values.springyMessages));
+      if (values?.emailAsk != null) params.set('email_ask', String(values.emailAsk));
       if (values?.proactiveEnabled != null) params.set('proactive_enabled', String(values.proactiveEnabled));
       if (values?.proactiveMessage) params.set('proactive_message', values.proactiveMessage);
       if (values?.proactiveDelaySeconds != null) params.set('proactive_delay_seconds', String(values.proactiveDelaySeconds));
@@ -962,6 +964,7 @@ function LivePreview({
     values?.helpTab,
     values?.soundEnabled,
     values?.springyMessages,
+    values?.emailAsk,
     values?.proactiveEnabled,
     values?.proactiveMessage,
     values?.proactiveDelaySeconds,
@@ -1378,6 +1381,7 @@ function ChatEditorSettings({
   const titleOf = (id: number) => articleChoices.find((a) => a.id === id)?.title;
   const [soundEnabled, setSoundEnabled] = useState<boolean>(ws.sound_enabled ?? true);
   const [springyMessages, setSpringyMessages] = useState<boolean>(ws.springy_messages ?? true);
+  const [emailAsk, setEmailAsk] = useState<boolean>(ws.email_ask ?? true);
   const [proactiveEnabled, setProactiveEnabled] = useState<boolean>(Boolean(ws.proactive_enabled));
   const [proactiveMessage, setProactiveMessage] = useState(
     ws.proactive_message ?? 'Need help? Ask us anything!',
@@ -1489,6 +1493,7 @@ function ChatEditorSettings({
       helpTab,
       soundEnabled,
       springyMessages,
+      emailAsk,
       proactiveEnabled,
       proactiveMessage: proactiveMessage.trim(),
       proactiveDelaySeconds: clampOffset(proactiveDelaySeconds),
@@ -1552,6 +1557,7 @@ function ChatEditorSettings({
     helpTab,
     soundEnabled,
     springyMessages,
+    emailAsk,
     proactiveEnabled,
     proactiveMessage,
     proactiveDelaySeconds,
@@ -1619,6 +1625,7 @@ function ChatEditorSettings({
       help_tab: helpTab,
       sound_enabled: soundEnabled,
       springy_messages: springyMessages,
+      email_ask: emailAsk,
       proactive_enabled: proactiveEnabled,
       proactive_message: proactiveMessage.trim() || 'Need help? Ask us anything!',
       proactive_delay_seconds: clampOffset(proactiveDelaySeconds),
@@ -1779,6 +1786,7 @@ function ChatEditorSettings({
     showVoice !== (ws.show_voice ?? true) ||
     soundEnabled !== (ws.sound_enabled ?? true) ||
     springyMessages !== (ws.springy_messages ?? true) ||
+    emailAsk !== (ws.email_ask ?? true) ||
     proactiveEnabled !== Boolean(ws.proactive_enabled) ||
     proactiveMessage !== (ws.proactive_message ?? 'Need help? Ask us anything!') ||
     clampOffset(proactiveDelaySeconds) !== (ws.proactive_delay_seconds ?? 5) ||
@@ -2811,6 +2819,15 @@ function ChatEditorSettings({
               </p>
             </div>
             <Switch checked={springyMessages} onChange={setSpringyMessages} label="Springy messages" />
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="text-xs text-zinc-300">Offer replies by email</div>
+              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                While a visitor waits for your team, they can leave their email to get the reply there too.
+              </p>
+            </div>
+            <Switch checked={emailAsk} onChange={setEmailAsk} label="Offer replies by email" />
           </div>
         </div>
         <div className="space-y-3 pt-2 border-t border-white/[0.06]">
