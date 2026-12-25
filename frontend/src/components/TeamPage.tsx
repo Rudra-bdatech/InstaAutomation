@@ -59,12 +59,15 @@ export function TeamPage({
   projects,
   projectName,
   currentUsername,
+  showActivity,
   onOpenWork,
 }: {
   projects: ProjectSummary[];
   /** The selected project: the one the statuses and numbers are about. */
   projectName?: string;
   currentUsername: string;
+  /** Main admin account only; the server refuses the list to everyone else. */
+  showActivity: boolean;
   onOpenWork: OpenWork;
 }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
@@ -791,7 +794,7 @@ export function TeamPage({
           action={editing === null ? { label: 'Add teammate', onClick: openNew } : undefined}
         />
       )}
-      {loaded && !error && (
+      {showActivity && loaded && !error && (
         <ActivityCard names={Object.fromEntries(members.map((m) => [m.username, m.display_name]))} />
       )}
     </div>

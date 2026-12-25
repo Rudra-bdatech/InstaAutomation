@@ -1932,7 +1932,7 @@ export default function App({ account, onSignedOut }: AppProps) {
             )}
 
             {role === 'admin' && tab === 'team' && (
-              <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} onOpenWork={openWork} />
+              <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} showActivity={mainAdmin} onOpenWork={openWork} />
             )}
 
             {role === 'agent' && tab === 'team' && (

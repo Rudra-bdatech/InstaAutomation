@@ -201,9 +201,20 @@ async def test_activity_list(
     assert (await db_session.scalars(select(AuditLog))).all() == []
 
 
-async def test_only_admins_see_the_activity(
+async def test_only_the_main_admin_sees_the_activity(
     api_client: AsyncClient, db_session: AsyncSession
 ) -> None:
     assert (await api_client.get("/api/audit")).status_code == 401
-    await api_client.post("/api/auth/login", json=await _priya(db_session))
+    who = await _priya(db_session)
+    await api_client.post("/api/auth/login", json=who)
     assert (await api_client.get("/api/audit")).status_code == 403
+    # Being made an admin isn't enough: other pages open, this list doesn't.
+    user = await db_session.scalar(select(TeamUser))
+    assert user is not None
+    user.is_admin = True
+    await db_session.commit()
+    await api_client.post("/api/auth/login", json=who)
+    assert (await api_client.get("/api/team")).status_code == 200
+    assert (await api_client.get("/api/audit")).status_code == 403
+    await api_client.post("/api/auth/login", json=_admin())
+    assert (await api_client.get("/api/audit")).status_code == 200

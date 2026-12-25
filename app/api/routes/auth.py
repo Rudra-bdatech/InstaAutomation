@@ -25,7 +25,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_current_admin, get_current_user, load_project
+from app.api.deps import (
+    SESSION_COOKIE_NAME,
+    get_current_admin,
+    get_current_user,
+    get_main_admin,
+    load_project,
+)
 from app.api.routes.team import clean_avatar_url
 from app.core.client_ip import client_ip
 from app.core.config import DEFAULT_ADMIN_PASSWORD, get_settings
@@ -313,14 +319,6 @@ async def _mail_code_step(
     return None
 
 
-async def _main_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    if user.get("uid") is not None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN, detail="Only for the main admin account."
-        )
-    return user
-
-
 def _new_email_key() -> str:
     return "instaflow:admin-mail-code:new-address"
 
@@ -337,7 +335,7 @@ class RecoveryConfirm(BaseModel):
 
 @router.get("/api/auth/recovery-email")
 async def recovery_email_state(
-    _user: dict[str, Any] = Depends(_main_admin), db: AsyncSession = Depends(get_db)
+    _user: dict[str, Any] = Depends(get_main_admin), db: AsyncSession = Depends(get_db)
 ) -> dict[str, Any]:
     return {
         "email": recovery.masked(await recovery.get_email(db)),
@@ -349,7 +347,7 @@ async def recovery_email_state(
 async def set_recovery_email(
     body: RecoveryEmail,
     request: Request,
-    user: dict[str, Any] = Depends(_main_admin),
+    user: dict[str, Any] = Depends(get_main_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     """Send a code to the new address, and one to the present address if there is one: only
@@ -380,7 +378,7 @@ async def set_recovery_email(
 async def confirm_recovery_email(
     body: RecoveryConfirm,
     request: Request,
-    user: dict[str, Any] = Depends(_main_admin),
+    user: dict[str, Any] = Depends(get_main_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
     email, old = await get_redis().get(_new_email_key()), await recovery.get_email(db)

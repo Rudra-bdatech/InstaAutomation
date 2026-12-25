@@ -92,6 +92,15 @@ async def get_current_admin(
     return user
 
 
+async def get_main_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    """Require the first account itself: teammates who were made admins don't count."""
+    if user.get("role") != "admin" or user.get("uid") is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only for the main admin account."
+        )
+    return user
+
+
 async def load_project(db: AsyncSession, project_id: int | str | None) -> Project:
     """Return the project with this ID, or raise 400/404."""
     if project_id is None or not str(project_id).isdigit():
