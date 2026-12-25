@@ -1,4 +1,4 @@
-import { Node, mergeAttributes } from '@tiptap/core';
+import { Node, mergeAttributes, type Editor, type JSONContent } from '@tiptap/core';
 
 export type CalloutKind = 'info' | 'tip' | 'warning';
 
@@ -12,6 +12,22 @@ declare module '@tiptap/core' {
       setVideo: (src: string) => ReturnType;
     };
   }
+}
+
+/**
+ * Adds a picture or video and puts the cursor on the line under it. Left to itself the editor keeps
+ * the new item selected, so the next picture, video or typed letter would replace it.
+ */
+export function insertBlock(editor: Editor, node: JSONContent, pos?: number) {
+  const { selection } = editor.state;
+  const at = pos ?? ('node' in selection ? selection.to : null);
+  if (at === null) editor.chain().focus().insertContent(node).run();
+  else editor.chain().focus().insertContentAt(at, node).run();
+  const now = editor.state.selection;
+  if (!('node' in now)) return;
+  const next = editor.state.doc.nodeAt(now.to);
+  if (next?.isTextblock) editor.chain().setTextSelection(now.to + 1).run();
+  else editor.chain().insertContentAt(now.to, { type: 'paragraph' }).setTextSelection(now.to + 1).run();
 }
 
 /** A coloured note box: `<div data-callout="tip">…</div>`. */

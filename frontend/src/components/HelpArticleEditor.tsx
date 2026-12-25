@@ -55,7 +55,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useSlideAway } from './PopUp';
 import { DarkSelect } from './DarkSelect';
-import { Callout, VideoEmbed, toEmbedUrl } from './helpEditorExtensions';
+import { Callout, VideoEmbed, insertBlock, toEmbedUrl } from './helpEditorExtensions';
 import OverlayScrollbar from './OverlayScrollbar';
 import { BonePage } from './Skeleton';
 import { imageTooBig } from '../smallPhoto';
@@ -152,7 +152,7 @@ const toolBtn = (active: boolean) =>
     active ? 'bg-white/[0.14] text-white' : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
   }`;
 
-function Toolbar({
+export function Toolbar({
   editor,
   onImage,
   onVideo,
@@ -352,7 +352,7 @@ function AiMenu({ editor, onError }: { editor: Editor; onError: (msg: string) =>
 }
 
 /** A small centred box asking for one web address (links and videos). */
-function UrlPrompt({
+export function UrlPrompt({
   title,
   placeholder,
   initial,
@@ -712,8 +712,7 @@ export function HelpArticleEditor({
     const data = await res.json().catch(() => null);
     if (!data?.url) return;
     const image = { type: 'image', attrs: { src: String(data.url), alt: file.name.replace(/\.[^.]+$/, '') } };
-    if (pos != null) editor.chain().focus().insertContentAt(pos, image).run();
-    else editor.chain().focus().insertContent(image).run();
+    insertBlock(editor, image, pos);
   };
   uploadRef.current = (file, pos) => void uploadImage(file, pos);
 
@@ -1210,7 +1209,7 @@ export function HelpArticleEditor({
           onSubmit={(v) => {
             const src = toEmbedUrl(v);
             if (!src) return 'Only YouTube, Vimeo and Loom links are supported.';
-            editor.chain().focus().setVideo(src).run();
+            insertBlock(editor, { type: 'videoEmbed', attrs: { src } });
             return null;
           }}
         />

@@ -14,6 +14,7 @@ import {
   Link2,
   CircleUserRound,
   Megaphone,
+  Newspaper,
   MessageSquare,
   Monitor,
   Moon,
@@ -61,6 +62,7 @@ import {
   type HomeLink,
   type HomeLinkIcon,
   type HomeLogoPosition,
+  type HomeCover,
   type HeaderAlign,
   type LauncherIcon,
   type LauncherStyle,
@@ -95,7 +97,7 @@ function readNotice(): { kind: 'ok' | 'error'; text: string } | null {
   return err ? { kind: 'error', text: err } : null;
 }
 
-export type SettingsSection = 'general' | 'channels' | 'chat-editor' | 'banners';
+export type SettingsSection = 'general' | 'channels' | 'chat-editor' | 'updates' | 'banners';
 
 /** Phone-size switcher between the Settings sections (the sidebar has them on computers). */
 export function SettingsTabs({
@@ -111,6 +113,7 @@ export function SettingsTabs({
     ['general', 'General', SlidersHorizontal],
     ['channels', 'Channels', Radio],
     ['chat-editor', 'Chat Editor', MessageSquare],
+    ['updates', 'Updates', Newspaper],
   ];
   if (showBanners) tabs.push(['banners', 'Banners', Megaphone]);
   const bar = useShowActive<HTMLDivElement>(section);
@@ -635,6 +638,11 @@ interface PreviewValues {
   headerUnderlineHome: boolean;
   starterPrompts: string[];
   homeLinks: HomeLink[];
+  homeAsk: boolean;
+  homeStretch: boolean;
+  homeCover: HomeCover;
+  homeCoverUrl: string;
+  helpIcons: boolean;
   suggestedPreview: { id: number; title: string }[];
   responseTimeText: string;
   chatWallpaper: ChatWallpaper;
@@ -659,6 +667,12 @@ const HEADER_STYLES: { id: HeaderStyle; label: string }[] = [
   { id: 'default', label: 'Default' },
   { id: 'solid', label: 'Solid' },
   { id: 'gradient', label: 'Gradient' },
+];
+
+const HOME_COVERS: { id: HomeCover; label: string }[] = [
+  { id: 'none', label: 'Off' },
+  { id: 'color', label: 'Brand colour' },
+  { id: 'image', label: 'My picture' },
 ];
 
 const GRADIENT_TYPES: { id: HeaderGradientType; label: string }[] = [
@@ -795,6 +809,10 @@ function LivePreview({
       values.headerUnderlineHome !== prev.headerUnderlineHome ||
       values.responseTimeText !== prev.responseTimeText ||
       values.helpTab !== prev.helpTab ||
+      values.homeAsk !== prev.homeAsk ||
+      values.homeStretch !== prev.homeStretch ||
+      values.homeCover !== prev.homeCover ||
+      values.homeCoverUrl !== prev.homeCoverUrl ||
       JSON.stringify(values.starterPrompts) !== JSON.stringify(prev.starterPrompts) ||
       JSON.stringify(values.homeLinks) !== JSON.stringify(prev.homeLinks) ||
       JSON.stringify(values.suggestedPreview) !== JSON.stringify(prev.suggestedPreview);
@@ -890,6 +908,13 @@ function LivePreview({
       if (values?.headerUnderlineHome !== undefined) params.set('header_underline_home', String(values.headerUnderlineHome));
       if (values?.starterPrompts?.length) params.set('starter_prompts', JSON.stringify(values.starterPrompts));
       if (values?.homeLinks?.length) params.set('home_links', JSON.stringify(values.homeLinks));
+      if (values) {
+        params.set('home_ask', String(values.homeAsk));
+        params.set('home_stretch', String(values.homeStretch));
+        params.set('home_cover', values.homeCover);
+        if (values.homeCoverUrl) params.set('home_cover_url', values.homeCoverUrl);
+        params.set('help_icons', String(values.helpIcons));
+      }
       if (values?.suggestedPreview) params.set('suggested_articles', JSON.stringify(values.suggestedPreview));
       if (values?.responseTimeText) params.set('response_time_text', values.responseTimeText);
       if (values?.chatWallpaper) params.set('chat_wallpaper', values.chatWallpaper);
@@ -950,6 +975,11 @@ function LivePreview({
     values?.headerUnderlineHome,
     values?.starterPrompts,
     values?.homeLinks,
+    values?.homeAsk,
+    values?.homeStretch,
+    values?.homeCover,
+    values?.homeCoverUrl,
+    values?.helpIcons,
     values?.suggestedPreview,
     values?.responseTimeText,
     values?.chatWallpaper,
@@ -1373,6 +1403,14 @@ function ChatEditorSettings({
   const [homeLinks, setHomeLinks] = useState<HomeLink[]>(
     Array.isArray(ws.home_links) ? ws.home_links : [],
   );
+  const [homeAsk, setHomeAsk] = useState<boolean>(Boolean(ws.home_ask));
+  const [homeStretch, setHomeStretch] = useState<boolean>(Boolean(ws.home_stretch));
+  const [homeCover, setHomeCover] = useState<HomeCover>(ws.home_cover ?? 'none');
+  const [homeCoverUrl, setHomeCoverUrl] = useState(ws.home_cover_url ?? '');
+  const [helpIcons, setHelpIcons] = useState<boolean>(Boolean(ws.help_icons));
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement>(null);
   const [responseTimeText, setResponseTimeText] = useState(ws.response_time_text ?? '');
   const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaper>(ws.chat_wallpaper ?? 'none');
   const [bubbleStyle, setBubbleStyle] = useState<BubbleStyle>(ws.bubble_style ?? 'rounded');
@@ -1462,6 +1500,11 @@ function ChatEditorSettings({
       headerUnderlineHome,
       starterPrompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       homeLinks: cleanHomeLinks(homeLinks),
+      homeAsk,
+      homeStretch,
+      homeCover,
+      homeCoverUrl: homeCoverUrl.trim(),
+      helpIcons,
       suggestedPreview: suggestedIds
         .map((id) => ({ id, title: titleOf(id) ?? '' }))
         .filter((a) => a.title),
@@ -1519,6 +1562,11 @@ function ChatEditorSettings({
     headerUnderlineHome,
     starterPrompts,
     homeLinks,
+    homeAsk,
+    homeStretch,
+    homeCover,
+    homeCoverUrl,
+    helpIcons,
     suggestedIds,
     articleChoices,
     responseTimeText,
@@ -1535,7 +1583,7 @@ function ChatEditorSettings({
     onPreviewChange,
   ]);
 
-  const buildPayload = (overrides?: { avatar_url?: string; launcher_logo_url?: string }) => ({
+  const buildPayload = (overrides?: { avatar_url?: string; launcher_logo_url?: string; home_cover_url?: string }) => ({
     widget_settings: {
       ...project.widget_settings,
       title: title.trim(),
@@ -1580,6 +1628,11 @@ function ChatEditorSettings({
       header_underline_home: headerUnderlineHome,
       starter_prompts: starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4),
       home_links: cleanHomeLinks(homeLinks),
+      home_ask: homeAsk,
+      home_stretch: homeStretch,
+      home_cover: homeCover,
+      home_cover_url: overrides?.home_cover_url ?? homeCoverUrl.trim(),
+      help_icons: helpIcons,
       suggested_articles: suggestedPayload,
       response_time_text: responseTimeText.trim(),
       chat_wallpaper: chatWallpaper,
@@ -1650,6 +1703,17 @@ function ChatEditorSettings({
       },
     });
 
+  const uploadCover = (file: File) =>
+    uploadImage(file, {
+      setUploading: setUploadingCover,
+      setErr: setCoverError,
+      inputRef: coverInputRef,
+      onSuccess: async (url) => {
+        setHomeCoverUrl(url);
+        await onSave(buildPayload({ home_cover_url: url }), 'chat-editor');
+      },
+    });
+
   const lookDirty =
     title !== (ws.title ?? '') ||
     color !== (ws.color ?? '#111827') ||
@@ -1686,6 +1750,11 @@ function ChatEditorSettings({
     headerUnderlineHome !== Boolean(ws.header_underline_home) ||
     responseTimeText !== (ws.response_time_text ?? '') ||
     helpTab !== Boolean(ws.help_tab) ||
+    homeAsk !== Boolean(ws.home_ask) ||
+    homeStretch !== Boolean(ws.home_stretch) ||
+    homeCover !== (ws.home_cover ?? 'none') ||
+    homeCoverUrl.trim() !== (ws.home_cover_url ?? '') ||
+    helpIcons !== Boolean(ws.help_icons) ||
     JSON.stringify(starterPrompts.map((p) => p.trim()).filter(Boolean).slice(0, 4)) !==
     JSON.stringify((ws.starter_prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 4)) ||
     JSON.stringify(cleanHomeLinks(homeLinks)) !==
@@ -2302,7 +2371,99 @@ function ChatEditorSettings({
             className={inputCls}
           />
         </div>
-        <div className="space-y-2 pt-1">
+        <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
+          <div className="min-w-0">
+            <div className="text-xs text-zinc-200">Question box on Home</div>
+            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+              Visitors type their question right on the first screen, instead of tapping "Send us a
+              message" first. The chat opens with it already sent.
+            </p>
+          </div>
+          <Switch checked={homeAsk} onChange={setHomeAsk} label="Question box on Home" />
+        </div>
+        <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
+          <div>
+            <div className="text-xs text-zinc-200">Cover at the top of Home</div>
+            <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+              A band of colour or your own picture, with your logo on its edge.
+              {headerStyle !== 'default' && ' On Home it takes the place of the header colour.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Cover at the top of Home">
+            {HOME_COVERS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={homeCover === c.id}
+                onClick={() => setHomeCover(c.id)}
+                className={chipBtn(homeCover === c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {homeCover === 'image' && (
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                {homeCoverUrl.trim().startsWith('http') && (
+                  <img
+                    src={homeCoverUrl.trim()}
+                    alt=""
+                    className="w-20 h-9 rounded-lg object-cover border border-white/[0.1] shrink-0"
+                  />
+                )}
+                <input
+                  value={homeCoverUrl}
+                  onChange={(e) => setHomeCoverUrl(e.target.value)}
+                  placeholder="https://yoursite.com/cover.jpg or upload"
+                  aria-label="Cover picture link"
+                  maxLength={1000}
+                  className={`${inputCls} flex-1 min-w-[160px]`}
+                />
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void uploadCover(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={uploadingCover}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="apple-press shrink-0 min-h-[40px] md:min-h-0 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 disabled:opacity-50"
+                >
+                  {uploadingCover ? 'Uploading…' : 'Upload'}
+                </button>
+              </div>
+              {coverError ? (
+                <p className="text-[11px] text-rose-400 mt-1">{coverError}</p>
+              ) : (
+                <p className="text-[11px] text-zinc-500 mt-1.5">
+                  {homeCoverUrl.trim()
+                    ? 'Wide pictures look best, about 960 × 280.'
+                    : 'Add a picture first. Until then, visitors see Home without a cover.'}
+                </p>
+              )}
+            </div>
+          )}
+          {homeCover !== 'none' && (
+            <div className="flex items-start justify-between gap-4 pt-1">
+              <div>
+                <div className="text-xs text-zinc-200">Stretchy cover</div>
+                <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                  Scroll up at the top of Home and the cover stretches like a rubber band, then springs back.
+                </p>
+              </div>
+              <Switch checked={homeStretch} onChange={setHomeStretch} label="Stretchy cover" />
+            </div>
+          )}
+        </div>
+        <div className="space-y-2 pt-3 border-t border-white/[0.06]">
           <div className="flex items-center justify-between gap-2">
             <label className="text-xs text-zinc-400">Suggested starter questions (up to 4)</label>
             {starterPrompts.length < 4 && (
@@ -2516,6 +2677,18 @@ function ChatEditorSettings({
           </div>
           <Switch checked={helpTab} onChange={setHelpTab} label="Help tab" />
         </div>
+        {helpTab && (
+          <div className="flex items-start justify-between gap-4 pt-3 border-t border-white/[0.06]">
+            <div className="min-w-0">
+              <div className="text-xs text-zinc-200">Icons in the Help tab</div>
+              <p className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">
+                Shows each collection's icon and its one-line description. Both come from your Help
+                Center.
+              </p>
+            </div>
+            <Switch checked={helpIcons} onChange={setHelpIcons} label="Icons in the Help tab" />
+          </div>
+        )}
         <div className="pt-3 border-t border-white/[0.06] space-y-3">
           <div>
             <div className="text-xs text-zinc-200">Suggested articles on Home</div>

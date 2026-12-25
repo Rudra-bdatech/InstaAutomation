@@ -70,6 +70,11 @@ _CHAT_EDITOR_KEYS = frozenset(
         "header_underline_home",
         "starter_prompts",
         "home_links",
+        "home_ask",
+        "home_stretch",
+        "home_cover",
+        "home_cover_url",
+        "help_icons",
         "response_time_text",
         "chat_wallpaper",
         "bubble_style",
@@ -515,7 +520,7 @@ async def update_chat_editor(
                 merged[k] = clean_path_rules(v)
             elif k == "suggested_articles":
                 merged[k] = clean_suggested(v)
-            elif k in ("show_on_mobile", "help_tab"):
+            elif k in ("show_on_mobile", "help_tab", "home_ask", "home_stretch", "help_icons"):
                 merged[k] = bool(v)
             else:
                 merged[k] = v
@@ -567,6 +572,8 @@ async def update_project(
     if "widget_settings" in data and isinstance(data["widget_settings"], dict):
         incoming = data["widget_settings"]
         ws = dict(project.widget_settings or {})
+        # Updates have their own page: an older copy sent along here must not undo it.
+        incoming.pop("updates", None)
         ws.update(incoming)
         if "home_links" in incoming:
             ws["home_links"] = clean_home_links(ws["home_links"])
@@ -577,7 +584,15 @@ async def update_project(
                 ws[key] = clean_path_rules(ws[key])
         if "suggested_articles" in incoming:
             ws["suggested_articles"] = clean_suggested(ws["suggested_articles"])
-        for key in ("show_on_mobile", "help_tab", "banners_enabled", "gravatar_photos"):
+        for key in (
+            "show_on_mobile",
+            "help_tab",
+            "home_ask",
+            "home_stretch",
+            "help_icons",
+            "banners_enabled",
+            "gravatar_photos",
+        ):
             if key in incoming:
                 ws[key] = bool(ws[key])
         if "chatbot_rules" in incoming:

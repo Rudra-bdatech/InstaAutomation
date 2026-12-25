@@ -20,6 +20,7 @@ from app.api.routes.help_public import (
     log_search,
     record_article_view,
     save_feedback_reason,
+    templates,
 )
 from app.api.routes.widget import _check_origin, _project_by_key, _rate_limit, _request_origin
 from app.core.client_ip import client_ip
@@ -57,6 +58,12 @@ def _signed_in(request: Request, project: Project) -> bool:
     return visitor is not None and visitor.project_id == project.id and visitor.verified
 
 
+def _icon_svg(name: str) -> str:
+    """The collection's icon, drawn the same as on the help site."""
+    icons: Any = templates.get_template("help/_icons.html").module
+    return str(icons.icon(name)).strip()
+
+
 def _card(a: HelpArticle) -> dict[str, Any]:
     return {"id": a.id, "title": a.published_title, "description": a.published_description or ""}
 
@@ -78,6 +85,7 @@ async def help_home(
                     "id": c.id,
                     "title": c.title,
                     "description": c.description,
+                    "icon_svg": _icon_svg(c.icon),
                     # Every article (older widgets list just these), then the same split by heading.
                     "articles": [_card(a) for a in loose]
                     + [_card(a) for _, arts in grouped for a in arts],

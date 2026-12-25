@@ -29,6 +29,7 @@ from app.models.scheduled_reply import ScheduledReply
 from app.models.setting import AppSetting, ErrorLog
 from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket, TicketEvent
+from app.models.update import ProjectUpdate, UpdateReaction
 
 __all__ = [
     "AppSetting",
@@ -74,4 +75,6 @@ __all__ = [
     "Ticket",
     "TicketEvent",
     "TrackedLink",
+    "ProjectUpdate",
+    "UpdateReaction",
 ]

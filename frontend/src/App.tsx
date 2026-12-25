@@ -38,6 +38,7 @@ import {
   Bell,
   Camera,
   Megaphone,
+  Newspaper,
   Radio,
   ChevronRight,
   Download,
@@ -113,6 +114,7 @@ import { ContactsPage, type ContactItem } from './components/ContactsPage';
 import { AutomationsPage, type FlowItem } from './components/AutomationsPage';
 import { AutomationsTabs, ChatbotAutomationsPage, type AutomationsSection } from './components/ChatbotAutomationsPage';
 import { BannersPage } from './components/BannersPage';
+import { UpdatesPage } from './components/UpdatesPage';
 import { LiveInbox, type InboxFilter, type OpenedContact } from './components/LiveInbox';
 import { QuickSearch, type QuickPage } from './components/QuickSearch';
 import OverlayScrollbar from './components/OverlayScrollbar';
@@ -187,6 +189,8 @@ function parsePath(): {
       ? 'chat-editor'
       : tab === 'settings' && idStr === 'channels'
         ? 'channels'
+        : tab === 'settings' && idStr === 'updates'
+        ? 'updates'
         : tab === 'settings' && idStr === 'banners'
         ? 'banners'
         : 'general';
@@ -1315,6 +1319,15 @@ export default function App() {
             setSettingsSection('chat-editor');
           },
         },
+        {
+          label: 'Updates',
+          icon: Newspaper,
+          active: tab === 'settings' && settingsSection === 'updates',
+          go: () => {
+            setTab('settings');
+            setSettingsSection('updates');
+          },
+        },
         ...(bannersOn
           ? [
               {
@@ -1640,6 +1653,21 @@ export default function App() {
                       >
                         <MessageSquare className="w-4 h-4 shrink-0" />
                         <span className="whitespace-nowrap">Chat Editor</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab('settings');
+                          setSettingsSection('updates');
+                        }}
+                        className={`w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-sm transition-colors text-left apple-press ${
+                          active && settingsSection === 'updates'
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'text-zinc-400 hover:text-white hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <Newspaper className="w-4 h-4 shrink-0" />
+                        <span className="whitespace-nowrap">Updates</span>
                       </button>
                       {bannersOn && (
                         <button
@@ -1983,11 +2011,15 @@ export default function App() {
               <ChannelsPage projectId={projectId} onSectionChange={setSettingsSection} showBanners={bannersOn} />
             )}
 
+            {role === 'admin' && tab === 'settings' && settingsSection === 'updates' && (
+              <UpdatesPage projectId={projectId} onSectionChange={setSettingsSection} showBanners={bannersOn} />
+            )}
+
             {role === 'admin' && tab === 'settings' && settingsSection === 'banners' && bannersOn && (
               <BannersPage projectId={projectId} onSectionChange={setSettingsSection} />
             )}
 
-            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && !(role === 'admin' && (settingsSection === 'channels' || (settingsSection === 'banners' && bannersOn))) && (
+            {(role === 'admin' || canAgentChatEditor) && tab === 'settings' && !(role === 'admin' && (settingsSection === 'channels' || settingsSection === 'updates' || (settingsSection === 'banners' && bannersOn))) && (
               <ProjectSettings
                 projectId={projectId}
                 role={role}

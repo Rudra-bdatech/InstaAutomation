@@ -106,7 +106,7 @@
   loadConfig(0)
     .then(function (config) {
       // The dashboard's live preview passes unsaved values to try before saving.
-      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt'].forEach(function (name) {
+      ['title', 'color', 'greeting', 'theme', 'position', 'launcher-style', 'launcher-label', 'launcher-icon', 'header-style', 'header-color', 'header-color-2', 'header-gradient-type', 'input-placeholder', 'proactive-message', 'home-headline', 'home-subtitle', 'home-headline-color', 'home-subtitle-color', 'home-logo-position', 'header-align', 'header-underline', 'header-underline-home', 'response-time-text', 'chat-wallpaper', 'bubble-style', 'font-family', 'heading-font', 'text-size', 'visitor-bubble-color', 'bot-bubble-color', 'powered-by-text', 'powered-by-url', 'away-text', 'csat-prompt', 'home-cover'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value) config[name.replace(/-/g, '_')] = value;
       });
@@ -142,10 +142,12 @@
         var value = script.getAttribute('data-' + name);
         if (value != null && value !== '') config[name.replace(/-/g, '_')] = Number(value);
       });
-      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab'].forEach(function (name) {
+      ['show-attachments', 'show-emoji', 'show-voice', 'sound-enabled', 'proactive-enabled', 'show-powered-by', 'help-tab', 'home-ask', 'home-stretch', 'help-icons'].forEach(function (name) {
         var value = script.getAttribute('data-' + name);
         if (value === 'true' || value === 'false') config[name.replace(/-/g, '_')] = value === 'true';
       });
+      var previewCover = script.getAttribute('data-home-cover-url');
+      if (previewCover != null) config.home_cover_url = previewCover;
       var previewAvatar = script.getAttribute('data-avatar');
       if (previewAvatar) config.avatar_url = previewAvatar;
       var previewLauncherLogo = script.getAttribute('data-launcher-logo');
@@ -626,6 +628,13 @@
           })
           .filter(Boolean)
       : [];
+    // Extras the team can switch on: a question box and a cover on Home, icons in Help.
+    var askOnHome = config.home_ask === true;
+    var helpIcons = config.help_icons === true;
+    // The team's news: its own tab, only there when it is switched on and has a live post.
+    var news = config.updates && typeof config.updates === 'object' && config.updates.latest ? config.updates : null;
+    var coverUrl = config.home_cover === 'image' && /^https?:/.test(config.home_cover_url || '') ? String(config.home_cover_url) : '';
+    var homeCover = config.home_cover === 'color' || Boolean(coverUrl);
     var customResponseTime = String(config.response_time_text || '').trim().slice(0, 80);
     // Doodle themes (the same as the Inbox's, in chatThemes.tsx). Dark mode: visitor bubble, line.
     // Light mode: visitor bubble, wallpaper, line.
@@ -747,12 +756,14 @@
     var hBase = headerColor || color;
     var hEnd = headerColor2 || color;
     var headerBgCss = '';
+    var homeBgCss = '';  // a cover takes the place of the header colour on Home
     if (headerStyle === 'solid') {
       var hFg = isDarkHex(hBase) ? '#ffffff' : '#111827';
       var hSub = isDarkHex(hBase) ? 'rgba(255,255,255,.78)' : 'rgba(17,24,39,.72)';
       headerBgCss =
         '.head{background:' + hBase + '!important;border-bottom-color:transparent!important}' +
-        '.head .title{color:' + hFg + '!important}.head .status,.head .icon-btn{color:' + hSub + '!important}.head .icon-btn:hover{color:' + hFg + '!important;background:rgba(255,255,255,.14)!important}' +
+        '.head .title{color:' + hFg + '!important}.head .status,.head .icon-btn{color:' + hSub + '!important}.head .icon-btn:hover{color:' + hFg + '!important;background:rgba(255,255,255,.14)!important}';
+      homeBgCss =
         '.home-body{background:' + (solidHeight >= 100 ? hBase : 'linear-gradient(to bottom,' + hBase + ' 0%,' + fadeStops(hBase, 'var(--bg)', solidHeight * 0.3, solidHeight) + ')') + '!important}' +
         '.home-hi{color:' + hSub + '!important}.home-title{color:' + hFg + '!important}';
     } else if (headerStyle === 'gradient') {
@@ -776,10 +787,17 @@
             : 'linear-gradient(to bottom,' + fadeStops('transparent', 'var(--bg)', gradientHeight * 0.3, gradientHeight) + '),' + gradExpr;
       headerBgCss =
         '.head{background:' + gradExpr + '!important;border-bottom-color:transparent!important}' +
-        '.head .title{color:' + gFg + '!important}.head .status,.head .icon-btn{color:' + gSub + '!important}.head .icon-btn:hover{color:' + gFg + '!important;background:rgba(255,255,255,.14)!important}' +
+        '.head .title{color:' + gFg + '!important}.head .status,.head .icon-btn{color:' + gSub + '!important}.head .icon-btn:hover{color:' + gFg + '!important;background:rgba(255,255,255,.14)!important}';
+      homeBgCss =
         '.home-body{background:' + homeGradBg + '!important}' +
         '.home-hi{color:' + gSub + '!important}.home-title{color:' + gFg + '!important}';
     }
+
+    // The colour cover, made from the brand's colour (also what shows until a picture has loaded).
+    var coverBase = headerStyle !== 'default' && headerColor ? headerColor : meBlue;
+    var coverPaint =
+      'radial-gradient(90% 150% at 88% 0%,color-mix(in oklab,' + (headerStyle === 'gradient' ? hEnd : coverBase) + ' 45%,#fff),transparent 70%),' +
+      'linear-gradient(120deg,' + coverBase + ',color-mix(in oklab,' + coverBase + ' 72%,#000))';
 
     var style = el('style');
     style.textContent = [
@@ -819,7 +837,8 @@
       '.view{display:none;flex-direction:column;flex:1;min-height:0}',
       '.view.active{display:flex;animation:ifIn .22s cubic-bezier(.32,.72,0,1)}',
       // Home view
-      '.home-body{flex:1;padding:34px 24px 20px;display:flex;flex-direction:column;justify-content:flex-start;gap:22px;overflow-y:auto}',
+      '.home-body{flex:1;padding:34px 24px 20px;display:flex;flex-direction:column;justify-content:flex-start;gap:22px;overflow-y:auto;scrollbar-width:none}',
+      '.home-body::-webkit-scrollbar{display:none}',
       '.home-hi{margin:0;font-size:26px;font-weight:700;color:var(--muted);line-height:1.2}',
       '.home-title{margin:4px 0 0;font-size:26px;font-weight:700;color:var(--text);line-height:1.2}',
       '.cta{width:100%;border:0;border-radius:10px;padding:12px 18px;background:' + color + ';color:#fff;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 4px 12px rgba(0,0,0,.12);transition:opacity .15s ease,transform .1s ease}',
@@ -933,6 +952,7 @@
       // Chat view header
       '.head{position:relative;background:var(--bg);color:var(--text);padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line)}',
       headerBgCss,
+      homeCover ? '' : homeBgCss,
       '.head-menu{position:absolute;top:calc(100% + 6px);right:14px;z-index:30;width:224px;padding:6px;border-radius:18px;border:1px solid var(--field-border);background:var(--bg);box-shadow:0 18px 44px rgba(0,0,0,.38);opacity:0;visibility:hidden;pointer-events:none;transform:translate3d(0,-6px,0) scale(.92);transform-origin:calc(100% - 22px) top;backface-visibility:hidden;will-change:transform,opacity;transition:opacity .16s ease,transform .26s cubic-bezier(.22,1,.36,1),visibility 0s linear .26s}',
       '.head-menu.open{opacity:1;visibility:visible;pointer-events:auto;transform:translate3d(0,0,0) scale(1);transition:opacity .18s ease,transform .28s cubic-bezier(.22,1,.36,1),visibility 0s linear 0s}',
       '.head-menu-item{width:100%;border:0;background:transparent;color:var(--text);font-size:13.5px;font-weight:500;white-space:nowrap;padding:9px 11px;border-radius:11px;display:flex;align-items:center;gap:10px;cursor:pointer;text-align:left;transition:background .12s ease,transform .1s ease}',
@@ -1208,6 +1228,7 @@
       ':host([data-theme=dark]){--im-card:#232326}',
       '@media (prefers-color-scheme:dark){:host([data-theme=auto]){--im-card:#232326}}',
       '.home-body{padding:28px 18px 18px;gap:22px}',
+      '.home-body>*{flex-shrink:0}',  // a full Home scrolls; its cards are never squashed
       '.home-hero{display:flex;flex-direction:column;padding:0 4px}',
       '.home-hero .avatar{width:52px;height:52px;margin-bottom:16px}',
       '.head-avatars{display:flex;align-items:center;flex-shrink:0}',
@@ -1230,6 +1251,69 @@
       '.home-hi{margin:0;font-size:17px;font-weight:600;color:var(--muted);line-height:1.3}',
       '.home-hero{display:flex;flex-direction:column;align-items:stretch;text-align:' + headerAlign + (headerUnderlineHome ? ';border-bottom:1px solid var(--line);padding-bottom:14px' : '') + '}',
       '.home-hero .avatar{margin-bottom:14px;align-self:' + (homeLogoPosition === 'center' ? 'center' : 'flex-start') + '}',
+      homeCover ? (
+        // The picture runs to the window's edges; the logo sits half on it.
+        '.home-cover{flex-shrink:0;height:112px;margin:-28px -18px 0;overflow:hidden;background:' + coverPaint + '}' +
+        '.home-cover img{display:block;width:100%;height:100%;object-fit:cover}' +
+        '.home-cover+.home-hero{position:relative;margin-top:-48px}' +
+        '.home-cover+.home-hero .avatar{border-color:transparent;box-shadow:0 0 0 4px var(--bg)}'
+      ) : '',
+      askOnHome ? (
+        '.home-ask{display:block;margin:0;padding:12px 10px 10px 16px;border:1px solid transparent;border-radius:16px;background:var(--im-card);cursor:text;transition:border-color .15s ease}' +
+        '.home-ask:focus-within{border-color:color-mix(in srgb,var(--accent-fg) 55%,transparent)}' +
+        '.home-ask textarea{display:block;width:100%;height:44px;max-height:110px;padding:0;border:0;outline:none;resize:none;background:transparent;color:var(--text);font-size:15px;line-height:22px}' +
+        '.home-ask textarea::placeholder{color:var(--muted);opacity:1}' +
+        '.home-ask-foot{display:flex;align-items:center;gap:10px;margin-top:4px}' +
+        '.home-ask .home-status{flex:1;min-width:0;gap:6px;font-size:12.5px;line-height:1.3;color:var(--muted)}' +
+        '.home-ask .dot{width:6px;height:6px;flex-shrink:0}' +
+        '.home-ask .send{margin-left:auto}' +
+        '.home-ask .send:disabled{background:rgba(125,125,135,.2)}' +
+        '@media (max-width:480px){.home-ask textarea{font-size:16px}}'  // smaller and iPhones zoom in
+      ) : '',
+      news ? (
+        '.nav-ic{position:relative;display:flex}' +
+        '.nav-ic i{position:absolute;top:-3px;right:-5px;width:8px;height:8px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px var(--bg);opacity:0;transform:scale(.4);transition:opacity .2s ease,transform .2s ease}' +
+        '.nav-btn.fresh .nav-ic i{opacity:1;transform:none}' +
+        '.home-news{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border:0;text-align:left;color:var(--text);cursor:pointer;transition:background .15s ease}' +
+        '.home-news:hover{background:color-mix(in srgb,var(--im-card) 92%,var(--text))}' +
+        '.home-news .home-row-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}' +
+        '.news-thumb{width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;background:var(--hover)}' +
+        '.help-body.news-body{padding:10px 18px 18px;display:flex;flex-direction:column;gap:14px;scrollbar-width:none}' +
+        '.news-body>*{flex-shrink:0}' +
+        '.news-card{background:var(--im-card);border-radius:18px;overflow:hidden}' +
+        '.news-open{display:block;width:100%;padding:0;border:0;background:transparent;text-align:left;color:var(--text);cursor:pointer}' +
+        '.news-pic{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--hover)}' +
+        '.news-words{display:block;padding:14px 16px 2px}' +
+        '.news-meta{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;color:var(--muted)}' +
+        '.news-tag{--tag:var(--accent-fg);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:color-mix(in oklab,var(--tag) 78%,var(--text));background:color-mix(in srgb,var(--tag) 16%,transparent)}' +
+        '.news-title{display:block;font-size:16px;font-weight:650;line-height:1.3;letter-spacing:-.01em}' +
+        '.news-sum{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px;font-size:13.5px;line-height:1.45;color:var(--muted)}' +
+        '.news-card.compact.has-pic .news-open{display:flex;flex-direction:row-reverse;align-items:flex-start;padding:14px 14px 0 0}' +
+        '.news-card.compact.has-pic .news-words{flex:1;min-width:0;padding-top:0}' +
+        '.news-card.compact .news-pic{width:76px;height:76px;aspect-ratio:auto;border-radius:12px;flex-shrink:0}' +
+        '.news-card.text{background:transparent;border-radius:0;border-bottom:1px solid var(--line)}' +
+        '.news-card.text .news-words{padding:4px 2px 0}' +
+        '.news-card.text .news-reacts{padding:10px 0 14px}' +
+        '.news-reacts{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 14px}' +
+        '.news-reacts:empty{display:none}' +
+        '.news-react{display:inline-flex;align-items:center;gap:5px;min-width:36px;height:30px;padding:0 9px;justify-content:center;border:1px solid transparent;border-radius:999px;background:var(--hover);color:var(--sub);font-size:15px;line-height:1;cursor:pointer;transition:background .15s ease,border-color .15s ease}' +
+        '.news-react span{display:inline-block}' +
+        '.news-react b{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}' +
+        '.news-react b:empty{display:none}' +
+        '.news-react.on{border-color:color-mix(in srgb,var(--accent-fg) 55%,transparent);background:color-mix(in srgb,var(--accent-fg) 14%,transparent);color:var(--text)}' +
+        '.news-older{align-self:center;padding:8px 18px;border:1px solid var(--field-border);border-radius:999px;background:transparent;color:var(--text);font-size:13px;font-weight:500;cursor:pointer}' +
+        '.help-art img.news-hero{display:block;width:100%;margin:10px 0 16px;border-radius:14px}' +
+        '.help-art a.news-cta{display:block;margin:18px 0 4px;padding:12px 18px;border-radius:14px;text-align:center;font-weight:600;text-decoration:none;background:' + meBlue + ';color:' + (isDarkHex(meBlue) ? '#fff' : '#111827') + '}' +
+        '.news-foot{margin:8px 22px 0;padding:16px 0 20px;border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:12px}' +
+        '.news-foot .news-reacts{padding:0;justify-content:center}' +
+        '.news-ask{border:0;background:transparent;color:var(--accent-fg);font-size:13.5px;font-weight:500;cursor:pointer}' +
+        '@media (hover:hover){.news-react:not(.on):hover{background:color-mix(in srgb,var(--text) 12%,transparent)}.news-ask:hover{text-decoration:underline}}'
+      ) : '',
+      helpIcons ? (
+        '.help-icon{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent-fg);background:color-mix(in srgb,var(--accent-fg) 13%,transparent)}' +
+        '.help-icon svg{width:18px;height:18px}' +
+        '.help-icon+.help-row-main .help-row-sub{-webkit-line-clamp:1}'
+      ) : '',
       homeHeadlineColor ? '.home-hi{color:' + homeHeadlineColor + '!important}' : '',
       homeSubtitleColor ? '.home-title{color:' + homeSubtitleColor + '!important}' : '',
       '.home-title{margin:2px 0 0;font-size:30px;font-weight:700;letter-spacing:-.025em;line-height:1.15;color:var(--text)}',
@@ -1356,6 +1440,15 @@
     var TICKETS_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>';
+    var UPDATE_ICONS = {
+      megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+      sparkles: '<path d="M12 3l1.9 5.6a2 2 0 0 0 1.3 1.3L21 12l-5.8 2.1a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.6a2 2 0 0 0-1.3-1.3L3 12l5.8-2.1a2 2 0 0 0 1.3-1.3z"/>',
+      bell: '<path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="M3.3 15.3A1 1 0 0 0 4 17h16a1 1 0 0 0 .7-1.7C19.4 14 18 12.6 18 8A6 6 0 0 0 6 8c0 4.6-1.4 6-2.7 7.3"/>',
+      gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+      star: '<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/>'
+    };
+    var newsIcon = news ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (UPDATE_ICONS[news.icon] || UPDATE_ICONS.megaphone) + '</svg>' : '';
+    var newsDots = [];
     var HELP_ICON =
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
@@ -1470,6 +1563,15 @@
         helpBtn.addEventListener('click', function () { setView('help'); });
         nav.appendChild(helpBtn);
       }
+      if (news) {
+        var newsBtn = el('button', 'nav-btn' + (activeTab === 'updates' ? ' active' : ''));
+        newsBtn.type = 'button';
+        newsBtn.innerHTML = '<span class="nav-ic">' + newsIcon + '<i></i></span><span></span>';
+        newsBtn.lastChild.textContent = news.name;
+        newsBtn.addEventListener('click', function () { setView('updates'); });
+        newsDots.push(newsBtn);
+        nav.appendChild(newsBtn);
+      }
       nav.appendChild(tBtn);
       return nav;
     }
@@ -1515,13 +1617,143 @@
       return row;
     }
     var homeCard = el('div', 'home-card');
-    homeCard.appendChild(homeRow('', 'Send us a message', homeStatus, function () { setView('chat'); }));
+    var homeAsk = null;
+    if (askOnHome) {
+      // Type the question right here: the chat opens with it already sent.
+      homeAsk = el('form', 'home-ask');
+      var askBox = el('textarea');
+      askBox.rows = 2;
+      askBox.maxLength = 1000;
+      askBox.placeholder = inputPlaceholder;
+      askBox.setAttribute('aria-label', 'Ask a question');
+      var askSend = el('button', 'send');
+      askSend.type = 'submit';
+      askSend.disabled = true;
+      askSend.setAttribute('aria-label', 'Send question');
+      askSend.innerHTML = SEND_ICON;
+      var askFoot = el('div', 'home-ask-foot');
+      askFoot.appendChild(homeStatus);
+      askFoot.appendChild(askSend);
+      homeAsk.appendChild(askBox);
+      homeAsk.appendChild(askFoot);
+      var askFit = function () {
+        askBox.style.height = 'auto';
+        askBox.style.height = Math.max(44, Math.min(askBox.scrollHeight, 110)) + 'px';
+        askSend.disabled = !askBox.value.trim();
+      };
+      askBox.addEventListener('input', askFit);
+      askBox.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); homeAsk.requestSubmit(); }
+      });
+      homeAsk.addEventListener('click', function (e) { if (!askSend.contains(e.target)) askBox.focus(); });
+      homeAsk.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var text = askBox.value.trim();
+        if (!text) return;
+        var from = askBox.getBoundingClientRect();
+        askBox.value = '';
+        askBox.style.height = '';
+        askSend.disabled = true;
+        askFromHome(text, from);
+      });
+    } else {
+      homeCard.appendChild(homeRow('', 'Send us a message', homeStatus, function () { setView('chat'); }));
+    }
     homeCard.appendChild(
       homeRow('alt', 'Your conversations', el('span', 'home-row-sub', 'See your past chats and tickets'), function () {
         setView('messages');
       }),
     );
+    var coverImg = null;
+    if (homeCover) {
+      var cover = el('div', 'home-cover');
+      if (coverUrl) {
+        coverImg = el('img');
+        coverImg.alt = '';
+        coverImg.style.display = 'none';  // the colour shows until the picture is there
+        coverImg.onload = function () { coverImg.style.display = ''; };
+        cover.appendChild(coverImg);
+      }
+      homeBody.appendChild(cover);
+    }
+    if (homeCover && config.home_stretch === true) stretchCover(cover);
+    // Pulled down past the top (wheel, trackpad or finger), the cover grows like a rubber band and
+    // everything under it moves along; let go and it springs back.
+    function stretchCover(box) {
+      var REST = 112;
+      var MOST = 130;  // it gets harder to pull and never quite reaches this
+      var pull = 0;    // how far the hand has pulled
+      var now = 0;
+      var speed = 0;
+      var frame = 0;
+      var last = 0;
+      var wheelAt = 0;
+      var finger = null;
+      function step(t) {
+        var dt = Math.min(0.032, last ? (t - last) / 1000 : 0.016);
+        last = t;
+        if (!finger && t - wheelAt > 110) pull = 0;
+        var goal = MOST * (1 - 1 / (pull * 0.6 / MOST + 1));
+        var held = pull > 0;
+        // Two small steps a frame keep the spring steady on slow screens.
+        for (var i = 0; i < 2; i++) {
+          speed += ((goal - now) * (held ? 520 : 210) - speed * (held ? 44 : 23)) * dt / 2;
+          now += speed * dt / 2;
+        }
+        if (!held && Math.abs(now) < 0.3 && Math.abs(speed) < 6) {
+          now = speed = last = frame = 0;
+          box.style.height = '';
+          return;
+        }
+        box.style.height = (REST + now).toFixed(1) + 'px';
+        frame = requestAnimationFrame(step);
+      }
+      function start() { if (!frame) { last = 0; frame = requestAnimationFrame(step); } }
+      function atTop() { return homeBody.scrollTop <= 0; }
+      // A long question being typed scrolls by itself first.
+      function ownScroll(e) {
+        var t = e.target;
+        return Boolean(t && t.tagName === 'TEXTAREA' && t.scrollHeight > t.clientHeight + 1);
+      }
+      homeBody.addEventListener('wheel', function (e) {
+        if (e.ctrlKey || !canMove() || !atTop() || ownScroll(e)) return;
+        var by = -e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
+        if (by < 0 && pull <= 0) return;  // an ordinary scroll down
+        e.preventDefault();
+        // The last soft pushes of a trackpad must not keep it open.
+        if (Math.abs(by) < 4) return;
+        pull = Math.min(900, Math.max(0, pull + by));
+        wheelAt = performance.now();
+        start();
+      }, { passive: false });
+      homeBody.addEventListener('touchstart', function (e) {
+        finger = null;
+        if (e.touches.length !== 1 || !canMove() || !atTop() || ownScroll(e)) return;
+        finger = { x: e.touches[0].clientX, y: e.touches[0].clientY, on: false };
+      }, { passive: true });
+      homeBody.addEventListener('touchmove', function (e) {
+        if (!finger) return;
+        var dx = e.touches[0].clientX - finger.x;
+        var dy = e.touches[0].clientY - finger.y;
+        if (!finger.on) {
+          if (dy <= 0 || Math.abs(dx) > dy || !e.cancelable) { finger = null; return; }
+          finger.on = true;
+        }
+        if (e.cancelable) e.preventDefault();
+        pull = Math.max(0, dy);
+        start();
+      }, { passive: false });
+      ['touchend', 'touchcancel'].forEach(function (type) {
+        homeBody.addEventListener(type, function () { finger = null; pull = 0; wheelAt = 0; }, { passive: true });
+      });
+    }
+    // The picture is only fetched once the chat is opened, so it never slows the website down.
+    function loadCover() {
+      if (newsThumb && !newsThumb.src) newsThumb.src = news.latest.image_url;
+      if (coverImg && !coverImg.src) coverImg.src = coverUrl;
+    }
     homeBody.appendChild(homeHero);
+    if (homeAsk) homeBody.appendChild(homeAsk);
     homeBody.appendChild(homeCard);
     // Help on Home: the search box (with the Help tab) and suggested articles, like Intercom.
     var suggestedCfg = config.suggested_articles && typeof config.suggested_articles === 'object' ? config.suggested_articles : null;
@@ -1565,6 +1797,26 @@
       homeHelp.appendChild(homeSearch);
     }
     homeHelp.appendChild(homeArts);
+    if (news && news.on_home) {
+      var newsHome = el('button', 'home-card home-news');
+      newsHome.type = 'button';
+      if (news.latest.image_url) {
+        var newsThumb = el('img', 'news-thumb');
+        newsThumb.alt = '';
+        newsHome.appendChild(newsThumb);
+      } else {
+        var newsTile = el('span', 'home-icon');
+        newsTile.innerHTML = newsIcon;
+        newsHome.appendChild(newsTile);
+      }
+      var newsMain = el('span', 'home-row-main');
+      newsMain.appendChild(el('span', 'home-row-sub', news.name + (news.show_dates ? ' · ' + newsDate(news.latest.at_ms) : '')));
+      newsMain.appendChild(el('span', 'home-row-title', news.latest.title));
+      newsHome.appendChild(newsMain);
+      newsHome.appendChild(el('span', 'home-chev', '›'));
+      newsHome.addEventListener('click', function () { openNews(news.latest); });
+      homeBody.appendChild(newsHome);
+    }
     homeBody.appendChild(homeHelp);
     renderSuggested();
     if (homeLinks.length) {
@@ -1829,6 +2081,246 @@
     ticketsView.appendChild(ticketsBody);
     ticketsView.appendChild(makeNav('tickets'));
 
+    // 2d. Updates tab: the team's news, newest first, and the full story of one of them
+    var newsView = el('div', 'view');
+    var newsOneView = el('div', 'view');
+    var newsBody = el('div', 'help-body news-body');
+    var newsOneBody = el('div', 'help-art-body');
+    var newsTitle = el('div', 'help-top-title');
+    var newsList = null;
+    var newsMore = false;
+    var newsAt = 0;
+    var newsFrom = 'updates';
+    var newsScroll = 0;
+    var newsSeenKey = 'ha_updates_seen:' + key;
+    var isPreviewPage = script.getAttribute('data-preview') === '1';
+    function newsDate(ms) {
+      return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    // A random id kept in this browser, so one visitor's reaction counts once.
+    var newsVisitor = '';
+    function newsMe() {
+      if (newsVisitor) return newsVisitor;
+      try { newsVisitor = localStorage.getItem('ha_updates_id') || ''; } catch (e) { /* private mode */ }
+      if (!/^[a-z0-9]{12,40}$/.test(newsVisitor)) {
+        newsVisitor = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) + 'x0';
+        try { localStorage.setItem('ha_updates_id', newsVisitor); } catch (e) { /* private mode */ }
+      }
+      return newsVisitor;
+    }
+    function newsApi(path, body) {
+      return fetch(base + '/api/widget/' + encodeURIComponent(key) + '/updates' + path, body === undefined ? {} : {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      }).then(function (r) {
+        if (!r.ok) throw new Error('updates ' + r.status);
+        return r.status === 204 ? null : r.json();
+      });
+    }
+    // A small dot on the tab when there is something new (nothing pops up; a month later it is old news).
+    function renderNewsDot() {
+      if (!news) return;
+      var seen = 0;
+      try { seen = Number(localStorage.getItem(newsSeenKey)) || 0; } catch (e) { /* private mode */ }
+      var fresh = news.show_dot && news.latest.at_ms > seen && Date.now() - news.latest.at_ms < 30 * 86400000;
+      newsDots.forEach(function (b) { b.classList.toggle('fresh', fresh); });
+    }
+    function newsSeen() {
+      try { localStorage.setItem(newsSeenKey, String(news.latest.at_ms)); } catch (e) { /* private mode */ }
+      renderNewsDot();
+    }
+    function newsMeta(u) {
+      var meta = el('div', 'news-meta');
+      if (u.tag) {
+        var tag = el('span', 'news-tag', u.tag);
+        if (/^#[0-9a-f]{6}$/i.test(u.tag_color)) tag.style.setProperty('--tag', u.tag_color);
+        meta.appendChild(tag);
+      }
+      if (news.show_dates && u.at_ms) meta.appendChild(el('span', null, newsDate(u.at_ms)));
+      return meta.childNodes.length ? meta : null;
+    }
+    // The emojis under a post. A tap counts right away and is put back if it could not be saved.
+    function newsReactions(u) {
+      if (!news.emojis.length) return null;
+      var row = el('div', 'news-reacts');
+      news.emojis.forEach(function (em) {
+        var b = el('button', 'news-react');
+        b.type = 'button';
+        b.appendChild(el('span', null, em));
+        var n = el('b');
+        b.appendChild(n);
+        var paint = function () {
+          var count = (u.reactions || {})[em] || 0;
+          var on = (u.mine || []).indexOf(em) >= 0;
+          n.textContent = count ? String(count) : '';
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          b.setAttribute('aria-label', em + (count ? ' ' + count : ''));
+        };
+        var flip = function (on) {
+          u.reactions = u.reactions || {};
+          u.mine = (u.mine || []).filter(function (x) { return x !== em; });
+          if (on) u.mine.push(em);
+          u.reactions[em] = Math.max(0, (u.reactions[em] || 0) + (on ? 1 : -1));
+          paint();
+        };
+        var busy = false;
+        b.addEventListener('click', function () {
+          if (busy) return;
+          var on = (u.mine || []).indexOf(em) < 0;
+          flip(on);
+          if (on && canMove()) b.firstChild.animate({ transform: ['scale(1)', 'scale(1.35)', 'scale(1)'] }, { duration: 260, easing: 'ease-out' });
+          if (isPreviewPage) return;
+          busy = true;
+          newsApi('/' + u.id + '/react', { visitor: newsMe(), emoji: em, on: on })
+            .then(function (d) { u.reactions = d.reactions; u.mine = d.mine; paint(); }, function () { flip(!on); })
+            .then(function () { busy = false; });
+        });
+        paint();
+        row.appendChild(b);
+      });
+      return row;
+    }
+    function newsCard(u) {
+      var box = el('article', 'news-card ' + news.layout + (u.image_url && news.layout !== 'text' ? ' has-pic' : ''));
+      var open = el('button', 'news-open');
+      open.type = 'button';
+      if (u.image_url && news.layout !== 'text') {
+        var img = el('img', 'news-pic');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.src = u.image_url;
+        img.onerror = function () { img.remove(); box.classList.remove('has-pic'); };
+        open.appendChild(img);
+      }
+      var words = el('span', 'news-words');
+      var meta = newsMeta(u);
+      if (meta) words.appendChild(meta);
+      words.appendChild(el('span', 'news-title', u.title));
+      if (u.summary) words.appendChild(el('span', 'news-sum', u.summary));
+      open.appendChild(words);
+      open.addEventListener('click', function () { openNews(u); });
+      box.appendChild(open);
+      var reacts = newsReactions(u);
+      if (reacts) box.appendChild(reacts);
+      return box;
+    }
+    function renderNews() {
+      newsBody.textContent = '';
+      if (!newsList) { newsBody.appendChild(el('div', 'help-empty', 'Loading…')); return; }
+      if (!newsList.length) newsBody.appendChild(el('div', 'help-empty', 'Nothing new right now.'));
+      newsList.forEach(function (u) { newsBody.appendChild(newsCard(u)); });
+      if (newsMore) {
+        var older = el('button', 'news-older', 'Show older');
+        older.type = 'button';
+        older.addEventListener('click', function () {
+          older.disabled = true;
+          newsApi('?skip=' + newsList.length + '&visitor=' + newsMe()).then(function (d) {
+            var had = newsList.map(function (u) { return u.id; });
+            var added = d.updates.filter(function (u) { return had.indexOf(u.id) < 0; });
+            newsList = newsList.concat(added);
+            newsMore = d.more && added.length > 0;
+            added.forEach(function (u) { newsBody.insertBefore(newsCard(u), older); });
+            older.disabled = false;
+            if (!newsMore) older.remove();
+          }).catch(function () { older.disabled = false; });
+        });
+        newsBody.appendChild(older);
+      }
+    }
+    function showNews() {
+      newsSeen();
+      renderNews();
+      newsBody.scrollTop = newsScroll;
+      if (newsList && Date.now() - newsAt < 300000) return;
+      newsApi('?visitor=' + newsMe()).then(function (d) {
+        newsList = d.updates;
+        newsMore = d.more;
+        newsAt = Date.now();
+        renderNews();
+      }).catch(function () {
+        if (newsList) return;
+        newsBody.textContent = '';
+        newsBody.appendChild(el('div', 'help-empty', 'Couldn\u2019t load this. Please try again.'));
+      });
+    }
+    function openNews(u) {
+      newsFrom = activeView === 'home' ? 'home' : 'updates';
+      newsScroll = newsBody.scrollTop;
+      newsTitle.textContent = u.title;
+      newsOneBody.textContent = '';
+      newsOneBody.appendChild(el('div', 'help-empty', 'Loading…'));
+      newsOneBody.scrollTop = 0;
+      setView('update');
+      var wanted = u.id;
+      newsOneBody.dataset.id = wanted;
+      newsApi('/' + u.id + '?visitor=' + newsMe()).then(function (a) {
+        if (newsOneBody.dataset.id !== String(wanted)) return;
+        // The list shows the same numbers when the visitor goes back.
+        var item = (newsList || []).filter(function (x) { return x.id === a.id; })[0] || a;
+        item.reactions = a.reactions;
+        item.mine = a.mine;
+        newsOneBody.textContent = '';
+        var art = el('div', 'help-art');
+        var meta = newsMeta(a);
+        if (meta) art.appendChild(meta);
+        art.appendChild(el('h1', '', a.title));
+        if (a.image_url) {
+          var pic = el('img', 'news-hero');
+          pic.alt = '';
+          pic.src = a.image_url;
+          pic.onerror = function () { pic.remove(); };
+          art.appendChild(pic);
+        }
+        var content = el('div', '');
+        content.innerHTML = a.body_html || '';  // cleaned by the server when it was saved
+        content.querySelectorAll('a[href]').forEach(function (link) {
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+        });
+        art.appendChild(content);
+        if (a.button_url) {
+          var cta = el('a', 'news-cta', a.button_label);
+          cta.href = a.button_url;
+          if (/^https?:/i.test(a.button_url)) { cta.target = '_blank'; cta.rel = 'noopener noreferrer'; }
+          cta.addEventListener('click', function () { if (!isPreviewPage) newsApi('/' + a.id + '/click', null).catch(function () {}); });
+          art.appendChild(cta);
+        }
+        newsOneBody.appendChild(art);
+        var foot = el('div', 'news-foot');
+        var reacts = newsReactions(item);
+        if (reacts) foot.appendChild(reacts);
+        var ask = el('button', 'news-ask', 'Ask us about this');
+        ask.type = 'button';
+        ask.addEventListener('click', function () { askUs('About \u201c' + a.title + '\u201d: '); });
+        foot.appendChild(ask);
+        newsOneBody.appendChild(foot);
+        if (!isPreviewPage) newsApi('/' + a.id + '/view', null).catch(function () {});
+        if (a.id === news.latest.id) newsSeen();
+      }).catch(function () {
+        if (newsOneBody.dataset.id !== String(wanted)) return;
+        newsOneBody.textContent = '';
+        newsOneBody.appendChild(el('div', 'help-empty', 'This update is no longer available.'));
+      });
+    }
+    if (news) {
+      newsView.appendChild(el('div', 'msgs-head', news.name));
+      newsView.appendChild(newsBody);
+      newsView.appendChild(makeNav('updates'));
+      var newsTop = el('div', 'help-top');
+      var newsBack = el('button', 'icon-btn');
+      newsBack.type = 'button';
+      newsBack.setAttribute('aria-label', 'Back');
+      newsBack.innerHTML = BACK_ICON;
+      newsBack.addEventListener('click', function () { setView(newsFrom); });
+      newsTop.appendChild(newsBack);
+      newsTop.appendChild(newsTitle);
+      newsOneView.appendChild(newsTop);
+      newsOneView.appendChild(newsOneBody);
+      newsOneView.appendChild(makeNav('updates'));
+    }
+
     // 2c. Help tab: search, collections and articles from the Help Center
     var helpView = el('div', 'view');
     var helpArtView = el('div', 'view');
@@ -1873,9 +2365,14 @@
         return r.status === 204 ? null : r.json();
       });
     }
-    function helpRow(title, sub, onClick) {
+    function helpRow(title, sub, onClick, iconSvg) {
       var row = el('button', 'help-row');
       row.type = 'button';
+      if (iconSvg) {
+        var icon = el('span', 'help-icon');
+        icon.innerHTML = iconSvg;
+        row.appendChild(icon);
+      }
       var main = el('span', 'help-row-main');
       main.appendChild(el('span', 'help-row-title', title || ''));
       if (sub) main.appendChild(el('span', 'help-row-sub', sub));
@@ -1945,7 +2442,10 @@
         helpBody.appendChild(el('p', 'help-label', 'Collections'));
         helpData.collections.forEach(function (c) {
           var n = c.articles.length;
-          helpBody.appendChild(helpRow(c.title, n + (n === 1 ? ' article' : ' articles'), function () { showCollection(c); }));
+          var count = n + (n === 1 ? ' article' : ' articles');
+          helpBody.appendChild(
+            helpRow(c.title, (helpIcons && c.description) || count, function () { showCollection(c); }, helpIcons ? c.icon_svg : '')
+          );
         });
       }
       if (helpData.other.length) {
@@ -2667,6 +3167,9 @@
     panel.appendChild(ticketsView);
     panel.appendChild(helpView);
     panel.appendChild(helpArtView);
+    panel.appendChild(newsView);
+    panel.appendChild(newsOneView);
+    renderNewsDot();
     panel.appendChild(chatView);
     if (showPoweredBy) {
       var pb = el('div', 'powered-by');
@@ -2695,6 +3198,9 @@
       ticketsView.classList.toggle('active', name === 'tickets');
       helpView.classList.toggle('active', name === 'help');
       helpArtView.classList.toggle('active', name === 'help-article');
+      newsView.classList.toggle('active', name === 'updates');
+      newsOneView.classList.toggle('active', name === 'update');
+      if (name === 'updates') showNews();
       chatView.classList.toggle('active', name === 'chat');
       if (name === 'help' && !helpQuery && !helpOpenCol) showHelpHome();
       if (name === 'home') renderSuggested();
@@ -3028,7 +3534,8 @@
     function riseIn() {
       var body = panel.querySelector('.home-body');
       if (activeView !== 'home' || !body) return;
-      Array.prototype.slice.call(body.children, 0, 8).forEach(function (child, i) {
+      Array.prototype.slice.call(body.children, 0, 9).forEach(function (child, i) {
+        if (child.classList.contains('home-cover')) return;  // part of the window: it stays put
         child.animate(
           { opacity: [0, 1], transform: ['translateY(18px)', 'none'] },
           { duration: 380, delay: 70 + i * 45, easing: SOFT, fill: 'backwards' }
@@ -3890,6 +4397,7 @@
       data.messages.forEach(function (m) { add(m.role, m.text, m.sources, m.created_at_ms, m.agent); });
       state.lastMsgKey = _msgKey(data.messages.length ? data.messages[data.messages.length - 1] : null);
       state.replaying = false;
+      state.ready = true;
       renderAgentSeen();
       noteMissed(data.messages);
       if (state.hasMessages) {
@@ -4029,6 +4537,7 @@
       renderUnread();
       if (open && activeView === 'chat') markSeen();
       if (open) {
+        loadCover();
         refreshPresence();
         if (activeView === 'chat') {
           start();
@@ -4503,6 +5012,17 @@
       flyUp(from);
     });
 
+    // A question typed on Home: open the chat and send it, once the chat has loaded and (if this
+    // website asks for one) the visitor has given a name.
+    function askFromHome(text, from) {
+      var ready = state.started && state.ready && state.token && !contact.classList.contains('show');
+      if (!ready) pendingStarterPrompt = pendingStarterPrompt ? pendingStarterPrompt + '\n' + text : text;
+      setView('chat');
+      if (!ready) return;
+      sendChatText(text, true);
+      flyUp(from);
+    }
+
     // refocus: put the cursor back in the box (not after tapping a button: phones open the keyboard).
     function sendChatText(text, refocus) {
       if (!text || !state.token) return;
@@ -4581,6 +5101,7 @@
     queued.forEach(function (call) { api[call[0]].apply(null, call[1]); });
     if (state.token && !state.started) start();
     if (script.getAttribute('data-open') === '1') {
+      loadCover();
       // Open without moving keyboard focus (the preview reloads while someone types settings).
       panel.classList.add('open');
       host.setAttribute('data-open', '');

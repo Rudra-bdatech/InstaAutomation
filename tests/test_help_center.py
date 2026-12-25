@@ -456,6 +456,7 @@ async def test_widget_help_tab(api_client: AsyncClient, db_session: AsyncSession
     count = await api_client.get(f"/api/projects/{shop.id}/chat-editor/help-articles")
     assert count.json()["published"] == 1  # the team-only article does not count
     home = (await api_client.get("/api/widget/tabkey/help", headers=hdr)).json()
+    assert all(c["icon_svg"].startswith("<svg") for c in home["collections"])
     assert [c["title"] for c in home["collections"]] == ["Orders"]
     assert [a["title"] for a in home["collections"][0]["articles"]] == ["Track my order"]
     assert home["total"] == 1 and home["other"] == []

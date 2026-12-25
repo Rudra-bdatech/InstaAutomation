@@ -562,6 +562,18 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 .help-prose .selectedCell { background: rgba(10,132,255,0.15); }
 .help-prose .tableWrapper { overflow-x: auto; }
 .help-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #52525b; float: left; height: 0; pointer-events: none; }
+[data-theme='light'] .help-prose { color: #3f3f46; }
+[data-theme='light'] .help-prose :is(h2, h3, strong, th) { color: #18181b; }
+[data-theme='light'] .help-prose a { color: #2563eb; }
+[data-theme='light'] .help-prose blockquote { border-left-color: rgba(0,0,0,0.18); color: #71717a; }
+[data-theme='light'] .help-prose code { background: rgba(0,0,0,0.06); color: #27272a; }
+[data-theme='light'] .help-prose pre { background: #f4f4f5; border-color: rgba(0,0,0,0.08); }
+[data-theme='light'] .help-prose pre code { background: none; }
+[data-theme='light'] .help-prose hr { border-top-color: rgba(0,0,0,0.12); }
+[data-theme='light'] .help-prose img { border-color: rgba(0,0,0,0.06); }
+[data-theme='light'] .help-prose :is(th, td) { border-color: rgba(0,0,0,0.12); }
+[data-theme='light'] .help-prose th { background: rgba(0,0,0,0.04); }
+[data-theme='light'] .help-prose p.is-editor-empty:first-child::before { color: #a1a1aa; }
 
 /* Inbox sidebar selection (Apple style): a soft blue tint with dark text, like Mail on macOS. */
 :root[data-theme="light"] .bg-sky-500\/\[0\.16\] {

@@ -896,6 +896,69 @@ async def test_config_passes_fonts_and_text_size(
     assert (cfg["font_family"], cfg["heading_font"], cfg["text_size"]) == ("system", "", "medium")
 
 
+async def test_home_extras_are_off_until_switched_on(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    site_project: Project,
+    fake_redis: fakeredis.aioredis.FakeRedis,
+) -> None:
+    url, hdr = "/api/widget/key123/config", {"Origin": SITE}
+
+    async def extras() -> tuple[Any, ...]:
+        cfg = (await api_client.get(url, headers=hdr)).json()
+        return tuple(cfg[k] for k in ("home_ask", "home_cover", "home_cover_url", "help_icons"))
+
+    assert await extras() == (False, "none", "", False)
+
+    s = get_settings()
+    login = await api_client.post(
+        "/api/auth/login", json={"username": s.ADMIN_USERNAME, "password": s.ADMIN_PASSWORD}
+    )
+    assert login.status_code == 200
+    photo = "https://res.cloudinary.com/demo/image/upload/v1/cover.jpg"
+    saved = await api_client.patch(
+        f"/api/projects/{site_project.id}/chat-editor",
+        json={
+            "widget_settings": {
+                "home_ask": 1,
+                "home_stretch": 1,
+                "home_cover": "image",
+                "home_cover_url": photo,
+                "help_icons": True,
+            }
+        },
+    )
+    assert saved.status_code == 200
+    assert saved.json()["widget_settings"]["home_ask"] is True
+    assert saved.json()["widget_settings"]["home_stretch"] is True
+    small = "https://res.cloudinary.com/demo/image/upload/c_limit,w_960,h_960,q_auto,f_auto/v1/cover.jpg"
+    assert await extras() == (True, "image", small, True)
+
+    await db_session.refresh(site_project)
+    site_project.widget_settings = {
+        **site_project.widget_settings,
+        "home_cover": "<script>",
+        "home_cover_url": "javascript:alert(1)",
+    }
+    await db_session.commit()
+    assert (await extras())[1:3] == ("none", "")
+
+    page = await api_client.get(
+        "/widget/test",
+        params={
+            "key": "key123",
+            "home_ask": "true",
+            "home_stretch": "true",
+            "home_cover": "color",
+            "help_icons": "false",
+        },
+    )
+    assert "data-home-ask='true'" in page.text
+    assert "data-home-stretch='true'" in page.text
+    assert "data-home-cover='color'" in page.text
+    assert "data-help-icons='false'" in page.text
+
+
 async def test_widget_unhandled_error_includes_cors_headers(
     api_client: AsyncClient,
     site_project: Project,

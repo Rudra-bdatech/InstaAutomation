@@ -45,6 +45,7 @@ from app.api.routes import (
     team,
     # telegram,  # Telegram switched off for now
     tickets,
+    updates,
     voice,
     whatsapp,
     widget,
@@ -175,6 +176,7 @@ def create_app() -> FastAPI:
     app.include_router(handover.router)
     app.include_router(inbox_scheduled.router)
     app.include_router(banners.router)
+    app.include_router(updates.router)
     app.include_router(notifications.router)
     app.include_router(exports.router)
     app.include_router(email_settings.router)

@@ -68,6 +68,7 @@ from app.models.team import ProjectMember, TeamUser
 from app.models.ticket import Ticket
 from app.services import banners as banner_svc
 from app.services import tickets as ticket_svc
+from app.services import updates as updates_svc
 from app.services.bot import ticket_flow
 from app.services.chatbot_rules import apply_chatbot_rules
 from app.services.conversations import (
@@ -79,7 +80,7 @@ from app.services.conversations import (
 )
 from app.services.media.attachments import AttachmentError, store_attachment
 from app.services.media.cleanup import asset_of
-from app.services.media.small_photo import small_photo
+from app.services.media.small_photo import cover_photo, small_photo
 
 router = APIRouter(tags=["widget"])
 
@@ -291,6 +292,9 @@ def _clean_avatar_url(value: Any) -> str:
     return ""
 
 
+HOME_COVERS = {"none", "color", "image"}
+
+
 def _face_url(value: Any) -> str:
     """A photo or logo as the chatbot shows it: a small copy, light on the visitor's data."""
     return small_photo(_clean_avatar_url(value))
@@ -496,6 +500,11 @@ async def widget_test_page(
     header_underline_home: str = "",
     starter_prompts: str = "",
     home_links: str = "",
+    home_ask: str = "",
+    home_stretch: str = "",
+    home_cover: str = "",
+    home_cover_url: str = "",
+    help_icons: str = "",
     response_time_text: str = "",
     chat_wallpaper: str = "",
     bubble_style: str = "",
@@ -611,6 +620,16 @@ async def widget_test_page(
         attrs.append(f"data-starter-prompts='{html.escape(starter_prompts.strip()[:500], quote=True)}'")
     if home_links.strip():
         attrs.append(f"data-home-links='{html.escape(home_links.strip()[:12000], quote=True)}'")
+    if home_stretch in {"true", "false"}:
+        attrs.append(f"data-home-stretch='{home_stretch}'")
+    if home_ask in {"true", "false"}:
+        attrs.append(f"data-home-ask='{home_ask}'")
+    if home_cover in HOME_COVERS:
+        attrs.append(f"data-home-cover='{home_cover}'")
+        cover_url = cover_photo(_clean_avatar_url(home_cover_url))
+        attrs.append(f"data-home-cover-url='{html.escape(cover_url, quote=True)}'")
+    if help_icons in {"true", "false"}:
+        attrs.append(f"data-help-icons='{help_icons}'")
     if response_time_text.strip():
         attrs.append(f"data-response-time-text='{html.escape(response_time_text.strip()[:80], quote=True)}'")
     if chat_wallpaper in CHAT_WALLPAPERS:
@@ -639,7 +658,7 @@ async def widget_test_page(
     if embedded:
         if open:
             attrs.append("data-open='1'")
-            if view in {"home", "messages", "chat"}:
+            if view in {"home", "messages", "chat", "updates"}:
                 attrs.append(f"data-view='{view}'")
         body = (
             "<p style='font-size:13px;color:#6b7280'>Live preview. Chats you send here are "
@@ -777,6 +796,7 @@ async def widget_config(
     ]
     return {
         "banners": live_banners,
+        "updates": await updates_svc.for_config(db, project, now_ms),
         "suggested_articles": suggested,
         "help_tab": bool(ws.get("help_tab")) and help_articles,
         "help_articles": help_articles,
@@ -832,6 +852,12 @@ async def widget_config(
             str(p).strip()[:60] for p in (ws.get("starter_prompts") or []) if str(p).strip()
         ][:4],
         "home_links": _clean_home_links_for_widget(ws.get("home_links")),
+        # Extras the team can switch on: a question box and a cover on Home, icons in Help.
+        "home_ask": bool(ws.get("home_ask")),
+        "home_stretch": bool(ws.get("home_stretch")),
+        "home_cover": ws.get("home_cover") if ws.get("home_cover") in HOME_COVERS else "none",
+        "home_cover_url": cover_photo(_clean_avatar_url(ws.get("home_cover_url"))),
+        "help_icons": bool(ws.get("help_icons")),
         "response_time_text": str(ws.get("response_time_text") or "").strip()[:80],
         "chat_wallpaper": ws.get("chat_wallpaper") if ws.get("chat_wallpaper") in CHAT_WALLPAPERS else "none",
         "bubble_style": ws.get("bubble_style") if ws.get("bubble_style") in {"rounded", "compact", "pill"} else "rounded",
