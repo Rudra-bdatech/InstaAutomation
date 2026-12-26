@@ -308,7 +308,7 @@ export function EmailSettingsCard({
         <Switch checked={botEnabled} onChange={setBotEnabled} label="Bot replies to emails" />
       </div>
       {isOutlook && (
-        <MicrosoftAppSetup onChange={(ready) => setS((cur) => (cur ? { ...cur, microsoft_ready: ready } : cur))} />
+        <MicrosoftAppSetup ready={Boolean(s?.microsoft_ready)} onChange={(ready) => setS((cur) => (cur ? { ...cur, microsoft_ready: ready } : cur))} />
       )}
       <p className="text-[11px] max-md:text-xs text-zinc-500">
         {isOutlook

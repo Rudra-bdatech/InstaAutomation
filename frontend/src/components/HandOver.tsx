@@ -49,7 +49,7 @@ const errorText = (e: unknown) =>
 export const smallBtn =
   'apple-press min-h-[36px] text-[13px] font-medium px-3.5 rounded-full bg-white/[0.06] text-white hover:bg-white/[0.09] disabled:opacity-50';
 
-/** Handing over a teammate's open work, for the Team page (admins: anyone's, agents: their own). */
+/** Handing over a teammate's open work, for the Team page (admins and managers: anyone's, agents: their own). */
 export function useHandOver({
   people,
   reload,

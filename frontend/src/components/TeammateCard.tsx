@@ -10,7 +10,7 @@ import { TeamIcon } from './teamIcons';
 export interface ProjectPerson {
   username: string;
   display_name: string;
-  role: 'admin' | 'agent';
+  role: 'admin' | 'manager' | 'agent';
   /** Has HelpAssist open right now, on any page. */
   online: boolean;
   /** Switched "Take new chats" off. */
@@ -235,7 +235,7 @@ export function TeammateCard({
 }: {
   name: string;
   avatarUrl?: string | null;
-  role: 'admin' | 'agent';
+  role: 'admin' | 'manager' | 'agent';
   you?: boolean;
   status: CardStatus;
   /** Left out for people with nothing to count, like someone who hasn't joined yet. */
@@ -270,7 +270,7 @@ export function TeammateCard({
                 <span aria-hidden> · </span>
               </>
             )}
-            {role === 'admin' ? 'Admin' : 'Agent'}
+            {role === 'admin' ? 'Admin' : role === 'manager' ? 'Project manager' : 'Agent'}
           </div>
         </div>
         {actions.length > 0 && <CardMenu name={name} actions={actions} />}

@@ -278,7 +278,7 @@ export default function App({ account, onSignedOut }: AppProps) {
     };
   }, []);
 
-  const role: UserRole = account.role === 'agent' ? 'agent' : 'admin';
+  const isAdmin = account.role !== 'agent';
   const username = account.username;
   const mainAdmin = account.main_admin === true;
   const [avatarUrl, setAvatarUrl] = useState<string | null>(account.avatar_url || null);
@@ -392,6 +392,8 @@ export default function App({ account, onSignedOut }: AppProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [projectId, setProjectIdState] = useState<number | null>(null);
+  // What this person may do in the selected project: its manager gets the same pages as an admin.
+  const role: UserRole = isAdmin || projects.find((p) => p.id === projectId)?.can_manage ? 'admin' : 'agent';
 
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [contactSearch, setContactSearch] = useKeptState('contacts.search', '');
@@ -518,10 +520,12 @@ export default function App({ account, onSignedOut }: AppProps) {
   }, [role]);
 
   useEffect(() => {
-    if (role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(tab)) {
+    // Until the projects are in, a manager can't be told from an agent.
+    if (projectId !== null && role === 'agent' && !['inbox', 'tickets', 'team', 'settings'].includes(tab)) {
+      setEditingFlowId(null);
       setTab('inbox');
     }
-  }, [role, tab]);
+  }, [role, tab, projectId]);
 
   useEffect(() => {
     void fetch('/api/inbox/away')
@@ -584,6 +588,7 @@ export default function App({ account, onSignedOut }: AppProps) {
     if (!res.ok) return;
     const list: ProjectSummary[] = await res.json();
     setProjects(list);
+    setProjectsLoaded(true);
     if (list.length === 0) {
       setProjectIdState(null);
       return;
@@ -727,7 +732,7 @@ export default function App({ account, onSignedOut }: AppProps) {
   };
 
   if (projectId === null) {
-    if (role === 'agent' && projects.length === 0) {
+    if (!isAdmin && projectsLoaded && projects.length === 0) {
       return (
         <div className="min-h-dvh flex flex-col items-center justify-center gap-3 bg-[#0a0a0a] text-zinc-300 p-4 text-center">
           <p className="text-sm">No projects are assigned to your account yet. Ask your admin to assign one.</p>
@@ -1910,7 +1915,8 @@ export default function App({ account, onSignedOut }: AppProps) {
 
             {role === 'admin' && tab === 'projects' && (
               <ProjectsPage
-                projects={projects}
+                projects={isAdmin ? projects : projects.filter((p) => p.can_manage)}
+                isAdmin={isAdmin}
                 currentId={projectId}
                 onSelect={(id) => {
                   selectProject(id);
@@ -1931,12 +1937,13 @@ export default function App({ account, onSignedOut }: AppProps) {
               />
             )}
 
-            {role === 'admin' && tab === 'team' && (
+            {isAdmin && tab === 'team' && (
               <TeamPage projects={projects} projectName={currentProject?.name} currentUsername={username} showActivity={mainAdmin} onOpenWork={openWork} />
             )}
 
-            {role === 'agent' && tab === 'team' && (
+            {!isAdmin && tab === 'team' && (
               <AgentTeamPage
+                manager={role === 'admin'}
                 projectName={currentProject?.name}
                 currentUsername={username}
                 onOpenWork={openWork}

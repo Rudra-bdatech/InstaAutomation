@@ -90,22 +90,32 @@ people_with_access = _with_access
 
 
 async def _grant_access(
-    db: AsyncSession, project: Project, usernames: list[str], members: list[str] | None
+    db: AsyncSession,
+    project: Project,
+    user: dict[str, Any],
+    usernames: list[str],
+    members: list[str] | None,
 ) -> None:
-    """Give these teammates access to the project (only the ones being added to the team)."""
+    """Give these teammates access to the project (only the ones being added to the team).
+    Admins only: a manager runs the project but doesn't decide who gets into it."""
     wanted = {m.strip() for m in members or []}
     have = await _with_access(db, project)
     for name in dict.fromkeys(u.strip() for u in usernames):
         if not name or name not in wanted or name in have:
             continue
-        user = await db.scalar(select(TeamUser).where(TeamUser.username == name))
-        if user is None or not user.is_active:
+        if user.get("role") != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only an admin can bring someone new into the project.",
+            )
+        person = await db.scalar(select(TeamUser).where(TeamUser.username == name))
+        if person is None or not person.is_active:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"{name}'s account is turned off or doesn't exist",
             )
         # Brought in for this team, so they see only their teams' chats here.
-        db.add(ProjectMember(user_id=user.id, project_id=project.id, scope=SCOPE_TEAMS))
+        db.add(ProjectMember(user_id=person.id, project_id=project.id, scope=SCOPE_TEAMS))
     await db.flush()
 
 
@@ -161,12 +171,15 @@ async def list_teams(
 async def team_people(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    """Everyone who could be in a team, and whether they can open this project (admins only).
+    """Everyone who could be in a team, and whether they can open this project.
 
     Lists the main admin and every teammate account; `has_access` is false for people who
     are only on other projects (they can be given access from the team editor).
+    Giving access is for admins, so a project's manager only gets the people already on it.
     """
+    is_admin = user.get("role") == "admin"
     admin = get_settings().ADMIN_USERNAME
     have = await _with_access(db, project)
     users = (await db.scalars(select(TeamUser).order_by(TeamUser.display_name))).all()
@@ -188,7 +201,7 @@ async def team_people(
                 "team_chats_only": u.username in team_only,
             }
             for u in users
-            if u.username != admin
+            if u.username != admin and (is_admin or u.username in have)
         ),
     ]
 
@@ -198,15 +211,16 @@ async def create_team(
     body: TeamIn,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Make a team (admins only)."""
+    """Make a team (admins and the project's manager)."""
     if len(await project_teams(db, project.id)) >= MAX_TEAMS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=f"You can have up to {MAX_TEAMS} teams"
         )
     name = _clean_name(body.name)
     await _check_unique(db, project, name, None)
-    await _grant_access(db, project, body.grant_access, body.members)
+    await _grant_access(db, project, user, body.grant_access, body.members)
     team = InboxTeam(
         project_id=project.id,
         name=name,
@@ -226,15 +240,16 @@ async def update_team(
     body: TeamPatch,
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Rename a team or change who is in it (admins only)."""
+    """Rename a team or change who is in it (admins and the project's manager)."""
     team = await _team(db, project, team_id)
     if body.name is not None:
         name = _clean_name(body.name)
         await _check_unique(db, project, name, team.id)
         team.name = name
     if body.members is not None:
-        await _grant_access(db, project, body.grant_access, body.members)
+        await _grant_access(db, project, user, body.grant_access, body.members)
         team.members = await _clean_members(db, project, body.members)
     if "icon" in body.model_fields_set:
         team.icon = body.icon
@@ -253,7 +268,7 @@ async def delete_team(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
 ) -> Response:
-    """Delete a team. Its chats simply have no team any more (admins only)."""
+    """Delete a team. Its chats simply have no team any more (admins and the manager)."""
     team = await _team(db, project, team_id)
     await db.delete(team)
     await db.commit()

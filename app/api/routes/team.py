@@ -35,8 +35,8 @@ class TeamCreate(BaseModel):
     email: str | None = Field(default=None, max_length=254)
     avatar_url: str | None = Field(default=None, max_length=1024)
     project_ids: list[int] = Field(default_factory=list)
-    # Per project: "all" chats (default) or only "teams" chats. Keys are project ids.
-    project_scopes: dict[int, Literal["all", "teams"]] = Field(default_factory=dict)
+    # Per project: "all" chats (default), only "teams" chats, or its "manager". Keys: project ids.
+    project_scopes: dict[int, Literal["all", "teams", "manager"]] = Field(default_factory=dict)
     is_admin: bool = False
 
 
@@ -47,7 +47,7 @@ class TeamUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     project_ids: list[int] | None = None
-    project_scopes: dict[int, Literal["all", "teams"]] | None = None
+    project_scopes: dict[int, Literal["all", "teams", "manager"]] | None = None
     is_admin: bool | None = None
 
 

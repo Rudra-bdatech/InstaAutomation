@@ -35,7 +35,21 @@ interface TeamMember {
   project_scopes?: Record<string, ChatScope>;
 }
 
-type ChatScope = 'all' | 'teams';
+type ChatScope = 'all' | 'teams' | 'manager';
+
+const LEVELS: { value: ChatScope; label: string; about: string }[] = [
+  { value: 'all', label: 'Agent', about: 'Answers every chat and ticket in the project.' },
+  {
+    value: 'teams',
+    label: 'Agent, own teams only',
+    about: 'Sees only chats given to their teams (Settings → Teams) or to them.',
+  },
+  {
+    value: 'manager',
+    label: 'Manager',
+    about: 'Runs the whole project: chatbot, automations, contacts, reports and settings. No other project, and can’t add people.',
+  },
+];
 
 const card = 'bg-white/[0.04] border border-white/[0.03] rounded-[22px] p-5 space-y-4';
 const inputCls =
@@ -339,7 +353,7 @@ export function TeamPage({
     ];
     const assigned = m.project_ids.flatMap((id) => {
       const name = projects.find((p) => p.id === id)?.name;
-      return name ? [{ id, name, teamsOnly: m.project_scopes?.[String(id)] === 'teams' }] : [];
+      return name ? [{ id, name, scope: m.project_scopes?.[String(id)] }] : [];
     });
     let body = null;
     if (confirmDeleteId === m.id) {
@@ -441,7 +455,7 @@ export function TeamPage({
         key={m.id}
         name={m.display_name}
         avatarUrl={m.avatar_url}
-        role={m.is_admin ? 'admin' : 'agent'}
+        role={m.is_admin ? 'admin' : assigned.some((a) => a.scope === 'manager') ? 'manager' : 'agent'}
         you={me}
         status={status}
         counts={body ? undefined : { chats: person?.open_chats, tickets: person?.open_tickets }}
@@ -458,7 +472,8 @@ export function TeamPage({
               <span key={a.id} title="Project" className={chipCls}>
                 <span className="truncate">
                   {a.name}
-                  {a.teamsOnly && <span className="text-sky-300"> · team chats only</span>}
+                  {a.scope === 'teams' && <span className="text-sky-300"> · team chats only</span>}
+                  {a.scope === 'manager' && <span className="text-emerald-300"> · manager</span>}
                 </span>
               </span>
             ))
@@ -636,7 +651,7 @@ export function TeamPage({
                 />
               )}
               <div>
-                <div className="text-xs text-zinc-400 mb-2">Assigned projects (Inbox access)</div>
+                <div className="text-xs text-zinc-400 mb-2">Assigned projects</div>
                 <div className="flex flex-wrap gap-2">
                   {projects.map((p) => {
                     const checked = selectedProjects.includes(p.id);
@@ -658,7 +673,7 @@ export function TeamPage({
                 </div>
                 {!isAdmin && selectedProjects.length > 0 && (
                   <div className="mt-3 space-y-2">
-                    <div className="text-xs text-zinc-400">What they see in each project</div>
+                    <div className="text-xs text-zinc-400">What they can do in each project</div>
                     {projects
                       .filter((p) => selectedProjects.includes(p.id))
                       .map((p) => {
@@ -668,22 +683,17 @@ export function TeamPage({
                             <span className="w-32 truncate text-xs text-zinc-300">{p.name}</span>
                             <div
                               role="radiogroup"
-                              aria-label={`What they see in ${p.name}`}
+                              aria-label={`What they can do in ${p.name}`}
                               className="inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
                             >
-                              {(
-                                [
-                                  ['all', 'All chats'],
-                                  ['teams', 'Only their teams’ chats'],
-                                ] as const
-                              ).map(([value, label]) => (
+                              {LEVELS.map(({ value, label }) => (
                                 <button
                                   key={value}
                                   type="button"
                                   role="radio"
                                   aria-checked={scope === value}
                                   onClick={() => setProjectScopes((prev) => ({ ...prev, [p.id]: value }))}
-                                  className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                                  className={`text-xs px-2.5 py-1 max-md:py-2.5 rounded-md transition-colors ${
                                     scope === value ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'
                                   }`}
                                 >
@@ -694,10 +704,13 @@ export function TeamPage({
                           </div>
                         );
                       })}
-                    <p className="text-[11px] text-zinc-500 leading-relaxed">
-                      “Only their teams’ chats” means they see chats given to one of their teams (Settings → Teams) and
-                      chats assigned to them, nothing else in that project.
-                    </p>
+                    <ul className="text-xs text-zinc-500 leading-relaxed space-y-0.5">
+                      {LEVELS.map((l) => (
+                        <li key={l.value}>
+                          <span className="text-zinc-300">{l.label}:</span> {l.about}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>

@@ -9,7 +9,7 @@ from app.core.database import Base
 
 
 class TeamUser(Base):
-    """A teammate account with Inbox-only access to assigned projects."""
+    """A teammate account: an agent in the assigned projects, or their manager."""
 
     __tablename__ = "team_users"
 
@@ -36,7 +36,7 @@ class TeamUser(Base):
 
 
 class ProjectMember(Base):
-    """Join table assigning a teammate to a specific project's Inbox."""
+    """Join table assigning a teammate to a specific project."""
 
     __tablename__ = "project_members"
 
@@ -47,7 +47,8 @@ class ProjectMember(Base):
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
     )
     # "all": every chat in the project. "teams": only chats given to one of their teams,
-    # plus chats assigned to them (see app/services/chat_access.py).
+    # plus chats assigned to them (see app/services/chat_access.py). "manager": every chat and
+    # every page of this project, like an admin of just this one.
     scope: Mapped[str] = mapped_column(
         String(16), default="all", server_default="all", nullable=False
     )

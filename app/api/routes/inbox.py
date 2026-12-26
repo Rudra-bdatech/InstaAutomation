@@ -13,7 +13,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import String, cast, delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import SESSION_COOKIE_NAME, get_current_user, get_inbox_project
+from app.api.deps import (
+    SESSION_COOKIE_NAME,
+    get_current_user,
+    get_inbox_project,
+    viewer_manages,
+)
 from app.api.routes.inbox_scheduled import thread_scheduled
 from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
@@ -36,7 +41,13 @@ from app.services import custom_fields as cf
 from app.services import tickets as ticket_svc
 from app.services.audit import audited
 from app.services.bot.respond import BOT_PAUSE_MS
-from app.services.chat_access import lead_visible, scope_for, ticket_visible, visible_clause
+from app.services.chat_access import (
+    SCOPE_MANAGER,
+    lead_visible,
+    scope_for,
+    ticket_visible,
+    visible_clause,
+)
 from app.services.chat_routing import waiting_since_many
 from app.services.chat_summary import rewrite_reply, summarize_chat
 from app.services.conversations import (
@@ -266,6 +277,15 @@ async def list_inbox_team(
             .order_by(TeamUser.display_name)
         )
     ).all()
+    managers = set(
+        (
+            await db.scalars(
+                select(ProjectMember.user_id).where(
+                    ProjectMember.project_id == project.id, ProjectMember.scope == SCOPE_MANAGER
+                )
+            )
+        ).all()
+    )
     admin_avatar_row = await db.scalar(
         select(AppSetting).where(AppSetting.key == f"user_avatar:{settings.ADMIN_USERNAME}")
     )
@@ -335,7 +355,7 @@ async def list_inbox_team(
                 "away": m.username in away,
                 "online": m.username in online,
                 "teams": teams_of.get(m.username, []),
-                "role": "admin" if m.is_admin else "agent",
+                "role": "admin" if m.is_admin else ("manager" if m.id in managers else "agent"),
                 "avatar_url": m.avatar_url,
                 "open_chats": open_chats.get(m.username, 0),
                 "open_tickets": open_tickets.get(m.username, 0),
@@ -1723,12 +1743,13 @@ async def delete_thread(
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
-    """Permanently delete a conversation (contact, messages, tags) and its files. Admins only:
-    it can't be undone."""
-    if user.get("role") != "admin":
+    """Permanently delete a conversation (contact, messages, tags) and its files. Admins and
+    the project's manager only: it can't be undone."""
+    if not viewer_manages(project):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only an admin can delete a conversation. Close or block it instead.",
+            detail="Only an admin or this project's manager can delete a conversation. "
+            "Close or block it instead.",
         )
     await _get_lead(db, project, subscriber_id)
     await db.execute(
@@ -2047,7 +2068,7 @@ async def delete_note(
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
     mine = target.get("author_username") == str(user.get("sub") or "")
-    if not mine and user.get("role") != "admin":
+    if not mine and not viewer_manages(project):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the person who wrote this note (or an admin) can delete it.",

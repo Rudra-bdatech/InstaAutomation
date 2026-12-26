@@ -2,7 +2,8 @@
 
 Most teammates see every chat of the projects they're on. A teammate whose project access
 is set to "only their teams' chats" sees just the chats given to one of their teams, plus
-chats assigned to them personally. Admins always see everything.
+chats assigned to them personally. A project's manager sees every chat and runs the whole
+project (see `get_project` in app/api/deps.py), but no other one. Admins always see everything.
 
 Routes get the signed-in person's scope through `get_inbox_project`, which pins it to the
 request's Project object; `lead_visible` / `visible_clause` then read it from there.
@@ -22,7 +23,8 @@ from app.models.ticket import Ticket
 
 SCOPE_ALL = "all"
 SCOPE_TEAMS = "teams"
-SCOPES = (SCOPE_ALL, SCOPE_TEAMS)
+SCOPE_MANAGER = "manager"
+SCOPES = (SCOPE_ALL, SCOPE_TEAMS, SCOPE_MANAGER)
 
 _ATTR = "_chat_scope"
 

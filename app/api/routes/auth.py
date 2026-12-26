@@ -27,10 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     SESSION_COOKIE_NAME,
-    get_current_admin,
     get_current_user,
     get_main_admin,
+    get_project_manager,
     load_project,
+    require_manager,
 )
 from app.api.routes.team import clean_avatar_url
 from app.core.client_ip import client_ip
@@ -945,7 +946,7 @@ async def meta_oauth_start(
     project_id: int = Query(...),
     via: str = Query(default="", pattern="^(|instagram)$"),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> RedirectResponse:
     """Redirect to Meta's consent screen to connect Instagram to one project."""
     settings = get_settings()
@@ -1007,7 +1008,7 @@ async def meta_oauth_callback(
     state: str | None = Query(default=None),
     error_description: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_current_user),
 ) -> RedirectResponse:
     """Exchange Meta's authorization code and save the Instagram account on the project."""
     project_id = verify_oauth_state(state or "")
@@ -1016,6 +1017,7 @@ async def meta_oauth_callback(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Login link expired or invalid. Start again from the project's settings.",
         )
+    await require_manager(db, _admin, project_id)
     project = await load_project(db, project_id)
     if not code:
         return _back_to_settings(meta_error=error_description or "Meta login was cancelled")
@@ -1034,7 +1036,8 @@ async def meta_oauth_callback(
     )
     if clash is not None:
         return _back_to_settings(
-            meta_error=f"This Instagram account is already connected to project {clash.name}"
+            meta_error="This Instagram account is already connected to "
+            + (f"project {clash.name}" if _admin.get("role") == "admin" else "another project")
         )
 
     project.ig_token = account.token

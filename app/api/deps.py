@@ -13,7 +13,7 @@ from app.core.security import password_fingerprint, verify_session_token
 from app.models.project import Project
 from app.models.setting import AppSetting
 from app.models.team import ProjectMember, TeamUser
-from app.services.chat_access import pin_scope, scope_for
+from app.services.chat_access import SCOPE_MANAGER, pin_scope, scope_for
 
 SESSION_COOKIE_NAME = "instaflow_session"
 
@@ -101,6 +101,49 @@ async def get_main_admin(user: dict[str, Any] = Depends(get_current_user)) -> di
     return user
 
 
+async def is_manager(db: AsyncSession, user: dict[str, Any], project_id: int) -> bool:
+    """May this person run the whole project? Admins: any project. Teammates: only the ones
+    they are the manager of."""
+    if user.get("role") == "admin":
+        return True
+    uid = user.get("uid")
+    if not isinstance(uid, int):
+        return False
+    scope = await db.scalar(
+        select(ProjectMember.scope).where(
+            ProjectMember.user_id == uid, ProjectMember.project_id == project_id
+        )
+    )
+    return scope == SCOPE_MANAGER
+
+
+async def require_manager(db: AsyncSession, user: dict[str, Any], project_id: int) -> None:
+    if not await is_manager(db, user, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only an admin or this project's manager can do this.",
+        )
+
+
+async def get_project_manager(
+    project_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """For routes with the project's number in their address: an admin, or its manager."""
+    await require_manager(db, user, project_id)
+    return user
+
+
+_MANAGES = "_viewer_manages"
+
+
+def viewer_manages(project: Project) -> bool:
+    """Is the signed-in person an admin or this project's manager? Known once `get_project` or
+    `get_inbox_project` has loaded the project."""
+    return getattr(project, _MANAGES, False) is True
+
+
 async def load_project(db: AsyncSession, project_id: int | str | None) -> Project:
     """Return the project with this ID, or raise 400/404."""
     if project_id is None or not str(project_id).isdigit():
@@ -119,10 +162,16 @@ async def load_project(db: AsyncSession, project_id: int | str | None) -> Projec
 async def get_project(
     x_project_id: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> Project:
-    """The project selected by an admin in the UI (sent as the X-Project-Id header)."""
-    return await load_project(db, x_project_id)
+    """The project selected in the UI (sent as the X-Project-Id header), for its admin pages:
+    open to admins and to that project's manager."""
+    if user.get("role") != "admin":
+        chosen = int(x_project_id) if x_project_id and x_project_id.isdigit() else 0
+        await require_manager(db, user, chosen)
+    project = await load_project(db, x_project_id)
+    setattr(project, _MANAGES, True)
+    return project
 
 
 async def get_inbox_project(
@@ -132,6 +181,7 @@ async def get_inbox_project(
 ) -> Project:
     """Project for Inbox routes: admins see any project; agents see only assigned projects."""
     project = await load_project(db, x_project_id)
+    setattr(project, _MANAGES, await is_manager(db, user, project.id))
     if user.get("role") == "agent":
         assigned = await db.scalar(
             select(ProjectMember.project_id).where(

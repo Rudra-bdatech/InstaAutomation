@@ -11,7 +11,13 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_current_user, load_project
+from app.api.deps import (
+    get_current_admin,
+    get_current_user,
+    get_project_manager,
+    is_manager,
+    load_project,
+)
 from app.core.database import get_db
 from app.core.redis import get_redis
 from app.models.help import HelpArticle
@@ -21,6 +27,7 @@ from app.models.message import Message
 from app.models.project import Project, new_widget_key, new_widget_secret
 from app.models.team import ProjectMember
 from app.services.audit import audited
+from app.services.chat_access import SCOPE_MANAGER
 from app.services.chatbot_rules import clean_chatbot_rules, rule_stats
 from app.services.conversations import schedule_media_cleanup
 from app.services.media.cleanup import delete_unused_media, forget_cached, project_media
@@ -315,6 +322,21 @@ def _detail(p: Project) -> dict[str, Any]:
     }
 
 
+async def _managed_ids(db: AsyncSession, user: dict[str, Any]) -> set[int] | None:
+    """The projects a teammate is the manager of; None for an admin, who runs them all."""
+    if user.get("role") == "admin":
+        return None
+    return set(
+        (
+            await db.scalars(
+                select(ProjectMember.project_id).where(
+                    ProjectMember.user_id == user["uid"], ProjectMember.scope == SCOPE_MANAGER
+                )
+            )
+        ).all()
+    )
+
+
 @router.get("")
 async def list_projects(
     db: AsyncSession = Depends(get_db),
@@ -326,9 +348,11 @@ async def list_projects(
             ProjectMember.user_id == user["uid"]
         )
     projects = (await db.scalars(stmt)).all()
+    managed = await _managed_ids(db, user)
     return [
         {
             **_summary(p),
+            "can_manage": managed is None or p.id in managed,
             "team_chat_editor": bool((p.widget_settings or {}).get("team_chat_editor")),
             "banners_enabled": bool((p.widget_settings or {}).get("banners_enabled")),
         }
@@ -343,11 +367,20 @@ DAY_MS = 24 * 60 * 60 * 1000
 @router.get("/overview")
 async def projects_overview(
     db: AsyncSession = Depends(get_db),
-    _: dict[str, Any] = Depends(get_current_admin),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
-    """Every project's health at a glance, for the Projects page (one query per number)."""
+    """Every project's health at a glance, for the Projects page (one query per number).
+    A manager gets the projects they manage."""
+    managed = await _managed_ids(db, user)
+    if managed is not None and not managed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required"
+        )
     since = int(time.time() * 1000) - OVERVIEW_DAYS * DAY_MS
-    projects = (await db.scalars(select(Project).order_by(Project.id))).all()
+    stmt = select(Project).order_by(Project.id)
+    if managed is not None:
+        stmt = stmt.where(Project.id.in_(managed))
+    projects = (await db.scalars(stmt)).all()
 
     contacts = dict(
         (await db.execute(select(Lead.project_id, func.count()).group_by(Lead.project_id))).all()
@@ -443,7 +476,7 @@ async def create_project(
 async def get_project_detail(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     return _detail(await load_project(db, project_id))
 
@@ -452,7 +485,7 @@ async def get_project_detail(
 async def get_chatbot_rule_stats(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, dict[str, Any]]:
     """For each chatbot rule: times it fired in the last 30 days, and when it last fired."""
     project = await load_project(db, project_id)
@@ -463,7 +496,7 @@ async def _load_chat_editor_project(
     db: AsyncSession, project_id: int, user: dict[str, Any]
 ) -> Project:
     project = await load_project(db, project_id)
-    if user.get("role") == "agent":
+    if not await is_manager(db, user, project.id):
         assigned = await db.scalar(
             select(ProjectMember.project_id).where(
                 ProjectMember.user_id == user["uid"],
@@ -581,7 +614,7 @@ async def update_project(
     project_id: int,
     body: ProjectUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     project = await load_project(db, project_id)
     data = body.model_dump(exclude_unset=True)
@@ -600,7 +633,8 @@ async def update_project(
         if clash is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"This Instagram account is already connected to project {clash.name}",
+                detail="This Instagram account is already connected to "
+                + (f"project {clash.name}" if _admin.get("role") == "admin" else "another project"),
             )
     for ig_key, ig_value in ig_fields.items():
         setattr(project, ig_key, ig_value)
@@ -708,7 +742,7 @@ async def delete_project(
 async def disconnect_instagram(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     project = await load_project(db, project_id)
     project.ig_token = project.ig_user_id = project.ig_page_id = project.ig_handle = None
@@ -727,7 +761,7 @@ async def channel_stats(
     range_: str = Query(default="24h", alias="range", pattern="^(24h|7d|30d)$"),
     tz_offset_min: int = Query(default=0, ge=-840, le=840),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     """Messages per channel over time for the Channels page's live graphs.
 
@@ -806,7 +840,7 @@ async def instagram_stats(
     project_id: int,
     days: int = Query(default=30, ge=1, le=90),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     """Daily sent/received Instagram message counts for the Channels page sparkline."""
     await load_project(db, project_id)
@@ -872,7 +906,7 @@ async def instagram_stats(
 async def regenerate_widget_key(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     project = await load_project(db, project_id)
     project.widget_key = new_widget_key()
@@ -887,7 +921,7 @@ async def regenerate_widget_key(
 async def regenerate_widget_secret(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, str] = Depends(get_current_admin),
+    _admin: dict[str, str] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     project = await load_project(db, project_id)
     project.widget_secret = new_widget_secret()

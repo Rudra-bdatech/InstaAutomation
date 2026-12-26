@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_current_user, get_inbox_project, load_project
+from app.api.deps import get_current_user, get_inbox_project, get_project_manager, load_project
 from app.core.database import get_db
 from app.models.saved_reply import SavedReply
 
@@ -83,7 +83,7 @@ async def create_reply(
     project_id: int,
     body: ReplyCreate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     await load_project(db, project_id)
     reply = SavedReply(
@@ -107,7 +107,7 @@ async def update_reply(
     project_id: int,
     body: ReplyUpdate,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_project_manager),
 ) -> dict[str, Any]:
     reply = await db.scalar(
         select(SavedReply).where(SavedReply.id == reply_id, SavedReply.project_id == project_id)
@@ -140,7 +140,7 @@ async def delete_reply(
     reply_id: int,
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_project_manager),
 ) -> None:
     reply = await db.scalar(
         select(SavedReply).where(SavedReply.id == reply_id, SavedReply.project_id == project_id)

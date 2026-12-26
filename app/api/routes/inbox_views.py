@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_inbox_project
+from app.api.deps import get_current_user, get_inbox_project, viewer_manages
 from app.core.database import get_db
 from app.models.inbox_view import InboxView
 from app.models.project import Project
@@ -72,21 +72,21 @@ class ViewPatch(BaseModel):
     filters: ViewFilters | None = None
 
 
-def _out(view: InboxView, user: dict[str, Any]) -> dict[str, Any]:
+def _out(view: InboxView, project: Project, user: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": view.id,
         "name": view.name,
         "shared": view.shared,
         "owner": view.owner,
         "mine": view.owner == user["sub"],
-        "can_edit": _can_edit(view, user),
+        "can_edit": _can_edit(view, project, user),
         "filters": ViewFilters.model_validate(view.filters or {}).model_dump(),
     }
 
 
-def _can_edit(view: InboxView, user: dict[str, Any]) -> bool:
-    """The creator can always change a view; admins can also change shared ones."""
-    return view.owner == user["sub"] or (view.shared and user.get("role") != "agent")
+def _can_edit(view: InboxView, project: Project, user: dict[str, Any]) -> bool:
+    """The creator can always change a view; admins and managers can also change shared ones."""
+    return view.owner == user["sub"] or (view.shared and viewer_manages(project))
 
 
 async def _visible(
@@ -121,7 +121,7 @@ async def list_views(
             .order_by(InboxView.id)
         )
     ).all()
-    out = [_out(v, user) for v in views]
+    out = [_out(v, project, user) for v in views]
     return [v for v in out if v["mine"]] + [v for v in out if not v["mine"]]
 
 
@@ -154,7 +154,7 @@ async def create_view(
     )
     db.add(view)
     await db.commit()
-    return _out(view, user)
+    return _out(view, project, user)
 
 
 @router.patch("/{view_id}")
@@ -166,7 +166,7 @@ async def update_view(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     view = await _visible(db, project, user, view_id)
-    if not _can_edit(view, user):
+    if not _can_edit(view, project, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the person who made this view (or an admin) can change it.",
@@ -178,7 +178,7 @@ async def update_view(
     if body.filters is not None:
         view.filters = body.filters.model_dump()
     await db.commit()
-    return _out(view, user)
+    return _out(view, project, user)
 
 
 @router.delete("/{view_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -189,7 +189,7 @@ async def delete_view(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
     view = await _visible(db, project, user, view_id)
-    if not _can_edit(view, user):
+    if not _can_edit(view, project, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the person who made this view (or an admin) can delete it.",

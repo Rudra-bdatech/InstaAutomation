@@ -222,8 +222,9 @@ function CopyBox({ value }: { value: string }) {
  * One-time Outlook sign-in setup (admins): register a free Microsoft app and paste its ID and
  * secret. Shown in place of the Sign in with Microsoft button until it is done.
  */
-export function MicrosoftAppSetup({ onChange }: { onChange: (ready: boolean) => void }) {
+export function MicrosoftAppSetup({ ready, onChange }: { ready: boolean; onChange: (ready: boolean) => void }) {
   const [app, setApp] = useState<MicrosoftApp | null>(null);
+  const [notAdmin, setNotAdmin] = useState(false);
   const [editing, setEditing] = useState(false);
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
@@ -233,7 +234,10 @@ export function MicrosoftAppSetup({ onChange }: { onChange: (ready: boolean) => 
   useEffect(() => {
     let alive = true;
     api('/api/email/microsoft-app')
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (alive && r.status === 403) setNotAdmin(true);
+        return r.ok ? r.json() : null;
+      })
       .then((d: MicrosoftApp | null) => {
         if (alive && d) setApp(d);
       })
@@ -243,6 +247,10 @@ export function MicrosoftAppSetup({ onChange }: { onChange: (ready: boolean) => 
     };
   }, []);
 
+  // One app serves every project, so a project's manager can't set it up.
+  if (notAdmin && !ready) {
+    return <p className="text-[11px] max-md:text-xs text-amber-300/90">Outlook sign-in isn’t set up yet. Ask an admin to do it once.</p>;
+  }
   if (!app) return null;
 
   const save = async () => {

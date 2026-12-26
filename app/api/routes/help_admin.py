@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_project
+from app.api.deps import get_current_user, get_project
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.redis import get_redis
@@ -565,7 +565,7 @@ async def import_start(
     request: Request,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Import the chosen pages in the background; poll GET /import for progress."""
     await _collection(db, project, body.collection_id)
@@ -623,7 +623,7 @@ async def create_article(
     body: ArticleCreate,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     await _collection(db, project, body.collection_id)
     await _section(db, project, body.section_id, body.collection_id)
@@ -659,7 +659,7 @@ async def article_from_answer(
     body: FromAnswerIn,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Drafts a general help article from a customer question and an answer (e.g. one the
     "Suggest answer" AI drafted from the knowledge). Customer specifics are left out."""
@@ -704,7 +704,7 @@ async def article_from_chat(
     body: FromChatIn,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Drafts a help article from an Inbox chat with AI. Saved as a draft to review; the
     customer's personal details are left out."""
@@ -819,7 +819,7 @@ async def publish_article(
     request: Request,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     a = await _article(db, project, article_id)
     if not a.title.strip():
@@ -889,7 +889,7 @@ async def bulk_articles(
     request: Request,
     project: Project = Depends(get_project),
     db: AsyncSession = Depends(get_db),
-    admin: dict[str, Any] = Depends(get_current_admin),
+    admin: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Publish, unpublish, move, change who can see, or delete many articles in one go.
     Articles that can't be published (no title or no text) are skipped, with the reason."""

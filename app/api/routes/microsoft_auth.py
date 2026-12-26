@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, load_project
+from app.api.deps import get_current_user, get_project_manager, load_project, require_manager
 from app.api.routes.email_settings import mark_connected
 from app.core.database import get_db
 from app.models.project import Project
@@ -36,7 +36,7 @@ async def microsoft_start(
     bot: bool = Query(default=False),
     from_name: str = Query(default="", max_length=80),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_project_manager),
 ) -> RedirectResponse:
     creds = await microsoft_mail.credentials(db)
     if creds is None:
@@ -56,11 +56,12 @@ async def microsoft_callback(
     error: str | None = Query(default=None),
     error_description: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    _admin: dict[str, Any] = Depends(get_current_user),
 ) -> RedirectResponse:
     data = microsoft_mail.read_state(state or "")
     if data is None:
         return _back(email_error="The sign-in link expired. Click Sign in with Microsoft again.")
+    await require_manager(db, _admin, int(data["pid"]))
     project = await load_project(db, int(data["pid"]))
     if error or not code:
         cancelled = error == "access_denied"
@@ -79,7 +80,8 @@ async def microsoft_callback(
         select(Project.name).where(Project.email_address == address, Project.id != project.id)
     )
     if clash is not None:
-        return _back(email_error=f"{address} is already connected to the project {clash}.")
+        return _back(email_error=f"{address} is already connected to "
+            + (f"the project {clash}." if _admin.get("role") == "admin" else "another project."))
 
     old = dict(project.email_settings or {}) if project.email_address == address else {}
     old.pop("password_enc", None)  # a Microsoft mailbox never keeps an app password

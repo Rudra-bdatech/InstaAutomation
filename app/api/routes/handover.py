@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_current_user, get_inbox_project
+from app.api.deps import get_current_admin, get_current_user, get_inbox_project, viewer_manages
 from app.api.routes.inbox_teams import people_with_access, project_teams
 from app.core.database import get_db
 from app.models.project import Project
@@ -37,10 +37,10 @@ def _bad(detail: str, code: int = status.HTTP_400_BAD_REQUEST) -> HTTPException:
     return HTTPException(status_code=code, detail=detail)
 
 
-def _check_theirs(user: dict[str, Any], owner: str) -> str:
-    """Your own work, or anyone's for an admin. Returns who is asking."""
+def _check_theirs(project: Project, user: dict[str, Any], owner: str) -> str:
+    """Your own work, or anyone's for an admin or the project's manager. Returns who is asking."""
     me = str(user.get("sub") or "")
-    if owner != me and user.get("role") != "admin":
+    if owner != me and not viewer_manages(project):
         raise _bad("You can only move your own chats and tickets.", status.HTTP_403_FORBIDDEN)
     return me
 
@@ -59,7 +59,7 @@ async def overview(
     work = await svc.open_work(db, project.id)
     have = await people_with_access(db, project)
     lent = {k: v for k, v in (await svc.lent_out(db, project.id)).items() if k in have}
-    if user.get("role") != "admin":
+    if not viewer_manages(project):
         me = str(user.get("sub") or "")
         work = {k: v for k, v in work.items() if k == me}
         lent = {k: v for k, v in lent.items() if k == me}
@@ -89,7 +89,7 @@ async def hand_over(
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    actor = _check_theirs(user, body.owner)
+    actor = _check_theirs(project, user, body.owner)
     if not (body.chats or body.tickets):
         raise _bad("Pick chats, tickets or both.")
     if body.to_user is not None and body.to_team is not None:
@@ -119,7 +119,7 @@ async def take_back(
     project: Project = Depends(get_inbox_project),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, int]:
-    actor = _check_theirs(user, body.owner)
+    actor = _check_theirs(project, user, body.owner)
     if body.owner not in await people_with_access(db, project):
         raise _bad("That person can’t open this project any more.")
     moved = await svc.take_back(
@@ -136,7 +136,7 @@ async def leave_there(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, str]:
     """Stop offering to take it back; the work stays where it is."""
-    _check_theirs(user, body.owner)
+    _check_theirs(project, user, body.owner)
     await svc.leave_there(db, project.id, body.owner)
     return {"status": "ok"}
 

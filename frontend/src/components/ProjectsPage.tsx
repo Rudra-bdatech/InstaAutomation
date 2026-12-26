@@ -179,7 +179,8 @@ function CardMenu({
 }: {
   onRename: () => void;
   onSettings: () => void;
-  onDelete: () => void;
+  /** Admins only. */
+  onDelete?: () => void;
   canDelete: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -236,7 +237,7 @@ function CardMenu({
           >
             <Settings className="w-3.5 h-3.5 text-zinc-400" /> Settings
           </button>
-          <button
+          {onDelete && <button
             role="menuitem"
             disabled={!canDelete}
             title={canDelete ? undefined : "You can't delete your only project"}
@@ -247,7 +248,7 @@ function CardMenu({
             }}
           >
             <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
+          </button>}
         </div>
       )}
     </div>
@@ -257,6 +258,7 @@ function CardMenu({
 /** Every brand at a glance: its chatbot, its channels, and whether anything needs attention. */
 export function ProjectsPage({
   projects,
+  isAdmin,
   currentId,
   onSelect,
   onOpenSettings,
@@ -264,6 +266,8 @@ export function ProjectsPage({
   onChanged,
 }: {
   projects: ProjectSummary[];
+  /** Only admins make and delete projects; a manager sees their own here. */
+  isAdmin: boolean;
   currentId: number | null;
   onSelect: (id: number) => void;
   onOpenSettings: (id: number) => void;
@@ -416,7 +420,7 @@ export function ProjectsPage({
         setEditName(p.name);
       }}
       onSettings={() => onOpenSettings(p.id)}
-      onDelete={() => setPendingDelete(p)}
+      onDelete={isAdmin ? () => setPendingDelete(p) : undefined}
     />
   );
 
@@ -509,12 +513,12 @@ export function ProjectsPage({
               </button>
             ))}
           </div>
-          <button
+          {isAdmin && <button
             onClick={() => setCreating(true)}
             className="apple-press shrink-0 inline-flex items-center gap-1.5 bg-white hover:bg-zinc-200 text-[#0a0a0a] font-medium text-sm pl-3 pr-3.5 py-1.5 rounded-full"
           >
             <Plus className="w-4 h-4" /> New project
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -546,7 +550,7 @@ export function ProjectsPage({
           ))}
           {creating ? (
             <div className="self-start rounded-[22px] bg-white/[0.04] border border-white/[0.03] p-4 flex items-center">{createForm}</div>
-          ) : (
+          ) : isAdmin && (
             <button
               type="button"
               onClick={() => setCreating(true)}

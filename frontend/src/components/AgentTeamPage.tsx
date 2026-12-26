@@ -2,12 +2,15 @@ import { useHandOver } from './HandOver';
 import { BoneRows } from './Skeleton';
 import { TEAM_GRID, TeamCount, TeammateCard, statusOf, useProjectPeople, type OpenWork } from './TeammateCard';
 
-/** What agents see: the same cards as admins. They can only hand over their own work. */
+/** What teammates see: the same cards as admins. Agents can only hand over their own work, the
+    project's manager anyone's. Accounts are for admins. */
 export function AgentTeamPage({
+  manager = false,
   projectName,
   currentUsername,
   onOpenWork,
 }: {
+  manager?: boolean;
   projectName?: string;
   currentUsername: string;
   onOpenWork: OpenWork;
@@ -42,14 +45,15 @@ export function AgentTeamPage({
               counts={{ chats: p.open_chats, tickets: p.open_tickets }}
               // Only your own: an agent may not be allowed to see everything a teammate has.
               onOpen={
-                p.username === currentUsername
-                  ? (list) => onOpenWork(list, { username: p.username, name: p.display_name, you: true })
+                manager || p.username === currentUsername
+                  ? (list) =>
+                      onOpenWork(list, { username: p.username, name: p.display_name, you: p.username === currentUsername })
                   : undefined
               }
               teams={p.teams}
-              actions={p.username === currentUsername ? handOver.action(p.username, p.display_name) : []}
+              actions={manager || p.username === currentUsername ? handOver.action(p.username, p.display_name) : []}
             >
-              {p.username === currentUsername && handOver.lentNote(p.username, p.display_name)}
+              {(manager || p.username === currentUsername) && handOver.lentNote(p.username, p.display_name)}
             </TeammateCard>
           ))}
         </div>

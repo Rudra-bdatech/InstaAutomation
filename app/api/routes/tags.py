@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin, get_project
+from app.api.deps import get_current_user, get_project
 from app.core.database import get_db
 from app.models.flow import Flow
 from app.models.inbox_view import InboxView
@@ -60,7 +60,7 @@ async def _in_project(db: AsyncSession, project_id: int, model: Any) -> list[Any
 async def list_tags(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_project),
-    user: dict[str, Any] = Depends(get_current_admin),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """Every tag people have, most used first, and what else uses it."""
     counted = await db.execute(

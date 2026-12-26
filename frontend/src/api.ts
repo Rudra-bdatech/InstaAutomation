@@ -9,6 +9,8 @@ export interface ProjectSummary {
   ig_handle: string;
   team_chat_editor?: boolean;
   banners_enabled?: boolean;
+  /** An admin, or this project's manager: every page of it is open. */
+  can_manage?: boolean;
 }
 
 export type WidgetTheme = 'light' | 'dark' | 'auto';

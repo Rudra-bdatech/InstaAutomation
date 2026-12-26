@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_admin
+from app.api.deps import get_current_user, is_manager
 from app.core.client_ip import client_ip
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -166,14 +166,14 @@ async def help_article_preview(
     article_id: int,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    _admin: dict[str, Any] = Depends(get_current_admin),
+    user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
     """The editor's unpublished copy, shown exactly as customers would see it (team only)."""
     a = await db.scalar(select(HelpArticle).where(HelpArticle.id == article_id))
     project = (
         await db.scalar(select(Project).where(Project.id == a.project_id)) if a else None
     )
-    if a is None or project is None:
+    if a is None or project is None or not await is_manager(db, user, project.id):
         raise HTTPException(status_code=404, detail="Article not found")
     if not project.help_slug:
         await hc.ensure_help_slug(db, project)
