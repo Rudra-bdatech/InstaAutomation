@@ -35,6 +35,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { BonePage } from './Skeleton';
+import { SlidingPill } from './SlidingPill';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import {
   SettingsBack,
@@ -1059,9 +1060,9 @@ function LivePreview({
   ]);
 
   const previewToggleCls = (active: boolean) =>
-    `inline-flex items-center gap-1.5 h-7 text-xs px-3 rounded-full transition-colors duration-200 select-none ${active
-      ? 'bg-white/[0.14] text-white font-medium shadow-sm'
-      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
+    `relative z-10 inline-flex items-center gap-1.5 h-7 text-xs font-medium px-3 rounded-full transition-colors duration-200 select-none ${active
+      ? 'text-white'
+      : 'text-zinc-400 hover:text-white'
     }`;
 
   // The chat gets the room it has on a real page, so it opens at its real size: the page in the
@@ -1084,7 +1085,8 @@ function LivePreview({
       : { width: box.w / scale, height: windowH, top: CARD_LINE + (need - windowH) * scale, left: 0 };
 
   const screens = (
-    <div className="grid grid-cols-4 xl:flex gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Screen to preview">
+    <div className="relative grid grid-cols-4 xl:flex gap-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] p-1" role="group" aria-label="Screen to preview">
+      <SlidingPill activeKey={previewMode} className="bg-white/[0.14] shadow-sm" />
       {(
         [
           ['home', 'Home'],
@@ -1098,6 +1100,7 @@ function LivePreview({
           type="button"
           onClick={() => setPreviewMode(id)}
           aria-pressed={previewMode === id}
+          data-active={previewMode === id}
           className={`${previewToggleCls(previewMode === id)} justify-center`}
         >
           {label}

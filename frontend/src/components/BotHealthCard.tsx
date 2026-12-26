@@ -123,7 +123,7 @@ export function BotHealthCard({ projectId }: { projectId: number | null }) {
               key={d}
               onClick={() => setDays(d)}
               data-active={d === days}
-              className={`apple-press relative z-10 px-3 py-1 rounded-full font-medium transition-colors ${
+              className={`relative z-10 px-3 py-1 rounded-full font-medium transition-colors duration-200 ${
                 d === days
                   ? 'text-white'
                   : 'text-zinc-400 hover:text-zinc-200'

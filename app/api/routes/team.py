@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_admin
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.live import tell_after_commit
 from app.core.security import hash_password
 from app.models.handover import HandedOver
 from app.models.notification import Notification
@@ -203,6 +204,7 @@ async def create_teammate(
                 user_id=user.id, project_id=pid, scope=body.project_scopes.get(pid, "all")
             )
         )
+    tell_after_commit(db, "team")
     await db.commit()
     await db.refresh(user)
     audit_note(user.display_name)
@@ -282,6 +284,9 @@ async def update_teammate(
         ).all():
             if m.project_id in body.project_scopes:
                 m.scope = body.project_scopes[m.project_id]
+    # Their own tabs change at once (or sign out), and everyone's Team page follows.
+    tell_after_commit(db, "account", [user.username])
+    tell_after_commit(db, "team")
     await db.commit()
     audit_note(user.display_name)
     await db.refresh(user)
@@ -359,6 +364,8 @@ async def delete_teammate(
     await db.execute(delete(Notification).where(Notification.username == user.username))
     await db.execute(delete(HandedOver).where(HandedOver.owner == user.username))
     audit_note(user.display_name)
+    tell_after_commit(db, "account", [user.username])
+    tell_after_commit(db, "team")
     await db.delete(user)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

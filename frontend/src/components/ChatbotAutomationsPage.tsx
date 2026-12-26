@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { SlidingPill } from './SlidingPill';
 import { DarkSelect } from './DarkSelect';
 import {
   MessagesSquare,
@@ -21,6 +22,7 @@ import {
   type ChatbotTrigger,
   type ProjectDetail,
 } from '../api';
+import { useLiveReload } from '../live';
 import { InfoTip, SectionTitle, Switch } from './SettingsUi';
 import { PageTour, TourButton, useTour, type TourStep } from './PageTour';
 import { useInboxTeams } from './InboxTeams';
@@ -163,14 +165,16 @@ export function AutomationsTabs({
     ['instagram', 'Flow builder', Workflow],
   ];
   return (
-    <div className="md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
+    <div className="relative md:hidden mb-4 inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
+      <SlidingPill activeKey={section} className="bg-white/[0.14] shadow-sm" />
       {tabs.map(([id, label, Icon]) => (
         <button
           key={id}
           type="button"
           onClick={() => onChange(id)}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
-            section === id ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
+          data-active={section === id}
+          className={`relative z-10 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors duration-200 ${
+            section === id ? 'text-white' : 'text-zinc-400'
           }`}
         >
           <Icon className="w-3.5 h-3.5" /> {label}
@@ -262,6 +266,16 @@ export function ChatbotAutomationsPage({
       cancelled = true;
     };
   }, [projectId]);
+  const statsOf = useRef(projectId);
+  statsOf.current = projectId;
+  useLiveReload(
+    () =>
+      api(`/api/projects/${projectId}/chatbot-rule-stats`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => data && statsOf.current === projectId && setStats(data))
+        .catch(() => undefined),
+    { gap: 10_000 },
+  );
   const [rules, setRules] = useState<ChatbotRule[]>([]);
   const [saved, setSaved] = useState<'rules' | null>(null);
   const [error, setError] = useState<string | null>(null);

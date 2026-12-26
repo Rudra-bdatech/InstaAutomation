@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useKeptState } from '../reloadMemory';
 import { EmptyState } from './EmptyState';
+import { SlidingPill } from './SlidingPill';
 import { ListBlocks } from './ListBlocks';
 import { BoneRows } from './Skeleton';
 import {
@@ -906,13 +907,15 @@ export function HelpCenterPage({
         </div>
       )}
 
-      <div data-tour="views" className="flex items-center gap-1 rounded-full bg-white/[0.05] p-1 w-fit">
+      <div data-tour="views" className="relative flex items-center rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5 w-fit">
+        <SlidingPill activeKey={view} className="bg-white/[0.14] shadow-sm" />
         {(['articles', 'insights'] as const).map((v) => (
           <button
             key={v}
             type="button"
             onClick={() => setView(v)}
-            className={`px-4 py-1.5 rounded-full text-sm transition-colors ${view === v ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'}`}
+            data-active={view === v}
+            className={`relative z-10 px-4 py-1.5 rounded-full text-sm font-medium transition-colors duration-200 ${view === v ? 'text-white' : 'text-zinc-400 hover:text-white'}`}
           >
             {v === 'articles' ? 'Articles' : 'Insights'}
           </button>
@@ -1041,13 +1044,15 @@ export function HelpCenterPage({
                 />
                 {!query && <SearchHints words={SEARCH_HINTS} className="left-[33px] text-sm" />}
               </div>
-              <div className="max-md:order-3 flex items-center gap-1 rounded-full bg-black/20 p-0.5">
+              <div className="relative max-md:order-3 flex items-center rounded-full bg-black/20 p-0.5">
+                <SlidingPill activeKey={statusFilter} className="bg-white/[0.14] shadow-sm" />
                 {(['any', 'published', 'draft'] as const).map((s) => (
                   <button
                     key={s}
                     type="button"
                     onClick={() => setStatusFilter(s)}
-                    className={`px-3 py-1 rounded-full text-xs ${statusFilter === s ? 'bg-white/[0.12] text-white' : 'text-zinc-400 hover:text-white'}`}
+                    data-active={statusFilter === s}
+                    className={`relative z-10 px-3 py-1 rounded-full text-xs font-medium transition-colors duration-200 ${statusFilter === s ? 'text-white' : 'text-zinc-400 hover:text-white'}`}
                   >
                     {s === 'any' ? 'All' : s === 'published' ? 'Published' : 'Drafts'}
                   </button>

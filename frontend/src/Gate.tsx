@@ -139,7 +139,7 @@ export default function Gate() {
     }
   };
 
-  if (account && App) return <App account={account} onSignedOut={showLogin} />;
+  if (account && App) return <App account={account} onSignedOut={showLogin} onAccount={setAccount} />;
   if (account === undefined) {
     // At "/" nobody is signed in yet, most likely: the login page is next, not the app.
     return window.location.pathname === '/' ? <div className="login-wait min-h-dvh" /> : <BoneApp />;

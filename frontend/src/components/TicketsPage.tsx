@@ -54,7 +54,6 @@ const TINT = {
 };
 
 const FILTERS = [
-  { id: 'active', label: 'Active', Icon: Inbox, tint: TINT.todo },
   { id: 'open', label: 'Open', Icon: CircleDot, tint: TINT.todo },
   { id: 'pending', label: 'Waiting on customer', Icon: Hourglass, tint: TINT.waiting },
   { id: 'resolved', label: 'Resolved', Icon: CircleCheck, tint: TINT.done },
@@ -318,7 +317,7 @@ export function TicketsPage({
     setPeek(null);
   };
   const [was] = useState(() => (isComingBack() && left?.projectId === projectId ? left : null));
-  const [filter, setFilter] = useKeptState<string>('tickets.filter', was?.filter ?? 'active');
+  const [filter, setFilter] = useKeptState<string>('tickets.filter', was?.filter ?? 'open');
   const [overdue, setOverdue] = useKeptState('tickets.overdue', was?.overdue ?? false);
   const [folder, setFolder] = useKeptState<Folder>(
     'tickets.folder',
@@ -474,7 +473,7 @@ export function TicketsPage({
   /** Would this ticket be in the list on screen? (After a change that is still waiting.) */
   const belongs = (t: Ticket) => {
     const active = t.status === 'open' || t.status === 'pending';
-    if (filter === 'active' ? !active : filter && t.status !== filter) return false;
+    if (filter && t.status !== filter) return false;
     if (overdue && !(active && t.first_response_at_ms === null && t.due_at_ms < now)) return false;
     if (category && t.category !== category) return false;
     if (folder === 'mine') return t.assignee === me;
@@ -489,7 +488,6 @@ export function TicketsPage({
 
   const statusCount = (id: string) => {
     const by = counts?.statuses ?? {};
-    if (id === 'active') return (by.open ?? 0) + (by.pending ?? 0);
     return id ? (by[id] ?? 0) : Object.values(by).reduce((a, b) => a + b, 0);
   };
 
@@ -534,7 +532,7 @@ export function TicketsPage({
   const folderLabel =
     folders.find((f) => f.id === folder)?.label ?? teamFolders.find((f) => f.id === folder)?.label ?? 'All';
 
-  // "No active refund tickets in Billing" — says exactly which filters are on.
+  // "No open refund tickets in Billing" — says exactly which filters are on.
   const emptyTitle = (() => {
     const status = FILTERS.find((f) => f.id === filter);
     const words = [
@@ -553,7 +551,7 @@ export function TicketsPage({
     else if (folder.startsWith('team:')) where = ` in ${folderLabel}`;
     return words.join(' ') + where + (q.trim() ? ` matching “${q.trim()}”` : '');
   })();
-  const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'active';
+  const filtered = folder !== 'all' || category || overdue || q.trim() || filter !== 'open';
 
   const sideHead = 'px-2 mt-5 mb-2 text-[11.5px] font-semibold text-zinc-500';
   /** `todo`: these need work, so their number stands out. */
@@ -591,7 +589,7 @@ export function TicketsPage({
   }, [load, projectId]);
 
   const SHORT: Record<string, string> = {
-    active: 'active', open: 'open', pending: 'waiting', resolved: 'resolved', closed: 'closed', '': 'in total',
+    open: 'open', pending: 'waiting', resolved: 'resolved', closed: 'closed', '': 'in total',
   };
   // A different filter starts at the top of its list.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -674,7 +672,7 @@ export function TicketsPage({
                   <Icon className={`w-4 h-4 shrink-0 ${tint}`} />
                   <span className="truncate">{id ? label : 'Any status'}</span>
                 </span>
-                {sideCount(statusCount(id), id === 'active' || id === 'open')}
+                {sideCount(statusCount(id), id === 'open')}
               </button>
             );
           })}
@@ -816,7 +814,7 @@ export function TicketsPage({
                     aria-selected={view === v}
                     onClick={() => chooseView(v)}
                     data-active={view === v}
-                    className={`apple-press relative z-10 px-3.5 py-1.5 rounded-full font-medium transition-colors ${
+                    className={`relative z-10 px-3.5 py-1.5 rounded-full font-medium transition-colors duration-200 ${
                       view === v ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
@@ -943,8 +941,8 @@ export function TicketsPage({
                     key={f.id || 'all'}
                     onClick={() => setFilter(f.id)}
                     data-active={filter === f.id}
-                    className={`apple-press relative z-10 px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
-                      filter === f.id ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                    className={`relative z-10 px-3.5 py-1.5 rounded-full text-[13px] font-medium whitespace-nowrap transition-colors duration-200 ${
+                      filter === f.id ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {f.label}
@@ -992,7 +990,7 @@ export function TicketsPage({
                       ? {
                           label: 'Clear filters',
                           onClick: () => {
-                            setFilter('active');
+                            setFilter('open');
                             setOverdue(false);
                             setFolder('all');
                             setCategory('');

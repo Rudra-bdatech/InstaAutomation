@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { SWIPE_ROW } from './swipeRow';
+import { SlidingPill } from './SlidingPill';
 import { api, jsonBody } from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MobileBottomSheet } from './MobileBottomSheet';
@@ -914,7 +915,7 @@ export function HelpArticleEditor({
       <div className="flex-1 min-h-0 flex items-stretch gap-4">
         {/* Writing area: a panel like the article list, with the toolbar along its top */}
         <div className="flex-1 min-w-0 flex flex-col bg-white/[0.04] border border-white/[0.03] rounded-[22px] md:overflow-hidden">
-          <div className="sticky top-0 z-10 shrink-0 rounded-t-[22px] bg-[#1b1c20]/95 backdrop-blur-xl border-b border-white/[0.06] px-2 md:px-4">
+          <div className="article-tools sticky top-0 z-10 shrink-0 rounded-t-[22px] bg-[#1b1c20]/95 backdrop-blur-xl border-b border-white/[0.06] px-2 md:px-4">
             <Toolbar
               editor={editor}
               uploading={uploading}
@@ -999,7 +1000,8 @@ export function HelpArticleEditor({
             </div>
             <section className="rounded-[18px] bg-white/[0.04] border border-white/[0.03] p-4 space-y-2.5">
               <p className="text-xs font-medium text-zinc-400">Who can see it</p>
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
+              <div className="relative grid grid-cols-3 gap-1 p-1 rounded-xl bg-black/20 border border-white/[0.08]">
+                <SlidingPill activeKey={audienceOf(article)} className="!rounded-lg bg-white/[0.14] shadow-sm" />
                 {([
                   ['everyone', 'Everyone', Globe],
                   ['signed_in', 'Signed-in', UserCheck],
@@ -1009,8 +1011,9 @@ export function HelpArticleEditor({
                     key={value}
                     type="button"
                     onClick={() => void setAudience(value)}
-                    className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[13px] transition-colors ${
-                      audienceOf(article) === value ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-white'
+                    data-active={audienceOf(article) === value}
+                    className={`relative z-10 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[13px] transition-colors duration-200 ${
+                      audienceOf(article) === value ? 'text-white' : 'text-zinc-400 hover:text-white'
                     }`}
                   >
                     <Icon size={13} /> {label}

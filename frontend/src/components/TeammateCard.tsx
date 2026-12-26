@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { api } from '../api';
+import { useLiveReload } from '../live';
 import { smallPhoto } from '../smallPhoto';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { usePhone } from './SwipeChatRow';
@@ -31,6 +32,8 @@ export interface PersonRef {
 export type OpenWork = (list: 'chats' | 'tickets', person: PersonRef) => void;
 
 const REFRESH_MS = 20_000;
+/** Also when a chat or ticket changes hands, someone goes Away, or access changes. */
+const TEAM_NEWS = /^(team|account|projects|lead|ticket|conversation|handover|agent\.away|reconnected)\b/;
 
 /** The selected project's people, kept up to date while the page is on screen. */
 export function useProjectPeople() {
@@ -58,6 +61,7 @@ export function useProjectPeople() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [load]);
+  useLiveReload(load, { when: TEAM_NEWS });
   return { people, failed, load };
 }
 

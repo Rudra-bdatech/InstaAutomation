@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.live import tell_after_commit
 from app.core.redis import get_redis, publish_inbox_event
 from app.models.handover import HandedOver
 from app.models.inbox_team import InboxTeam
@@ -504,6 +505,7 @@ async def undo(
                     setattr(rec, name, value)
         if moved.chats or moved.tickets:
             await db.execute(delete(Notification).where(Notification.id.in_(saved["bells"])))
+            tell_after_commit(db, "bell.read")
         await db.commit()
         return moved
 

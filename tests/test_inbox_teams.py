@@ -313,6 +313,7 @@ async def test_team_numbers_match_the_lists_they_open(
 
     rows = (await api_client.get("/api/inbox/team")).json()
     priya = next(p for p in rows if p["username"] == "priya")
-    assert (priya["open_chats"], priya["open_tickets"]) == (2, 2)
-    listed = (await api_client.get("/api/tickets?status=active&assignee=priya")).json()
-    assert sorted(t["subject"] for t in listed) == ["open priya", "pending priya"]
+    # The Tickets page opens on Open; "Waiting on customer" is a list of its own.
+    assert (priya["open_chats"], priya["open_tickets"]) == (2, 1)
+    listed = (await api_client.get("/api/tickets?status=open&assignee=priya")).json()
+    assert [t["subject"] for t in listed] == ["open priya"]

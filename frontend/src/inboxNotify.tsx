@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, jsonBody } from './api';
-import { BELL_RING_EVENT, NOTIFICATIONS_REFRESH_EVENT } from './components/NotificationBell';
+import { tellPages } from './live';
+import { BELL_RING_EVENT } from './components/NotificationBell';
 
 // Team notifications for new customer messages, on every dashboard page:
 // a soft sound, a desktop notification (click it to open the chat), and an unread count in
@@ -320,6 +321,7 @@ export function useInboxNotifications(opts: {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       ws = new WebSocket(`${proto}//${window.location.host}/ws/inbox?project_id=${projectId}&presence=0`);
       ws.onopen = () => {
+        if (retry) tellPages('reconnected'); // changes may have passed meanwhile
         retry = 0;
       };
       ws.onmessage = (e) => {
@@ -335,15 +337,9 @@ export function useInboxNotifications(opts: {
               mentions?: string[];
             };
           };
+          if (event.type) tellPages(event.type);
           if (event.type === 'message.created') window.dispatchEvent(new Event(INBOX_MESSAGE_EVENT));
           if (event.type === 'ticket.updated' || event.type === 'ticket.deleted') window.dispatchEvent(new Event(TICKET_EVENT));
-          if (event.type === 'message.created' || event.type === 'note.mention') {
-            // The bell entry is written just after the event, so give it a moment.
-            // Usually it is there quickly; the later look catches a slow one.
-            for (const wait of [400, 1500]) {
-              window.setTimeout(() => window.dispatchEvent(new Event(NOTIFICATIONS_REFRESH_EVENT)), wait);
-            }
-          }
           const me = usernameRef.current.toLowerCase();
           if (
             event.type === 'note.mention' &&
@@ -368,10 +364,20 @@ export function useInboxNotifications(opts: {
       };
     };
 
+    // Back from sleep or from another app: don't sit out the wait.
+    const wake = () => {
+      if (document.hidden || ws?.readyState !== WebSocket.CLOSED) return;
+      window.clearTimeout(retryTimer);
+      connect();
+    };
     void loadNames();
     connect();
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
     return () => {
       closed = true;
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
       window.clearTimeout(retryTimer);
       ws?.close();
     };

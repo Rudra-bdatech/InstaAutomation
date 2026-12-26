@@ -3,6 +3,7 @@ import { useKeptState } from '../reloadMemory';
 import { BarChart3, Bot, ChevronRight, Clock, Download, ListChecks, Loader2, MessageSquare, MessagesSquare, Star, Users, UsersRound } from 'lucide-react';
 import { Bone } from './Skeleton';
 import { api, downloadFile, TZ_OFFSET_MIN } from '../api';
+import { useLiveReload } from '../live';
 import { Meter, Rolling, useBars } from '../reportMotion';
 import { BotHealthCard } from './BotHealthCard';
 import { ChannelLogo, channelId, channelName } from './ChannelDot';
@@ -138,16 +139,19 @@ export function ReportsPage({ projectId }: { projectId: number }) {
     setError(null);
   }, [projectId]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     const reqId = ++reqIdRef.current;
-    setLoading(true);
-    setError(null);
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const tzOffsetMin = -new Date().getTimezoneOffset();
       const teamQuery = team ? `&team=${encodeURIComponent(team)}` : '';
       const res = await api(`/api/reports?days=${days}&tz_offset_min=${tzOffsetMin}${teamQuery}`);
       if (reqId !== reqIdRef.current) return;
       if (!res.ok) {
+        if (quiet) return;
         const body = await res.json().catch(() => null);
         setError(typeof body?.detail === 'string' ? body.detail : 'Could not load reports.');
         return;
@@ -163,7 +167,7 @@ export function ReportsPage({ projectId }: { projectId: number }) {
           .map((t) => ({ id: t.team_id, name: t.name })),
       );
     } catch {
-      if (reqId === reqIdRef.current) {
+      if (!quiet && reqId === reqIdRef.current) {
         setError('Could not load reports. Check your connection and try again.');
       }
     } finally {
@@ -176,6 +180,8 @@ export function ReportsPage({ projectId }: { projectId: number }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // Not while the first load is still running: that one shows its own state.
+  useLiveReload(() => load(true), { gap: 10_000, on: !loading });
 
   const s = data?.summary;
   const maxDaily = Math.max(

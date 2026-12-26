@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Eye, Loader2, Search, SearchX, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { BonePage } from './Skeleton';
+import { SlidingPill } from './SlidingPill';
 import { api } from '../api';
 
 interface Group {
@@ -134,13 +135,15 @@ export function HelpInsights({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-end gap-1">
+      <div className="relative flex w-fit ml-auto rounded-full bg-white/[0.05] border border-white/[0.08] p-0.5">
+        <SlidingPill activeKey={days} className="bg-white/[0.14] shadow-sm" />
         {[7, 30, 90].map((d) => (
           <button
             key={d}
             type="button"
             onClick={() => setDays(d)}
-            className={`px-3 py-1 rounded-full text-xs ${days === d ? 'bg-white/[0.12] text-white' : 'text-zinc-400 hover:text-white'}`}
+            data-active={days === d}
+            className={`relative z-10 px-3 py-1 rounded-full text-xs font-medium transition-colors duration-200 ${days === d ? 'text-white' : 'text-zinc-400 hover:text-white'}`}
           >
             {d} days
           </button>

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EmptyState } from './EmptyState';
+import { SlidingPill } from './SlidingPill';
 import { smallBtn, useHandOver, workText } from './HandOver';
 import { BoneRows } from './Skeleton';
 import { KeyRound, Mail, Pencil, Plus, ShieldOff, Trash2, Upload, UsersRound, X } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
+import { useLiveReload } from '../live';
 import { ActivityCard } from './ActivityCard';
 import { useRevealScroll } from './revealScroll';
 import {
@@ -37,13 +39,11 @@ interface TeamMember {
 
 type ChatScope = 'all' | 'teams' | 'manager';
 
-const LEVELS: { value: ChatScope; label: string; about: string }[] = [
-  { value: 'all', label: 'Agent', about: 'Answers every chat and ticket in the project.' },
-  {
-    value: 'teams',
-    label: 'Agent, own teams only',
-    about: 'Sees only chats given to their teams (Settings → Teams) or to them.',
-  },
+const TEAM_CHANGED = /^(team|projects|reconnected)$/;
+
+/** The two roles. "Only their teams' chats" is a limit on an agent, not a role of its own. */
+const LEVELS: { value: 'all' | 'manager'; label: string; about: string }[] = [
+  { value: 'all', label: 'Agent', about: 'Answers chats and tickets.' },
   {
     value: 'manager',
     label: 'Manager',
@@ -132,6 +132,7 @@ export function TeamPage({
   useEffect(() => {
     void load();
   }, [load]);
+  useLiveReload(load, { gap: 1000, when: TEAM_CHANGED });
 
   const openNew = () => {
     setError(null);
@@ -673,34 +674,52 @@ export function TeamPage({
                 </div>
                 {!isAdmin && selectedProjects.length > 0 && (
                   <div className="mt-3 space-y-2">
-                    <div className="text-xs text-zinc-400">What they can do in each project</div>
+                    <div className="text-xs text-zinc-400">Role in each project</div>
                     {projects
                       .filter((p) => selectedProjects.includes(p.id))
                       .map((p) => {
                         const scope = projectScopes[p.id] ?? 'all';
+                        const role = scope === 'manager' ? 'manager' : 'all';
+                        const choose = (next: ChatScope) => setProjectScopes((prev) => ({ ...prev, [p.id]: next }));
                         return (
                           <div key={p.id} className="flex flex-wrap items-center gap-2">
                             <span className="w-32 truncate text-xs text-zinc-300">{p.name}</span>
                             <div
                               role="radiogroup"
-                              aria-label={`What they can do in ${p.name}`}
-                              className="inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
+                              aria-label={`Role in ${p.name}`}
+                              className="relative inline-flex rounded-lg border border-[#262629] bg-[#141416] p-0.5"
                             >
+                              <SlidingPill activeKey={role} className="!rounded-md bg-white/[0.14] shadow-sm" />
                               {LEVELS.map(({ value, label }) => (
                                 <button
                                   key={value}
                                   type="button"
                                   role="radio"
-                                  aria-checked={scope === value}
-                                  onClick={() => setProjectScopes((prev) => ({ ...prev, [p.id]: value }))}
-                                  className={`text-xs px-2.5 py-1 max-md:py-2.5 rounded-md transition-colors ${
-                                    scope === value ? 'bg-white text-[#0a0a0a] font-medium' : 'text-zinc-400 hover:text-white'
+                                  aria-checked={role === value}
+                                  onClick={() => role !== value && choose(value)}
+                                  data-active={role === value}
+                                  className={`relative z-10 text-xs font-medium px-2.5 py-1 max-md:py-2.5 rounded-md transition-colors duration-200 ${
+                                    role === value ? 'text-white' : 'text-zinc-400 hover:text-white'
                                   }`}
                                 >
                                   {label}
                                 </button>
                               ))}
                             </div>
+                            {role === 'all' && (
+                              <label
+                                title="They see chats given to one of their teams (Settings → Teams) or to them, and nothing else in this project."
+                                className="flex items-center gap-2 md:ml-2 max-md:min-h-[36px] text-xs text-zinc-400 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={scope === 'teams'}
+                                  onChange={(e) => choose(e.target.checked ? 'teams' : 'all')}
+                                  className="accent-white"
+                                />
+                                Only their teams’ chats
+                              </label>
+                            )}
                           </div>
                         );
                       })}

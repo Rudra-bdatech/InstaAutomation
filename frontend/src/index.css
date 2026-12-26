@@ -704,6 +704,9 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
 .nb-row { clip-path: inset(-12px 0 0 0 round 12px) }
 .nb-row-folded { clip-path: inset(-12px -8px 0 0) }
 .nb-in-row { position: static; margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; font-size: 12px; line-height: 20px; box-shadow: none }
+/* The Live Inbox icon is a little smaller than the bell. */
+.nb-inbox .nb-badge { top: -8px; left: 9.5px }
+.nb-inbox .nb-long { left: 7px }
 .nb-none { transform: scale(0); opacity: 0; transition: transform 200ms ease-in, opacity 200ms ease-in }
 .nb-number { display: block; animation: nb-roll 340ms var(--pop) }
 @keyframes nb-roll { from { transform: translateY(100%); opacity: 0 } }
@@ -962,12 +965,17 @@ aside .apple-press:active { transition-duration: 90ms, 0s, 0s, 0s; }
   background-color: rgba(0, 0, 0, 0.09) !important;
   color: #111113 !important;
 }
+:root[data-theme="light"] .article-tools {
+  background-color: rgba(255, 255, 255, 0.95) !important;
+}
 :root[data-theme="light"] .ios-date-seg {
   background-color: rgba(0, 0, 0, 0.05) !important;
   border-color: transparent !important;
 }
 :root[data-theme="light"] .ios-date-seg-active {
   background-color: #ffffff !important;
+}
+:root[data-theme="light"] .ios-date-seg-on {
   color: #111113 !important;
 }
 :root[data-theme="light"] .ios-date-heading {
@@ -1732,7 +1740,7 @@ button:hover > .pi-out { transform: translateX(3px); }
 /* A soft light behind the photo, in the photo's own main colour (green without a photo). */
 .profile-wash { position: absolute; inset: 0 0 auto; height: 88px; border-radius: 19px 19px 0 0; pointer-events: none; background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 60% / 0.2), transparent 72%); }
 :root[data-theme="light"] .profile-wash { background: radial-gradient(75% 130% at 14% 0%, hsl(var(--photo) 50% / 0.2), transparent 72%); }
-.profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 0.32s var(--bounce); }
+.profile-thumb { background: rgba(255, 255, 255, 0.14); transition: transform 200ms var(--glide); }
 :root[data-theme="light"] .profile-thumb { background: #fff; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
 @media (prefers-reduced-motion: reduce) { .profile-pop, .profile-pop * { animation: none !important; transition: none !important; } }
 /* The same light at the top of the phone's account sheet. */

@@ -71,7 +71,9 @@ async def add_notifications(
                 Lead.project_id == project_id, Lead.subscriber_id == subscriber_id
             )
         )
-        usernames = await who_can_see(db, project_id, lead, list(usernames))
+        # A ticket's bell goes to the people it was given to, who can open it on any chat.
+        if kind != "ticket":
+            usernames = await who_can_see(db, project_id, lead, list(usernames))
         # Nobody gets a bell for a project they can't open (e.g. a team member whose
         # access was never given or was taken away).
         allowed = set(await project_usernames(db, project_id))

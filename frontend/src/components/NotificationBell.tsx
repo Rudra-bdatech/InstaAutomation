@@ -9,6 +9,7 @@ import { MobileBottomSheet } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { SwipeToRemove } from './SwipeToRemove';
 import { smallPhoto } from '../smallPhoto';
+import { Switch } from './SettingsUi';
 
 export const NOTIFICATIONS_REFRESH_EVENT = 'ha:notifications-refresh';
 /** Rings the bell this moment, together with the sound; the new entry is loaded a bit later. */
@@ -138,7 +139,11 @@ function timeAgo(ms: number): string {
 export function NotificationBell({
   panelClass,
   buttonClass,
-  showProjectName,
+  projectId,
+  projectName,
+  manyProjects,
+  allProjects,
+  onAllProjects,
   label,
   folded = false,
   sheet = false,
@@ -150,10 +155,17 @@ export function NotificationBell({
   /** Phones: open as a sheet from the bottom, like the other menus there. */
   sheet?: boolean;
   buttonClass: string;
-  showProjectName: boolean;
+  /** The selected project: the dot on Inbox counts only its messages. */
+  projectId: number | null;
+  projectName?: string;
+  /** Two or more projects: entries say which one, and the bell can be limited to the selected one. */
+  manyProjects: boolean;
+  allProjects: boolean;
+  onAllProjects: (all: boolean) => void;
   label?: string;
   /** The sidebar is closed: the name is hidden, and the count sits on the bell. */
   folded?: boolean;
+  /** Unread customer messages in the selected project. */
   onUnreadMessages?: (count: number) => void;
   onOpen: (projectId: number, subscriberId: string, kind: string) => void;
 }) {
@@ -229,10 +241,20 @@ export function NotificationBell({
     };
   }, [ring]);
 
+  // Which project the bell is limited to (null: every project).
+  const only = manyProjects && !allProjects ? projectId : null;
+  const onlyQuery = only === null ? '' : `?project_id=${only}`;
+  const askedRef = useRef(0);
+
   const load = useCallback(async () => {
-    const res = await api('/api/notifications');
+    const asked = ++askedRef.current;
+    const query = new URLSearchParams();
+    if (only !== null) query.set('project_id', String(only));
+    if (projectId !== null) query.set('current', String(projectId));
+    const res = await api(`/api/notifications?${query}`);
     if (!res.ok) return;
     const data = (await res.json()) as { unread: number; unread_messages: number; items: BellItem[] };
+    if (asked !== askedRef.current) return; // an older answer, maybe for another project
     setItems(data.items);
     setUnread(data.unread);
     onUnreadMessagesRef.current?.(data.unread_messages);
@@ -246,11 +268,15 @@ export function NotificationBell({
     const isNews = newestRef.current !== null && newest > newestRef.current;
     newestRef.current = Math.max(newestRef.current ?? 0, newest);
     if (isNews && Date.now() - rangAtRef.current > 4000) ring();
-  }, [ring]);
+  }, [ring, only, projectId]);
 
   useEffect(() => {
+    // Another project or the switch: what was already there isn't news, so it doesn't ring.
+    newestRef.current = null;
+    if (only !== null) setItems((cur) => cur.filter((n) => n.project_id === only));
     void load();
-    const timer = window.setInterval(() => void load(), 20_000);
+    // News arrives live (live.ts); this is only a safety net.
+    const timer = window.setInterval(() => void load(), 60_000);
     const refresh = () => void load();
     window.addEventListener('focus', refresh);
     window.addEventListener(NOTIFICATIONS_REFRESH_EVENT, refresh);
@@ -259,7 +285,7 @@ export function NotificationBell({
       window.removeEventListener('focus', refresh);
       window.removeEventListener(NOTIFICATIONS_REFRESH_EVENT, refresh);
     };
-  }, [load]);
+  }, [load, only]);
 
   useEffect(() => {
     if (!open || sheet) return; // the sheet closes itself
@@ -297,7 +323,7 @@ export function NotificationBell({
     setItems((cur) => cur.map((x) => ({ ...x, is_read: true })));
     setUnread(0);
     onUnreadMessagesRef.current?.(0);
-    void api('/api/notifications/read-all', { method: 'POST' });
+    void api(`/api/notifications/read-all${onlyQuery}`, { method: 'POST' });
   };
 
   const removeItem = (n: BellItem) => {
@@ -310,7 +336,7 @@ export function NotificationBell({
     const t = window.setTimeout(() => {
       setItems((cur) => {
         const next = cur.filter((x) => x.id !== n.id);
-        onUnreadMessagesRef.current?.(next.filter((x) => !x.is_read && x.kind === 'message').length);
+        onUnreadMessagesRef.current?.(next.filter((x) => !x.is_read && x.kind === 'message' && x.project_id === projectId).length);
         return next;
       });
       setRemovingIds((cur) => cur.filter((id) => id !== n.id));
@@ -323,7 +349,7 @@ export function NotificationBell({
     setClearing(true);
     setUnread(0);
     onUnreadMessagesRef.current?.(0);
-    void api('/api/notifications', { method: 'DELETE' });
+    void api(`/api/notifications${onlyQuery}`, { method: 'DELETE' });
     const maxDelay = Math.min(items.length - 1, 6) * 35;
     const t = window.setTimeout(() => {
       setItems([]);
@@ -356,10 +382,20 @@ export function NotificationBell({
     </>
   );
 
+  const scopeRow = manyProjects && (
+    <div className={`flex items-center justify-between gap-3 ${sheet ? 'px-4 pb-3 min-h-[44px]' : 'px-4 pt-2.5 pb-1'}`}>
+      <span className={`min-w-0 truncate ${sheet ? 'text-[14px]' : 'text-xs'} text-zinc-300`}>
+        All projects
+        {!allProjects && projectName && <span className="text-zinc-500"> · only {projectName} now</span>}
+      </span>
+      <Switch small={!sheet} checked={allProjects} onChange={onAllProjects} label="Show notifications from all projects" />
+    </div>
+  );
+
   const list = (
     <>
             {items.length === 0 ? (
-              <EmptyState key={openings} small icon={Bell} title="You’re all caught up" text="New messages and mentions show up here." />
+              <EmptyState key={openings} small icon={Bell} title="You’re all caught up" text={only !== null && projectName ? `Nothing new in ${projectName}.` : 'New messages and mentions show up here.'} />
             ) : (
               items.map((n, idx) => {
                 const isRemoving = removingIds.includes(n.id);
@@ -402,7 +438,7 @@ export function NotificationBell({
                                 {n.body}
                               </span>
                             )}
-                            {showProjectName && n.project_name && (
+                            {manyProjects && only === null && n.project_name && (
                               <span className="ios-notif-meta block text-[10px] leading-tight text-zinc-500 mt-0.5 truncate">
                                 {n.project_name}
                               </span>
@@ -496,6 +532,7 @@ export function NotificationBell({
             </div>
           }
         >
+          {scopeRow}
           <div className="px-2">{list}</div>
         </MobileBottomSheet>
       )}
@@ -523,6 +560,7 @@ export function NotificationBell({
               {actions}
             </div>
           </div>
+          {scopeRow}
           <div className="ios-notif-scroll max-h-[430px] overflow-y-auto no-scrollbar relative overflow-x-hidden px-2 pt-2 pb-2">
             {list}
           <OverlayScrollbar />

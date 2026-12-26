@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BoneRows } from './Skeleton';
 import { api } from '../api';
+import { useLiveReload } from '../live';
 import { Rolling } from '../reportMotion';
 import { ChannelDot, channelId } from './ChannelDot';
 import { avatarTint, type InboxFilter } from './LiveInbox';
@@ -73,33 +74,52 @@ export function OverviewDashboard({
 }: OverviewDashboardProps) {
   const [threads, setThreads] = useState<OverviewThread[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [activeTicketCount, setActiveTicketCount] = useState<number | null>(null);
+  const [openTicketCount, setOpenTicketCount] = useState<number | null>(null);
   const [overdueTicketCount, setOverdueTicketCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const fetchLists = useCallback(
+    () => Promise.all([
+      api('/api/inbox/threads').then((r) => (r.ok ? r.json() : Promise.reject(new Error('threads')))),
+      api('/api/tickets?status=open').then((r) => (r.ok ? r.json() : Promise.reject(new Error('tickets')))),
+      api('/api/tickets/counts?status=open').then((r) => (r.ok ? r.json() : Promise.reject(new Error('counts')))),
+      api('/api/tickets/counts?status=open&overdue=true').then((r) => (r.ok ? r.json() : Promise.reject(new Error('overdue')))),
+    ]),
+    [],
+  );
+  const show = useCallback(([th, tk, counts, overdueCounts]: Awaited<ReturnType<typeof fetchLists>>) => {
+    setThreads(Array.isArray(th) ? th : []);
+    setTickets(Array.isArray(tk) ? tk : []);
+    setOpenTicketCount(typeof counts?.all === 'number' ? counts.all : null);
+    setOverdueTicketCount(typeof overdueCounts?.all === 'number' ? overdueCounts.all : null);
+  }, []);
+  const shownProject = useRef(projectId);
+  shownProject.current = projectId;
+  useLiveReload(() => {
+    const asked = projectId;
+    void fetchLists()
+      .then((lists) => {
+        if (shownProject.current !== asked) return;
+        show(lists);
+        setError(false);
+      })
+      .catch(() => undefined);
+  });
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setError(false);
-    Promise.all([
-      api('/api/inbox/threads').then((r) => (r.ok ? r.json() : Promise.reject(new Error('threads')))),
-      api('/api/tickets?status=active').then((r) => (r.ok ? r.json() : Promise.reject(new Error('tickets')))),
-      api('/api/tickets/counts?status=active').then((r) => (r.ok ? r.json() : Promise.reject(new Error('counts')))),
-      api('/api/tickets/counts?status=active&overdue=true').then((r) => (r.ok ? r.json() : Promise.reject(new Error('overdue')))),
-    ])
-      .then(([th, tk, counts, overdueCounts]) => {
-        if (!live) return;
-        setThreads(Array.isArray(th) ? th : []);
-        setTickets(Array.isArray(tk) ? tk : []);
-        setActiveTicketCount(typeof counts?.all === 'number' ? counts.all : null);
-        setOverdueTicketCount(typeof overdueCounts?.all === 'number' ? overdueCounts.all : null);
+    fetchLists()
+      .then((lists) => {
+        if (live) show(lists);
       })
       .catch(() => {
         if (!live) return;
         setThreads([]);
         setTickets([]);
-        setActiveTicketCount(null);
+        setOpenTicketCount(null);
         setOverdueTicketCount(null);
         setError(true);
       })
@@ -109,7 +129,7 @@ export function OverviewDashboard({
     return () => {
       live = false;
     };
-  }, [projectId]);
+  }, [projectId, fetchLists, show]);
 
   const now = Date.now();
   const openThreads = threads.filter(
@@ -117,7 +137,7 @@ export function OverviewDashboard({
   );
   const needsReplyCount = openThreads.filter((t) => t.needs_human).length;
   const unassignedCount = openThreads.filter((t) => !t.assigned_to).length;
-  const totalActiveTickets = activeTicketCount ?? tickets.length;
+  const totalOpenTickets = openTicketCount ?? tickets.length;
   const overdueCount =
     overdueTicketCount ??
     tickets.filter((t) => {
@@ -250,10 +270,10 @@ export function OverviewDashboard({
                 <TicketIcon className="w-4 h-4" />
               </span>
               <div className="min-w-0">
-                <div className="text-xs text-zinc-400">Active tickets</div>
+                <div className="text-xs text-zinc-400">Open tickets</div>
                 <div className="flex items-center gap-2">
                   <span className="text-lg font-semibold tracking-[-0.02em] tabular-nums text-white">
-                    {loading ? '—' : error ? '—' : totalActiveTickets}
+                    {loading ? '—' : error ? '—' : totalOpenTickets}
                   </span>
                   {overdueCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-rose-500/15 text-[10px] font-medium text-rose-300">
@@ -268,7 +288,7 @@ export function OverviewDashboard({
         </div>
       </div>
 
-      {/* #2: Recent Conversations & Active Tickets (2-Column Bento) */}
+      {/* #2: Recent Conversations & Open Tickets (2-Column Bento) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Recent Conversations */}
         <section className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden flex flex-col">
@@ -333,14 +353,14 @@ export function OverviewDashboard({
           )}
         </section>
 
-        {/* Active Tickets */}
+        {/* Open tickets */}
         <section className="bg-white/[0.04] border border-white/[0.03] rounded-[22px] overflow-hidden flex flex-col">
           <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.015em] text-white">
               <span className="w-7 h-7 rounded-[9px] bg-violet-500/15 text-violet-300 flex items-center justify-center shadow-[0_2px_8px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.12)]">
                 <TicketIcon className="w-3.5 h-3.5" />
               </span>
-              <span>Active tickets</span>
+              <span>Open tickets</span>
             </div>
             <button
               type="button"
@@ -355,7 +375,7 @@ export function OverviewDashboard({
           ) : error ? (
             <div className="p-8 text-center text-xs text-rose-300">Could not load tickets.</div>
           ) : recentTickets.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-500">No active tickets right now.</div>
+            <div className="p-8 text-center text-xs text-zinc-500">No open tickets right now.</div>
           ) : (
             <div className="divide-y divide-white/[0.05]">
               {recentTickets.map((tk) => {

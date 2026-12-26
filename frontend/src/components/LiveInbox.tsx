@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { inboxView } from '../inboxNotify';
 import { keepValue, useKeptState } from '../reloadMemory';
 import { TicketCard } from './TicketCard';
+import { SlidingPill } from './SlidingPill';
 import { NOTIFICATIONS_REFRESH_EVENT } from './NotificationBell';
 import { api, getProjectId, jsonBody, downloadFile, TZ_OFFSET_MIN } from '../api';
 import {
@@ -8655,14 +8656,16 @@ function ScheduleSendPopover({
                   {pad(minute)}
                 </button>
               </div>
-              <div className="ios-date-seg grid grid-cols-2 rounded-[10px] bg-[#1c1c1f] border border-[#262629] p-0.5">
+              <div className="ios-date-seg relative grid grid-cols-2 rounded-[10px] bg-[#1c1c1f] border border-[#262629] p-0.5">
+                <SlidingPill activeKey={ampm} className="ios-date-seg-active !rounded-[8px] bg-[#323236] shadow-sm" />
                 {(['AM', 'PM'] as const).map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setAmpm(p)}
-                    className={`px-2 py-0.5 rounded-[8px] text-[11px] font-semibold transition-colors ${
-                      ampm === p ? 'ios-date-seg-active bg-[#323236] text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'
+                    data-active={ampm === p}
+                    className={`relative z-10 px-2 py-0.5 rounded-[8px] text-[11px] font-semibold transition-colors duration-200 ${
+                      ampm === p ? 'ios-date-seg-on text-white' : 'text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
                     {p}

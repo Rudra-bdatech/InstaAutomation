@@ -351,11 +351,11 @@ async def team_summary(
     db: AsyncSession = Depends(get_db),
     project: Project = Depends(get_inbox_project),
 ) -> dict[str, Any]:
-    """Who is in a team, and how many of its active tickets each of them has."""
+    """Who is in a team, and how many of its open tickets each of them has."""
     team = next((t for t in await project_teams(db, project.id) if t.id == team_id), None)
     if team is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Team not found")
-    base = _base_query(project, "active", False, None, None).where(Ticket.team_id == team.id)
+    base = _base_query(project, svc.OPEN, False, None, None).where(Ticket.team_id == team.id)
     assignees = (await db.execute(base.with_only_columns(Ticket.assignee))).scalars().all()
     load: dict[str | None, int] = {}
     for a in assignees:

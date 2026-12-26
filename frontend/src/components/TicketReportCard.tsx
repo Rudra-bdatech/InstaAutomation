@@ -112,7 +112,7 @@ export function TicketReportCard({ projectId }: { projectId: number }) {
               key={d}
               onClick={() => setDays(d)}
               data-active={d === days}
-              className={`apple-press relative z-10 px-3 py-1 rounded-full font-medium whitespace-nowrap transition-colors ${
+              className={`relative z-10 px-3 py-1 rounded-full font-medium whitespace-nowrap transition-colors duration-200 ${
                 d === days ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >

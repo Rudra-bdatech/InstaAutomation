@@ -135,6 +135,8 @@ import { TeamPage } from './components/TeamPage';
 import { AgentTeamPage } from './components/AgentTeamPage';
 import { TicketsPage } from './components/TicketsPage';
 import { NotificationBell } from './components/NotificationBell';
+import { BellCount } from './components/RingingBell';
+import { useLiveNews, useLiveReload } from './live';
 import { PROJECT_POP, RailPops, type RailPopsHandle, type RailSubItem } from './components/RailPops';
 import { RailIcon, RailIconStyles, railKind } from './components/RailIcon';
 
@@ -231,10 +233,12 @@ interface MessageItem {
 export interface AppProps {
   account: Account;
   onSignedOut: () => void;
+  /** Their role changed while they were working. */
+  onAccount: (account: Account) => void;
 }
 
 /** The app for someone who is signed in (Gate.tsx shows the login page to everyone else). */
-export default function App({ account, onSignedOut }: AppProps) {
+export default function App({ account, onSignedOut, onAccount }: AppProps) {
   /** Stops the smooth wheel scrolling mid-glide, or it would carry the next page down with it. */
   const stopGlideRef = useRef<() => void>(() => undefined);
   useEffect(() => {
@@ -542,6 +546,16 @@ export default function App({ account, onSignedOut }: AppProps) {
   }, []);
 
   const [inboxUnread, setInboxUnread] = useState(0);
+  const inboxNews = tab === 'inbox' ? 0 : inboxUnread; // the open Inbox shows them itself
+  useEffect(() => setInboxUnread(0), [projectId]); // the new project's count follows
+  // The bell's "All projects" switch, remembered per account on this device.
+  const bellKey = `instaflow.bellOneProject.${username}`;
+  const [bellAll, setBellAll] = useState(() => localStorage.getItem(bellKey) !== '1');
+  const chooseBellAll = (all: boolean) => {
+    setBellAll(all);
+    if (all) localStorage.removeItem(bellKey);
+    else localStorage.setItem(bellKey, '1');
+  };
 
   const toggleAway = async () => {
     if (awayBusy) return;
@@ -587,7 +601,7 @@ export default function App({ account, onSignedOut }: AppProps) {
     const res = await api('/api/projects');
     if (!res.ok) return;
     const list: ProjectSummary[] = await res.json();
-    setProjects(list);
+    setProjects((was) => (JSON.stringify(was) === JSON.stringify(list) ? was : list));
     setProjectsLoaded(true);
     if (list.length === 0) {
       setProjectIdState(null);
@@ -604,6 +618,47 @@ export default function App({ account, onSignedOut }: AppProps) {
   useEffect(() => {
     loadProjects();
   }, [loadProjects]);
+
+  useLiveNews({
+    onProjects: () => void loadProjects().catch(() => undefined),
+    onAccount: () =>
+      void fetch('/api/auth/session')
+        .then((r) => (r.ok ? r.json() : account))
+        .then((who: Account | null) => {
+          if (!who) {
+            stopSending();
+            onSignedOut();
+          } else if (who.role !== account.role) onAccount(who);
+        })
+        .catch(() => undefined),
+  });
+
+  // The open page's numbers and lists follow what happens, without a refresh.
+  const openPage = useRef('');
+  openPage.current = [projectId, tab, contactSearch].join();
+  const quietly = (path: string, use: (data: unknown) => void) => {
+    const asked = openPage.current;
+    void api(path)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => data && asked === openPage.current && use(data))
+      .catch(() => undefined);
+  };
+  useLiveReload(
+    () =>
+      quietly('/api/analytics/summary', (d) => {
+        setSummary(d as Summary);
+        setSummaryError(false);
+      }),
+    { on: role === 'admin' && tab === 'dashboard' },
+  );
+  useLiveReload(
+    () => quietly(`/api/contacts?q=${encodeURIComponent(contactSearch)}`, (d) => Array.isArray(d) && setContacts(d)),
+    { on: role === 'admin' && tab === 'contacts' },
+  );
+  useLiveReload(() => quietly('/api/flows', (d) => Array.isArray(d) && setFlows(d)), {
+    gap: 10_000,
+    on: role === 'admin' && tab === 'flows' && editingFlowId === null,
+  });
 
   useEffect(() => {
     if (projectId === null || role !== 'admin') return;
@@ -1331,7 +1386,11 @@ export default function App({ account, onSignedOut }: AppProps) {
           <NotificationBell
             sheet
             buttonClass="apple-press w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:bg-white/[0.06]"
-            showProjectName={projects.length > 1}
+            projectId={projectId}
+            projectName={projects.find((p) => p.id === projectId)?.name}
+            manyProjects={projects.length > 1}
+            allProjects={bellAll}
+            onAllProjects={chooseBellAll}
             onOpen={openFromBell}
             onUnreadMessages={setInboxUnread}
           />
@@ -1643,16 +1702,20 @@ export default function App({ account, onSignedOut }: AppProps) {
                   }
                   setTab(item.id as Tab);
                 }}
-                className={`h-9 rounded-xl flex items-center px-[11px] gap-2.5 apple-press overflow-hidden ${active
+                className={`h-9 rounded-xl flex items-center px-[11px] gap-2.5 apple-press ${
+                  item.id === 'inbox' ? (sidebarOpen ? 'nb-row' : 'nb-row-folded') : 'overflow-hidden'
+                } ${active
                     ? 'bg-white/[0.08] text-white font-medium rail-on'
                     : 'text-zinc-300 hover:bg-white/[0.04] hover:text-white'
                   } relative`}
               >
-                <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
-                {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
-                  <span aria-label="Unread messages" className="absolute top-1.5 left-6 w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
-                )}
+                <span className="nb-inbox relative inline-flex shrink-0">
+                  <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
+                  {item.id === 'inbox' && !sidebarOpen && <BellCount count={inboxNews} />}
+                </span>
                 <span className="side-word text-sm whitespace-nowrap">{item.label}</span>
+                {item.id === 'inbox' && inboxNews > 0 && <span className="sr-only">{inboxNews} unread</span>}
+                {item.id === 'inbox' && sidebarOpen && <BellCount count={inboxNews} inRow />}
               </button>
             );
           })}
@@ -1665,7 +1728,11 @@ export default function App({ account, onSignedOut }: AppProps) {
             buttonClass={`apple-press h-9 rounded-xl flex items-center text-zinc-300 hover:bg-white/[0.04] hover:text-white transition-colors w-full px-[9px] gap-2 ${sidebarOpen ? 'nb-row' : 'nb-row-folded'}`}
             label="Notifications"
             folded={!sidebarOpen}
-            showProjectName={projects.length > 1}
+            projectId={projectId}
+            projectName={projects.find((p) => p.id === projectId)?.name}
+            manyProjects={projects.length > 1}
+            allProjects={bellAll}
+            onAllProjects={chooseBellAll}
             onOpen={openFromBell}
             onUnreadMessages={setInboxUnread}
           />
@@ -2002,10 +2069,11 @@ export default function App({ account, onSignedOut }: AppProps) {
                 className={`relative z-10 flex-1 min-w-0 min-h-[44px] py-1 px-1 rounded-lg flex flex-col items-center justify-center gap-0.5 apple-press ${active ? 'text-white rail-on' : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
-                <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
-                {item.id === 'inbox' && inboxUnread > 0 && tab !== 'inbox' && (
-                  <span aria-label="Unread messages" className="absolute top-1 right-[calc(50%-14px)] w-2 h-2 rounded-full bg-[#0a84ff] border border-[#141416]" />
-                )}
+                <span className="nb-inbox relative inline-flex">
+                  <RailIcon icon={Icon} kind={iconKind(item.id)} active={active} />
+                  {item.id === 'inbox' && <BellCount count={inboxNews} />}
+                </span>
+                {item.id === 'inbox' && inboxNews > 0 && <span className="sr-only">{inboxNews} unread</span>}
                 <span className="text-[10px] leading-tight whitespace-nowrap truncate max-w-full">{item.label}</span>
               </button>
             );

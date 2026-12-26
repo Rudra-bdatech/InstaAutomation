@@ -13,7 +13,7 @@ export interface TeamPerson {
   /** Profile picture, when the person has set one. */
   avatar_url?: string | null;
   active: boolean;
-  /** Active tickets of this team assigned to them. */
+  /** Open tickets of this team assigned to them. */
   open: number;
 }
 
@@ -164,7 +164,7 @@ export function TeamStrip({
         </div>
       )}
       <div className="text-zinc-500">
-        {data.open} active {data.open === 1 ? 'ticket' : 'tickets'}
+        {data.open} open {data.open === 1 ? 'ticket' : 'tickets'}
         {' · '}
         <span className={data.unassigned ? 'text-amber-300 font-medium' : ''}>
           {data.unassigned} not picked up yet

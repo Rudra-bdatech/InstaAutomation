@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, jsonBody, type ProjectSummary } from '../api';
+import { useLiveReload } from '../live';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SlidingPill } from './SlidingPill';
 import { smallPhoto } from '../smallPhoto';
@@ -255,6 +256,9 @@ function CardMenu({
   );
 }
 
+/** Messages here, and the bell for the other projects. */
+const ANY_PROJECT = /^(bell$|message|lead|conversation|reconnected)/;
+
 /** Every brand at a glance: its chatbot, its channels, and whether anything needs attention. */
 export function ProjectsPage({
   projects,
@@ -301,6 +305,7 @@ export function ProjectsPage({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview, projects]);
+  useLiveReload(loadOverview, { gap: 5000, when: ANY_PROJECT });
 
   const chooseView = (v: View) => {
     setView(v);
@@ -505,7 +510,7 @@ export function ProjectsPage({
                 title={v === 'grid' ? 'Grid view' : 'List view'}
                 onClick={() => chooseView(v)}
                 data-active={view === v}
-                className={`apple-press relative z-10 w-8 h-7 rounded-full flex items-center justify-center transition-colors ${
+                className={`relative z-10 w-8 h-7 rounded-full flex items-center justify-center transition-colors duration-200 ${
                   view === v ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
                 }`}
               >

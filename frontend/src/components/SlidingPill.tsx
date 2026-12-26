@@ -70,7 +70,7 @@ export function SlidingPill({ activeKey, className = '' }: { activeKey: unknown;
         transform: `translate3d(${box?.x ?? 0}px, ${box?.y ?? 0}px, 0)`,
         transition:
           animate && !reduce
-            ? `transform 340ms ${EASE}, width 340ms ${EASE}, height 340ms ${EASE}, opacity 160ms ease`
+            ? `transform 200ms ${EASE}, width 200ms ${EASE}, height 200ms ${EASE}, opacity 120ms ease`
             : 'none',
       }}
     />

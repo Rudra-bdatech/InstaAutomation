@@ -16,6 +16,7 @@ from app.api.deps import get_project
 from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.live import tell_after_commit
 from app.models.comment import CommentEvent
 from app.models.flow import Flow, FlowSend
 from app.models.lead import Lead, LeadTag
@@ -208,6 +209,7 @@ async def delete_contacts(
                 Notification.subscriber_id == subscriber_id,
             )
         )
+        tell_after_commit(db, "bell.read")
         media = await delete_conversation(db, project_id, subscriber_id)
         await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return {"deleted": len(found)}

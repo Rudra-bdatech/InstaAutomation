@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, EyeOff, Loader2, MoreHorizontal, Pencil, Search, Sparkles, X } from 'lucide-react';
 import { api, jsonBody } from '../api';
+import { useLiveReload } from '../live';
 import { MobileBottomSheet, SheetGroup, SheetRow } from './MobileBottomSheet';
 import OverlayScrollbar from './OverlayScrollbar';
 import { SearchHints } from './SearchHints';
@@ -127,6 +128,7 @@ export function UnansweredQuestions({
   useEffect(() => {
     void load();
   }, [load]);
+  useLiveReload(load, { gap: 5000, on: draft === null }); // the question being answered stays put
 
   const groupAction = async (g: MissGroup, action: 'dismiss' | 'ignore') => {
     await api(`/api/knowledge/misses/groups/${action}`, { method: 'POST', ...jsonBody({ key: g.key }) });

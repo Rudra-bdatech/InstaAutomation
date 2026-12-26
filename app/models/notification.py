@@ -1,7 +1,10 @@
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from typing import Any
+
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, String, Text, event
+from sqlalchemy.orm import Mapped, mapped_column, object_session
 
 from app.core.database import Base
+from app.core.live import tell_after_commit
 
 
 class Notification(Base):
@@ -22,3 +25,12 @@ class Notification(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
     __table_args__ = (Index("idx_notifications_user", "username", "is_read", "created_at_ms"),)
+
+
+@event.listens_for(Notification, "after_insert")
+@event.listens_for(Notification, "after_update")
+def _ring(_mapper: Any, _connection: Any, target: Notification) -> None:
+    """Every new or refreshed entry reaches its person's open tabs at once, whoever wrote it."""
+    session = object_session(target)
+    if session is not None:
+        tell_after_commit(session, "bell", [target.username])

@@ -19,6 +19,7 @@ from app.api.deps import (
     load_project,
 )
 from app.core.database import get_db
+from app.core.live import tell_after_commit
 from app.core.redis import get_redis
 from app.models.help import HelpArticle
 from app.models.knowledge import BotReplyLog
@@ -467,6 +468,7 @@ async def create_project(
 ) -> dict[str, Any]:
     project = Project(name=body.name.strip())
     db.add(project)
+    tell_after_commit(db, "projects")
     await db.commit()
     await db.refresh(project)
     return _detail(project)
@@ -687,6 +689,7 @@ async def update_project(
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)
 
+    tell_after_commit(db, "projects")
     await db.commit()
     return _detail(project)
 
@@ -726,6 +729,7 @@ async def delete_project(
     media, mids = await project_media(db, project)
     await forget_cached(db, mids)
     await db.delete(project)
+    tell_after_commit(db, "projects")
     await db.commit()
     await _clear_project_redis(project_id)
     arq = getattr(request.app.state, "arq", None)
@@ -747,6 +751,7 @@ async def disconnect_instagram(
     project = await load_project(db, project_id)
     project.ig_token = project.ig_user_id = project.ig_page_id = project.ig_handle = None
     project.comments_watermark = 0
+    tell_after_commit(db, "projects")
     await db.commit()
     return _detail(project)
 

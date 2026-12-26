@@ -24,6 +24,7 @@ from app.api.routes.inbox_teams import project_teams
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.guards import same_site
+from app.core.live import tell_after_commit
 from app.core.realtime import relay_channel
 from app.core.redis import get_redis, inbox_project_channel, publish_inbox_event
 from app.core.security import verify_session_token
@@ -310,7 +311,7 @@ async def list_inbox_team(
         await db.scalars(
             select(Ticket.assignee).where(
                 Ticket.project_id == project.id,
-                Ticket.status.in_(ticket_svc.ACTIVE),
+                Ticket.status == ticket_svc.OPEN,
                 Ticket.assignee.is_not(None),
             )
         )
@@ -1757,6 +1758,7 @@ async def delete_thread(
             Notification.project_id == project.id, Notification.subscriber_id == subscriber_id
         )
     )
+    tell_after_commit(db, "bell.read")
     media = await delete_conversation(db, project.id, subscriber_id)
     await schedule_media_cleanup(getattr(request.app.state, "arq", None), media)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -2149,7 +2151,7 @@ async def mark_mentions_seen(
     if pending != (meta.get("unread_mentions") or []):
         meta["unread_mentions"] = pending
         lead.metadata_json = meta
-    await db.execute(
+    seen = await db.execute(
         update(Notification)
         .where(
             Notification.username == str(user["sub"]),
@@ -2159,6 +2161,8 @@ async def mark_mentions_seen(
         )
         .values(is_read=True)
     )
+    if seen.rowcount:
+        tell_after_commit(db, "bell.read", [str(user["sub"])])
     await db.commit()
     return {"status": "ok"}
 

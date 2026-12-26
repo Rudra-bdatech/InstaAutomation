@@ -657,8 +657,8 @@ export function ContactsPage({
               aria-selected={channel === f.id}
               onClick={() => setChannel(f.id)}
               data-active={channel === f.id}
-              className={`apple-press relative z-10 flex-1 md:flex-none whitespace-nowrap px-1.5 md:px-3.5 py-1.5 rounded-full text-[12.5px] md:text-[13px] transition-colors ${
-                channel === f.id ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              className={`relative z-10 flex-1 md:flex-none whitespace-nowrap px-1.5 md:px-3.5 py-1.5 rounded-full text-[12.5px] md:text-[13px] font-medium transition-colors duration-200 ${
+                channel === f.id ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {phone && f.id !== 'all' ? <ChannelLogo channel={f.id} className="align-[-2px]" /> : f.label}

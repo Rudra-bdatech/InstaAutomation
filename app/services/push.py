@@ -20,8 +20,8 @@ from app.models.lead import Lead
 from app.models.project import Project
 from app.models.push import PushSubscription
 from app.models.setting import AppSetting
-from app.models.team import ProjectMember, TeamUser
 from app.services.chat_access import who_can_see
+from app.services.notifications import project_usernames
 
 logger = logging.getLogger(__name__)
 
@@ -133,18 +133,8 @@ async def visible_subs(
 
 
 async def project_recipients(db: AsyncSession, project_id: int) -> list[PushSubscription]:
-    """Return all active push subscriptions for admin + teammates assigned to project_id."""
-    admin_uname = get_settings().ADMIN_USERNAME
-    teammates = list(
-        (
-            await db.scalars(
-                select(TeamUser.username)
-                .join(ProjectMember, ProjectMember.user_id == TeamUser.id)
-                .where(ProjectMember.project_id == project_id, TeamUser.is_active.is_(True))
-            )
-        ).all()
-    )
-    usernames = list(dict.fromkeys([admin_uname, *teammates]))
+    """The devices of everyone who can open this project: the same people as the bell."""
+    usernames = await project_usernames(db, project_id)
     return list(
         (
             await db.scalars(

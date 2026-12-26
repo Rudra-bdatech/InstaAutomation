@@ -36,6 +36,7 @@ from app.api.routes import (
     knowledge,
     legal,
     links,
+    live,
     media,
     meta,
     microsoft_auth,
@@ -187,6 +188,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(flows.router)
     app.include_router(inbox.router)
+    app.include_router(live.router)
     app.include_router(email_links.router)
     app.include_router(email_track.router)
     app.include_router(links.router)
